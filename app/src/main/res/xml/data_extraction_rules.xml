@@ -1,18 +1,21 @@
-<?xml version="1.0" encoding="utf-8"?>
 <!--
-  Android backup: the database only. Books, caches and drafts are excluded (use the in-app backup for files), and
-  so is datastore/: it holds the PIN hash, WebDAV password, tracker/GitHub/LLM keys — secrets must not go to Google's
-  cloud, and restoring an unknown PIN lock would lock the user out of their own new device.
+  Android 12+: nothing is copied by the system, in the cloud or to another device. The database may still hold OPDS
+  passwords written in plain text by older versions, and book files without their database rows are not a usable
+  library. Yomu's own export (Settings -> Backups) is the supported way to move a library; it leaves credentials out.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="database" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="root" path="." />
     </cloud-backup>
     <device-transfer>
-        <include domain="database" path="." />
-        <include domain="file" path="books/" />
-        <include domain="file" path="covers/" />
-        <include domain="file" path="dictionaries/" />
-        <include domain="file" path="fonts/" />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="root" path="." />
     </device-transfer>
 </data-extraction-rules>

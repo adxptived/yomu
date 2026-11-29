@@ -18,6 +18,7 @@ import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
+import app.yomu.domain.model.LibrarySort
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -191,6 +192,45 @@ class NavigationScreensTest {
         awaitText("Online Manga Only")
         compose.onAllNodesWithText("Online Manga Only")[0].assertIsDisplayed()
         shot("79_library_all_online")
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun allExposesTitlesBeyondTheOptionalShelfLimit() {
+        val koin = GlobalContext.get()
+        val settings = koin.get<AppSettings>()
+        val (shelfHidden, sort, ascending) = runBlocking {
+            Triple(settings.libraryShelfHidden.get(), settings.librarySort.get(), settings.libraryAscending.get())
+        }
+        runBlocking {
+            settings.libraryShelfHidden.set(false)
+            settings.librarySort.set(LibrarySort.ADDED)
+            settings.libraryAscending.set(false)
+            val dao = koin.get<app.yomu.core.database.YomuDatabase>().catalog()
+            repeat(31) { index ->
+                dao.insert(
+                    app.yomu.core.database.CatalogItemEntity(
+                        sourceId = 424_242L, url = "/shelf/$index", title = "Shelf fixture ${index.toString().padStart(2, '0')}",
+                        author = null, artist = null, description = null, genres = "", status = 1,
+                        coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+                        addedAt = index.toLong(), lastUpdateAt = 0, initialized = true,
+                    ),
+                )
+            }
+        }
+        try {
+            settle()
+            awaitText("Shelf fixture 30")
+            scrollTo("Shelf fixture 00", limit = 15)
+            compose.onAllNodesWithText("Shelf fixture 00")[0].assertIsDisplayed()
+        } finally {
+            runBlocking {
+                settings.libraryShelfHidden.set(shelfHidden)
+                settings.librarySort.set(sort)
+                settings.libraryAscending.set(ascending)
+            }
+        }
     }
 
     @Test

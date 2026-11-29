@@ -1,13 +1,11 @@
 package app.yomu.feature.reader
 
 import android.content.Context
-import android.net.Uri
 import app.yomu.core.network.DataSaver
 import app.yomu.data.book.PageSource
 import app.yomu.data.book.PageSources
 import app.yomu.data.catalog.CatalogRepository
-import app.yomu.domain.model.Book
-import app.yomu.domain.model.BookFormat
+import app.yomu.data.download.ChapterDownloadFiles
 import app.yomu.domain.model.ChapterInfo
 import app.yomu.domain.model.ContentType
 import kotlinx.coroutines.Dispatchers
@@ -27,17 +25,20 @@ class SourceConnectionResolver(
     enum class Route { DOWNLOADED, SOURCE }
     enum class WindowMode { TEXT, PAGES }
 
-    /** A downloaded copy wins over the network; a missing file simply means the source must be asked. */
     fun routeOf(chapter: ChapterInfo): Route =
-        if (chapter.localPath?.let(::File)?.takeIf { it.exists() } != null) Route.DOWNLOADED else Route.SOURCE
+        if (chapter.downloaded || chapter.localPath != null) Route.DOWNLOADED else Route.SOURCE
 
-    /** Opens the page source chosen by [routeOf], with the same cache key the reader already uses. */
+    /** An indexed offline copy is opened locally or reported as needing a new download. */
     suspend fun openPages(chapter: ChapterInfo): PageSource {
-        val local = chapter.localPath?.let(::File)?.takeIf { it.exists() }
-        if (local != null) {
-            val format = if (local.isDirectory) BookFormat.FOLDER else BookFormat.CBZ
-            val fake = Book(id = -chapter.id, title = chapter.name, format = format, uri = Uri.fromFile(local).toString())
-            return withContext(Dispatchers.IO) { PageSources.open(context, fake, Uri.fromFile(local)) }
+        if (routeOf(chapter) == Route.DOWNLOADED) {
+            val file = chapter.localPath?.let(::File)
+            val local = withContext(Dispatchers.IO) {
+                if (chapter.downloaded && file != null && ChapterDownloadFiles.valid(ContentType.MANGA, file)) {
+                    runCatching { PageSources.openOfflineChapter(context, chapter.id, file) }.getOrNull()
+                } else null
+            }
+            if (local != null) return local
+            catalog.rejectOfflineChapter(chapter, file?.exists() != true)
         }
         val (source, pages) = catalog.pages(chapter.id)
         return catalog.onlinePages(source, pages, "ch_${chapter.id}")

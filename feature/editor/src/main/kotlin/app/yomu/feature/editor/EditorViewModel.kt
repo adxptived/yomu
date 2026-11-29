@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import app.yomu.core.common.AppError
 import app.yomu.core.common.AppScope
 import app.yomu.core.common.Files
@@ -1031,25 +1032,38 @@ class EditorViewModel(
         // before the new bytes are written. Such books are saved into a new private file and the library entry
         // is repointed instead; the user's document is never touched.
         val writableInPlace = uri.scheme == "file" || uri.scheme == null
-        var swap: File? = null
-        try {
+        withContext(NonCancellable) {
             if (book.format == targetFormat && writableInPlace) {
-                val dest = File(uri.path!!)
-                swap = File(dest.parentFile, dest.name + ".new")
-                tmp.copyTo(swap, overwrite = true)
-                if (!swap.renameTo(dest)) swap.copyTo(dest, overwrite = true)
-                books.contentChanged(bookId, dest)
+                val dest = File(requireNotNull(uri.path))
+                replaceBookAtomically(tmp, dest, File(dest.parentFile, dest.name + ".new")) {
+                    books.rawDb().withTransaction {
+                        books.contentChanged(bookId, dest)
+                        updateLibraryEntry(book)
+                    }
+                }
             } else {
-                var dest = File(booksDir, Files.sanitize(book.title) + ".$ext")
-                if (dest.exists()) dest = File(booksDir, Files.sanitize(book.title) + " ${System.currentTimeMillis()}.$ext")
-                tmp.copyTo(dest)
-                books.replaceFile(bookId, dest, targetFormat)
-                if (writableInPlace) File(uri.path!!).takeIf { it.canonicalPath.startsWith(booksDir.canonicalPath) }?.delete()
+                val requested = File(booksDir, Files.sanitize(book.title) + ".$ext")
+                val dest = if (requested.createNewFile()) requested
+                    else java.nio.file.Files.createTempFile(booksDir.toPath(), "edited-", ".$ext").toFile()
+                var committed = false
+                try {
+                    tmp.copyTo(dest, overwrite = true)
+                    books.rawDb().withTransaction {
+                        books.replaceFile(bookId, dest, targetFormat)
+                        updateLibraryEntry(book)
+                    }
+                    committed = true
+                    if (writableInPlace && !book.isLinked) {
+                        val original = File(requireNotNull(uri.path))
+                        runCatching {
+                            val privateRoot = booksDir.canonicalFile.toPath()
+                            if (original.canonicalFile.toPath().startsWith(privateRoot)) original.delete()
+                        }
+                    }
+                } finally {
+                    if (!committed) dest.delete()
+                }
             }
-            updateLibraryEntry(book)
-        } finally {
-            swap?.delete()
-            tmp.delete()
         }
     }
 

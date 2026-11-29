@@ -24,6 +24,8 @@ import app.yomu.domain.catalog.ChapterOrder
 import app.yomu.domain.download.DownloadRetention
 import app.yomu.domain.download.RetentionItem
 import app.yomu.domain.download.RetentionSettings
+import app.yomu.domain.model.CatalogEntry
+import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ChapterInfo
 import app.yomu.domain.model.DownloadItem
 import app.yomu.domain.model.DownloadKind
@@ -32,10 +34,11 @@ import app.yomu.source.HttpStatusException
 import app.yomu.source.await
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -43,6 +46,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -52,11 +56,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Request
 import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
+import java.io.IOException
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
@@ -88,6 +98,9 @@ class DownloadRepository(
 ) {
     private val dao = db.downloads()
     private val claim = Mutex()
+    private val controls = Mutex()
+    private val queueRun = Mutex()
+    private val attempts = HashMap<Long, Job>()
     /** Retention and "download ahead" after a read event, away from the caller that saved the reading progress. */
     private val readScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -111,7 +124,7 @@ class DownloadRepository(
         sourceId: Long? = null,
         headers: Map<String, String> = emptyMap(),
         entryId: Long? = null,
-    ): Long {
+    ): Long = controls.withLock {
         // The check and the insert share one transaction: a second tap (or the UI and UpdateWorker at once) must not
         // pass the check between the two and create a duplicate task that imports the same file twice.
         val id = db.withTransaction {
@@ -139,7 +152,7 @@ class DownloadRepository(
             )
         }
         DownloadWorker.start(context, settings.downloadWifiOnly.get())
-        return id
+        id
     }
 
     /**
@@ -147,8 +160,8 @@ class DownloadRepository(
      * chapters are restarted, chapters whose files disappeared are downloaded again. [top] puts them before the rest of
      * the queue. Returns the number of chapters queued.
      */
-    suspend fun enqueueChapters(entryId: Long, chapterIds: List<Long>, top: Boolean = false): Int {
-        if (chapterIds.isEmpty()) return 0
+    suspend fun enqueueChapters(entryId: Long, chapterIds: List<Long>, top: Boolean = false): Int = controls.withLock {
+        if (chapterIds.isEmpty()) return@withLock 0
         val queued = db.withTransaction {
             val entry = catalog.entry(entryId) ?: return@withTransaction 0
             val chapters = catalog.chapters(entryId).associateBy { it.id }
@@ -160,7 +173,7 @@ class DownloadRepository(
             chapterIds.distinct().forEach { cid ->
                 val ch = chapters[cid] ?: return@forEach
                 if (ch.downloaded) {
-                    if (ch.localPath?.let { File(it).exists() } == true) return@forEach
+                    if (ch.localPath?.let { ChapterDownloadFiles.valid(entry.type, File(it)) } == true) return@forEach
                     db.catalog().setDownloaded(cid, false, null) // files deleted outside the app
                 }
                 val task = pending[cid]
@@ -190,7 +203,7 @@ class DownloadRepository(
             count
         }
         if (queued > 0) DownloadWorker.start(context, settings.downloadWifiOnly.get())
-        return queued
+        queued
     }
 
     /**
@@ -267,25 +280,45 @@ class DownloadRepository(
     /** True while "Save mobile data" is on and the network is metered: automatic downloads wait for Wi-Fi. */
     private suspend fun savingData(): Boolean = settings.dataSaver.get() && network?.isMetered == true
 
-    suspend fun pause(ids: Collection<Long>) = dao.setStatus(ids, DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+    suspend fun pause(ids: Collection<Long>) {
+        controls.withLock { stopAttempts(ids, DownloadStatus.PAUSED) }
+    }
 
     /** Resumes paused downloads and retries failed ones (with a fresh retry budget). */
-    suspend fun resume(ids: Collection<Long>) {
+    suspend fun resume(ids: Collection<Long>) = controls.withLock {
         dao.restart(ids, System.currentTimeMillis())
         DownloadWorker.start(context, settings.downloadWifiOnly.get())
     }
 
-    suspend fun cancel(ids: Collection<Long>) {
-        ids.forEach { id -> dao.get(id)?.let { cleanUp(it) } }
-        dao.setStatus(ids, DownloadStatus.CANCELLED.name, null, System.currentTimeMillis())
+    suspend fun cancel(ids: Collection<Long>) = controls.withLock {
+        cancelAttempts(ids)
     }
 
-    /** Removes every waiting, paused and failed download (running ones are cancelled) and their partial files. */
-    suspend fun clearQueue() {
-        val tasks = dao.withStatus(listOf(DownloadStatus.QUEUED.name, DownloadStatus.RUNNING.name, DownloadStatus.PAUSED.name, DownloadStatus.FAILED.name))
-        tasks.forEach { cleanUp(it) }
-        dao.setStatus(tasks.map { it.id }, DownloadStatus.CANCELLED.name, null, System.currentTimeMillis())
-        dao.delete(tasks.map { it.id })
+    /** Removes every waiting, paused and failed download (running ones are cancelled) and their drafts. */
+    suspend fun clearQueue() = controls.withLock {
+        val ids = dao.withStatus(CANCELLABLE).map { it.id }
+        cancelAttempts(ids)
+        dao.delete(ids.filter { dao.get(it)?.status == DownloadStatus.CANCELLED.name })
+    }
+
+    private suspend fun cancelAttempts(ids: Collection<Long>) = withContext(NonCancellable + Dispatchers.IO) {
+        stopAttempts(ids, DownloadStatus.CANCELLED).forEach { task ->
+            discardUnindexedPublication(task)
+            cleanUp(task)
+        }
+    }
+
+    private suspend fun stopAttempts(ids: Collection<Long>, status: DownloadStatus): List<DownloadTaskEntity> = withContext(NonCancellable) {
+        val (tasks, jobs) = claim.withLock {
+            val allowed = if (status == DownloadStatus.PAUSED) listOf(DownloadStatus.RUNNING.name, DownloadStatus.QUEUED.name) else CANCELLABLE
+            val tasks = ids.distinct().mapNotNull { dao.get(it)?.takeIf { task -> task.status in allowed } }
+            dao.setStatus(tasks.map { it.id }, status.name, null, System.currentTimeMillis())
+            val jobs = tasks.mapNotNull { attempts[it.id] }.distinct()
+            jobs.forEach { it.cancel() }
+            tasks to jobs
+        }
+        jobs.joinAll()
+        tasks
     }
 
     /** Moves downloads before the rest of the queue. */
@@ -300,39 +333,44 @@ class DownloadRepository(
     }
 
     /** Paused by the user: messages of earlier attempts are dropped (an automatic pause keeps its reason, see [runQueue]). */
-    suspend fun pauseAll() =
-        dao.moveAllWithError(listOf(DownloadStatus.QUEUED.name, DownloadStatus.RUNNING.name), DownloadStatus.PAUSED.name, null, System.currentTimeMillis())
+    suspend fun pauseAll() = pause(dao.idsWithStatus(DownloadStatus.QUEUED.name) + dao.idsWithStatus(DownloadStatus.RUNNING.name))
 
-    suspend fun resumeAll() {
-        val ids = dao.idsWithStatus(DownloadStatus.PAUSED.name) + dao.idsWithStatus(DownloadStatus.FAILED.name)
-        if (ids.isNotEmpty()) dao.restart(ids, System.currentTimeMillis())
-        DownloadWorker.start(context, settings.downloadWifiOnly.get())
-    }
+    suspend fun resumeAll() = resume(dao.idsWithStatus(DownloadStatus.PAUSED.name) + dao.idsWithStatus(DownloadStatus.FAILED.name))
 
-    suspend fun clearFinished() = dao.clearFinished()
+    suspend fun clearFinished() = controls.withLock { dao.clearFinished() }
 
     /** True when something is queued or running — the worker skips its notification otherwise. */
     suspend fun hasWork(): Boolean = dao.activeCount() > 0
 
-    /**
-     * After a restart: a task that was RUNNING has no process behind it any more, so it goes back to the queue and the
-     * worker is started. Without this a killed process left the screen showing "downloading" forever.
-     */
     suspend fun resumePending() {
-        dao.moveAll(listOf(DownloadStatus.RUNNING.name), DownloadStatus.QUEUED.name, System.currentTimeMillis())
+        // If a worker already started, it owns recovery and its RUNNING rows are live.
+        if (queueRun.tryLock()) {
+            try {
+                recoverQueue()
+            } finally {
+                queueRun.unlock()
+            }
+        }
         if (dao.activeCount() > 0) DownloadWorker.start(context, settings.downloadWifiOnly.get())
     }
-    suspend fun remove(ids: Collection<Long>) = dao.delete(ids)
+
+    suspend fun remove(ids: Collection<Long>) = controls.withLock {
+        cancelAttempts(ids)
+        dao.delete(ids)
+    }
 
     /**
      * Called by the worker: processes the queue until it is empty with up to "parallel downloads" jobs, at most
      * [PER_SOURCE_LIMIT] of them for one source. Stops early when the device goes offline (tasks stay queued) or the
      * storage is full (the queue is paused).
      */
-    suspend fun runQueue(onProgress: suspend (QueueProgress) -> Unit): QueueOutcome = coroutineScope {
+    suspend fun runQueue(onProgress: suspend (QueueProgress) -> Unit): QueueOutcome = queueRun.withLock {
+        recoverQueue()
+        runOwnedQueue(onProgress)
+    }
+
+    private suspend fun runOwnedQueue(onProgress: suspend (QueueProgress) -> Unit): QueueOutcome = coroutineScope {
         dao.deleteFinishedBefore(System.currentTimeMillis() - FINISHED_KEEP_MS)
-        dao.moveAll(listOf(DownloadStatus.RUNNING.name), DownloadStatus.QUEUED.name, System.currentTimeMillis())
-        claim.withLock { runningBySource.clear() }
         val done = AtomicInteger()
         val failed = AtomicInteger()
         val offline = AtomicBoolean(false)
@@ -343,7 +381,9 @@ class DownloadRepository(
                 val parallel = settings.maxParallelDownloads.get().coerceIn(1, 5)
                 List(parallel) { launch(Dispatchers.IO) { work(onProgress, done, failed, offline, noSpace, stop) } }.joinAll()
                 // Tasks queued while the last jobs were finishing are picked up here instead of waiting for the next start.
-            } while (isActive && !stop() && dao.nextQueued(1, System.currentTimeMillis()).isNotEmpty())
+            } while (isActive && !stop() && (dao.nextQueued(1, System.currentTimeMillis()).isNotEmpty() ||
+                    dao.nextRetryAt(System.currentTimeMillis()) != null)
+            )
         } finally {
             withContext(NonCancellable) {
                 // A full storage would fail every next task the same way: the queue is paused with the reason and kept for "Resume all".
@@ -367,7 +407,7 @@ class DownloadRepository(
         stop: () -> Boolean,
     ) {
         while (isActive && !stop()) {
-            val task = claimNext()
+            val task = claimNext(coroutineContext.job)
             if (task == null) {
                 // Nothing to start: finished when the queue has neither a ready task nor a delayed retry, otherwise
                 // every waiting task belongs to a busy source or to a server's Retry-After.
@@ -381,27 +421,17 @@ class DownloadRepository(
                 delay(SLOT_WAIT_MS)
                 continue
             }
-            if (!hasSpaceFor(task)) {
-                withContext(NonCancellable) { release(task) }
-                onFailure(task, AppError.NoSpace(), failed, offline, noSpace)
-                return
-            }
-            var released = false
             try {
+                if (!hasSpaceFor(task)) throw AppError.NoSpace()
                 process(task) { title, fraction -> onProgress(QueueProgress(title, fraction, dao.activeCount())) }
                 if (dao.get(task.id)?.status == DownloadStatus.DONE.name) done.incrementAndGet()
             } catch (e: CancellationException) {
-                ensureActive() // the worker was stopped; otherwise a source's own timeout/cancellation is a failed attempt
-                withContext(NonCancellable) { release(task) }
-                released = true
+                ensureActive() // pause/cancel invalidated this worker; a source timeout is still a failure
                 onFailure(task, e, failed, offline, noSpace)
-            } catch (e: Throwable) {
-                withContext(NonCancellable) { release(task) }
-                released = true
+            } catch (e: Exception) {
                 onFailure(task, e, failed, offline, noSpace)
             } finally {
-                // The slot is released before a retry wait, so two failing chapters of one source cannot block it.
-                if (!released) withContext(NonCancellable) { release(task) }
+                withContext(NonCancellable) { release(task) }
             }
         }
     }
@@ -415,27 +445,29 @@ class DownloadRepository(
         return available - needed >= MIN_FREE_BYTES
     }
 
-    private suspend fun claimNext(): DownloadTaskEntity? = claim.withLock {
+    private suspend fun claimNext(job: Job): DownloadTaskEntity? = claim.withLock {
         val now = System.currentTimeMillis()
         val active = runningBySource.filterValues { it > 0 }.keys
         val busy = runningBySource.filterValues { it >= PER_SOURCE_LIMIT }.keys
         // A source with spare capacity never waits behind a source that already has a worker running.
-        val task = dao.nextQueuedFromOtherSources(active, now)
-            ?: dao.nextQueuedExcluding(busy, now)
+        val task = dao.nextQueuedFromOtherSources(active, attempts.keys, now)
+            ?: dao.nextQueuedExcluding(busy, attempts.keys, now)
             ?: return@withLock null
         dao.setStatus(listOf(task.id), DownloadStatus.RUNNING.name, null, now)
+        attempts[task.id] = job
         task.sourceId?.let { runningBySource[it] = (runningBySource[it] ?: 0) + 1 }
         task
     }
 
     private suspend fun release(task: DownloadTaskEntity) = claim.withLock {
+        attempts.remove(task.id)
         task.sourceId?.let { id -> runningBySource[id] = ((runningBySource[id] ?: 1) - 1).coerceAtLeast(0) }
     }
 
-    private suspend fun onFailure(task: DownloadTaskEntity, e: Throwable, failed: AtomicInteger, offline: AtomicBoolean, noSpace: AtomicBoolean) {
+    private suspend fun onFailure(task: DownloadTaskEntity, e: Throwable, failed: AtomicInteger, offline: AtomicBoolean, noSpace: AtomicBoolean) = claim.withLock {
         Timber.w(e, "Download failed: ${task.title}")
-        val current = dao.get(task.id) ?: return
-        if (current.status != DownloadStatus.RUNNING.name) return // paused or cancelled meanwhile
+        val current = dao.get(task.id) ?: return@withLock
+        if (current.status != DownloadStatus.RUNNING.name) return@withLock // paused or cancelled meanwhile
         val message = describe(e)
         val kind = RetryPolicy.classify(e)
         val now = System.currentTimeMillis()
@@ -492,18 +524,26 @@ class DownloadRepository(
         partFile(t).delete()
         validatorFile(t).delete()
         if (t.kind == DownloadKind.CHAPTER.name) {
+            chapterDraft(t).deleteRecursively()
             val chapter = t.chapterId?.let { catalog.chapter(it) } ?: return
             val entry = catalog.entry(chapter.entryId) ?: return
-            File(chapterFolder(entry), "${chapterBaseName(chapter)}.tmp").deleteRecursively()
-            File(chapterFolder(entry), "${chapterBaseName(chapter)}.cbz.part").delete()
+            clearLegacyDraft(entry, chapter)
         }
     }
 
-    private fun chapterFolder(entry: app.yomu.domain.model.CatalogEntry) = File(chaptersDir, "${entry.sourceId}/${Files.sanitize(entry.title)}")
-        .also { Files.ensureNomedia(it.parentFile ?: chaptersDir) }
+    private fun clearLegacyDraft(entry: CatalogEntry, chapter: ChapterInfo) {
+        val folder = chapterFolder(entry)
+        File(folder, "${chapterBaseName(chapter)}.tmp").deleteRecursively()
+        File(folder, "${chapterBaseName(chapter)}.cbz.part").delete()
+    }
+
+    private fun chapterFolder(entry: CatalogEntry): File {
+        val title = Files.sanitize(entry.title).takeUnless { it == "." || it == ".." } ?: "title"
+        return File(chaptersDir, "${entry.sourceId}/$title").also { Files.ensureNomedia(it.parentFile ?: chaptersDir) }
+    }
 
     /** Stable file name of a chapter (the chapter id keeps releases with the same name apart, also after list changes). */
-    private fun chapterBaseName(chapter: app.yomu.domain.model.ChapterInfo) = Files.sanitize("${chapter.name.take(80)} [${chapter.id}]")
+    private fun chapterBaseName(chapter: ChapterInfo) = Files.sanitize("${chapter.name.take(80)} [${chapter.id}]")
 
     /** A saved page, not the `.part` bytes or the resume sidecar of a page still being downloaded. */
     private fun isPageFile(f: File): Boolean =
@@ -577,48 +617,157 @@ class DownloadRepository(
                 throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
             }
             val name = Files.sanitize(disposition?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() } ?: (t.title + ext))
-            // Always a fresh file: an existing library book may already point to a file with the same name.
-            val dest = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
-            validatorFile.delete()
-            if (!part.renameTo(dest)) {
-                part.copyTo(dest, overwrite = false)
-                part.delete()
-            }
-            val outcome = importer.importLocalFile(dest, dest.name)
-            val finalPath = when (outcome) {
-                is ImportOutcome.Failed -> {
-                    dest.delete()
-                    throw outcome.error
+            claim.withLock {
+                if (!stillRunning(t.id)) return@withLock
+                withContext(NonCancellable) {
+                    // Always a fresh file: an existing library book may already point to a file with the same name.
+                    val dest = uniqueFile(booksDir, if (name.contains('.')) name else name + ext)
+                    validatorFile.delete()
+                    if (!part.renameTo(dest)) {
+                        part.copyTo(dest, overwrite = false)
+                        part.delete()
+                    }
+                    val outcome = importer.importLocalFile(dest, dest.name)
+                    val finalPath = when (outcome) {
+                        is ImportOutcome.Failed -> {
+                            dest.delete()
+                            throw outcome.error
+                        }
+                        // Same book already in the library: keep its file, or hand it this one if its file was lost.
+                        is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(outcome.bookId, dest) ?: dest.path
+                        is ImportOutcome.Added -> dest.path
+                    }
+                    // The claim lock keeps the import and status update ahead of a concurrent pause or cancel.
+                    val done = dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis())
+                    if (done == 0 && finalPath == dest.path) {
+                        dest.delete()
+                        if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
+                    }
                 }
-                // Same book already in the library: keep its file, or hand it this one if its file was lost.
-                is ImportOutcome.Duplicate -> importer.adoptFileForDuplicate(outcome.bookId, dest) ?: dest.path
-                is ImportOutcome.Added -> dest.path
-            }
-            // The task may have been cancelled after the last stillRunning check: only a task that is still RUNNING
-            // becomes DONE, otherwise the book added by this cancelled download is removed again.
-            val done = dao.complete(t.id, finalPath, 0, 0, System.currentTimeMillis())
-            if (done == 0 && finalPath == dest.path) {
-                dest.delete()
-                if (outcome is ImportOutcome.Added) db.books().delete(listOf(outcome.bookId))
             }
         }
+    }
+
+    private fun chapterDraft(task: DownloadTaskEntity) = File(chaptersDir, "$STAGING_DIRECTORY/${task.id}")
+
+    private fun chapterStage(task: DownloadTaskEntity, path: File): File =
+        File(chapterDraft(task), when {
+            path.name.endsWith(".cbz") -> "ready.cbz"
+            path.name.endsWith(".html") -> "ready.html"
+            else -> "ready.folder"
+        })
+
+    /** One atomic move separates private staged bytes from a readable chapter. The persisted intent survives a crash. */
+    private suspend fun publishChapter(task: DownloadTaskEntity, entry: CatalogEntry, chapter: ChapterInfo, extension: String, count: Int) {
+        claim.withLock {
+            if (!stillRunning(task.id)) return@withLock
+            withContext(NonCancellable) {
+                val folder = chapterFolder(entry).also { it.mkdirs() }
+                val base = chapterBaseName(chapter)
+                val ordinary = File(folder, base + extension)
+                // A retry must never overwrite a working copy already on disk.
+                val alternate = File(folder, alternateBase(chapter, task.id) + extension)
+                val destination = if (ordinary.exists()) alternate else ordinary
+                val staged = chapterStage(task, destination)
+                check(!destination.exists()) { "Chapter destination already exists" }
+                if (dao.recordChapterPublication(task.id, destination.path, count) == 0) return@withContext
+                java.nio.file.Files.move(staged.toPath(), destination.toPath(), ATOMIC_MOVE)
+                commitChapter(task, chapter.id, destination, count)
+                chapterDraft(task).deleteRecursively()
+            }
+        }
+    }
+
+    private suspend fun commitChapter(task: DownloadTaskEntity, chapterId: Long, file: File, count: Int): Boolean =
+        db.withTransaction {
+            if (dao.completeChapter(task.id, file.path, count, System.currentTimeMillis()) == 0) return@withTransaction false
+            if (db.catalog().setDownloaded(chapterId, true, file.path) == 0) throw IOException("Chapter removed during publication")
+            true
+        }
+
+    private fun alternateBase(chapter: ChapterInfo, taskId: Long): String =
+        Files.sanitize("${chapter.name.take(64)} (task $taskId) [${chapter.id}]")
+
+    private suspend fun recoverQueue() = withContext(Dispatchers.IO) {
+        claim.withLock {
+            // Also repair the split database commit written by older versions of the app.
+            for (task in dao.pendingChapterPublications() + dao.completedChaptersWithoutIndex()) {
+                try {
+                    recoverPublished(task)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Recovering chapter publication for task ${task.id}")
+                }
+            }
+            File(chaptersDir, STAGING_DIRECTORY).listFiles().orEmpty().forEach { draft ->
+                val taskId = draft.name.toLongOrNull() ?: return@forEach
+                val task = dao.get(taskId)
+                if (task == null || task.status == DownloadStatus.DONE.name) {
+                    draft.deleteRecursively()
+                } else if (task.status == DownloadStatus.CANCELLED.name) {
+                    try {
+                        discardUnindexedPublication(task)
+                        draft.deleteRecursively()
+                    } catch (e: IOException) {
+                        Timber.w(e, "Discarding a cancelled chapter publication for task $taskId")
+                    }
+                }
+            }
+            dao.moveAll(listOf(DownloadStatus.RUNNING.name), DownloadStatus.QUEUED.name, System.currentTimeMillis())
+        }
+    }
+
+    private suspend fun recoverPublished(task: DownloadTaskEntity): Boolean {
+        val file = publicationFile(task) ?: return false
+        val chapter = task.chapterId?.let { catalog.chapter(it) } ?: return false
+        val entry = catalog.entry(chapter.entryId) ?: return false
+        val count = task.pagesTotal.takeIf { it > 0 }
+        if (!ChapterDownloadFiles.valid(entry.type, file, count)) return false
+        val restored = if (task.status == DownloadStatus.DONE.name) {
+            db.catalog().setDownloaded(chapter.id, true, file.path)
+            true
+        } else {
+            commitChapter(task, chapter.id, file, count ?: 0)
+        }
+        if (restored) chapterDraft(task).deleteRecursively()
+        return restored
+    }
+
+    private suspend fun publicationFile(task: DownloadTaskEntity): File? {
+        val file = task.destPath?.let(::File) ?: return null
+        if (!file.exists() || chapterStage(task, file).exists()) return null // the atomic move has not happened
+        val chapter = task.chapterId?.let { catalog.chapter(it) } ?: return null
+        val entry = catalog.entry(chapter.entryId) ?: return null
+        return file.takeIf { inChapterFolder(entry, it) && hasChapterName(chapter, it, task.id) }
+    }
+
+    private suspend fun discardUnindexedPublication(task: DownloadTaskEntity) {
+        val file = publicationFile(task) ?: return
+        val chapter = task.chapterId?.let { catalog.chapter(it) } ?: return
+        if (chapter.localPath != file.path && !file.deleteRecursively()) throw IOException("Cannot remove cancelled chapter publication")
     }
 
     private suspend fun downloadChapter(t: DownloadTaskEntity, onProgress: suspend (String, Float) -> Unit) = withContext(Dispatchers.IO) {
         val chapterId = t.chapterId ?: error("No chapter")
         val chapter = catalog.chapter(chapterId) ?: error("Chapter removed")
         val entry = catalog.entry(chapter.entryId) ?: error("Entry removed")
-        val folder = chapterFolder(entry).also { it.mkdirs() }
-        val baseName = chapterBaseName(chapter)
-        if (entry.type == app.yomu.domain.model.ContentType.NOVEL) {
-            val html = catalog.novelContent(chapterId)
-            val file = File(folder, "$baseName.html")
-            file.writeText(Xhtml.page(chapter.name, Xhtml.fromFragment(html), null, css = ""))
-            if (dao.complete(t.id, file.path, 1, 1, System.currentTimeMillis()) == 0) {
-                file.delete()
-                return@withContext
+        if (t.destPath != null) {
+            val recovered = claim.withLock {
+                if (recoverPublished(t.copy(status = DownloadStatus.RUNNING.name))) true
+                else {
+                    discardUnindexedPublication(t)
+                    false
+                }
             }
-            db.catalog().setDownloaded(chapterId, true, file.path)
+            if (recovered) return@withContext
+        }
+        clearLegacyDraft(entry, chapter)
+        val draft = chapterDraft(t).also { it.mkdirs() }
+        if (entry.type == ContentType.NOVEL) {
+            val html = catalog.novelContent(chapterId)
+            File(draft, "ready.html").writeText(Xhtml.page(chapter.name, Xhtml.fromFragment(html), null, css = ""))
+            publishChapter(t, entry, chapter, ".html", 1)
             return@withContext
         }
         val (source, pages) = try {
@@ -626,83 +775,93 @@ class DownloadRepository(
         } catch (e: app.yomu.source.SourceException) {
             if (e.cause == null && e.message?.startsWith("The source returned no pages") == true) throw NoPagesException(e.message.orEmpty()) else throw e
         }
-        val tmp = File(folder, "$baseName.tmp").also { it.mkdirs() }
+        val tmp = pageDraft(draft, source.id, chapter.url, pages)
         val width = maxOf(3, pages.size.toString().length)
-        val client = net.downloadClient
-        // Several pages at a time (the setting); a page that fails cancels the others and fails the chapter.
         val gate = Semaphore(settings.pageDownloadThreads.get().coerceIn(1, MAX_PAGE_THREADS))
-        val saved = AtomicInteger()
         val reportLock = Mutex()
-        var reported = 0
-        val stopped = AtomicBoolean(false)
+        var saved = 0
+        val files = arrayOfNulls<File>(pages.size)
+        val existing = tmp.listFiles().orEmpty().groupBy { it.name.substringBefore('.') }
         coroutineScope {
-            pages.forEachIndexed { i, page ->
-                launch {
+            pages.forEachIndexed { index, page ->
+                launch(start = CoroutineStart.UNDISPATCHED) {
                     gate.withPermit {
-                        if (stopped.get()) return@withPermit
-                        val prefix = "%0${width}d.".format(i)
-                        val existing = tmp.listFiles { f -> f.name.startsWith(prefix) && isPageFile(f) }?.firstOrNull()
-                        if (existing == null || existing.length() == 0L) {
-                            val raw = File(tmp, "${prefix}img")
-                            val ext = ResumablePageFetcher.fetch(context, client, source, page, raw)
-                            val named = File(tmp, prefix + ext)
-                            // Atomic even on Windows, where File.renameTo refuses to replace an existing page.
-                            java.nio.file.Files.move(raw.toPath(), named.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        val key = index.toString().padStart(width, '0')
+                        val previous = existing[key].orEmpty().filter(::isPageFile)
+                        val reusable = previous.singleOrNull()?.takeIf(ChapterDownloadFiles::isImage)
+                        files[index] = reusable ?: run {
+                            previous.forEach { it.delete() }
+                            val raw = File(tmp, "$key.img")
+                            val ext = ResumablePageFetcher.fetch(context, net.downloadClient, source, page, raw)
+                            val named = File(tmp, "$key.$ext")
+                            java.nio.file.Files.move(raw.toPath(), named.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                            if (!ChapterDownloadFiles.isImage(named)) throw NotAnImageException("Invalid chapter page")
+                            named
                         }
-                        val n = saved.incrementAndGet()
                         reportLock.withLock {
-                            if (n > reported) {
-                                reported = n
-                                dao.progress(t.id, 0, -1, n, pages.size, System.currentTimeMillis())
-                                onProgress(t.title, n.toFloat() / pages.size)
-                            }
-                            // Paused or cancelled meanwhile: the pages in flight are dropped.
-                            if (!stopped.get() && !stillRunning(t.id)) {
-                                stopped.set(true)
-                                this@coroutineScope.coroutineContext.cancelChildren()
-                            }
+                            ensureActive()
+                            saved++
+                            dao.progress(t.id, 0, -1, saved, pages.size, System.currentTimeMillis())
+                            onProgress(t.title, saved.toFloat() / pages.size)
                         }
                     }
                 }
             }
         }
-        if (stopped.get()) return@withContext
-        val files = tmp.listFiles(::isPageFile).orEmpty().sortedBy { it.name }
-        if (files.size < pages.size) throw java.io.IOException("Only ${files.size} of ${pages.size} pages saved")
-        val path = if (settings.packCbz.get()) {
-            val cbz = File(folder, "$baseName.cbz")
-            val partCbz = File(folder, "$baseName.cbz.part")
-            try {
-                ZipOutputStream(partCbz.outputStream().buffered()).use { zip ->
-                    files.forEach { f ->
-                        zip.putNextEntry(ZipEntry(f.name))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
-                    zip.putNextEntry(ZipEntry("ComicInfo.xml"))
-                    zip.write(comicInfo(entry.title, chapter.name, chapter.number, entry.author, entry.description, pages.size, chapter.uploadDate).toByteArray())
+        val ordered = files.map { it ?: throw IOException("Missing chapter page") }
+        val pack = settings.packCbz.get()
+        if (pack) {
+            ZipOutputStream(File(draft, "ready.cbz").outputStream().buffered()).use { zip ->
+                ordered.forEach { file ->
+                    ensureActive()
+                    zip.putNextEntry(ZipEntry(file.name))
+                    file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-            } catch (e: Throwable) {
-                partCbz.delete() // a half-written archive must not survive a full disk or a stop
-                throw e
+                zip.putNextEntry(ZipEntry("ComicInfo.xml"))
+                zip.write(comicInfo(entry.title, chapter.name, chapter.number, entry.author, entry.description, ordered.size, chapter.uploadDate).toByteArray())
+                zip.closeEntry()
             }
-            cbz.delete()
-            if (!partCbz.renameTo(cbz)) { partCbz.copyTo(cbz, overwrite = true); partCbz.delete() }
-            tmp.deleteRecursively()
-            cbz.path
         } else {
-            val dir = File(folder, baseName)
-            dir.deleteRecursively()
-            if (!tmp.renameTo(dir)) { tmp.copyRecursively(dir, overwrite = true); tmp.deleteRecursively() }
-            dir.path
+            val ready = File(draft, "ready.folder")
+            ready.deleteRecursively()
+            if (!ready.mkdir()) throw IOException("Cannot stage chapter folder")
+            ordered.forEach { file ->
+                ensureActive()
+                val target = File(ready, file.name)
+                try {
+                    java.nio.file.Files.createLink(target.toPath(), file.toPath())
+                } catch (_: UnsupportedOperationException) {
+                    file.copyTo(target)
+                } catch (_: java.nio.file.FileSystemException) {
+                    file.copyTo(target)
+                }
+            }
         }
-        if (dao.complete(t.id, path, pages.size, pages.size, System.currentTimeMillis()) == 0) {
-            // Cancelled between the last check and the final write: do not keep the files of a cancelled chapter.
-            File(path).let { if (it.isDirectory) it.deleteRecursively() else it.delete() }
-            return@withContext
+        publishChapter(t, entry, chapter, if (pack) ".cbz" else "", ordered.size)
+    }
+
+    private fun pageDraft(draft: File, sourceId: Long, chapterUrl: String, pages: List<app.yomu.source.Page>): File {
+        val manifest = File(draft, "pages.sha256")
+        val dir = File(draft, "pages")
+        // The order, source and page URLs all matter. Dynamic image resolution without a stable image URL cannot
+        // prove a previously saved page belongs to the current list, so it starts a fresh draft.
+        val signature = if (pages.all { !it.imageUrl.isNullOrBlank() }) {
+            val identities = JsonArray(listOf(JsonPrimitive(sourceId), JsonPrimitive(chapterUrl)) + pages.map { page ->
+                JsonArray(listOf(JsonPrimitive(page.index), JsonPrimitive(page.url), JsonPrimitive(page.imageUrl)))
+            })
+            MessageDigest.getInstance("SHA-256").digest(identities.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+        } else null
+        if (signature == null || runCatching { manifest.readText() }.getOrNull() != signature) {
+            if (dir.exists() && !dir.deleteRecursively()) throw IOException("Cannot remove stale chapter pages")
+            if (signature == null) manifest.delete() else {
+                val temp = File(draft, "pages.sha256.part")
+                temp.writeText(signature)
+                java.nio.file.Files.move(temp.toPath(), manifest.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+            }
         }
-        db.catalog().setDownloaded(chapterId, true, path)
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create chapter draft")
+        return dir
     }
 
     /** One writer shared with the importer, so a downloaded chapter and its later import mean the same fields. */
@@ -814,13 +973,13 @@ class DownloadRepository(
     }
 
     /** Deletes all downloaded chapters of [entryId] and drops its waiting downloads. Returns how many were deleted. */
-    suspend fun deleteAllDownloads(entryId: Long): Int {
-        val pending = dao.withStatus(listOf(DownloadStatus.QUEUED.name, DownloadStatus.PAUSED.name, DownloadStatus.FAILED.name)).filter { it.itemId == entryId }
-        pending.forEach { cleanUp(it) }
-        dao.delete(pending.map { it.id })
+    suspend fun deleteAllDownloads(entryId: Long): Int = controls.withLock {
+        val pending = dao.withStatus(CANCELLABLE).filter { it.itemId == entryId }.map { it.id }
+        cancelAttempts(pending)
+        dao.delete(pending.filter { dao.get(it)?.status == DownloadStatus.CANCELLED.name })
         val ids = catalog.chapters(entryId).filter { it.downloaded }.map { it.id }
         deleteChapterFiles(ids)
-        return ids.size
+        ids.size
     }
 
     /**
@@ -850,11 +1009,13 @@ class DownloadRepository(
     }
 
     /** Deletes downloaded files of chapters (used manually and by auto delete after reading). */
-    suspend fun deleteChapterFiles(chapterIds: Collection<Long>) {
-        chapterIds.forEach { id ->
-            val c = catalog.chapter(id) ?: return@forEach
-            c.localPath?.let { File(it).let { f -> if (f.isDirectory) f.deleteRecursively() else f.delete() } }
-            db.catalog().setDownloaded(id, false, null)
+    suspend fun deleteChapterFiles(chapterIds: Collection<Long>) = withContext(Dispatchers.IO) {
+        claim.withLock {
+            chapterIds.forEach { id ->
+                val chapter = catalog.chapter(id) ?: return@forEach
+                chapter.localPath?.let { File(it).deleteRecursively() }
+                db.catalog().setDownloaded(id, false, null)
+            }
         }
     }
 
@@ -881,134 +1042,66 @@ class DownloadRepository(
             .onFailure { Timber.w(it, "Download ahead after reading $chapterId failed") }
     }
 
-    /**
-     * Reconciles the downloaded-chapter index with the files on disk (DL03). A chapter file or folder carries its id in
-     * `[id]`, which is stable across renames of the title and of the source. A file is only re-attached when its name
-     * has exactly one id, it lies in the folder of that chapter's own title and it really is a download (a readable
-     * archive with images, a folder with images, or the HTML of a novel). A missing chapter is marked as not
-     * downloaded, and a file with no chapter — or one that fails the checks — is only reported as an orphan, never
-     * deleted.
-     */
+    /** Reconciles completed downloads by the final chapter id, expected name, owning folder and file contents. */
     suspend fun repairIndex(): DownloadRepairReport = withContext(Dispatchers.IO) {
-        val chapters = db.catalog().allChapters().map { it.toDomain() }
-        val known = chapters.associateBy { it.id }
-        val entries = chapters.mapNotNull { c -> db.catalog().get(c.entryId)?.toDomain() }.associateBy { it.id }
-        val pattern = Regex("""\[(\d+)]""")
-        val found = HashMap<Long, File>()
-        val orphanIds = HashSet<Long>()
-        var rejected = 0
-        chaptersDir.walkTopDown().onEnter { it.name != "tmp" && !it.name.endsWith(".tmp") }.forEach { file ->
-            val name = file.name
-            if (name.endsWith(".part") || name.endsWith(".tmp") || name == ".nomedia") return@forEach
-            val ids = pattern.findAll(name).mapNotNull { it.groupValues.getOrNull(1)?.toLongOrNull() }.toList()
-            // A name with several ids is ambiguous, and a chapter is named after exactly one of them.
-            if (ids.size != 1) {
-                if (ids.isNotEmpty()) rejected++
-                return@forEach
-            }
-            val id = ids.single()
-            val chapter = known[id]
-            if (chapter == null) {
-                orphanIds += id
-                return@forEach
-            }
-            val entry = entries[chapter.entryId]
-            if (entry == null) {
-                orphanIds += id
-                return@forEach
-            }
-            // The file must live in this title's folder: a same-named file of another title is not this chapter.
-            if (!inChapterFolder(entry, file) || !validDownload(entry, file)) {
-                rejected++
-                return@forEach
-            }
-            // Prefer the archive over a directory that may be a leftover of an interrupted unpack.
-            val previous = found[id]
-            if (previous == null || (previous.isDirectory && file.isFile)) found[id] = file
-        }
-        var restored = 0
-        var missing = 0
-        chapters.forEach { chapter ->
-            val entry = entries[chapter.entryId]
-            val existing = chapter.localPath?.let { File(it) }
-                ?.takeIf { it.exists() && (entry == null || validDownload(entry, it)) }
-            if (chapter.downloaded) {
-                if (existing == null) {
-                    val disk = found[chapter.id]
-                    if (disk != null) {
-                        db.catalog().setDownloaded(chapter.id, true, disk.path)
-                        restored++
-                    } else {
-                        db.catalog().setDownloaded(chapter.id, false, null)
-                        missing++
-                    }
+        claim.withLock {
+            val chapters = db.catalog().allChapters().map { it.toDomain() }
+            val known = chapters.associateBy { it.id }
+            val entries = chapters.map { it.entryId }.distinct().mapNotNull { db.catalog().get(it)?.toDomain() }.associateBy { it.id }
+            val deferred = dao.withStatus(CANCELLABLE + DownloadStatus.CANCELLED.name).mapNotNullTo(HashSet()) { it.destPath }
+            val found = HashMap<Long, File>()
+            val rejectedIds = HashSet<Long>()
+            var rejected = 0
+            chaptersDir.walkTopDown().maxDepth(3).onEnter { it.name != STAGING_DIRECTORY }.forEach { file ->
+                if (file.parentFile?.parentFile?.parentFile != chaptersDir || file.path in deferred) return@forEach
+                val id = chapterIdSuffix.find(downloadStem(file))?.groupValues?.get(1)?.toLongOrNull() ?: return@forEach
+                val chapter = known[id]
+                val entry = entries[chapter?.entryId]
+                if (chapter == null || entry == null) {
+                    rejectedIds += id
+                    return@forEach
                 }
-            } else {
+                if (!inChapterFolder(entry, file) || !hasChapterName(chapter, file) || !ChapterDownloadFiles.valid(entry.type, file)) {
+                    rejected++
+                    return@forEach
+                }
+                val previous = found[id]
+                if (previous == null || (previous.isDirectory && file.isFile)) found[id] = file
+            }
+            var restored = 0
+            var missing = 0
+            for (chapter in chapters) {
+                val entry = entries[chapter.entryId] ?: continue
+                val existing = chapter.localPath?.let(::File)?.takeIf { ChapterDownloadFiles.valid(entry.type, it) }
                 val disk = found[chapter.id]
+                if (chapter.downloaded && existing != null) continue
                 if (disk != null) {
                     db.catalog().setDownloaded(chapter.id, true, disk.path)
                     restored++
+                } else if (chapter.downloaded) {
+                    db.catalog().setDownloaded(chapter.id, false, null)
+                    missing++
                 }
             }
+            DownloadRepairReport(restored = restored, missing = missing, orphans = rejectedIds.size + rejected)
         }
-        DownloadRepairReport(restored = restored, missing = missing, orphans = orphanIds.size + rejected)
     }
 
-    /** True when [file] is directly in the folder this chapter's title downloads into. */
-    private fun inChapterFolder(entry: app.yomu.domain.model.CatalogEntry, file: File): Boolean {
-        val expected = runCatching { chapterFolder(entry).canonicalPath }.getOrNull() ?: return false
-        val actual = runCatching { file.parentFile?.canonicalPath }.getOrNull()
-        return actual != null && actual == expected
+    private fun downloadStem(file: File): String = if (file.isDirectory) file.name else file.nameWithoutExtension
+
+    private fun hasChapterName(chapter: ChapterInfo, file: File, taskId: Long? = null): Boolean {
+        val name = downloadStem(file)
+        if (name == chapterBaseName(chapter)) return true
+        val publicationId = taskId ?: alternateSuffix.find(name)?.groupValues?.get(1)?.toLongOrNull() ?: return false
+        return name == alternateBase(chapter, publicationId)
     }
 
-    /** A real download of this chapter: images in a folder or an archive, or the single HTML file of a novel. */
-    private fun validDownload(entry: app.yomu.domain.model.CatalogEntry, file: File): Boolean = when {
-        entry.type == app.yomu.domain.model.ContentType.NOVEL -> file.isFile && file.length() > 0 &&
-            file.extension.lowercase() in setOf("html", "htm", "xhtml") && looksLikeHtml(file)
-        file.isDirectory -> hasImages(file)
-        file.isFile -> file.extension.lowercase() == "cbz" && isImageArchive(file)
-        else -> false
-    }
-
-    private fun looksLikeHtml(file: File): Boolean = runCatching {
-        file.inputStream().use { input ->
-            val head = ByteArray(64)
-            var n = 0
-            while (n < head.size) {
-                val read = input.read(head, n, head.size - n)
-                if (read < 0) break
-                n += read
-            }
-            val text = String(head, 0, n, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
-            text.startsWith("<")
-        }
+    /** A chapter belongs to its title's immediate folder and cannot resolve through a symbolic link. */
+    private fun inChapterFolder(entry: CatalogEntry, file: File): Boolean = runCatching {
+        val root = chaptersDir
+        val expected = File(root.canonicalFile, chapterFolder(entry).relativeTo(root).path)
+        file.parentFile?.canonicalFile == expected && file.canonicalFile == File(expected, file.name)
     }.getOrDefault(false)
-
-    /** At least one non-empty image in the folder, recognised by its first bytes rather than by its extension. */
-    private fun hasImages(dir: File): Boolean = dir.listFiles()?.any { f ->
-        f.isFile && f.length() > 0 && ImageSniffer.extension(ImageSniffer.head(f)) != null
-    } == true
-
-    /** A readable zip archive with at least one page image; a truncated archive fails to open. */
-    private fun isImageArchive(file: File): Boolean = runCatching {
-        java.util.zip.ZipFile(file).use { zip ->
-            zip.entries().asSequence()
-                .filter { !it.isDirectory && it.size != 0L && it.name.substringAfterLast('.', "").lowercase() in IMAGE_EXTENSIONS }
-                .take(8)
-                .any { entry -> ImageSniffer.extension(headOf(zip.getInputStream(entry))) != null }
-        }
-    }.getOrDefault(false)
-
-    private fun headOf(input: java.io.InputStream): ByteArray {
-        val head = ByteArray(ImageSniffer.HEAD_SIZE)
-        var n = 0
-        while (n < head.size) {
-            val read = input.read(head, n, head.size - n)
-            if (read < 0) break
-            n += read
-        }
-        return head.copyOf(n)
-    }
 
     fun storageUsage(): StorageUsage = StorageUsage(
         books = Files.dirSize(File(context.filesDir, "books")) + Files.dirSize(booksDir),
@@ -1048,6 +1141,10 @@ class DownloadRepository(
 
     companion object {
         const val REPORT_MS = 400L
+        private val CANCELLABLE = listOf("QUEUED", "RUNNING", "PAUSED", "FAILED")
+        private const val STAGING_DIRECTORY = ".staging"
+        private val chapterIdSuffix = Regex(""" \[(\d+)]$""")
+        private val alternateSuffix = Regex(""" \(task (\d+)\) \[\d+]$""")
 
         /** Finished tasks are history; a month is enough to retry or look one up. */
         private const val FINISHED_KEEP_MS = 30L * 24 * 60 * 60 * 1000
@@ -1071,7 +1168,6 @@ class DownloadRepository(
         const val RETRY_WAIT_MAX_MS = 10 * 60_000L
 
         /** Extensions a downloaded page image may carry, for the cheap first filter of an archive. */
-        private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "heic", "heif", "jxl", "bmp")
 
         /** [name] in [dir], or "name (1).ext", "name (2).ext"… when taken. Long names are shortened (255-byte limit). */
         fun uniqueFile(dir: File, name: String): File {

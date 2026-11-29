@@ -3,6 +3,7 @@ package app.yomu.data.catalog
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.room.withTransaction
+import app.yomu.data.download.ChapterDownloadFiles
 import app.yomu.core.common.AppError
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
@@ -823,13 +824,30 @@ class CatalogRepository(
     }
 
     suspend fun novelContent(chapterId: Long): String {
-        val c = dao.chapter(chapterId) ?: error("Chapter not found")
-        c.localPath?.let { p -> File(p).takeIf { it.exists() }?.let { return it.readText() } }
-        val e = dao.get(c.itemId) ?: error("Entry not found")
-        val text =
-            sourceCall(e.sourceId, SourceCalls.UPDATE_TIMEOUT_MS) { source(e.sourceId).getContent(c.toSChapter()) }
-        if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${c.name}")
+        val chapter = dao.chapter(chapterId) ?: error("Chapter not found")
+        if (chapter.downloaded || chapter.localPath != null) {
+            val file = chapter.localPath?.let(::File)
+            val offline = if (chapter.downloaded && file != null) withContext(Dispatchers.IO) { ChapterDownloadFiles.readHtml(file) } else null
+            if (offline != null) return offline
+            rejectOfflineChapter(chapter.toDomain(), file?.exists() != true)
+        }
+        val entry = dao.get(chapter.itemId) ?: error("Entry not found")
+        val text = sourceCall(entry.sourceId, SourceCalls.UPDATE_TIMEOUT_MS) { source(entry.sourceId).getContent(chapter.toSChapter()) }
+        if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${chapter.name}")
         return text
+    }
+
+    suspend fun rejectOfflineChapter(chapter: ChapterInfo, missing: Boolean): Nothing {
+        db.withTransaction {
+            val current = dao.chapter(chapter.id)
+            if (current != null && current.localPath == chapter.localPath && current.downloaded == chapter.downloaded) {
+                dao.setDownloaded(chapter.id, false, null)
+                chapter.localPath?.let { path ->
+                    db.downloads().invalidateChapterFile(chapter.id, path, System.currentTimeMillis())
+                }
+            }
+        }
+        throw AppError.OfflineChapter(chapter.id, chapter.entryId, missing)
     }
 
     /** Online page source that caches page images as files (shared with the downloader). */

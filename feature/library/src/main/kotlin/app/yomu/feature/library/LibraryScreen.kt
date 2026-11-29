@@ -420,13 +420,9 @@ fun LibraryScreen(
     val booksLoading = items.loadState.refresh is LoadState.Loading && items.itemCount == 0
     val noBooksAtAll = total == 0
     val onlineLoaded = onlineCount >= 0
-    // What the grid shows: online titles as tiles (in a user tab, or in "All" while searching or filtering) and books.
+    // The optional shelf is a shortcut. The full set of matching online titles stays in the main results.
     val inTab = filter.collectionId != null
-    // Online tiles stay visible while selecting: a mixed selection is the point of the shared selection state.
-    // "All" must really hold every title: with the catalog shelf turned off (or moved away) the online titles are
-    // ordinary tiles of the main grid, not a feature of the optional shelf. The shelf stays a shortcut when shown.
-    // While selecting, the shelf gives way to the selection bar, so its titles move into the grid or would vanish.
-    val onlineTiles = if (inOnline) emptyList() else if (inTab || filtered || shelfHidden || selecting) onlineShown else emptyList()
+    val onlineTiles = if (inOnline) emptyList() else onlineShown
     // "From the catalog": shown above the books, moved under them, or hidden from its own menu.
     val shelfShown = !inOnline && !inTab && !filtered && !selecting && onlineShown.isNotEmpty() && !shelfHidden
     val shelf = shelfShown && !shelfBelow

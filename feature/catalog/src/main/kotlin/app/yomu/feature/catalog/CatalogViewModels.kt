@@ -1280,11 +1280,11 @@ class TitleViewModel(
     /** Sort and filters of the chapter list (the title's own or the default of all titles). */
     val display: StateFlow<ChapterDisplay> = catalog.observeChapterDisplay(entryId).state(this, ChapterDisplay())
 
-    /** Chapter numbers and reading progress, over the groups not hidden by the filter (the reader's order). */
-    val chapterStats: StateFlow<ChapterStats> = combine(allChapters, display) { list, d ->
-        val all = list.orEmpty()
-        ChapterStats.of(all.filter { d.allows(it) }.ifEmpty { all })
-    }.flowOn(Dispatchers.Default).state(this, ChapterStats())
+    /** The title's chapter totals stay stable while presentation filters change. */
+    val chapterStats: StateFlow<ChapterStats> = allChapters
+        .map { ChapterStats.of(it.orEmpty()) }
+        .flowOn(Dispatchers.Default)
+        .state(this, ChapterStats())
 
     /** "Ask before reading online on mobile data". */
     val warnMobileReading: StateFlow<Boolean> = settings.warnMobileReading.flow.state(this, false)

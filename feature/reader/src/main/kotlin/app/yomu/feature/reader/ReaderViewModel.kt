@@ -46,6 +46,7 @@ import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ChapterInfo
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.ContentType
+import app.yomu.domain.model.DownloadStatus
 import app.yomu.domain.model.EngineType
 import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.HighlightColor
@@ -594,6 +595,31 @@ class ReaderViewModel(
         }
     }
 
+    private var chapterRedownload: Job? = null
+
+    fun redownloadChapter(error: AppError.OfflineChapter) {
+        if (chapterRedownload?.isActive == true) return
+        chapterRedownload = viewModelScope.launch(ScreenErrors) {
+            val chapter = catalog.chapter(error.chapterId) ?: return@launch
+            if (!chapter.downloaded) {
+                downloads.enqueueChapters(error.entryId, listOf(error.chapterId), top = true)
+                events.send(ReaderEvent.Message(R.string.reader_chapter_download_queued))
+                val finished = downloads.observe().first { items ->
+                    val latest = items.filter { it.chapterId == error.chapterId }.maxByOrNull { it.id }
+                    latest?.status in setOf(DownloadStatus.DONE, DownloadStatus.FAILED, DownloadStatus.CANCELLED)
+                }.filter { it.chapterId == error.chapterId }.maxByOrNull { it.id }
+                if (finished?.status != DownloadStatus.DONE) {
+                    finished?.error?.let { events.send(ReaderEvent.Error(java.io.IOException(it))) }
+                    return@launch
+                }
+            }
+            if ((_content.value as? UiState.Error)?.error === error) {
+                _chapterId.value = error.chapterId
+                retry()
+            }
+        }
+    }
+
     private suspend fun openBook(id: Long, password: String?) = openBookMutex.withLock {
         folderReadSession?.close()
         folderReadSession = null
@@ -788,8 +814,14 @@ class ReaderViewModel(
      * Reading order of the window: one release per chapter, the current release kept as it is. Other releases of the
      * same chapter are slots, so a neighbour is never a second copy of the chapter being read.
      */
-    private fun windowOrder(chapterId: Long): List<Long> =
-        chapterNavigator.readingOrder(chapterNavigationPolicy.adjacentCandidates(chapters, chapterId), chapterId)
+    private fun windowOrder(chapterId: Long): List<Long> {
+        val ordered = chapterNavigator.readingOrder(chapterNavigationPolicy.adjacentCandidates(chapters, chapterId), chapterId)
+        val target = chapters.firstOrNull { it.id == chapterId }
+        if (target == null || sourceResolver.routeOf(target) == SourceConnectionResolver.Route.SOURCE) return ordered
+        // Opening an offline copy must not wait for an online neighbour. Explicit chapter changes still work.
+        val local = chapters.filter { it.downloaded }.mapTo(HashSet()) { it.id }
+        return ordered.filter { it == chapterId || it in local }
+    }
 
     /** Pages of an online chapter: its downloaded copy when there is one, the source's pages otherwise. */
     private suspend fun openChapterPages(ch: ChapterInfo): PageSource = sourceResolver.openPages(ch)
@@ -952,7 +984,8 @@ class ReaderViewModel(
                         else -> openOnline(targetId, mangaPage)
                     }
                 }.onFailure { e ->
-                    if (windowed) events.send(ReaderEvent.Error(e)) else _content.value = UiState.Error(AppError.from(e))
+                    if (windowed && e !is AppError.OfflineChapter) events.send(ReaderEvent.Error(e))
+                    else _content.value = UiState.Error(AppError.from(e))
                 }
             }
         }

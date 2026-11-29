@@ -2,11 +2,20 @@ package app.yomu.data.backup
 
 import android.content.Context
 import android.content.ContextWrapper
+import app.yomu.core.database.SourceEntity
 import app.yomu.core.database.WordEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.audio.YouTubeClient
+import app.yomu.data.source.ExtensionManager
+import app.yomu.data.source.SourceManager
+import app.yomu.source.SourceIds
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +27,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** B01: the v2 manifest and the merge/replace choice; an archive from a newer app is refused. */
@@ -93,6 +103,63 @@ class BackupCategoriesTest {
             assertEquals("from backup", b.words().all().single().translation)
         } finally {
             a.close(); b.close(); root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun opdsPasswordsAreOmittedFromExportsAndLegacyImports() = runBlocking {
+        val root = File(app.cacheDir, "backup-opds-${UUID.randomUUID()}")
+        val ctx = context(root)
+        val db = YomuDatabase.build(ctx, true)
+        try {
+            val config = """{"url":"https://example.invalid/feed","username":"user","password":"legacy-secret"}"""
+            val source = SourceEntity(42, "Feed", "all", "opds", true, true, config, 0)
+            db.sources().upsert(source)
+            val bytes = archive(ctx, db)
+            val payload = ZipInputStream(bytes.inputStream()).use { it.nextEntry; it.reader().readText() }
+            assertTrue("legacy password leaked in export", "legacy-secret" !in payload)
+            assertTrue("catalog URL was lost", "example.invalid" in payload)
+
+            val legacy = ByteArrayOutputStream()
+            ZipOutputStream(legacy).use { zip ->
+                zip.putNextEntry(ZipEntry("backup.json"))
+                zip.write(
+                    """{"format":"yomu-backup","version":2,"tables":{"sources":[{"id":42,"name":"Feed","lang":"all","kind":"opds","pinned":true,"enabled":true,"configJson":${kotlinx.serialization.json.JsonPrimitive(config)},"lastUsedAt":0}]}}""".toByteArray(),
+                )
+            }
+            db.sources().delete(42)
+            BackupManager(ctx, db, AppSettings(ctx)).restore(legacy.toByteArray().inputStream())
+            val restored = db.sources().get(42)?.configJson.orEmpty()
+            assertTrue("catalog URL was lost", "example.invalid" in restored)
+            assertTrue("legacy password was imported", "legacy-secret" !in restored)
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun opdsCredentialWriteFailsClosedWhenAndroidKeystoreIsUnavailable() = runBlocking {
+        val root = File(app.cacheDir, "opds-keystore-${UUID.randomUUID()}")
+        val ctx = context(root)
+        val db = YomuDatabase.build(ctx, true)
+        try {
+            val extensions = mockk<ExtensionManager>()
+            every { extensions.installed } returns MutableStateFlow(emptyList())
+            val sources = SourceManager(ctx, db, AppSettings(ctx), extensions, mockk<YouTubeClient>())
+            val address = "https://fixture.invalid/feed"
+            val id = sources.addOpds("Public", address, null, null)
+            val error = runCatching { sources.addOpds("Private", address, "user", "private-secret") }.exceptionOrNull()
+            assertTrue(error is IOException)
+            assertEquals("Public", db.sources().get(id)?.name)
+            assertTrue("private-secret" !in db.sources().get(id)?.configJson.orEmpty())
+            val newAddress = "https://fixture.invalid/another"
+            assertTrue(runCatching { sources.addOpds("Private", newAddress, "user", "private-secret") }.isFailure)
+            val newId = SourceIds.generate("opds:$newAddress", "all")
+            assertNull(db.sources().get(newId))
+        } finally {
+            db.close()
+            root.deleteRecursively()
         }
     }
 

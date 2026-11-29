@@ -550,4 +550,6 @@
     <string name="rs_pdf_manual_crop">Точная обрезка полей</string>
     <string name="rs_manga_strip_hint">Лента: работают боковые поля, промежутки и масштаб; пары страниц — нет</string>
     <string name="rs_manga_paged_hint">Постранично: работают масштаб, пары страниц и анимация; промежутки ленты — нет</string>
+    <string name="reader_redownload_chapter">Скачать заново</string>
+    <string name="reader_chapter_download_queued">Глава добавлена в очередь загрузок</string>
 </resources>

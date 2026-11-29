@@ -1,6 +1,7 @@
 package app.yomu.data.download
 
 import android.content.Context
+import app.yomu.core.common.AppError
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
@@ -8,6 +9,8 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.NetworkClients
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.library.ImportService
+import app.yomu.data.source.SourceManager
+import io.mockk.verify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -174,6 +177,41 @@ class DownloadRepairTest {
 
         assertEquals(1, report.restored)
         assertTrue(db.catalog().chapter(id)!!.downloaded)
+    }
+
+    @Test
+    fun restoresAChapterWhoseNameAlreadyContainsBrackets() = runBlocking {
+        val item = entry("Title")
+        val id = chapter(item, "Bonus [2]")
+        val good = validCbz(File(chapterFolder("Title"), "Bonus [2] [$id].cbz"))
+        val wrongId = chapter(item, "A different chapter")
+        validCbz(File(chapterFolder("Title"), "Bonus [2] [$wrongId].cbz"))
+        validCbz(File(chapterFolder("Another title"), "Bonus [2] [$id].cbz"))
+
+        val result = downloads.repairIndex()
+        assertEquals(1, result.restored)
+        assertEquals(2, result.orphans)
+        assertEquals(good.path, db.catalog().chapter(id)?.localPath)
+        assertNull(db.catalog().chapter(wrongId)?.localPath)
+    }
+
+    @Test
+    fun novelReadsTheOfflineHtmlAndClearsAnInvalidIndexWithoutTheSource() = runBlocking {
+        val item = entry("Novel", type = "NOVEL")
+        val id = chapter(item, "Chapter 1")
+        val html = "<!DOCTYPE html><html><body>Offline text</body></html>"
+        val file = File(chapterFolder("Novel").apply { mkdirs() }, "Chapter 1 [$id].html").apply { writeText(html) }
+        db.catalog().setDownloaded(id, true, file.path)
+        val sources = mockk<SourceManager>()
+        val catalog = CatalogRepository(context, db, sources, AppSettings(context), { NetworkClients(context).client })
+        assertEquals(html, catalog.novelContent(id))
+
+        file.writeText("<html><body>Truncated")
+        val failure = runCatching { catalog.novelContent(id) }.exceptionOrNull() as AppError.OfflineChapter
+        assertFalse(failure.missing)
+        assertFalse(db.catalog().chapter(id)!!.downloaded)
+        assertNull(db.catalog().chapter(id)!!.localPath)
+        verify(exactly = 0) { sources.get(any()) }
     }
 
     private suspend fun entry(title: String, type: String = "MANGA"): Long {

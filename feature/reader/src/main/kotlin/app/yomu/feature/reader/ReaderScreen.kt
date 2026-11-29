@@ -129,6 +129,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.common.AppError
 import app.yomu.core.common.DictionaryLauncher
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
@@ -720,7 +721,12 @@ fun ReaderScreen(
                 // A moved or deleted file, or a permission lost after reinstalling: let the user point at it again.
                 val relink =
                     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.relink(uri) }
-                if (viewModel.canRelink(s.error)) {
+                val offlineError = s.error as? AppError.OfflineChapter
+                if (offlineError != null) {
+                    ErrorState(offlineError, onRetry = { viewModel.redownloadChapter(offlineError) },
+                        retryLabel = stringResource(R.string.reader_redownload_chapter),
+                        secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
+                } else if (viewModel.canRelink(s.error)) {
                     ErrorState(s.error, onRetry = { relink.launch(arrayOf("*/*")) }, retryLabel = stringResource(R.string.reader_relink),
                         secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
                 } else {

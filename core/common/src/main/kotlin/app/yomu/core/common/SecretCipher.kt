@@ -13,8 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
  * AES-GCM encryption with a key that never leaves the Android Keystore.
  *
  * Every value is prefixed with [PREFIX]; plaintext values written by older versions are returned as is, so a getter
- * never loses data. When the Keystore is unavailable (Robolectric, a broken keystore) [encode] returns the value
- * unchanged instead of failing the settings write.
+ * never loses data. When the Keystore is unavailable, [encode] returns null so the caller can fail the write.
  */
 class SecretCipher(private val alias: String, private val key: SecretKey? = createKey(alias)) {
     fun encode(value: String): String? {

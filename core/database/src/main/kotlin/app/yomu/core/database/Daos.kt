@@ -526,6 +526,9 @@ data class HistoryRow(
 
 @Dao
 interface SourceDao {
+    @Query("UPDATE sources SET configJson = :replacement WHERE id = :id AND configJson = :expected")
+    suspend fun replaceConfig(id: Long, expected: String?, replacement: String)
+
     @Query("SELECT * FROM sources")
     fun observe(): Flow<List<SourceEntity>>
 
@@ -689,7 +692,7 @@ interface CatalogDao {
     suspend fun setChapterState(id: Long, read: Boolean, bookmarked: Boolean, page: Int)
 
     @Query("UPDATE chapters SET downloaded = :downloaded, localPath = :path WHERE id = :id")
-    suspend fun setDownloaded(id: Long, downloaded: Boolean, path: String?)
+    suspend fun setDownloaded(id: Long, downloaded: Boolean, path: String?): Int
 
     @Query("UPDATE chapters SET isNew = 0 WHERE itemId = :itemId")
     suspend fun clearNew(itemId: Long)
@@ -748,20 +751,20 @@ interface DownloadDao {
 
     /** Next queued task whose source is not busy ([busy] may be empty) and whose retry time has passed. */
     @Query(
-        "SELECT * FROM downloads WHERE status = 'QUEUED' AND retryAt <= :now AND (sourceId IS NULL OR sourceId NOT IN (:busy)) " +
+        "SELECT * FROM downloads WHERE status = 'QUEUED' AND retryAt <= :now AND id NOT IN (:attempts) AND (sourceId IS NULL OR sourceId NOT IN (:busy)) " +
             "ORDER BY priority DESC, createdAt, id LIMIT 1",
     )
-    suspend fun nextQueuedExcluding(busy: Collection<Long>, now: Long): DownloadTaskEntity?
+    suspend fun nextQueuedExcluding(busy: Collection<Long>, attempts: Collection<Long>, now: Long): DownloadTaskEntity?
 
     /**
      * Next queued task from a source that has nothing running. Used first, so one source cannot take every worker
      * slot while another source waits; the busy-source query above remains the fallback.
      */
     @Query(
-        "SELECT * FROM downloads WHERE status = 'QUEUED' AND retryAt <= :now AND (sourceId IS NULL OR sourceId NOT IN (:active)) " +
+        "SELECT * FROM downloads WHERE status = 'QUEUED' AND retryAt <= :now AND id NOT IN (:attempts) AND (sourceId IS NULL OR sourceId NOT IN (:active)) " +
             "ORDER BY priority DESC, createdAt, id LIMIT 1",
     )
-    suspend fun nextQueuedFromOtherSources(active: Collection<Long>, now: Long): DownloadTaskEntity?
+    suspend fun nextQueuedFromOtherSources(active: Collection<Long>, attempts: Collection<Long>, now: Long): DownloadTaskEntity?
 
     /** When the next delayed retry becomes ready, or null when nothing is waiting for a server's Retry-After. */
     @Query("SELECT MIN(retryAt) FROM downloads WHERE status = 'QUEUED' AND retryAt > :now")
@@ -791,7 +794,7 @@ interface DownloadDao {
     suspend fun requeueAt(id: Long, attempts: Int, error: String?, at: Long, retryAt: Long)
 
     /** Manual retry: failed or paused tasks go back to the queue with a fresh retry budget. */
-    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids)")
+    @Query("UPDATE downloads SET status = 'QUEUED', attempts = 0, error = NULL, updatedAt = :at, retryAt = 0 WHERE id IN (:ids) AND status IN ('PAUSED','FAILED')")
     suspend fun restart(ids: Collection<Long>, at: Long)
 
     @Query("SELECT id FROM downloads WHERE status = :status")
@@ -820,6 +823,32 @@ interface DownloadDao {
     )
     suspend fun complete(id: Long, path: String?, pagesDone: Int, pagesTotal: Int, at: Long): Int
 
+    @Query("UPDATE downloads SET destPath = :path, pagesDone = :pages, pagesTotal = :pages WHERE id = :id AND status = 'RUNNING'")
+    suspend fun recordChapterPublication(id: Long, path: String, pages: Int): Int
+
+    @Query(
+        "UPDATE downloads SET status = 'DONE', destPath = :path, pagesDone = :pages, pagesTotal = :pages, " +
+            "error = NULL, updatedAt = :at WHERE id = :id AND status IN ('RUNNING','QUEUED','FAILED')",
+    )
+    suspend fun completeChapter(id: Long, path: String, pages: Int, at: Long): Int
+
+    @Query("SELECT * FROM downloads WHERE kind = 'CHAPTER' AND destPath IS NOT NULL AND status IN ('RUNNING','QUEUED','FAILED')")
+    suspend fun pendingChapterPublications(): List<DownloadTaskEntity>
+
+    @Query(
+        "SELECT downloads.* FROM downloads JOIN chapters ON chapters.id = downloads.chapterId " +
+            "WHERE downloads.status = 'DONE' AND downloads.destPath IS NOT NULL AND chapters.downloaded = 0",
+    )
+    suspend fun completedChaptersWithoutIndex(): List<DownloadTaskEntity>
+
+    @Query(
+        "UPDATE downloads SET status = 'FAILED', destPath = NULL, pagesDone = 0, updatedAt = :at " +
+            "WHERE id = (SELECT MAX(id) FROM downloads WHERE chapterId = :chapterId AND destPath = :path AND status = 'DONE') " +
+            "AND NOT EXISTS(SELECT 1 FROM downloads pending WHERE pending.chapterId = :chapterId " +
+            "AND pending.status IN ('QUEUED','RUNNING','PAUSED','FAILED'))",
+    )
+    suspend fun invalidateChapterFile(chapterId: Long, path: String, at: Long)
+
     @Insert
     suspend fun insert(task: DownloadTaskEntity): Long
 
@@ -836,7 +865,7 @@ interface DownloadDao {
     @Query("UPDATE downloads SET status = :to, error = :error, updatedAt = :at WHERE status IN (:from)")
     suspend fun moveAllWithError(from: List<String>, to: String, error: String?, at: Long)
 
-    @Query("UPDATE downloads SET bytesDownloaded = :done, bytesTotal = :total, pagesDone = :pagesDone, pagesTotal = :pagesTotal, updatedAt = :at WHERE id = :id")
+    @Query("UPDATE downloads SET bytesDownloaded = :done, bytesTotal = :total, pagesDone = :pagesDone, pagesTotal = :pagesTotal, updatedAt = :at WHERE id = :id AND status = 'RUNNING'")
     suspend fun progress(id: Long, done: Long, total: Long, pagesDone: Int, pagesTotal: Int, at: Long)
 
     @Query("DELETE FROM downloads WHERE status IN ('DONE','CANCELLED')")

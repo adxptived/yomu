@@ -3,6 +3,7 @@ package app.yomu.data.source
 import android.content.Context
 import android.graphics.drawable.Drawable
 import androidx.room.withTransaction
+import app.yomu.core.common.SecretCipher
 import app.yomu.core.database.SourceEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
@@ -43,6 +44,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import java.io.IOException
 import java.util.Locale
 
 /** Source metadata shown in the catalog tab. */
@@ -103,6 +105,8 @@ class SourceManager(
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Timber.e(e, "Source list update failed") })
     private val json = Json { ignoreUnknownKeys = true }
     private val configSerializer = MapSerializer(String.serializer(), String.serializer())
+
+    private val opdsCipher by lazy { SecretCipher("yomu.opds.credentials") }
 
     val local = LocalSource(context)
     private val builtIn: List<CatalogSource> = buildList {
@@ -237,7 +241,16 @@ class SourceManager(
         opds.value = rows.mapNotNull { row ->
             val cfg = row.configJson?.let(::decode) ?: return@mapNotNull null
             val url = cfg["url"] ?: return@mapNotNull null
-            OpdsSource(row.name, url, row.lang, cfg["username"], cfg["password"])
+            val raw = cfg["password"]
+            val password = raw?.let(opdsCipher::decode)
+            if (raw != null && !SecretCipher.isEncoded(raw)) {
+                val encrypted = opdsCipher.encode(raw)
+                if (encrypted != null) {
+                    val newConfig = json.encodeToString(configSerializer, cfg + ("password" to encrypted))
+                    db.sources().replaceConfig(row.id, row.configJson, newConfig)
+                }
+            }
+            OpdsSource(row.name, url, row.lang, cfg["username"], password, storedId = row.id)
         }
     }
 
@@ -259,11 +272,16 @@ class SourceManager(
     }
 
     suspend fun addOpds(name: String, url: String, username: String?, password: String?): Long {
-        val src = OpdsSource(name, url.trim(), "all", username, password)
+        val address = url.trim()
+        if (android.net.Uri.parse(address).encodedUserInfo != null) throw IOException("Enter OPDS credentials in the username and password fields")
+        val src = OpdsSource(name, address, "all", username, password)
+        val encrypted = password?.takeIf { it.isNotBlank() }?.let {
+            opdsCipher.encode(it) ?: throw IOException("Could not encrypt the OPDS password with Android Keystore")
+        }
         val cfg = buildMap {
-            put("url", url.trim())
+            put("url", address)
             username?.takeIf { it.isNotBlank() }?.let { put("username", it) }
-            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            encrypted?.let { put("password", it) }
         }
         val config = json.encodeToString(configSerializer, cfg)
         db.withTransaction {
