@@ -18,7 +18,6 @@
   <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Kotlin-2.4-7f52ff?logo=kotlin&logoColor=white" alt="Kotlin">
   <img src="https://img.shields.io/badge/Compose-Material%203-4285f4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
-  <img src="https://img.shields.io/badge/ads%20%26%20telemetry-none-3fb950" alt="No ads, no telemetry">
 </p>
 
 Tap any word to see it in a dictionary, translate sentences and pages, save words with their context and repeat them with flashcards. Yomu also includes a full book and manga editor and an online catalog with extensions.
