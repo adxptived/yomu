@@ -53,6 +53,12 @@ class NavigationScreensTest {
         runBlocking {
             settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
             settings.onboardingDone.set(true)
+            // Another screen test in the same run may have left a filter that hides the books imported below.
+            settings.libraryFilter.reset()
+            settings.libraryTypes.reset()
+            settings.libraryShelves.reset()
+            settings.libraryQuerySpec.reset()
+            settings.libraryShelfHidden.set(false)
         }
         val library = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.waitUntilAtLeastOneExists(library, 20_000)
@@ -65,8 +71,24 @@ class NavigationScreensTest {
         stopKoin()
     }
 
+    /**
+     * Waits for [text] while pumping both the Compose clock and the platform looper. A bare
+     * [ComposeTestRule.waitUntilAtLeastOneExists] only advances frames: the library list arrives through a database
+     * flow, and on a loaded CI worker the emission queued on the main looper could sit there for the whole timeout.
+     */
     @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) {
+        val matcher = hasText(text, substring = true)
+        val deadline = System.currentTimeMillis() + 90_000
+        while (System.currentTimeMillis() < deadline) {
+            if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) return
+            settle()
+            if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) return
+            compose.mainClock.advanceTimeBy(500)
+            Thread.sleep(20)
+        }
+        compose.waitUntilAtLeastOneExists(matcher, 1_000)
+    }
 
     private fun shot(name: String) {
         compose.waitForIdle()
