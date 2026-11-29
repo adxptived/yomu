@@ -53,6 +53,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 ## Security and privacy
 
 - **The PIN is stored as PBKDF2-HMAC-SHA256 (20 000 iterations, a 16-byte salt)**, biometrics via AndroidX Biometric; `FLAG_SECURE` — optional.
+- **A settings secret is written only after the Keystore encrypted it (2.21.1).** A failed encryption fails the save and keeps the previous value; plaintext is never written. Reads are tri-state (empty, readable, key unavailable, key lost), and a PIN hash that cannot be opened keeps the app locked instead of silently disabling the lock. The lock screen offers a retry and, for a lost key, a reset of the app lock that clears the PIN and turns the lock off while keeping books, notes and settings — anyone holding the unlocked device could clear the app data anyway, so the reset trades a dead end for an honest door.
 - **Biometric app unlock requires a strong biometric and an Android Keystore operation authorized per use.** If enrollment invalidates the key, a successful app PIN unlock allows the key to be recreated.
 - **No analytics, no ads, no own server.** The network is used only by user action or a schedule the user enabled (chapter updates, sync).
 - **Sync — a file in a user-chosen folder (SAF: Syncthing, Google Drive, a WebDAV documents provider)**, merging by record modification time.

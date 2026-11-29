@@ -166,10 +166,10 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     if (webdav) {
         TextPref(vm, s.webdavUrl, R.string.set_webdav_url, summaryWhenEmpty = R.string.set_webdav_url_hint, icon = Icons.Outlined.CloudSync)
         TextPref(vm, s.webdavUser, R.string.set_webdav_user, icon = Icons.Outlined.Person)
-        TextPref(vm, s.webdavPassword, R.string.set_webdav_password, secret = true, summaryWhenEmpty = R.string.set_webdav_password_sum, icon = Icons.Outlined.Password)
+        SecretPrefRow(vm, s.webdavPassword, R.string.set_webdav_password, summaryWhenEmpty = R.string.set_webdav_password_sum, icon = Icons.Outlined.Password)
     } else if (github) {
         Hint(stringResource(R.string.set_github_hint))
-        TextPref(vm, s.githubToken, R.string.set_github_token, secret = true, summaryWhenEmpty = R.string.set_github_token_sum, icon = Icons.Outlined.Key)
+        SecretPrefRow(vm, s.githubToken, R.string.set_github_token, summaryWhenEmpty = R.string.set_github_token_sum, icon = Icons.Outlined.Key)
         TextPref(vm, s.githubRepo, R.string.set_github_repo, summaryWhenEmpty = R.string.set_github_repo_hint, icon = Icons.Outlined.CloudSync)
         PreferenceItem(
             stringResource(R.string.set_github_create),

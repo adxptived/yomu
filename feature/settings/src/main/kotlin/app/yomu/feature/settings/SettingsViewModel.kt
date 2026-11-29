@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.AppScope
+import app.yomu.core.common.AppError
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
@@ -159,9 +160,17 @@ class SettingsViewModel(
     }
     private val fontsDir get() = File(context.filesDir, "fonts").apply { mkdirs() }
 
+    /**
+     * Saves a setting. A secret whose encryption failed reports the reason and leaves the previous value: the
+     * `after` step (for example turning the app lock on) must not run when its PIN hash was not stored.
+     */
     fun <T> set(pref: Pref<*, T>, value: T, after: (suspend () -> Unit)? = null) = viewModelScope.launch(ScreenErrors) {
-        pref.set(value)
-        after?.invoke()
+        try {
+            pref.set(value)
+            after?.invoke()
+        } catch (e: AppError.SecretStorage) {
+            _events.send(SettingsEvent.Failure(e))
+        }
     }
 
     fun <T> update(pref: Pref<*, T>, transform: (T) -> T) = viewModelScope.launch(ScreenErrors) { pref.update(transform) }

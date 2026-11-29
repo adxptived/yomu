@@ -87,10 +87,10 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                             SyncManager.WEBDAV -> {
                                 TextPref(vm, s.webdavUrl, R.string.set_webdav_url, summaryWhenEmpty = R.string.set_webdav_url_hint, onChanged = onCredentialChanged)
                                 TextPref(vm, s.webdavUser, R.string.set_webdav_user, onChanged = onCredentialChanged)
-                                TextPref(vm, s.webdavPassword, R.string.set_webdav_password, secret = true, summaryWhenEmpty = R.string.set_webdav_password_sum, onChanged = onCredentialChanged)
+                                SecretPrefRow(vm, s.webdavPassword, R.string.set_webdav_password, summaryWhenEmpty = R.string.set_webdav_password_sum, onChanged = onCredentialChanged)
                             }
                             SyncManager.GITHUB -> {
-                                TextPref(vm, s.githubToken, R.string.set_github_token, secret = true, summaryWhenEmpty = R.string.set_github_token_sum, onChanged = onCredentialChanged)
+                                SecretPrefRow(vm, s.githubToken, R.string.set_github_token, summaryWhenEmpty = R.string.set_github_token_sum, onChanged = onCredentialChanged)
                                 TextPref(vm, s.githubRepo, R.string.set_github_repo, summaryWhenEmpty = R.string.set_github_repo_hint, onChanged = onCredentialChanged)
                             }
                             else -> {

@@ -96,6 +96,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.Pref
+import app.yomu.core.datastore.SecretPref
+import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchField
@@ -151,6 +153,11 @@ data class SettingsLinks(
 
 @Composable
 internal fun <T> Pref<*, T>.state(): State<T> = flow.collectAsStateWithLifecycle(initialValue = default)
+
+/** Like [state], but tells "not set" from a value the Keystore cannot open right now. */
+@Composable
+internal fun SecretPref.storedSecret(): State<SecretState> =
+    secretState.collectAsStateWithLifecycle(initialValue = SecretState.Empty)
 
 /**
  * Settings root with search; sections open inside the same destination. With [onSelectSection] the root only lists
