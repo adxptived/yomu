@@ -2,6 +2,13 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 2.21.1
+
+### Fixed
+
+- A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
+- Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.
+
 ## 2.21.0
 
 ### Added

@@ -444,7 +444,14 @@ class SettingsViewModel(
     fun takeRemoteBookVersion(bookId: Long) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
         runCatchingApp { appScope.detached { sync.takeRemoteBookVersion(bookId) } }
-            .onSuccess { _events.send(SettingsEvent.Message(R.string.set_sync_done, listOf(it))) }
+            .onSuccess { result ->
+                _events.send(
+                    SettingsEvent.Message(
+                        if (result.privateCopy) R.string.set_sync_version_private else R.string.set_sync_done,
+                        listOf(result.merged),
+                    ),
+                )
+            }
             .onFailure { _events.send(SettingsEvent.Failure(it)) }
         loadSyncProblems()
         busy.value = false

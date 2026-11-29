@@ -59,6 +59,9 @@ abstract class BookAdoptionTestBase {
         var linksRevision = 0
         val blobs = HashMap<String, ByteArray>()
 
+        /** When set, [uploadBook] fails for this digest: the publication order check needs a failed upload. */
+        var failUpload: String? = null
+
         private fun cas(current: ByteArray?, revision: Int, previous: SyncFile?, update: (ByteArray) -> Unit) {
             if (previous?.tag != current?.let { "\"$revision\"" }) throw SyncConflictException()
             update(previous?.bytes ?: ByteArray(0))
@@ -75,6 +78,7 @@ abstract class BookAdoptionTestBase {
             indexRevision++
         }
         override suspend fun uploadBook(sha256: String, file: File) {
+            if (sha256 == failUpload) throw java.io.IOException("upload failed")
             val existing = blobs[sha256]
             if (existing != null) BookFileSync.verifyStream(existing.inputStream(), sha256, file.length())
             else blobs[sha256] = file.readBytes()

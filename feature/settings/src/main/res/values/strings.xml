@@ -412,6 +412,7 @@
     <string name="set_sync_folder">Sync folder</string>
     <string name="set_sync_now">Sync now</string>
     <string name="set_sync_done">Synced, changes merged: %1$d</string>
+    <string name="set_sync_version_private">Synced, changes merged: %1$d. The book’s document was left as it was; the active version is a copy inside Yomu.</string>
     <string name="set_reset">Reset</string>
     <string name="set_reset_all">Reset all settings</string>
     <string name="set_reset_all_sum">Library data is not affected</string>

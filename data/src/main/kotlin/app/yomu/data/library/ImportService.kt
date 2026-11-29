@@ -390,4 +390,13 @@ object BookFiles {
         BookFormat.FB2, BookFormat.TXT, BookFormat.HTML, BookFormat.DOCX, BookFormat.MOBI -> BookFormat.EPUB
         else -> book.format
     }
+
+    /** Drops conversions and rendered pages of a book whose file changed (a new version, an editor save). */
+    fun invalidate(context: Context, bookId: Long) {
+        convertedFile(context, bookId).delete()
+        File(context.filesDir, "converted/$bookId.epub").delete()
+        File(context.cacheDir, "book-html/$bookId.html").delete()
+        File(context.cacheDir, "book-html/$bookId.stamp").delete()
+        File(context.cacheDir, "pages/book_$bookId").deleteRecursively()
+    }
 }
