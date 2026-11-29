@@ -114,6 +114,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -960,14 +961,14 @@ private fun SourceTile(
     val language = if (s.kind == SourceInfo.Kind.LOCAL) null else langLabel(s.lang, single = true)
     val badge = when {
         language == null -> null
-        s.lang in setOf("", "all", "multi") -> stringResource(R.string.source_lang_tile_multi)
-        s.lang == "other" -> stringResource(R.string.ext_lang_other)
-        else -> s.lang.replace('_', '-').uppercase(java.util.Locale.ROOT)
+        s.lang in setOf("", "all", "multi") -> stringResource(R.string.source_lang_all_short)
+        s.lang == "other" -> "??"
+        else -> s.lang.replace('_', '-').substringBefore('-').take(2).uppercase(java.util.Locale.ROOT)
     }
-    // The badge hugs the icon's top-right corner: the row is only a little wider than the icon, and the chip is
-    // nudged left and down so the tile reads as one object while the pin/checkbox on the left keep their distance.
+    // A square chip that keeps its physical size at any font scale: the language is spoken by the tile itself
+    // ("name, full language"), so the visual code stays a small 2-3 letter mark on the icon.
+    val badgeFontSize = with(LocalDensity.current) { 8.dp.toSp() }
     val badgeRowWidth = if (LocalConfiguration.current.fontScale >= 1.25f) 108.dp else 80.dp
-    val badgeShift = if (LocalConfiguration.current.fontScale >= 1.25f) 4.dp else 2.dp
     val openLabel = stringResource(R.string.ext_open_source)
     PulseClickable(
         onClick = onOpen,
@@ -1001,6 +1002,29 @@ private fun SourceTile(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (badge != null) {
+                        Box(
+                            Modifier.align(Alignment.TopEnd)
+                                .offset(x = 3.dp, y = 1.dp)
+                                .size(19.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .clearAndSetSemantics {},
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                badge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = badgeFontSize,
+                                    lineHeight = badgeFontSize,
+                                    letterSpacing = 0.sp,
+                                ),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
                 }
                 Row(
                     Modifier.align(Alignment.TopCenter).widthIn(max = badgeRowWidth).fillMaxWidth(),
@@ -1018,23 +1042,6 @@ private fun SourceTile(
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         else -> Spacer(Modifier.size(16.dp))
-                    }
-                    if (badge != null) {
-                        Text(
-                            badge,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                lineHeight = 11.sp,
-                                letterSpacing = 0.2.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            maxLines = 1,
-                            modifier = Modifier.offset(x = -badgeShift, y = 5.dp)
-                                .clip(MaterialTheme.shapes.small)
-                                .background(MaterialTheme.colorScheme.secondaryContainer)
-                                .padding(horizontal = 3.dp, vertical = 1.dp)
-                                .clearAndSetSemantics {},
-                        )
                     }
                 }
             }
