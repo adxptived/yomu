@@ -961,7 +961,7 @@ private fun SourceTile(
     val language = if (s.kind == SourceInfo.Kind.LOCAL) null else langLabel(s.lang, single = true)
     val badge = when {
         language == null -> null
-        s.lang in setOf("", "all", "multi") -> stringResource(R.string.source_lang_all_short)
+        s.lang in setOf("", "all", "multi") -> "ML"
         s.lang == "other" -> "??"
         else -> s.lang.replace('_', '-').substringBefore('-').take(2).uppercase(java.util.Locale.ROOT)
     }
