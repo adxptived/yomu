@@ -232,7 +232,8 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
         // Extract to a private staging directory first. No existing book or cover may be
         // overwritten by a broken, conflicting or malicious archive.
         val filesRoot = context.filesDir.canonicalFile
-        val staging = java.nio.file.Files.createTempDirectory(filesRoot.toPath(), ".yomu-restore-").toFile()
+        val filesRootPath = filesRoot.toPath()
+        val staging = java.nio.file.Files.createTempDirectory(filesRootPath, ".yomu-restore-").toFile()
         val filesSelected = BackupCategory.FILES in options.categories
         try {
             var root: JsonObject? = null
@@ -278,8 +279,8 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                                 throw java.io.IOException("Unsafe file path in backup")
                             if (rel in stagedFiles) throw java.io.IOException("Duplicate file path in backup: $rel")
                             if (stagedFiles.size >= MAX_FILE_ENTRIES) throw java.io.IOException("Backup has too many files")
-                            val staged = File(staging, rel)
-                            if (!staged.parentFile.mkdirs() && !staged.parentFile.isDirectory) throw java.io.IOException("Cannot stage backup files")
+                            // Archive paths are only needed for the final placement. Stage the bytes under a generated name.
+                            val staged = java.nio.file.Files.createTempFile(staging.toPath(), "entry-", ".tmp").toFile()
                             staged.outputStream().use { out ->
                                 val buffer = ByteArray(Files.BUFFER)
                                 while (true) {
@@ -353,8 +354,9 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             // Validate every destination before publishing any staged file. Only files inside the
             // app's known backup directories are accepted, and symlink aliases are rejected.
             val destinations = stagedFiles.map { (rel, staged) ->
-                val destination = File(filesRoot, rel).absoluteFile
-                if (destination.canonicalPath != destination.path || !destination.path.startsWith(filesRoot.path + File.separator))
+                val requested = filesRootPath.resolve(rel)
+                val destination = requested.toFile().canonicalFile
+                if (!destination.toPath().startsWith(filesRootPath) || destination.path != requested.toString() || destination == filesRoot)
                     throw java.io.IOException("Unsafe backup destination: $rel")
                 if (destination.exists() && (!destination.isFile || !sameFile(destination, staged)))
                     throw java.io.IOException("Backup file conflicts with an existing file: $rel")
@@ -635,17 +637,20 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                 // Publish the staged files while the rows are still in the transaction: if anything below fails, the
                 // transaction is rolled back and the files created here are removed again.
                 if (filesSelected) for ((staged, destination) in destinations) {
-                    if (destination.canonicalPath != destination.path) throw java.io.IOException("Unsafe backup destination: ${destination.name}")
+                    val path = destination.toPath()
+                    if (!path.normalize().startsWith(filesRootPath) || destination.canonicalPath != destination.path)
+                        throw java.io.IOException("Unsafe backup destination: ${destination.name}")
                     if (destination.exists()) {
                         if (!destination.isFile || !sameFile(destination, staged)) throw java.io.IOException("Backup file changed during restore")
                         continue
                     }
-                    if (!destination.parentFile.mkdirs() && !destination.parentFile.isDirectory) throw java.io.IOException("Cannot restore backup directory")
+                    val parent = path.parent?.toFile() ?: throw IOException("Missing backup destination directory")
+                    if (!parent.mkdirs() && !parent.isDirectory) throw java.io.IOException("Cannot restore backup directory")
                     if (destination.canonicalPath != destination.path) throw java.io.IOException("Unsafe backup destination: ${destination.name}")
                     // A hard link atomically installs complete staged bytes without replacing an existing
                     // file. The stage is in filesDir, so both paths are on the same filesystem.
                     try {
-                        java.nio.file.Files.createLink(destination.toPath(), staged.toPath())
+                        java.nio.file.Files.createLink(path, staged.toPath())
                         published += destination
                     } catch (e: java.nio.file.FileAlreadyExistsException) {
                         if (!destination.isFile || !sameFile(destination, staged)) throw java.io.IOException("Backup file changed during restore", e)
