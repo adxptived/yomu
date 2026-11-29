@@ -1,18 +1,38 @@
-# Yomu
+<p align="center">
+  <img src="branding/app-icons/yomu.png" width="104" alt="Yomu">
+</p>
 
-[![CI](https://github.com/adxptived/yomu/actions/workflows/ci.yml/badge.svg)](https://github.com/adxptived/yomu/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/adxptived/yomu?label=release)](https://github.com/adxptived/yomu/releases/latest)
-[![Nightly](https://img.shields.io/badge/nightly-APK-8f7bd6)](https://github.com/adxptived/yomu/releases/tag/nightly)
-[![Downloads](https://img.shields.io/github/downloads/adxptived/yomu/total)](https://github.com/adxptived/yomu/releases)
-[![License](https://img.shields.io/github/license/adxptived/yomu)](#license)
+<h1 align="center">Yomu</h1>
 
-**Yomu** is an Android reader for books, PDFs, comics and manga, made for people who read in foreign languages. Tap any word to see it in a dictionary, translate sentences and pages, save words with their context and repeat them with flashcards. On top of that it includes a full book & manga editor and an online catalog with extensions.
+<p align="center">
+  <b>An Android reader for books, PDFs, comics and manga — built for people who read in a foreign language.</b>
+</p>
 
-No accounts, no ads, no telemetry. Your library stays on your device.
+<p align="center">
+  <a href="https://github.com/adxptived/yomu/actions/workflows/ci.yml"><img src="https://github.com/adxptived/yomu/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/adxptived/yomu/releases/latest"><img src="https://img.shields.io/github/v/release/adxptived/yomu?label=release&color=8f7bd6" alt="Release"></a>
+  <a href="https://github.com/adxptived/yomu/releases/tag/nightly"><img src="https://img.shields.io/badge/nightly-APK-8f7bd6" alt="Nightly"></a>
+  <a href="https://github.com/adxptived/yomu/releases"><img src="https://img.shields.io/github/downloads/adxptived/yomu/total?color=8f7bd6" alt="Downloads"></a>
+  <a href="#license"><img src="https://img.shields.io/github/license/adxptived/yomu?color=8f7bd6" alt="License"></a>
+  <br>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/Kotlin-2.4-7f52ff?logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Compose-Material%203-4285f4?logo=jetpackcompose&logoColor=white" alt="Jetpack Compose">
+</p>
 
-| Library | Catalog | Reader | Dictionary | Profile | Settings |
-|---|---|---|---|---|---|
-| ![](docs/screenshots/library.png) | ![](docs/screenshots/catalog.png) | ![](docs/screenshots/chapters.png) | ![](docs/screenshots/dictionary.png) | ![](docs/screenshots/stats.png) | ![](docs/screenshots/settings.png) |
+Tap any word to see it in a dictionary, translate sentences and pages, save words with their context and repeat them with flashcards. Yomu also includes a full book and manga editor and an online catalog with extensions.
+
+**No accounts, no ads, no telemetry.** Your library stays on your device.
+
+## Screenshots
+
+| Library | Catalog | Journal |
+|:---:|:---:|:---:|
+| [![](docs/screenshots/library.png)](docs/screenshots/library.png) | [![](docs/screenshots/catalog.png)](docs/screenshots/catalog.png) | [![](docs/screenshots/journal.png)](docs/screenshots/journal.png) |
+
+| Statistics | Dictionary | Settings |
+|:---:|:---:|:---:|
+| [![](docs/screenshots/stats.png)](docs/screenshots/stats.png) | [![](docs/screenshots/dictionary.png)](docs/screenshots/dictionary.png) | [![](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
 
 ## Features
 
@@ -24,11 +44,13 @@ No accounts, no ads, no telemetry. Your library stays on your device.
 - Manga and comics: right-to-left, vertical and webtoon modes, dual pages, zoom, image filters. Online chapters open as one window of the current chapter and its neighbours, so an ordinary chapter boundary no longer reloads the reader. PDFs: night mode, margin crop with a preview, passwords, and highlights that are saved into the PDF file itself so other apps see them too.
 - Audiobooks and podcasts: a full-screen player built around the cover, chapters, bookmarks with notes, a sleep timer, speed and skip settings, **rewind on resume (off/adaptive/fixed)**, offline downloads with a whole-book/next-tracks/selected choice, **ReplayGain levelling without clipping**, metadata corrections, linked text editions and a home-screen transport widget. Sources: catalog, YouTube, RSS or a single audio link.
 - DOCX gets a bonus **page layout** mode that shows the document as it will be printed: A4 pages, headers and footers, footnotes and tables.
-- A profile with your reading time, streaks, achievements and detailed statistics — by day, hour and weekday.
+- A profile with your reading time, streaks, achievements and detailed statistics by day, hour and weekday.
 
-| Selecting books | Long-press wheel | About and version |
-|---|---|---|
-| ![](docs/screenshots/library-selection.png) | ![](docs/screenshots/library-wheel.png) | ![](docs/screenshots/about.png) |
+### Journal and widgets
+
+- The **reading journal** opens on the last book or audiobook: the saved chapter or page, today's goal and the streak, with history, statistics, downloads, notes and trackers one tap away. The blocks it shows are configurable in Settings.
+- Five home-screen widgets: Continue reading, New chapters, Shelf, Reading streak and the audio transport. They follow the app theme, work in light, dark and AMOLED, and hide themselves in incognito.
+- **AniList, MangaBaka and MyAnimeList** metadata: a match is previewed before anything is applied, with the external cover, description, characters, staff and relations for the confirmed title.
 
 ### Dictionaries and translation
 
@@ -53,7 +75,7 @@ No accounts, no ads, no telemetry. Your library stays on your device.
 
 - Built-in sources: OPDS (Project Gutenberg, Standard Ebooks, your Calibre/Kavita/Komga), Gutendex, Open Library / Internet Archive, plus novel sources RanobeLib and NovelBin.
 - **Mihon/Tachiyomi extensions**: install sources from any extension repository, or use the five built-in ones (MangaDex, MANGA Plus, Webtoons, GlobalComix, AComics).
-- Import your whole library from a Mihon/Tachiyomi backup, track titles with Shikimori, AniList and MyAnimeList.
+- Import your whole library from a Mihon/Tachiyomi backup, track titles with Shikimori, AniList, MyAnimeList, Kitsu and MangaUpdates.
 - A download queue with pause and priorities, auto-download of new chapters, "download while reading" and full offline reading.
 
 ### Sync between devices
@@ -62,14 +84,11 @@ No accounts, no ads, no telemetry. Your library stays on your device.
 - Conflicts are resolved by you, in the app: changed files, edited image folders and book deletions appear on a dedicated "Sync conflicts" screen with clear actions. Changed copies are never overwritten or deleted silently.
 - Source migration starts with a preview: every chapter match has a confidence, ambiguous and missing chapters are listed, and page numbers are transferred only within the same release.
 
-| Appearance | Navigation | Updates | Library filters |
-|---|---|---|---|
-| ![](docs/screenshots/appearance.png) | ![](docs/screenshots/nav-settings.png) | ![](docs/screenshots/update-dialog.png) | ![](docs/screenshots/library-filters.png) |
-
 ### Comfort
 
-- Dark (default), light and AMOLED themes, eleven accent colors or Material You, seven app icons.
-- PIN or biometric lock, incognito mode, EN/RU interface, phones and tablets, error log for bug reports.
+- Dark (default), light and AMOLED themes, ten accent colors plus a custom one, or Material You; an adaptive launcher icon that follows the system theme on Android 13+.
+- PIN or biometric lock, incognito mode, English and Russian interface, phones and tablets, error log for bug reports.
+- Optional **DNS-over-HTTPS**, a scoped "clear site data" and a privacy contract that hides content on the lock screen in incognito.
 
 ## Download
 
