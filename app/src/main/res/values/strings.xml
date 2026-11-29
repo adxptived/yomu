@@ -53,6 +53,12 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_2_21_0">
+        <item>Catalog sources show their language as a compact chip, and a downloaded chapter whose file is gone can be fetched again from the reader.</item>
+        <item>The download queue keeps its place after a restart and checks every saved chapter before it counts as offline.</item>
+        <item>OPDS passwords are encrypted with the Android Keystore, and the system backup leaves app data out.</item>
+        <item>Backup restore keeps the categories you did not select, and chapter totals no longer move with the filter.</item>
+    </string-array>
     <string-array name="whats_new_2_20_0">
         <item>The reading journal puts your last book, daily goal and history in one place.</item>
         <item>Updated home screen widgets and clearer language labels in the catalog grid.</item>

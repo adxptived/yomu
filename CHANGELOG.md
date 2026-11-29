@@ -2,6 +2,27 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 2.21.0
+
+### Added
+
+- The language of a catalog source sits on a compact chip that keeps its size at any font scale, with ML for multilingual sources.
+- A downloaded chapter whose file is missing or damaged says so in the reader and offers to download it again.
+
+### Changed
+
+- The download queue recovers after a restart, checks every saved chapter before it counts as offline, and applies pause, resume and cancel without leaving half-written files.
+- OPDS passwords are encrypted with a key from the Android Keystore and ones saved in plain text by older versions are migrated on the next start; credentials in the feed address are refused with a hint.
+- System backup and device transfer no longer copy Yomu data, because an older database may still hold OPDS passwords in plain text; the in-app backup remains the way to move a library.
+- Backup restore leaves the categories you did not select untouched.
+- "All" in the library holds every online title even when the catalog shelf is hidden or a selection is running.
+
+### Fixed
+
+- A downloaded manga chapter opens without waiting for an online neighbour, and a local copy that vanished is reported instead of breaking the reader.
+- Chapter totals stay the same while the chapter list filter changes.
+- Editor saves are atomic, so an interrupted write cannot truncate the book.
+
 ## 2.20.0
 
 ### Added

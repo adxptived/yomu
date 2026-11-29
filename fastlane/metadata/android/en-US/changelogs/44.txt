@@ -1,0 +1,4 @@
+• Catalog sources show their language in a compact chip.
+• A downloaded chapter that lost its file now offers to download again.
+• Downloads recover after a restart and check every saved chapter.
+• OPDS passwords are encrypted and the system backup leaves app data out.
