@@ -8,6 +8,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.data.translation.TranslationService
 import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.TranslationResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ data class TranslationUi(
     val result: UiState<TranslationResult> = UiState.Empty,
     val missingModel: Boolean = false,
     val downloading: Boolean = false,
+    val modelDownloadError: Throwable? = null,
 )
 
 /** State of the translation bottom sheet: one source text, switchable engine and languages. */
@@ -79,15 +81,29 @@ class TranslationViewModel(
 
     fun downloadModels() {
         val s = _state.value
+        if (s.downloading) return
+        _state.update { it.copy(downloading = true, modelDownloadError = null) }
         viewModelScope.launch(ScreenErrors) {
-            _state.update { it.copy(downloading = true) }
-            app.yomu.core.common.runCatchingApp {
-                val from = s.from ?: service.detect(s.source)
+            try {
+                val from = s.from ?: service.mlKit.detectLanguage(s.source)
+                val to = s.to.ifBlank { service.targetLanguage() }
                 val wifi = settings.modelsWifiOnly.get()
-                listOfNotNull(from, s.to).distinct().filter { it != "en" }.forEach { service.mlKit.download(it, wifi) }
+                val installed = service.mlKit.downloadedModels()
+                listOfNotNull(from, to).distinct().filterNot { it in installed }.forEach { service.mlKit.download(it, wifi) }
+                translate()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.update { current ->
+                    if (current.source == s.source && current.from == s.from && current.to == s.to) {
+                        current.copy(modelDownloadError = error)
+                    } else {
+                        current
+                    }
+                }
+            } finally {
+                _state.update { it.copy(downloading = false) }
             }
-            _state.update { it.copy(downloading = false) }
-            translate()
         }
     }
 
@@ -96,12 +112,12 @@ class TranslationViewModel(
         if (s.source.isBlank()) return
         job?.cancel()
         job = viewModelScope.launch(ScreenErrors) {
-            _state.update { it.copy(result = UiState.Loading, missingModel = false) }
+            _state.update { it.copy(result = UiState.Loading, missingModel = false, modelDownloadError = null) }
             val to = s.to.ifBlank { service.targetLanguage() }
             runCatching { service.translate(s.source, s.from, to, s.engineId) }
                 .onSuccess { r -> _state.update { it.copy(result = UiState.Data(r), to = to) } }
                 .onFailure { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    if (e is CancellationException) throw e
                     val missing = (e as? TranslationException)?.kind == TranslationException.Kind.MODEL_MISSING
                     _state.update { it.copy(result = UiState.Error(app.yomu.core.common.AppError.from(e)), missingModel = missing) }
                 }

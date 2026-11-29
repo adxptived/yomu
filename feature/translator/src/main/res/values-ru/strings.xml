@@ -13,6 +13,7 @@
     <string name="packs_title">Офлайн-пакеты языков</string>
     <string name="packs_summary">Пакеты позволяют переводить без интернета. Каждый занимает около %1$d МБ.</string>
     <string name="packs_wifi_only">Скачивать только по Wi-Fi</string>
+    <string name="packs_wifi_required">Подключитесь к Wi-Fi или отключите загрузку только по Wi-Fi в разделе «Офлайн-пакеты языков».</string>
     <string name="packs_downloaded">Скачанные (%1$d)</string>
     <string name="packs_available">Доступные</string>
     <string name="packs_ready">Готов к работе офлайн</string>

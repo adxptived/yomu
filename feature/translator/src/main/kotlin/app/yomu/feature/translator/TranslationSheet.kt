@@ -105,8 +105,13 @@ fun TranslationSheet(
                         SkeletonBox(Modifier.fillMaxWidth(0.5f).height(16.dp))
                     }
                     is UiState.Error -> Column {
+                        val downloadError = state.modelDownloadError
                         Text(
-                            if (state.missingModel) stringResource(R.string.tr_model_missing) else errorMessage(r.error),
+                            when {
+                                downloadError != null -> modelDownloadErrorMessage(context, downloadError)
+                                state.missingModel -> stringResource(R.string.tr_model_missing)
+                                else -> errorMessage(r.error)
+                            },
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodyMedium,
                         )
