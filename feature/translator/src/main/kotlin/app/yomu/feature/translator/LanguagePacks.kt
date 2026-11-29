@@ -1,5 +1,6 @@
 package app.yomu.feature.translator
 
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,7 +51,9 @@ import app.yomu.core.ui.components.navBarBottomPadding
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.translation.MlKitEngine
+import app.yomu.data.translation.ModelDownloadWifiRequired
 import app.yomu.data.translation.TranslationService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +63,11 @@ import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as UiR
 
 data class LanguagePack(val code: String, val name: String, val downloaded: Boolean, val busy: Boolean = false)
+
+internal fun modelDownloadErrorMessage(context: Context, error: Throwable): String = when (error) {
+    is ModelDownloadWifiRequired -> context.getString(R.string.packs_wifi_required)
+    else -> errorMessage(context, error)
+}
 
 /** Manages ML Kit offline translation models. */
 class LanguagePacksViewModel(private val service: TranslationService, private val settings: AppSettings) : ViewModel() {
@@ -84,9 +92,17 @@ class LanguagePacksViewModel(private val service: TranslationService, private va
     private fun setBusy(code: String, busy: Boolean) = _packs.update { l -> l?.map { if (it.code == code) it.copy(busy = busy) else it } }
 
     fun download(code: String) = viewModelScope.launch(ScreenErrors) {
+        if (_packs.value.orEmpty().none { it.code == code && !it.busy && !it.downloaded }) return@launch
         setBusy(code, true)
-        runCatching { service.mlKit.download(code, settings.modelsWifiOnly.get()) }.onFailure { errors.send(it) }
-        setBusy(code, false)
+        try {
+            service.mlKit.download(code, settings.modelsWifiOnly.get())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            errors.send(error)
+        } finally {
+            setBusy(code, false)
+        }
         refresh()
     }
 
@@ -107,7 +123,7 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf<LanguagePack?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
-    LaunchedEffect(viewModel) { viewModel.errorFlow.collect { snackbar.showSnackbar(errorMessage(context, it)) } }
+    LaunchedEffect(viewModel) { viewModel.errorFlow.collect { snackbar.showSnackbar(modelDownloadErrorMessage(context, it)) } }
     val topBarBackdrop = rememberHazeState()
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },

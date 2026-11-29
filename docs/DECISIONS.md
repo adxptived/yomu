@@ -53,6 +53,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 ## Security and privacy
 
 - **The PIN is stored as PBKDF2-HMAC-SHA256 (20 000 iterations, a 16-byte salt)**, biometrics via AndroidX Biometric; `FLAG_SECURE` — optional.
+- **Biometric app unlock requires a strong biometric and an Android Keystore operation authorized per use.** If enrollment invalidates the key, a successful app PIN unlock allows the key to be recreated.
 - **No analytics, no ads, no own server.** The network is used only by user action or a schedule the user enabled (chapter updates, sync).
 - **Sync — a file in a user-chosen folder (SAF: Syncthing, Google Drive, a WebDAV documents provider)**, merging by record modification time.
 - **Sync 2.0 (2.0.0) — a three-way merge against the last sync's base.** The device keeps `files/sync/base.json`: which records existed after the previous sync. A record that existed and disappeared is a deletion here (a mark in the file); a mark in the file deletes a record only if it did not change after the deletion. Without a mark nothing is deleted: an old-version file, a fresh install or a missing book erase no data. Version-2 fields have defaults, so 1.x reads the file and 2.0 reads 1.x files. WebDAV — direct OkHttp requests with `If-Match` by ETag instead of a SAF provider: WebDAV SAF providers are rare and do not allow safe overwrites.

@@ -3,6 +3,7 @@ package app.yomu.feature.settings
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Typeface
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
@@ -61,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,6 +70,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,6 +114,7 @@ import java.security.SecureRandom
 import java.text.DateFormat
 import java.util.Base64
 import java.util.UUID
+import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 import app.yomu.core.ui.R as CoreR
@@ -415,7 +419,7 @@ object PinHasher {
 }
 
 fun biometricAvailable(context: Context): Boolean =
-    BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+    BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
 
 internal fun Context.findFragmentActivity(): FragmentActivity? {
     var c: Context? = this
@@ -516,19 +520,48 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
     val canBio = remember { biometricAvailable(context) }
     val title = stringResource(R.string.lock_title)
     val usePin = stringResource(R.string.lock_use_pin)
+    val activity = context.findFragmentActivity()
+    val unlock by rememberUpdatedState(onUnlocked)
+    var invalidatedKey by remember { mutableStateOf(false) }
+    var pendingCipher by remember(activity) { mutableStateOf<Cipher?>(null) }
+    val prompt = remember(activity) {
+        activity?.let {
+            BiometricPrompt(it, ContextCompat.getMainExecutor(it), object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    val expected = pendingCipher
+                    pendingCipher = null
+                    val cipher = result.cryptoObject?.cipher ?: return
+                    if (cipher !== expected) return
+                    // The Keystore must authorize the operation for this prompt before releasing the UI lock.
+                    if (runCatching { cipher.doFinal(byteArrayOf(1)).isNotEmpty() }.getOrDefault(false)) unlock()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    pendingCipher = null
+                }
+            })
+        }
+    }
+    DisposableEffect(prompt) {
+        onDispose {
+            pendingCipher = null
+            prompt?.cancelAuthentication()
+        }
+    }
 
     fun promptBiometric() {
-        val activity = context.findFragmentActivity() ?: return
-        val prompt =
-            BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = onUnlocked()
-            })
+        if (prompt == null || !bio || !canBio || pendingCipher != null) return
+        val cipher = runCatching { BiometricUnlockKey.newCipher() }.getOrElse {
+            if (it is KeyPermanentlyInvalidatedException) invalidatedKey = true
+            return
+        }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setNegativeButtonText(usePin)
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .build()
-        runCatching { prompt.authenticate(info) }
+        pendingCipher = cipher
+        runCatching { prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher)) }.onFailure { pendingCipher = null }
     }
 
     LaunchedEffect(bio, canBio) { if (bio && canBio) promptBiometric() }
@@ -541,6 +574,8 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
             val stored = settings.pinHash.get()
             // 600 000 PBKDF2 rounds are hundreds of milliseconds on a slow device: never on the main thread.
             if (withContext(Dispatchers.Default) { PinHasher.verify(value, stored) }) {
+                pendingCipher = null
+                if (invalidatedKey) withContext(Dispatchers.IO) { runCatching { BiometricUnlockKey.remove() } }
                 onUnlocked()
             } else {
                 error = true

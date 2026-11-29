@@ -13,6 +13,7 @@
     <string name="packs_title">Offline language packs</string>
     <string name="packs_summary">Packs let you translate without internet. Each pack takes about %1$d MB.</string>
     <string name="packs_wifi_only">Download over Wi-Fi only</string>
+    <string name="packs_wifi_required">Connect to Wi-Fi or turn off Wi-Fi only in Offline language packs.</string>
     <string name="packs_downloaded">Downloaded (%1$d)</string>
     <string name="packs_available">Available</string>
     <string name="packs_ready">Ready to use offline</string>

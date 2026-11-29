@@ -1,12 +1,16 @@
 package app.yomu.data.translation
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import app.yomu.core.common.AppError
 import app.yomu.core.datastore.AppSettings
 import app.yomu.domain.translation.CommonLanguages
 import app.yomu.domain.translation.TranslationEngine
 import app.yomu.domain.translation.TranslationException
 import app.yomu.source.await
 import com.google.android.gms.tasks.Task
+import com.google.mlkit.common.MlKitException
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.languageid.LanguageIdentification
@@ -32,6 +36,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import timber.log.Timber
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -103,8 +108,20 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     }.getOrDefault(emptySet())
 
     suspend fun download(lang: String, wifiOnly: Boolean) {
+        val language = code(lang)
+        if (language == TranslateLanguage.ENGLISH) return
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val network = connectivity?.activeNetwork?.let(connectivity::getNetworkCapabilities)
+        if (network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true) throw AppError.NoNetwork()
+        // A VPN may hide Wi-Fi from the app. Let ML Kit enforce the download condition in that case.
+        val wifiPossible = network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || network.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        if (wifiOnly && !wifiPossible) throw ModelDownloadWifiRequired()
         val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-        modelManager.download(TranslateRemoteModel.Builder(code(lang)).build(), conditions).awaitTask()
+        runCatching {
+            modelManager.download(TranslateRemoteModel.Builder(language).build(), conditions).awaitTask()
+        }.onFailure { error ->
+            if (error is MlKitException) Timber.e(error, "Offline model download failed for %s (ML Kit code %d)", language, error.errorCode)
+        }.getOrThrow()
     }
 
     suspend fun delete(lang: String) {
@@ -121,6 +138,8 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         const val MODEL_SIZE_MB = 30
     }
 }
+
+class ModelDownloadWifiRequired : IOException("Wi-Fi is required to download the offline language pack")
 
 /** Free Google endpoint used by many open source readers (no key, rate limited). */
 class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseUrl: String = "https://translate.googleapis.com") : TranslationEngine {
