@@ -221,7 +221,7 @@ class SettingsViewModel(
         runCatchingApp {
             appScope.detached {
                 withContext(Dispatchers.IO) {
-                    val manifest = context.contentResolver.openInputStream(uri)?.use { backup.preview(it) } ?: error("Cannot read the file")
+                    val manifest = backup.preview(uri)
                     SelectedBackup(uri, Files.displayName(context, uri), manifest)
                 }
             }
@@ -235,23 +235,25 @@ class SettingsViewModel(
     fun confirmRestore(options: BackupOptions = BackupOptions()) {
         if (options.categories.isEmpty()) return
         val selected = backupPreview.value ?: return
-        if (backupPreview.compareAndSet(selected, null)) restoreBackup(selected.uri, options)
+        if (backupPreview.compareAndSet(selected, null)) restoreBackup(selected.uri, options, selected.manifest.fingerprint)
     }
 
     fun dismissBackupPreview() {
         backupPreview.value = null
     }
 
-    fun restoreBackup(uri: Uri, options: BackupOptions = BackupOptions()) = viewModelScope.launch(ScreenErrors) {
+    fun restoreBackup(uri: Uri, options: BackupOptions = BackupOptions(), fingerprint: String? = null) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
         runCatchingApp {
             appScope.detached {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it, options) } ?: error("Cannot read the file")
+                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it, options, fingerprint) }
+                        ?: error("Cannot read the file")
                 }
             }
         }.onSuccess { r ->
             _events.send(SettingsEvent.Message(R.string.set_restore_done, listOf(r.rows, r.files)))
+            if (r.followUpFailed) _events.send(SettingsEvent.Message(R.string.set_restore_follow_up_failed))
             _events.send(SettingsEvent.Restored)
         }.onFailure { _events.send(SettingsEvent.Failure(it)) }
         busy.value = false

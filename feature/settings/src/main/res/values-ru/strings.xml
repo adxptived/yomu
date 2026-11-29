@@ -405,6 +405,7 @@
     <string name="set_restore_confirm">Восстановить данные из копии? При конфликте с существующими записями или файлами восстановление остановится без их замены. Некоторые настройки могут измениться.</string>
     <string name="set_backup_done">Резервная копия сохранена</string>
     <string name="set_restore_done">Восстановлено: записей %1$d, файлов %2$d</string>
+    <string name="set_restore_follow_up_failed">Данные восстановлены, но настройки или состояние синхронизации обновить не удалось. Проверьте настройки синхронизации перед следующей синхронизацией.</string>
     <string name="set_restore_restart_title">Перезапустить приложение?</string>
     <string name="set_restore_restart_text">Перезапустите Yomu, чтобы восстановленные данные применились везде.</string>
     <string name="set_auto_backup">Автоматическое резервное копирование</string>

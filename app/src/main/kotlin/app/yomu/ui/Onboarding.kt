@@ -286,14 +286,15 @@ private fun OnboardingRestore() {
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
-    fun apply(uri: Uri) {
+    fun apply(uri: Uri, fingerprint: String?) {
         preview = null
         scope.launch(ScreenErrors) {
             busy = true
             failed = false
             runCatching {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it) } ?: error("Cannot read the file")
+                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it, expectedFingerprint = fingerprint) }
+                        ?: error("Cannot read the file")
                 }
             }.onSuccess { result ->
                 restored = result
@@ -311,9 +312,7 @@ private fun OnboardingRestore() {
             busy = true
             failed = false
             runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.preview(it) } ?: error("Cannot read the file")
-                }
+                withContext(Dispatchers.IO) { backup.preview(uri) }
             }.onSuccess { manifest ->
                 selected = uri
                 preview = manifest
@@ -374,7 +373,7 @@ private fun OnboardingRestore() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selected?.let(::apply) }) { Text(stringResource(SettingsR.string.set_restore)) }
+                TextButton(onClick = { selected?.let { apply(it, p.fingerprint) } }) { Text(stringResource(SettingsR.string.set_restore)) }
             },
             dismissButton = {
                 TextButton(onClick = { preview = null }) { Text(stringResource(CoreR.string.cancel)) }
