@@ -53,13 +53,8 @@ class NavigationScreensTest {
         runBlocking {
             settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
             settings.onboardingDone.set(true)
-            // Another screen test in the same run may have left a filter that hides the books imported below.
-            settings.libraryFilter.reset()
-            settings.libraryTypes.reset()
-            settings.libraryShelves.reset()
-            settings.libraryQuerySpec.reset()
-            settings.libraryShelfHidden.set(false)
         }
+        resetLibraryState()
         val library = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.waitUntilAtLeastOneExists(library, 20_000)
         clickTab("Library")
@@ -177,22 +172,27 @@ class NavigationScreensTest {
     fun allShowsOnlineMangaWithTheShelfHidden() {
         val koin = GlobalContext.get()
         runBlocking { koin.get<AppSettings>().libraryShelfHidden.set(true) }
-        runBlocking {
-            koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
-                app.yomu.core.database.CatalogItemEntity(
-                    sourceId = 424_242L, url = "/all/online-manga", title = "Online Manga Only",
-                    author = "Remote Author", artist = null, description = null, genres = "Action", status = 1,
-                    coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
-                    addedAt = System.currentTimeMillis(), lastUpdateAt = 0, initialized = true,
-                ),
-            )
+        try {
+            runBlocking {
+                koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
+                    app.yomu.core.database.CatalogItemEntity(
+                        sourceId = 424_242L, url = "/all/online-manga", title = "Online Manga Only",
+                        author = "Remote Author", artist = null, description = null, genres = "Action", status = 1,
+                        coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+                        addedAt = System.currentTimeMillis(), lastUpdateAt = 0, initialized = true,
+                    ),
+                )
+            }
+            // The app opens on the Library tab; the catalog shelf is off, so the title can only come from the ordinary
+            // All grid.
+            settle()
+            awaitText("Online Manga Only")
+            compose.onAllNodesWithText("Online Manga Only")[0].assertIsDisplayed()
+            shot("79_library_all_online")
+        } finally {
+            // The settings store outlives this class: a hidden shelf would hide the catalog shelf in later screen tests.
+            runBlocking { koin.get<AppSettings>().libraryShelfHidden.set(false) }
         }
-        // The app opens on the Library tab; the catalog shelf is off, so the title can only come from the ordinary
-        // All grid.
-        settle()
-        awaitText("Online Manga Only")
-        compose.onAllNodesWithText("Online Manga Only")[0].assertIsDisplayed()
-        shot("79_library_all_online")
     }
 
     @Test

@@ -32,6 +32,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +50,9 @@ import org.robolectric.annotation.GraphicsMode
 class BookPaneScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
+
+    @Before
+    fun resetLibrary() = resetLibraryState()
 
     @After
     fun tearDown() {

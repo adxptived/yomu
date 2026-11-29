@@ -31,6 +31,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +54,9 @@ class Release150ScreensTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val dark = ThemeConfig(mode = ThemeMode.DARK)
+
+    @Before
+    fun resetLibrary() = resetLibraryState()
 
     @After
     fun tearDown() {

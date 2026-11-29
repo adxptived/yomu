@@ -4,6 +4,10 @@ import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import app.yomu.core.datastore.AppSettings
+import app.yomu.domain.model.LibrarySort
+import kotlinx.coroutines.runBlocking
+import org.koin.core.context.GlobalContext
 import org.robolectric.Shadows
 import java.time.Duration
 
@@ -34,4 +38,23 @@ fun ComposeContentTestRule.settlePlatform() {
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
     mainClock.advanceTimeBy(1_000)
     waitForIdle()
+}
+
+/**
+ * Restores the library state a screen test depends on. The settings store outlives a single test method in a Gradle
+ * test JVM, so a hidden shelf, a saved filter or a smart shelf left by an earlier screen can hide the fixtures of the
+ * next one — that is how the library and book-page screenshot tests failed only on CI.
+ */
+fun resetLibraryState() {
+    val settings = GlobalContext.get().get<AppSettings>()
+    runBlocking {
+        settings.libraryShelfHidden.set(false)
+        settings.libraryShelfBelow.set(false)
+        settings.libraryFilter.reset()
+        settings.libraryTypes.reset()
+        settings.libraryQuerySpec.reset()
+        settings.libraryShelves.reset()
+        settings.librarySort.set(LibrarySort.LAST_READ)
+        settings.libraryAscending.set(false)
+    }
 }
