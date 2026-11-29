@@ -71,24 +71,7 @@ class NavigationScreensTest {
         stopKoin()
     }
 
-    /**
-     * Waits for [text] while pumping both the Compose clock and the platform looper. A bare
-     * [ComposeTestRule.waitUntilAtLeastOneExists] only advances frames: the library list arrives through a database
-     * flow, and on a loaded CI worker the emission queued on the main looper could sit there for the whole timeout.
-     */
-    @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) {
-        val matcher = hasText(text, substring = true)
-        val deadline = System.currentTimeMillis() + 90_000
-        while (System.currentTimeMillis() < deadline) {
-            if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) return
-            settle()
-            if (compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) return
-            compose.mainClock.advanceTimeBy(500)
-            Thread.sleep(20)
-        }
-        compose.waitUntilAtLeastOneExists(matcher, 1_000)
-    }
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     private fun shot(name: String) {
         compose.waitForIdle()
@@ -96,11 +79,7 @@ class NavigationScreensTest {
     }
 
     /** Runs the platform animations too (the tab switch animates on the main looper). */
-    private fun settle() {
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
-    }
+    private fun settle() = compose.settlePlatform()
 
     /** Item of the bottom navigation bar (in-screen tabs use the same role). */
     private fun clickTab(label: String) {
