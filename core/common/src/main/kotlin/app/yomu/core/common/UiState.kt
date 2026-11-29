@@ -19,6 +19,10 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
     class UnsupportedFormat(val format: String) : AppError("Unsupported format: $format")
     class NoPermission(message: String? = null) : AppError(message)
 
+    /** A chapter whose offline copy needs to be downloaded again. */
+    class OfflineChapter(val chapterId: Long, val entryId: Long, val missing: Boolean) :
+        AppError(if (missing) "Offline chapter file is missing" else "Offline chapter file is damaged")
+
     /** The document no longer exists at its stored location (deleted, moved, or storage unmounted). */
     class FileMissing(val path: String? = null) : AppError("File not found: $path")
     class NoSpace : AppError("No space left")

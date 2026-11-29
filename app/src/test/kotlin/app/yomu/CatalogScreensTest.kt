@@ -198,6 +198,17 @@ class CatalogScreensTest {
     }
 
     @Test
+    fun hidingAReleaseGroupKeepsTheTitleProgressStable() {
+        val id = seed()
+        val catalog = GlobalContext.get().get<app.yomu.data.catalog.CatalogRepository>()
+        runBlocking {
+            catalog.setChapterDisplay(id, catalog.chapterDisplay(id).copy(excludedScanlators = setOf("Beta Scans")))
+        }
+        showTitle(id)
+        awaitText("Read\u00A04\u00A0of\u00A012")
+    }
+
+    @Test
     fun titleDownloadMenu() {
         showTitle(seed())
         awaitText("Find a replacement")

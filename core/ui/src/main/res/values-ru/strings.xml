@@ -80,4 +80,6 @@
     <string name="incognito_turn_off">Выключить</string>
     <string name="reader_transparent_bars">Прозрачные панели читалки</string>
     <string name="reader_transparent_bars_summary">Размывать страницу под верхней и нижней панелями</string>
+    <string name="error_offline_chapter_missing">Офлайн-файл главы отсутствует.</string>
+    <string name="error_offline_chapter_damaged">Офлайн-файл главы повреждён.</string>
 </resources>

@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
@@ -151,8 +152,8 @@ class UpdateAndSourcesScreensTest {
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    private fun catalog(updates: AppUpdates? = null) = compose.setContent {
-        YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+    private fun catalog(updates: AppUpdates? = null, mode: ThemeMode = ThemeMode.DARK) = compose.setContent {
+        YomuTheme(ThemeConfig(mode = mode)) {
             CatalogScreen(
                 viewModel = koinViewModel<CatalogHomeViewModel>(),
                 onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
@@ -253,6 +254,7 @@ class UpdateAndSourcesScreensTest {
         runBlocking { settings.catalogSourcesGrid.set(false) }
         catalog()
         awaitText("Internet Archive")
+        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertDoesNotExist()
         shot("s2_catalog_sources_list")
     }
 
@@ -261,24 +263,40 @@ class UpdateAndSourcesScreensTest {
         runBlocking { settings.catalogSourcesGrid.set(true) }
         catalog()
         awaitText("Internet Archive")
+        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
         shot("s2_catalog_sources_grid")
+    }
+
+    @Test
+    fun stage2SourceGridInLightTheme() {
+        runBlocking { settings.catalogSourcesGrid.set(true) }
+        catalog(mode = ThemeMode.LIGHT)
+        awaitText("Internet Archive")
+        compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
+        shot("s2_catalog_sources_grid_light")
     }
 
     @Test
     @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
     fun stage2GridSurvivesLargeTextAndNarrowScreen() {
+        val previousScale = compose.activity.resources.configuration.fontScale
         RuntimeEnvironment.setFontScale(1.8f)
-        assertEquals(1.8f, compose.activity.resources.configuration.fontScale)
-        runBlocking { settings.catalogSourcesGrid.set(true) }
-        catalog()
-        awaitText("Добавить источник")
-        shot("s2_catalog_large_text_toolbar")
-        // With 180% text the toolbar fills the screen: scroll the vertical list until the first tiles are composed.
-        val vertical = androidx.compose.ui.test.hasScrollAction() and
-            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
-        compose.onAllNodes(vertical)[0].performScrollToNode(hasText("Internet Archive"))
-        awaitText("Internet Archive")
-        shot("s2_catalog_grid_large_text")
+        try {
+            assertEquals(1.8f, compose.activity.resources.configuration.fontScale)
+            runBlocking { settings.catalogSourcesGrid.set(true) }
+            catalog()
+            awaitText("Добавить источник")
+            shot("s2_catalog_large_text_toolbar")
+            // With 180% text the toolbar fills the screen: scroll the vertical list until the first tiles are composed.
+            val vertical = androidx.compose.ui.test.hasScrollAction() and
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+            compose.onAllNodes(vertical)[0].performScrollToNode(hasText("Internet Archive"))
+            awaitText("Internet Archive")
+            compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
+            shot("s2_catalog_grid_large_text")
+        } finally {
+            RuntimeEnvironment.setFontScale(previousScale)
+        }
     }
 
     @Test

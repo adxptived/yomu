@@ -26,7 +26,14 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -45,7 +52,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.Collections
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 /**
  * Chapter downloads end to end against a fake site: one release per chapter, "move to top", retries of transient
@@ -81,7 +90,8 @@ class ChapterDownloadQueueTest {
                             .body("<!doctype html><html><body>Checking your browser…</body></html>").build()
                         // The second page of chapter 2 fails once with 503.
                         path == "/img/c2/1.png" && synchronized(flaky) { flaky.add(path) } -> MockResponse.Builder().code(503).build()
-                        else -> MockResponse.Builder().code(200).setHeader("Content-Type", "image/png").body(Buffer().write(PNG)).build()
+                        else -> MockResponse.Builder().code(200).setHeader("Content-Type", "image/png")
+                            .body(Buffer().write(PNG).writeByte(path.substringAfterLast('/').substringBefore('.').toIntOrNull() ?: 0)).build()
                     }
                 }
             }
@@ -303,6 +313,166 @@ class ChapterDownloadQueueTest {
         assertEquals(setOf("/c2", "/c3").map { chapter(entryId, it).id }.toSet(), queued)
     }
 
+    @Test
+    fun startupAndImmediateResumeDoNotStealAnActiveAttempt() = runBlocking {
+        val entryId = addTitle()
+        val chapter = chapter(entryId, "/c1")
+        settings.pageDownloadThreads.set(1)
+        downloads.enqueueChapters(entryId, listOf(chapter.id))
+        val id = task(chapter.id)!!.id
+        val writing = CompletableDeferred<Unit>()
+        val unblock = CompletableDeferred<Unit>()
+        source.imageGate = { url ->
+            if (url.endsWith("/1.png") && writing.complete(Unit)) withContext(NonCancellable) { unblock.await() }
+        }
+        val initial = async(Dispatchers.IO) { downloads.runQueue {} }
+        try {
+            withTimeout(10_000) { writing.await() }
+            downloads.resumePending()
+            assertEquals(DownloadStatus.RUNNING.name, task(chapter.id)?.status)
+            val pause = async(Dispatchers.IO) { downloads.pause(listOf(id)) }
+            withTimeout(10_000) {
+                while (task(chapter.id)?.status != DownloadStatus.PAUSED.name) delay(10)
+            }
+            assertFalse(pause.isCompleted)
+            val resume = async(Dispatchers.IO) { downloads.resume(listOf(id)) }
+            assertEquals(DownloadStatus.PAUSED.name, task(chapter.id)?.status)
+            unblock.complete(Unit)
+            pause.await()
+            resume.await()
+            initial.await()
+            downloads.runQueue {}
+            assertEquals(DownloadStatus.DONE.name, task(chapter.id)?.status)
+            assertEquals(1, requests.count { it.endsWith("/0.png") })
+        } finally {
+            unblock.complete(Unit)
+        }
+    }
+
+    @Test
+    fun cancelAndClearWaitForTheWriterAndRemoveItsDraft() = runBlocking {
+        val entryId = addTitle()
+        val ids = listOf(chapter(entryId, "/c1").id, chapter(entryId, "/c2").id)
+        settings.pageDownloadThreads.set(1)
+        ids.forEachIndexed { index, chapterId ->
+            downloads.enqueueChapters(entryId, listOf(chapterId))
+            val id = task(chapterId)!!.id
+            val entered = CompletableDeferred<Unit>()
+            val unblock = CompletableDeferred<Unit>()
+            source.imageGate = { url ->
+                if (url.endsWith("/1.png") && entered.complete(Unit)) withContext(NonCancellable) { unblock.await() }
+            }
+            val queue = async(Dispatchers.IO) { downloads.runQueue {} }
+            try {
+                withTimeout(10_000) { entered.await() }
+                val chapter = catalog.chapter(chapterId)!!
+                val prior = File(downloads.chaptersDir, "${FakeSource.ID}/Test Manga/${chapter.name} [$chapterId].cbz")
+                prior.parentFile!!.mkdirs()
+                ZipOutputStream(prior.outputStream()).use { zip ->
+                    zip.putNextEntry(ZipEntry("000.png"))
+                    zip.write(PNG)
+                }
+                val priorBytes = prior.readBytes()
+                val cancel = async(Dispatchers.IO) {
+                    if (index == 0) downloads.cancel(listOf(id)) else downloads.clearQueue()
+                }
+                withTimeout(10_000) {
+                    while (task(chapterId)?.status != DownloadStatus.CANCELLED.name) delay(10)
+                }
+                assertFalse(cancel.isCompleted)
+                unblock.complete(Unit)
+                cancel.await()
+                queue.await()
+                assertFalse(File(downloads.chaptersDir, ".staging/$id").exists())
+                assertFalse(catalog.chapter(chapterId)!!.downloaded)
+                assertTrue(priorBytes.contentEquals(prior.readBytes()))
+                prior.delete()
+            } finally {
+                unblock.complete(Unit)
+            }
+        }
+    }
+
+    @Test
+    fun reorderingPagesAtTheSameCountDiscardsTheOldDraft() = runBlocking {
+        checkPageResume(pack = true, order = listOf(1, 0, 2), downloadedAgain = listOf(1, 0, 2))
+        checkPageResume(pack = false, order = listOf(1, 0, 2), downloadedAgain = listOf(1, 0, 2))
+    }
+
+    @Test
+    fun shorteningThePageListDiscardsSurplusAndUnverifiedPages() = runBlocking {
+        checkPageResume(pack = true, order = listOf(0, 1), downloadedAgain = listOf(0, 1))
+        checkPageResume(pack = false, order = listOf(0, 1), downloadedAgain = listOf(0, 1))
+    }
+
+    @Test
+    fun unchangedPageListKeepsCompletedPages() = runBlocking {
+        checkPageResume(pack = true, order = listOf(0, 1, 2), downloadedAgain = listOf(2))
+        checkPageResume(pack = false, order = listOf(0, 1, 2), downloadedAgain = listOf(2))
+    }
+
+    private suspend fun checkPageResume(pack: Boolean, order: List<Int>, downloadedAgain: List<Int>) {
+        val entryId = addTitle()
+        val chapter = chapter(entryId, "/c1")
+        settings.packCbz.set(pack)
+        settings.pageDownloadThreads.set(1)
+        source.pageOrder = listOf(0, 1, 2)
+        source.failPage = 2
+        requests.clear()
+        downloads.enqueueChapters(entryId, listOf(chapter.id))
+        downloads.runQueue {}
+        assertEquals(DownloadStatus.FAILED.name, task(chapter.id)?.status)
+
+        source.pageOrder = order
+        source.failPage = null
+        requests.clear()
+        downloads.resume(listOf(task(chapter.id)!!.id))
+        downloads.runQueue {}
+        assertEquals(downloadedAgain.map { "/img/c1/$it.png" }.sorted(), requests.toList().sorted())
+        val path = File(chapter(entryId, "/c1").localPath!!)
+        val pageNames = listOf("000.png", "001.png", "002.png").take(order.size)
+        if (pack) {
+            ZipFile(path).use { zip ->
+                assertEquals(pageNames + "ComicInfo.xml", zip.entries().toList().map { it.name })
+                assertEquals(order, pageNames.map { zip.getInputStream(zip.getEntry(it)).use { input -> input.readBytes().last().toInt() } })
+                val info = zip.getInputStream(zip.getEntry("ComicInfo.xml")).bufferedReader().use { it.readText() }
+                assertTrue("<PageCount>${pageNames.size}</PageCount>" in info)
+            }
+        } else {
+            assertEquals(pageNames, path.list()!!.sorted())
+            assertEquals(order, pageNames.map { File(path, it).readBytes().last().toInt() })
+        }
+        downloads.deleteChapterFiles(listOf(chapter.id))
+    }
+
+    @Test
+    fun failedIndexWriteRollsBackCompletionAndStartupRecoversThePublishedFile() = runBlocking {
+        val entryId = addTitle()
+        val chapter = chapter(entryId, "/c1")
+        downloads.enqueueChapters(entryId, listOf(chapter.id))
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL(
+            """CREATE TRIGGER fail_download_index BEFORE UPDATE OF downloaded ON chapters
+               WHEN NEW.downloaded = 1 BEGIN SELECT RAISE(ABORT, 'index unavailable'); END""",
+        )
+        downloads.runQueue {}
+        assertFalse(chapter(entryId, "/c1").downloaded)
+        assertTrue(task(chapter.id)?.status != DownloadStatus.DONE.name)
+        sql.execSQL("DROP TRIGGER fail_download_index")
+
+        val net = NetworkClients(context)
+        val restarted = DownloadRepository(context, db, settings, net, catalog, mockk<ImportService>(relaxed = true))
+        requests.clear()
+        restarted.resumePending()
+        restarted.resumePending()
+        assertTrue(chapter(entryId, "/c1").downloaded)
+        assertEquals(DownloadStatus.DONE.name, task(chapter.id)?.status)
+        assertEquals(chapter(entryId, "/c1").localPath, task(chapter.id)?.destPath)
+        assertTrue(requests.isEmpty())
+        assertEquals(1, File(chapter(entryId, "/c1").localPath!!).parentFile.listFiles()!!.count { it.extension == "cbz" })
+        downloads.deleteChapterFiles(listOf(chapter.id))
+    }
+
     private suspend fun addTitle(): Long {
         val id = catalog.upsert(FakeSource.ID, SItem(url = "/title", title = "Test Manga"))
         catalog.refresh(id)
@@ -325,8 +495,15 @@ class ChapterDownloadQueueTest {
 
         /** Pages whose address contains this text fail as if the storage were full. */
         @Volatile var noSpaceFor: String? = null
+        @Volatile var pageOrder = listOf(0, 1, 2)
+        @Volatile var failPage: Int? = null
+        @Volatile var imageGate: suspend (String) -> Unit = {}
 
         override suspend fun fetchImage(page: Page, imageUrl: String): okhttp3.Response? {
+            imageGate(imageUrl)
+            if (imageUrl.substringAfterLast('/').substringBefore('.').toIntOrNull() == failPage && failPage != null) {
+                throw app.yomu.data.catalog.NotAnImageException("fixture failure")
+            }
             val prefix = noSpaceFor
             if (prefix != null && prefix in imageUrl) throw java.io.IOException("write failed: ENOSPC (No space left on device)")
             return null
@@ -338,7 +515,7 @@ class ChapterDownloadQueueTest {
         override suspend fun getChapters(item: SItem): List<SChapter> = chapters
         override suspend fun getPages(chapter: SChapter): List<Page> {
             val key = chapter.url.trim('/').substringBefore("-new")
-            return List(3) { Page(it, imageUrl = "$base/img/$key/$it.png") }
+            return pageOrder.mapIndexed { index, image -> Page(index, imageUrl = "$base/img/$key/$image.png") }
         }
 
         companion object {

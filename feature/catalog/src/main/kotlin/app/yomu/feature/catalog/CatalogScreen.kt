@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,6 +116,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -121,6 +126,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.BookListItem
@@ -666,7 +672,6 @@ private fun SourcesTab(
                                     selected = s.id in selectedVisible,
                                     onOpen = { if (editing) toggle(s.id) else onOpenSource(s) },
                                     onMenu = { menuFor = s },
-                                    onPin = { viewModel.setPinned(s.id, !s.pinned) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -949,10 +954,20 @@ private fun SourceTile(
     selected: Boolean,
     onOpen: () -> Unit,
     onMenu: () -> Unit,
-    onPin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val unavailable = !s.enabled || s.hidden
+    val language = if (s.kind == SourceInfo.Kind.LOCAL) null else langLabel(s.lang, single = true)
+    val badge = when {
+        language == null -> null
+        s.lang in setOf("", "all", "multi") -> stringResource(R.string.source_lang_tile_multi)
+        s.lang == "other" -> stringResource(R.string.ext_lang_other)
+        else -> s.lang.replace('_', '-').uppercase(java.util.Locale.ROOT)
+    }
+    // The badge hugs the icon's top-right corner: the row is only a little wider than the icon, and the chip is
+    // nudged left and down so the tile reads as one object while the pin/checkbox on the left keep their distance.
+    val badgeRowWidth = if (LocalConfiguration.current.fontScale >= 1.25f) 108.dp else 80.dp
+    val badgeShift = if (LocalConfiguration.current.fontScale >= 1.25f) 4.dp else 2.dp
     val openLabel = stringResource(R.string.ext_open_source)
     PulseClickable(
         onClick = onOpen,
@@ -963,40 +978,64 @@ private fun SourceTile(
         scaleOnPress = true,
         modifier = modifier
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
-            .alpha(if (unavailable) 0.55f else 1f),
+            .alpha(if (unavailable) 0.55f else 1f)
+            .semantics { if (language != null) contentDescription = "${s.name}, $language" },
     ) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = Dimens.s, horizontal = Dimens.xxs),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
-            Box {
-                SourceIcon(s, size = 56.dp)
-                when {
-                    editing -> Checkbox(checked = selected, onCheckedChange = null, modifier = Modifier.align(Alignment.TopEnd))
-                    s.pinned -> Icon(
-                        Icons.Filled.PushPin,
-                        stringResource(R.string.catalog_section_pinned),
-                        Modifier.align(Alignment.TopEnd).size(16.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(2.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+            Box(Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+                Box(Modifier.align(Alignment.BottomCenter)) {
+                    SourceIcon(s, size = 56.dp)
+                    when {
+                        checking -> CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp), strokeWidth = 2.dp)
+                        health?.slow == true -> Icon(
+                            Icons.Outlined.HourglassEmpty,
+                            stringResource(R.string.source_slow),
+                            Modifier.align(Alignment.BottomEnd).size(16.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(2.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                when {
-                    // A spinner means a request is running now, nothing else.
-                    checking -> CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp), strokeWidth = 2.dp)
-                    // A source remembered as slow keeps a still badge with its own description: it is not loading.
-                    health?.slow == true -> Icon(
-                        Icons.Outlined.HourglassEmpty,
-                        stringResource(R.string.source_slow),
-                        Modifier.align(Alignment.BottomEnd).size(16.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(2.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(
+                    Modifier.align(Alignment.TopCenter).widthIn(max = badgeRowWidth).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    when {
+                        editing -> Checkbox(checked = selected, onCheckedChange = null)
+                        s.pinned -> Icon(
+                            Icons.Filled.PushPin,
+                            stringResource(R.string.catalog_section_pinned),
+                            Modifier.size(16.dp).clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(2.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        else -> Spacer(Modifier.size(16.dp))
+                    }
+                    if (badge != null) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                lineHeight = 11.sp,
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.offset(x = -badgeShift, y = 5.dp)
+                                .clip(MaterialTheme.shapes.small)
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 3.dp, vertical = 1.dp)
+                                .clearAndSetSemantics {},
+                        )
+                    }
                 }
             }
             Text(
@@ -1007,20 +1046,6 @@ private fun SourceTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
-            // The same name can be installed in several languages: the tile says which one it is. A tile is narrow,
-            // so "Multilingual" is shortened to fit beside the name instead of being cut off.
-            if (s.kind != SourceInfo.Kind.LOCAL) {
-                Text(
-                    if (s.lang in setOf("", "all", "multi")) stringResource(R.string.source_lang_tile_multi)
-                    else langLabel(s.lang, single = true),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
         }
     }
 }

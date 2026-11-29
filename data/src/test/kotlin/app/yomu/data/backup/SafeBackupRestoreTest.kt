@@ -20,6 +20,7 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
@@ -87,7 +88,7 @@ class SafeBackupRestoreTest {
             val backupId = book(a, saved, "same")
             a.annotations().insertBookmark(BookmarkEntity(0, backupId, "{}", "backup bookmark", 0f, 1))
             val archive = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, true) }.toByteArray()
-            val existing = File(dest.filesDir, "books/existing.txt").apply { parentFile.mkdirs(); writeText("local content") }
+            val existing = File(dest.filesDir, "books/existing.txt").apply { parentFile.mkdirs(); writeText("backup content") }
             book(b, existing, "same")
             val result = BackupManager(dest, b, AppSettings(dest)).restore(archive.inputStream())
             // The same book (same file hash) at the same id: the local row wins, its missing bookmark is restored.
@@ -95,6 +96,81 @@ class SafeBackupRestoreTest {
             assertEquals(listOf("backup bookmark"), b.annotations().allBookmarks().map { it.title })
             assertTrue(result.skipped >= 1)
         } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
+
+    @Test fun selectiveRestoreChecksFullContentBeforeRemappingBookmarks() = runBlocking {
+        val root = File(app.cacheDir, "backup-selective-${UUID.randomUUID()}")
+        val source = context(File(root, "a"))
+        val dest = context(File(root, "b"))
+        val a = YomuDatabase.build(source, true)
+        val b = YomuDatabase.build(dest, true)
+        try {
+            val prefix = "a".repeat(1024 * 1024)
+            val saved = File(source.filesDir, "books/saved.txt").apply { parentFile.mkdirs(); writeText(prefix + "A") }
+            val backupId = book(a, saved, "same-prefix-hash")
+            a.annotations().insertBookmark(BookmarkEntity(0, backupId, "{}", "incoming", 0f, 1))
+            val archive = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, false) }.toByteArray()
+            val existing = File(dest.filesDir, "books/local.txt").apply { parentFile.mkdirs(); writeText(prefix + "B") }
+            val localId = book(b, existing, "same-prefix-hash")
+            b.annotations().insertBookmark(BookmarkEntity(0, localId, "{}", "local", 0f, 2))
+            val manager = BackupManager(dest, b, AppSettings(dest))
+            val options = BackupOptions(categories = setOf(BackupCategory.ANNOTATIONS))
+            assertEquals(1, manager.restore(archive.inputStream(), options).skipped)
+            assertEquals(listOf("local"), b.annotations().allBookmarks().map { it.title })
+            assertTrue(runCatching { manager.restore(archive.inputStream(), options.copy(merge = false)) }.exceptionOrNull() is IOException)
+            assertEquals(listOf("local"), b.annotations().allBookmarks().map { it.title })
+
+            val full = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, true) }
+            val legacy = ByteArrayOutputStream()
+            ZipInputStream(full.toByteArray().inputStream()).use { input ->
+                ZipOutputStream(legacy).use { output ->
+                    while (true) {
+                        val e = input.nextEntry ?: break
+                        output.putNextEntry(ZipEntry(e.name))
+                        if (e.name == "backup.json") {
+                            val json = input.readBytes().decodeToString().replace(Regex(""","contentSha256":"[0-9a-f]{64}""""), "")
+                            output.write(json.toByteArray())
+                        } else input.copyTo(output)
+                        output.closeEntry()
+                    }
+                }
+            }
+            existing.writeText(prefix + "A")
+            manager.restore(legacy.toByteArray().inputStream(), options)
+            assertEquals(2, b.annotations().allBookmarks().size)
+            manager.restore(archive.inputStream(), options)
+            assertEquals(listOf("incoming", "local"), b.annotations().allBookmarks().map { it.title }.sorted())
+            assertTrue(b.annotations().allBookmarks().all { it.bookId == localId })
+        } finally {
+            a.close()
+            b.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun replacingBooksCannotEraseAnnotationsOutsideTheSelectedCategories() = runBlocking {
+        val root = File(app.cacheDir, "backup-selective-replace-${UUID.randomUUID()}")
+        val source = context(File(root, "a"))
+        val dest = context(File(root, "b"))
+        val a = YomuDatabase.build(source, true)
+        val b = YomuDatabase.build(dest, true)
+        try {
+            val saved = File(source.filesDir, "saved.txt").apply { writeText("incoming book") }
+            book(a, saved, "incoming")
+            val archive = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, false) }
+            val existing = File(dest.filesDir, "local.txt").apply { writeText("local book") }
+            val localId = book(b, existing, "local")
+            b.annotations().insertBookmark(BookmarkEntity(0, localId, "{}", "keep this", 0f, 2))
+            val options = BackupOptions(merge = false, categories = setOf(BackupCategory.BOOKS))
+            val result = runCatching { BackupManager(dest, b, AppSettings(dest)).restore(archive.toByteArray().inputStream(), options) }
+            assertTrue(result.exceptionOrNull() is IOException)
+            assertEquals("local", b.books().all().single().title)
+            assertEquals("keep this", b.annotations().allBookmarks().single().title)
+        } finally {
+            a.close()
+            b.close()
+            root.deleteRecursively()
+        }
     }
 
     @Test fun unsafeArchivePathCannotOverwriteSyncState() = runBlocking {

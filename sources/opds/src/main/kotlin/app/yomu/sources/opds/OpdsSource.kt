@@ -26,10 +26,11 @@ class OpdsSource(
     override val lang: String = "all",
     private var username: String? = null,
     private var password: String? = null,
+    storedId: Long? = null,
 ) : HttpSource(), ConfigurableSource {
     override var baseUrl: String = feedUrl
         private set
-    override val id: Long = SourceIds.generate("opds:$feedUrl", lang)
+    override val id: Long = storedId ?: SourceIds.generate("opds:$feedUrl", lang)
     override val content = SourceContent.BOOK
     override val supportsLatest = true
     override val configKeys = listOf("url", "username", "password")

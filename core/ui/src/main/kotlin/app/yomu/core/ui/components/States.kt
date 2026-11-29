@@ -142,6 +142,7 @@ fun errorMessage(context: android.content.Context, error: Throwable): String = w
     is AppError.UnsupportedFormat -> context.getString(R.string.error_unsupported, e.format)
     is AppError.NoPermission -> context.getString(R.string.error_permission)
     is AppError.FileMissing -> context.getString(R.string.error_file_missing)
+    is AppError.OfflineChapter -> context.getString(if (e.missing) R.string.error_offline_chapter_missing else R.string.error_offline_chapter_damaged)
     is AppError.NoSpace -> context.getString(R.string.error_no_space)
     is AppError.NotConfigured -> context.getString(R.string.error_not_configured, e.what)
     is AppError.Incompatible -> context.getString(R.string.error_incompatible)
@@ -171,7 +172,7 @@ private fun errorTitle(e: AppError): String = stringResource(
         is AppError.NeedsWebView -> R.string.error_title_check
         is AppError.BadData -> R.string.error_title_bad_data
         is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.NoPermission,
-        is AppError.FileMissing, is AppError.NoSpace -> R.string.error_title_file
+        is AppError.FileMissing, is AppError.OfflineChapter, is AppError.NoSpace -> R.string.error_title_file
         is AppError.NotConfigured -> R.string.error_title_setup
         is AppError.Incompatible -> R.string.error_title_incompatible
         is AppError.AudioLink -> R.string.error_title_audio_link
@@ -185,7 +186,7 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
     is AppError.Http -> Icons.Outlined.Dns
     is AppError.NeedsWebView -> Icons.Outlined.GppMaybe
     is AppError.BadData -> Icons.Outlined.SyncProblem
-    is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.FileMissing -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.FileMissing, is AppError.OfflineChapter -> Icons.AutoMirrored.Outlined.InsertDriveFile
     is AppError.NoPermission -> Icons.Outlined.Lock
     is AppError.NoSpace -> Icons.Outlined.SdCard
     is AppError.NotConfigured -> Icons.Outlined.Settings
@@ -196,7 +197,7 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
 
 /** Technical text worth showing under "Details" (not for errors whose message already says everything). */
 private fun errorDetails(e: AppError, message: String): String? = when (e) {
-    is AppError.NoNetwork, is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing -> null
+    is AppError.NoNetwork, is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing, is AppError.OfflineChapter -> null
     else -> e.technicalDetails?.takeIf { it != message && it.length > 3 }
 }
 

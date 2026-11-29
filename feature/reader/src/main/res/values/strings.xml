@@ -549,4 +549,6 @@
     <string name="rs_pdf_manual_crop">Fine-tune the margins</string>
     <string name="rs_manga_strip_hint">Strip: side margins, gaps and zoom apply; page pairs do not</string>
     <string name="rs_manga_paged_hint">Paged: zoom, page pairs and page animation apply; strip spacing does not</string>
+    <string name="reader_redownload_chapter">Download again</string>
+    <string name="reader_chapter_download_queued">Chapter queued for download</string>
 </resources>

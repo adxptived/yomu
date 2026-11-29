@@ -127,6 +127,20 @@ object PageSources {
         dir.setLastModified(System.currentTimeMillis())
     }
 
+    fun openOfflineChapter(context: Context, chapterId: Long, file: File): PageSource {
+        val key = "offline_${chapterId}_${file.path.hashCode()}_${file.lastModified()}_${file.length()}"
+        val cache = cacheDirFor(context, key)
+        val container = if (file.isDirectory) DirContainer(file) else ZipContainer.open(file)
+        try {
+            val pages = Containers.imageEntries(container)
+            if (pages.isEmpty()) throw java.io.IOException("Offline chapter contains no pages")
+            return ArchivePageSource(container, pages, cache)
+        } catch (e: Exception) {
+            container.close()
+            throw e
+        }
+    }
+
     /** Opens any image based publication (comic archives, folders, image EPUBs and PDF rendered as images). */
     fun open(context: Context, book: Book, readingUri: Uri, pdfWidth: Int = 1600, folderProofs: List<FolderPageProof>? = null): PageSource {
         val cacheKey = "book_${book.id}"
