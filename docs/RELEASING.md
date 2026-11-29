@@ -21,7 +21,7 @@ Android installs an update over the old one only if the APK is signed with **the
 keytool -genkeypair -v -keystore yomu-release.jks -alias yomu -keyalg RSA -keysize 4096 -validity 10000
 ```
 
-Keep the `.jks` and the passwords in a safe place (a password manager + an offline copy): a lost key cannot be recovered. It must not go into git (`*.jks` is already in `.gitignore`).
+Keep the `.jks` and the passwords in a safe place (a password manager + an offline copy): a lost key cannot be recovered. It must not go into git.
 
 Encode the file into base64 as one line:
 
@@ -132,4 +132,3 @@ export YOMU_KEYSTORE_PATH=/path/yomu-release.jks YOMU_KEYSTORE_PASSWORD=… YOMU
 ./gradlew assembleRelease -Pyomu.versionSuffix=-test   # versionName 2.0.6-test
 ```
 
-Dependabot (`.github/dependabot.yml`) offers Gradle dependency and Actions updates weekly.

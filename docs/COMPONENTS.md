@@ -37,4 +37,4 @@ instance of the same responsibility.
   mixes the three; the chapter window (M03) is already a separate owner.
 - A `SourceConnection/CapabilityResolver` facade over `SourceManager` for features.
 - The long-operation contract (`LongTask`: progress, cancel, partial errors, output, recovery journal) for the editor
-  and import; see [REMAINING.md](REMAINING.md) N05.
+  and import.
