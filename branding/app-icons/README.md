@@ -2,6 +2,9 @@
 
 The Yomu launcher icon: one 1254 ? 1254 drawing, also kept as the source `yomu.png`.
 
+The README header uses `yomu-mark.png`: the same artwork cropped to the rounded square at 256 x 256, with transparent
+corners so it sits on a light, dark or AMOLED page alike.
+
 It becomes one adaptive icon in `app/src/main/res`:
 
 - `drawable/ic_launcher_background.xml` - the near-black canvas under the artwork.

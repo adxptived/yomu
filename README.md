@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="branding/app-icons/yomu.png" width="104" alt="Yomu">
+  <img src="branding/app-icons/yomu-mark.png" width="104" alt="Yomu">
 </p>
 
 <h1 align="center">Yomu</h1>
 
 <p align="center">
-  <b>An Android reader for books, PDFs, comics and manga — built for people who read in a foreign language.</b>
+  <b>An Android reader for books, PDFs, comics and manga</b>
 </p>
 
 <p align="center">
