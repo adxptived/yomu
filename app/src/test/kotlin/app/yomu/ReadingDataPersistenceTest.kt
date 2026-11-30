@@ -94,7 +94,8 @@ class ReadingDataPersistenceTest {
     @Test
     fun `backup preview refuses a foreign archive`() {
         val zip = backupZip("""{"format":"something-else","version":1}""", emptyMap())
-        assertThrows(IllegalArgumentException::class.java) {
+        // The preview applies the restore's rules now, so it reports the same kind of error.
+        assertThrows(java.io.IOException::class.java) {
             BackupManager.previewZip(ByteArrayInputStream(zip))
         }
         assertThrows(java.io.IOException::class.java) {
