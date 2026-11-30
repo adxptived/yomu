@@ -54,9 +54,9 @@ class NavigationScreensTest {
             settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
             settings.onboardingDone.set(true)
         }
-        resetLibraryState()
+        resetScreenState()
         val library = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        compose.waitUntilAtLeastOneExists(library, 20_000)
+        compose.awaitNode(library)
         clickTab("Library")
         settle()
     }

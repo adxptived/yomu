@@ -57,7 +57,7 @@ class LibraryDeletionTest {
             }
         }
         val book = compose.onNodeWithText(title)
-        compose.waitUntilAtLeastOneExists(hasText(title), 20_000)
+        compose.awaitNode(hasText(title))
         book.performTouchInput { swipeLeft() }
         compose.onNodeWithText("Cancel").performClick()
         book.assertExists()
@@ -65,7 +65,7 @@ class LibraryDeletionTest {
         compose.onNodeWithText("Remove from library").performClick()
         compose.waitUntilDoesNotExist(hasText(title), 20_000)
         compose.onNodeWithText("Undo").performClick()
-        compose.waitUntilAtLeastOneExists(hasText(title), 20_000)
+        compose.awaitNode(hasText(title))
         assertEquals(.5f, runBlocking { books.get(id)?.progress })
     }
 }

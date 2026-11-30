@@ -78,6 +78,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,6 +106,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class CatalogScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun resetState() = resetScreenState()
 
     @After
     fun tearDown() {
@@ -643,7 +647,7 @@ class CatalogScreensTest {
             }
         }
         val editSources = hasContentDescription("Edit sources") and hasClickAction()
-        compose.waitUntilAtLeastOneExists(editSources, 20_000)
+        compose.awaitNode(editSources)
         compose.onNode(editSources).performClick()
         awaitText("Select all")
         compose.onAllNodesWithText("Select all")[0].performClick()

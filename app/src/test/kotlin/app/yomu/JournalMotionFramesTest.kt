@@ -74,7 +74,7 @@ class JournalMotionFramesTest {
                 )
             }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Blue Lock"), 60_000)
+        compose.awaitNode(hasText("Blue Lock"))
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(1_000)

@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,6 +69,9 @@ import org.robolectric.annotation.GraphicsMode
 class ExtensionCatalogScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun resetState() = resetScreenState()
 
     @After
     fun tearDown() {
@@ -214,7 +218,7 @@ class ExtensionCatalogScreensTest {
         compose.runOnIdle { browseId = null }
         // "Manage" is the extensions icon of the action row; its label lives in the content description (B1).
         val manageExtensions = hasContentDescription("Extensions") and hasClickAction()
-        compose.waitUntilAtLeastOneExists(manageExtensions, 60_000)
+        compose.awaitNode(manageExtensions)
         compose.onNode(manageExtensions).performClick()
         awaitText("Installed")
         compose.mainClock.advanceTimeBy(1_000)

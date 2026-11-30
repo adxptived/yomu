@@ -201,7 +201,7 @@ class AppSmokeTest {
     fun startsAndShowsMainScreens() {
         val welcome = hasText("Welcome to Yomu")
         val libraryTab = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        compose.waitUntilAtLeastOneExists(welcome or libraryTab, 20_000)
+        compose.awaitNode(welcome or libraryTab)
         if (compose.onAllNodes(welcome).fetchSemanticsNodes().isNotEmpty()) {
             shot("01_onboarding")
             compose.onAllNodesWithText("Next")[0].performClick()
@@ -290,7 +290,7 @@ class AppSmokeTest {
     @Test
     fun wordPageLayoutCanSwitchToTextWithLayoutAsTheDefault() {
         openWordFromJournal()
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Text mode"), 20_000)
+        compose.awaitNode(hasContentDescription("Text mode"))
         shot("248_docx_page_layout")
         compose.onNodeWithContentDescription("Text mode").performClick()
         compose.waitUntilDoesNotExist(hasText("Page layout"), 20_000)
@@ -448,13 +448,13 @@ class AppSmokeTest {
     fun catalogExtensionsAndManga() {
         // Settings live in a process-wide DataStore: when another test ran first, onboarding is already done.
         val tab = hasText("Catalog") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        compose.waitUntilAtLeastOneExists(hasText("Welcome to Yomu", substring = true) or tab, 20_000)
+        compose.awaitNode(hasText("Welcome to Yomu", substring = true) or tab)
         if (compose.onAllNodes(hasText("Welcome to Yomu", substring = true)).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("Where are your books?")
             compose.onAllNodesWithText("Skip")[0].performClick()
         }
-        compose.waitUntilAtLeastOneExists(tab, 20_000)
+        compose.awaitNode(tab)
 
         clickTab("Catalog")
         awaitText("Internet Archive")
@@ -511,7 +511,7 @@ class AppSmokeTest {
 
         clickTab("Repositories")
         // Adding a repository is an inline card in the tab now: the field is right there, no dialog to open.
-        compose.waitUntilAtLeastOneExists(hasText("Repository address"), 20_000)
+        compose.awaitNode(hasText("Repository address"))
         shot("22_add_repository")
         back()
 
@@ -524,7 +524,7 @@ class AppSmokeTest {
         awaitText("Smoke Manga")
         // A tile opens the card; the card's read action starts the reader (LibraryOpenResolver).
         compose.onAllNodesWithText("Smoke Manga")[0].performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Read") and hasClickAction(), 20_000)
+        compose.awaitNode(hasText("Read") and hasClickAction())
         compose.onNode(hasText("Read") and hasClickAction()).performClick()
         // The page number shows once the pages are in; the tap zones ("Back / Menu / Forward") are not shown.
         awaitText("1 / 4")

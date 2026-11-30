@@ -89,7 +89,7 @@ class Release201Test {
     @OptIn(ExperimentalTestApi::class)
     private fun openTracking() {
         // The overview is filled from the database: on a slow runner the entry is not in the first frame yet.
-        compose.waitUntilAtLeastOneExists(hasText("Accounts and tracked titles"), 30_000)
+        compose.awaitNode(hasText("Accounts and tracked titles"))
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Accounts and tracked titles"))
         compose.onNode(hasText("Accounts and tracked titles")).performClick()
         compose.waitForIdle()
