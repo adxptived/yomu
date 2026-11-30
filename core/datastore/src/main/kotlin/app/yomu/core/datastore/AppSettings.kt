@@ -71,17 +71,18 @@ private val Context.yomuStore: DataStore<Preferences> by preferencesDataStore(
 val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true }
 
 /** All user settings of the app, backed by Preferences DataStore. Every value is exposed as a [Pref] with a Flow. */
-class AppSettings(context: Context) {
+class AppSettings(
+    context: Context,
+    private val secretCipher: SecretCipher = SecretCipher(ALIAS),
+) {
     private val store: DataStore<Preferences> = context.applicationContext.yomuStore
-    private val secretCipher = SecretCipher("yomu_settings_secrets")
 
     private fun bool(name: String, default: Boolean) = Pref(store, booleanPreferencesKey(name), default, { it }, { it })
     private fun int(name: String, default: Int) = Pref(store, intPreferencesKey(name), default, { it }, { it })
     private fun long(name: String, default: Long) = Pref(store, longPreferencesKey(name), default, { it }, { it })
     private fun float(name: String, default: Float) = Pref(store, floatPreferencesKey(name), default, { it }, { it })
     private fun string(name: String, default: String) = Pref(store, stringPreferencesKey(name), default, { it }, { it })
-    private fun secret(name: String, default: String) =
-        Pref(store, stringPreferencesKey(name), default, { secretCipher.decode(it) }, { secretCipher.encode(it) ?: it })
+    private fun secret(name: String): SecretPref = SecretPref(store, stringPreferencesKey(name), secretCipher)
     private fun stringSet(name: String, default: Set<String> = emptySet()) = Pref(store, stringSetPreferencesKey(name), default, { it }, { it })
     private inline fun <reified E : Enum<E>> enum(name: String, default: E) =
         Pref(store, stringPreferencesKey(name), default, { v -> enumValues<E>().firstOrNull { it.name == v } }, { it.name })
@@ -192,11 +193,11 @@ class AppSettings(context: Context) {
 
     /** Empty = auto detect. */
     val sourceLang = string("source_lang", "")
-    val deeplKey = secret("deepl_key", "")
+    val deeplKey = secret("deepl_key")
     val libreUrl = string("libre_url", "https://libretranslate.com")
-    val libreKey = secret("libre_key", "")
+    val libreKey = secret("libre_key")
     val llmUrl = string("llm_url", "https://api.openai.com/v1")
-    val llmKey = secret("llm_key", "")
+    val llmKey = secret("llm_key")
     val llmModel = string("llm_model", "gpt-4o-mini")
     val llmPrompt = string("llm_prompt", DEFAULT_LLM_PROMPT)
     val translationCache = bool("translation_cache", true)
@@ -366,10 +367,10 @@ class AppSettings(context: Context) {
     /** Folder address on a WebDAV server, for example https://webdav.yandex.ru/Yomu. */
     val webdavUrl = string("webdav_url", "")
     val webdavUser = string("webdav_user", "")
-    val webdavPassword = secret("webdav_password", "")
+    val webdavPassword = secret("webdav_password")
 
     /** GitHub personal access token with access to [githubRepo] (contents: read and write). */
-    val githubToken = secret("github_token", "")
+    val githubToken = secret("github_token")
 
     /** owner/name of the (private) repository that holds the sync files. */
     val githubRepo = string("github_repo", "")
@@ -447,7 +448,7 @@ class AppSettings(context: Context) {
     // Security
     val appLock = bool("app_lock", false)
     val lockBiometric = bool("lock_biometric", true)
-    val pinHash = secret("pin_hash", "")
+    val pinHash = secret("pin_hash")
     val lockTimeoutSeconds = int("lock_timeout", 0)
     val secureScreen = bool("secure_screen", false)
 
@@ -542,6 +543,7 @@ class AppSettings(context: Context) {
      * One-time upgrades of stored values, run at start and after a settings import.
      * 1: manga reads left to right by default (1.2.0). Older versions stored their right-to-left default
      * together with any other manga setting, so the stored direction is switched once; per-book choices stay.
+     * 2: secrets written as plaintext are encrypted with the Keystore key; retried on every start until it succeeds.
      */
     suspend fun migrate() {
         val level = migrationLevel.get()
@@ -550,17 +552,9 @@ class AppSettings(context: Context) {
                 mangaSettings.update { if (it.direction == MangaDirection.RTL) it.copy(direction = MangaDirection.LTR) else it }
             }
         }
-        if (level < 2) {
-            // Encrypt secrets written by older versions with the Android Keystore key (unless it is unavailable).
-            val prefs = store.data.first()
-            privateKeys.forEach { name ->
-                val key = stringPreferencesKey(name)
-                val raw = prefs[key] ?: return@forEach
-                if (!SecretCipher.isEncoded(raw)) {
-                    secretCipher.encode(raw)?.let { encoded -> store.editOffMain { it[key] = encoded } }
-                }
-            }
-        }
+        // Level 2 used to encrypt the secrets written by older versions right here. That step no longer depends on the
+        // level: a Keystore that was unavailable during the upgrade must be retried at the next start.
+        encryptLegacySecrets()
         if (level < 3) {
             // Calmer 2.5.0 defaults: reading does not take over the screen brightness, screen-edge brightness/warm
             // gestures and volume-key page turns start off, and the navigation bar shows no labels. Applied once to
@@ -575,6 +569,28 @@ class AppSettings(context: Context) {
             if (prefs[mangaSettings.key] != null) mangaSettings.update { it.copy(volumeKeys = false) }
         }
         if (level < MIGRATION_LEVEL) migrationLevel.set(MIGRATION_LEVEL)
+    }
+
+    /**
+     * Encrypts secrets stored as plaintext by older versions. A missing Keystore does not lose the value: it is left as
+     * left as is and the next start tries again. The write re-reads the stored value under the DataStore lock, so a
+     * save that lands while the migration runs wins; it is already encrypted and the migration leaves it alone.
+     */
+    private suspend fun encryptLegacySecrets() {
+        val legacy = store.data.first()
+        val pending = privateKeys.any { name ->
+            val raw = legacy[stringPreferencesKey(name)]
+            raw != null && raw.isNotEmpty() && !SecretCipher.isEncoded(raw)
+        }
+        if (!pending) return
+        store.editOffMain { prefs ->
+            privateKeys.forEach { name ->
+                val key = stringPreferencesKey(name)
+                val raw = prefs[key] ?: return@forEach
+                if (raw.isEmpty() || SecretCipher.isEncoded(raw)) return@forEach
+                secretCipher.encode(raw)?.let { prefs[key] = it }
+            }
+        }
     }
 
     suspend fun importJson(obj: JsonObject) {
@@ -609,6 +625,9 @@ class AppSettings(context: Context) {
     companion object {
         private const val MIGRATION_KEY = "settings_migration"
         private const val MIGRATION_LEVEL = 3
+
+        /** The Android Keystore alias of the settings secrets: the file is useless without this key. */
+        const val ALIAS = "yomu_settings_secrets"
 
         const val DEFAULT_LLM_PROMPT =
             "Translate the following text from {from} to {to}. Keep the meaning, tone and formatting. Reply with the translation only.\n\n{text}"

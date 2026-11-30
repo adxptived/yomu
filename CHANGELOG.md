@@ -10,6 +10,8 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.
 - A picked backup is previewed through the ZIP central directory, with the same format, version and manifest rules as the restore, and a repeated manifest is refused before the dialog appears.
 - Restoring refuses an archive that changed after its preview, and reports it when the data was restored but the settings or the sync state could not be updated.
+- Translation keys, sync tokens and the app-lock PIN are saved only after the Android Keystore encrypted them; when the key store is unavailable the save reports the reason and keeps the previous value instead of storing it in plain text.
+- A PIN that cannot be read no longer turns the app lock off: the lock screen says why and offers a retry, or a reset of the app lock that keeps books, notes and settings.
 
 ## 2.21.0
 

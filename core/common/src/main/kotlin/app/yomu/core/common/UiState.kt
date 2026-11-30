@@ -22,6 +22,14 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
     class UnsupportedFormat(val format: String) : AppError("Unsupported format: $format")
     class NoPermission(message: String? = null) : AppError(message)
 
+    /**
+     * A secret (a translation key, sync credentials, the app-lock PIN hash) could not be written or read with the
+     * Android Keystore. The message names the state only: a secret value never reaches an error, a log or a snapshot.
+     */
+    class SecretStorage(val reason: Reason, cause: Throwable? = null) : AppError("Secret storage: ${reason.name}", cause) {
+        enum class Reason { KEY_UNAVAILABLE, KEY_LOST }
+    }
+
     /** A chapter whose offline copy needs to be downloaded again. */
     class OfflineChapter(val chapterId: Long, val entryId: Long, val missing: Boolean) :
         AppError(if (missing) "Offline chapter file is missing" else "Offline chapter file is damaged")

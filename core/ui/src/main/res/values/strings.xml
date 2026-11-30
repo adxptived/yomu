@@ -32,6 +32,8 @@
     <string name="error_backup_changed">The backup file changed after it was checked. Open it again.</string>
     <string name="error_unsupported">Format %1$s is not supported</string>
     <string name="error_permission">No access to the file. Grant permission again.</string>
+    <string name="error_secret_unavailable">Could not save: the system key store is not available right now. Unlock the device and try again.</string>
+    <string name="error_secret_lost">The saved value cannot be read: its encryption key is gone. Enter it again.</string>
     <string name="error_file_missing">The book file was not found: it was deleted or moved.</string>
     <string name="error_no_space">Not enough free space on the device</string>
     <string name="error_not_configured">Set up %1$s in settings first</string>
@@ -51,6 +53,7 @@
     <string name="error_title_file">Could not open the file</string>
     <string name="error_title_setup">Setup needed</string>
     <string name="error_title_incompatible">Outdated source</string>
+    <string name="error_title_secret">No access to secure storage</string>
     <string name="error_title_audio_link">Cannot add the audiobook</string>
     <string name="error_audio_no_link">There is no link in this text.</string>
     <string name="error_audio_notebooklm">NotebookLM pages need a Google sign-in, so Yomu cannot open them. In NotebookLM, open the Audio Overview, tap ⋮ → Download (or Share), and open or share the file with Yomu.</string>

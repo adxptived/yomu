@@ -14,8 +14,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** A typed preference. [S] is the stored type, [T] the exposed type. */
-class Pref<S, T>(
+/**
+ * A typed preference. [S] is the stored type, [T] the exposed type.
+ *
+ * Open for [SecretPref], which must refuse a write the cipher did not accept instead of storing the plaintext
+ * [Pref] would write.
+ */
+open class Pref<S, T>(
     private val store: DataStore<Preferences>,
     val key: Preferences.Key<S>,
     val default: T,
@@ -30,11 +35,11 @@ class Pref<S, T>(
 
     suspend fun get(): T = flow.first()
 
-    suspend fun set(value: T) {
+    open suspend fun set(value: T) {
         store.editOffMain { it[key] = encode(value) }
     }
 
-    suspend fun update(transform: (T) -> T) {
+    open suspend fun update(transform: (T) -> T) {
         store.editOffMain { p ->
             val current = p[key]?.let { runCatching { decode(it) }.getOrNull() } ?: default
             p[key] = encode(transform(current))

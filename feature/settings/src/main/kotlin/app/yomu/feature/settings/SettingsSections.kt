@@ -95,6 +95,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.Pref
+import app.yomu.core.datastore.SecretPref
+import app.yomu.core.datastore.SecretState
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.LauncherIcon
@@ -185,7 +187,6 @@ internal fun TextPref(
     vm: SettingsViewModel,
     pref: Pref<*, String>,
     title: Int,
-    secret: Boolean = false,
     multiline: Boolean = false,
     summaryWhenEmpty: Int? = null,
     icon: ImageVector? = settingIcon(title),
@@ -196,16 +197,39 @@ internal fun TextPref(
     var edit by remember { mutableStateOf(false) }
     val summary = when {
         v.isBlank() -> summaryWhenEmpty?.let { stringResource(it) } ?: stringResource(R.string.set_not_set)
-        secret -> "•".repeat(minOf(v.length, 12))
         else -> v.lines().first().take(80)
     }
     PreferenceItem(stringResource(title), summary, icon, onClick = { edit = true })
     if (edit) {
-        if (secret) {
-            SecretInputDialog(stringResource(title), v, onConfirm = { vm.set(pref, it.trim()); onChanged?.invoke(); edit = false }, onDismiss = { edit = false })
-        } else {
-            TextInputDialog(stringResource(title), v, singleLine = !multiline, onConfirm = { vm.set(pref, if (multiline) it else it.trim()); onChanged?.invoke(); edit = false }, onDismiss = { edit = false })
-        }
+        TextInputDialog(stringResource(title), v, singleLine = !multiline, onConfirm = { vm.set(pref, if (multiline) it else it.trim()); onChanged?.invoke(); edit = false }, onDismiss = { edit = false })
+    }
+}
+
+/**
+ * A secret setting. Its summary tells "not set" from a value the Keystore cannot open, and the value can be entered
+ * again from the same row, so a lost key never leaves a silently blank field.
+ */
+@Composable
+internal fun SecretPrefRow(
+    vm: SettingsViewModel,
+    pref: SecretPref,
+    title: Int,
+    summaryWhenEmpty: Int? = null,
+    icon: ImageVector? = settingIcon(title),
+    onChanged: (() -> Unit)? = null,
+) {
+    val state by pref.storedSecret()
+    var edit by remember { mutableStateOf(false) }
+    val summary = when (val current = state) {
+        SecretState.Empty -> summaryWhenEmpty?.let { stringResource(it) } ?: stringResource(R.string.set_not_set)
+        is SecretState.Available -> "•".repeat(minOf(current.value.length, 12))
+        SecretState.Unavailable -> stringResource(R.string.set_secret_unavailable)
+        SecretState.Lost -> stringResource(R.string.set_secret_lost)
+    }
+    PreferenceItem(stringResource(title), summary, icon, onClick = { edit = true })
+    if (edit) {
+        val initial = (state as? SecretState.Available)?.value.orEmpty()
+        SecretInputDialog(stringResource(title), initial, onConfirm = { vm.set(pref, it.trim()); onChanged?.invoke(); edit = false }, onDismiss = { edit = false })
     }
 }
 
@@ -869,14 +893,14 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     ChoicePref(vm, s.targetLang, R.string.set_target_lang, languageOptions(context, LANGS, R.string.set_system_language))
     ChoicePref(vm, s.sourceLang, R.string.set_source_lang, languageOptions(context, LANGS, R.string.set_auto_detect))
     when (engine) {
-        "deepl" -> TextPref(vm, s.deeplKey, R.string.set_deepl_key, secret = true)
+        "deepl" -> SecretPrefRow(vm, s.deeplKey, R.string.set_deepl_key)
         "libre" -> {
             TextPref(vm, s.libreUrl, R.string.set_libre_url)
-            TextPref(vm, s.libreKey, R.string.set_libre_key, secret = true)
+            SecretPrefRow(vm, s.libreKey, R.string.set_libre_key)
         }
         "llm" -> {
             TextPref(vm, s.llmUrl, R.string.set_llm_url)
-            TextPref(vm, s.llmKey, R.string.set_llm_key, secret = true)
+            SecretPrefRow(vm, s.llmKey, R.string.set_llm_key)
             TextPref(vm, s.llmModel, R.string.set_llm_model)
             TextPref(vm, s.llmPrompt, R.string.set_llm_prompt, multiline = true)
         }

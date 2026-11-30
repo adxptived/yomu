@@ -18,6 +18,8 @@
     <string name="set_later">Later</string>
     <string name="set_restart">Restart</string>
     <string name="set_secret_hint">Stored only on this device and never included in backups.</string>
+    <string name="set_secret_unavailable">Unavailable: the system key store is closed right now. Try again later.</string>
+    <string name="set_secret_lost">Cannot be read: the encryption key is lost. Enter the value again.</string>
     <string name="set_move_up">Move up</string>
     <string name="set_move_down">Move down</string>
 
@@ -434,12 +436,18 @@
     <string name="set_pin_title">Set PIN</string>
     <string name="set_pin_new">New PIN (4–12 digits)</string>
     <string name="set_pin_repeat">Repeat PIN</string>
-    <string name="set_pin_hint">If you forget the PIN, the only way to unlock is to clear the app data.</string>
+    <string name="set_pin_hint">If you forget the PIN, the app lock can be reset on the lock screen: books, notes and settings stay.</string>
     <string name="lock_title">Yomu is locked</string>
     <string name="lock_enter_pin">Enter PIN</string>
     <string name="lock_wrong_pin">Wrong PIN, try again</string>
     <string name="lock_use_pin">Use PIN</string>
     <string name="lock_delete">Delete digit</string>
+    <string name="lock_pin_unavailable">The system key store is closed, so the PIN cannot be checked yet. Unlock the device and try again.</string>
+    <string name="lock_pin_lost">The saved PIN cannot be checked: its encryption key is gone. Reset the app lock to get back in.</string>
+    <string name="lock_retry">Try again</string>
+    <string name="lock_reset">Reset app lock</string>
+    <string name="lock_reset_title">Reset the app lock?</string>
+    <string name="lock_reset_text">The PIN will be removed and the app lock turned off. Books, notes and settings stay. You can set a new PIN in Settings.</string>
 
     <string name="set_fonts">Fonts</string>
     <string name="set_fonts_sum">Your own fonts for books</string>

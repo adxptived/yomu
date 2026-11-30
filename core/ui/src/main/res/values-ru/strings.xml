@@ -32,6 +32,8 @@
     <string name="error_backup_changed">Файл резервной копии изменился после проверки. Откройте его заново.</string>
     <string name="error_unsupported">Формат %1$s не поддерживается</string>
     <string name="error_permission">Нет доступа к файлу. Выдайте разрешение снова.</string>
+    <string name="error_secret_unavailable">Не удалось сохранить: системное хранилище ключей сейчас недоступно. Разблокируйте устройство и повторите.</string>
+    <string name="error_secret_lost">Сохранённое значение не читается: ключ шифрования потерян. Введите значение заново.</string>
     <string name="error_file_missing">Файл книги не найден: он был удалён или перемещён.</string>
     <string name="error_no_space">Недостаточно места на устройстве</string>
     <string name="error_not_configured">Сначала настройте %1$s в настройках</string>
@@ -51,6 +53,7 @@
     <string name="error_title_file">Не удалось открыть файл</string>
     <string name="error_title_setup">Нужна настройка</string>
     <string name="error_title_incompatible">Источник устарел</string>
+    <string name="error_title_secret">Нет доступа к защищённому хранилищу</string>
     <string name="error_title_audio_link">Не удалось добавить аудиокнигу</string>
     <string name="error_audio_no_link">В этом тексте нет ссылки.</string>
     <string name="error_audio_notebooklm">Страницы NotebookLM требуют входа в Google, поэтому Yomu не может их открыть. В NotebookLM откройте аудиопересказ (Audio Overview), нажмите ⋮ → «Скачать» (или «Поделиться») и откройте файл в Yomu или поделитесь им с Yomu.</string>

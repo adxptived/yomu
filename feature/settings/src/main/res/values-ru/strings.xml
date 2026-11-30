@@ -20,6 +20,8 @@
     <string name="set_later">Позже</string>
     <string name="set_restart">Перезапустить</string>
     <string name="set_secret_hint">Хранится только на этом устройстве и не попадает в резервные копии.</string>
+    <string name="set_secret_unavailable">Недоступно: системное хранилище ключей сейчас закрыто. Повторите позже.</string>
+    <string name="set_secret_lost">Не читается: ключ шифрования потерян. Введите значение заново.</string>
     <string name="set_move_up">Выше</string>
     <string name="set_move_down">Ниже</string>
 
@@ -438,12 +440,18 @@
     <string name="set_pin_title">Задать PIN</string>
     <string name="set_pin_new">Новый PIN (4–12 цифр)</string>
     <string name="set_pin_repeat">Повторите PIN</string>
-    <string name="set_pin_hint">Если забудете PIN, разблокировать приложение можно только очисткой его данных.</string>
+    <string name="set_pin_hint">Если забудете PIN, блокировку можно сбросить на экране блокировки: книги, заметки и настройки останутся.</string>
     <string name="lock_title">Yomu заблокирован</string>
     <string name="lock_enter_pin">Введите PIN</string>
     <string name="lock_wrong_pin">Неверный PIN, попробуйте ещё раз</string>
     <string name="lock_use_pin">Ввести PIN</string>
     <string name="lock_delete">Стереть цифру</string>
+    <string name="lock_pin_unavailable">Системное хранилище ключей закрыто, поэтому PIN пока нельзя проверить. Разблокируйте устройство и повторите.</string>
+    <string name="lock_pin_lost">Сохранённый PIN нельзя проверить: ключ шифрования потерян. Сбросьте блокировку приложения, чтобы вернуться в Yomu.</string>
+    <string name="lock_retry">Повторить</string>
+    <string name="lock_reset">Сбросить блокировку</string>
+    <string name="lock_reset_title">Сбросить блокировку приложения?</string>
+    <string name="lock_reset_text">PIN будет удалён, блокировка выключена. Книги, заметки и настройки останутся. Новый PIN можно задать в настройках.</string>
 
     <string name="set_fonts">Шрифты</string>
     <string name="set_fonts_sum">Свои шрифты для книг</string>
