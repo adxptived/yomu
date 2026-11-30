@@ -9,7 +9,9 @@ import java.security.MessageDigest
 
 object Files {
     fun displayName(context: Context, uri: Uri): String? {
-        if (uri.scheme == "file") return uri.lastPathSegment
+        // A path segment is not enough: on the host a file URI may hold a Windows path with backslashes, where the
+        // whole path is one segment (and sanitize would then truncate the extension away).
+        if (uri.scheme == "file") return uri.path?.let { File(it).name }?.takeIf { it.isNotEmpty() }
         return runCatching {
             context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) c.getString(0) else null

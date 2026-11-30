@@ -30,6 +30,8 @@
     <string name="error_webview">Сайт требует проверку в браузере. Откройте его в WebView.</string>
     <string name="error_corrupted">Файл повреждён или не читается</string>
     <string name="error_backup_changed">Файл резервной копии изменился после проверки. Откройте его заново.</string>
+    <string name="error_import_too_large">Файл больше допустимого размера для импорта (%1$s).</string>
+    <string name="error_import_too_many">В архиве слишком много файлов для импорта (предел %1$d).</string>
     <string name="error_unsupported">Формат %1$s не поддерживается</string>
     <string name="error_permission">Нет доступа к файлу. Выдайте разрешение снова.</string>
     <string name="error_secret_unavailable">Не удалось сохранить: системное хранилище ключей сейчас недоступно. Разблокируйте устройство и повторите.</string>

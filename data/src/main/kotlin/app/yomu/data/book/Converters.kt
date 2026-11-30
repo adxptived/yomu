@@ -1,6 +1,7 @@
 package app.yomu.data.book
 
 import app.yomu.core.common.AppError
+import app.yomu.data.importing.readBounded
 import app.yomu.domain.text.Typography
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -287,12 +288,15 @@ object Fb2Converter {
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                if (e.name.endsWith(".fb2", true)) return zip.readBytes()
+                if (e.name.endsWith(".fb2", true)) return zip.readBounded(MAX_FB2_BYTES)
             }
         }
         throw AppError.CorruptedFile("No .fb2 inside the archive")
     }
 }
+
+/** A single FB2 document is read into memory before conversion; a bigger one is refused with a clear error. */
+private const val MAX_FB2_BYTES = 256L * 1024 * 1024
 
 object DocxConverter {
     fun convert(container: ResourceContainer, fileName: String): Converted {

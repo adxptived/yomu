@@ -30,6 +30,8 @@
     <string name="error_webview">The site asks for a browser check. Open it in WebView.</string>
     <string name="error_corrupted">The file is damaged or cannot be read</string>
     <string name="error_backup_changed">The backup file changed after it was checked. Open it again.</string>
+    <string name="error_import_too_large">The file is larger than the supported import limit (%1$s).</string>
+    <string name="error_import_too_many">The archive contains too many files to import (limit %1$d).</string>
     <string name="error_unsupported">Format %1$s is not supported</string>
     <string name="error_permission">No access to the file. Grant permission again.</string>
     <string name="error_secret_unavailable">Could not save: the system key store is not available right now. Unlock the device and try again.</string>

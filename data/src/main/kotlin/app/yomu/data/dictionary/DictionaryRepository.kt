@@ -10,6 +10,9 @@ import app.yomu.core.database.DictionaryEntryEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.NetworkMonitor
+import app.yomu.data.importing.ImportBudget
+import app.yomu.data.importing.ImportLimits
+import app.yomu.data.importing.copyToBudgeted
 import app.yomu.domain.model.DictEntry
 import app.yomu.domain.model.DictFormat
 import app.yomu.domain.model.DictionaryInfo
@@ -40,6 +43,7 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.jsoup.Jsoup
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
@@ -52,6 +56,8 @@ class DictionaryRepository(
     private val settings: AppSettings,
     private val monitor: NetworkMonitor,
     private val client: () -> OkHttpClient,
+    /** Budgets for the picked archives; a test can pass a tiny one to exercise the refusal paths. */
+    private val importLimits: ImportLimits = ImportLimits(),
 ) {
     private val dao = db.dictionaries()
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -71,10 +77,14 @@ class DictionaryRepository(
     /** Imports dictionaries from the picked documents (archives or loose files). Returns the number of dictionaries added. */
     suspend fun import(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
         val work = File(context.cacheDir, "dict_import_${System.nanoTime()}").also { it.mkdirs() }
+        val budget = ImportBudget(importLimits)
         try {
-            uris.forEach { uri ->
+            uris.forEachIndexed { index, uri ->
                 val name = Files.sanitize(Files.displayName(context, uri) ?: "dict")
-                Files.open(context, uri).use { input -> unpack(input, name, work) }
+                // One directory per picked document: dictionaries that use the same file names in different folders
+                // of an archive must not overwrite each other.
+                val into = File(work, "$index-$name").apply { mkdirs() }
+                Files.open(context, uri).use { input -> unpack(input, name, into, budget) }
             }
             val importers = DictionaryDetector.find(work)
             if (importers.isEmpty()) throw AppError.UnsupportedFormat("dictionary")
@@ -86,33 +96,57 @@ class DictionaryRepository(
         }
     }
 
-    private fun unpack(input: InputStream, name: String, dir: File) {
+    private fun unpack(input: InputStream, name: String, dir: File, budget: ImportBudget) {
         val lower = name.lowercase()
         when {
             lower.endsWith(".zip") -> ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
                     if (e.isDirectory) continue
-                    val out = File(dir, Files.sanitize(e.name.substringAfterLast('/')))
-                    out.outputStream().use { zip.copyTo(it) }
+                    budget.nextEntry()
+                    val out = safeEntry(dir, e.name)
+                    out.parentFile?.mkdirs()
+                    out.outputStream().use { zip.copyToBudgeted(it, budget) }
                 }
             }
-            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> untar(GZIPInputStream(input.buffered()), dir)
-            lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") -> untar(BZip2CompressorInputStream(input.buffered()), dir)
-            lower.endsWith(".tar.xz") -> untar(XZCompressorInputStream(input.buffered()), dir)
-            lower.endsWith(".tar") -> untar(input, dir)
-            else -> File(dir, name).outputStream().use { input.copyTo(it) }
+            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> untar(GZIPInputStream(input.buffered()), dir, budget)
+            lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") -> untar(BZip2CompressorInputStream(input.buffered()), dir, budget)
+            lower.endsWith(".tar.xz") -> untar(XZCompressorInputStream(input.buffered()), dir, budget)
+            lower.endsWith(".tar") -> untar(input, dir, budget)
+            else -> {
+                budget.nextEntry()
+                File(dir, name).outputStream().use { input.copyToBudgeted(it, budget) }
+            }
         }
     }
 
-    private fun untar(input: InputStream, dir: File) {
+    private fun untar(input: InputStream, dir: File, budget: ImportBudget) {
         TarArchiveInputStream(input).use { tar ->
             while (true) {
                 val e = tar.nextEntry ?: break
                 if (e.isDirectory) continue
-                File(dir, Files.sanitize(e.name.substringAfterLast('/'))).outputStream().use { tar.copyTo(it) }
+                budget.nextEntry()
+                val out = safeEntry(dir, e.name)
+                out.parentFile?.mkdirs()
+                out.outputStream().use { tar.copyToBudgeted(it, budget) }
             }
         }
+    }
+
+    /**
+     * The entry path inside [dir], with the archive's folders kept and every segment sanitized. A path that would
+     * escape the working directory (a `..` segment, an absolute path) is refused.
+     */
+    private fun safeEntry(dir: File, name: String): File {
+        val root = dir.canonicalFile
+        var out = root
+        for (segment in name.split('/', '\\')) {
+            if (segment.isEmpty() || segment == "." || segment == "..") continue
+            out = File(out, Files.sanitize(segment))
+        }
+        val canonical = out.canonicalFile
+        if (canonical == root || !canonical.toPath().startsWith(root.toPath())) throw IOException("Unsafe path in the archive: $name")
+        return canonical
     }
 
     private suspend fun importOne(importer: DictImporter) {
