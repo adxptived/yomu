@@ -643,7 +643,7 @@ class CatalogScreensTest {
             }
         }
         val editSources = hasContentDescription("Edit sources") and hasClickAction()
-        compose.waitUntilAtLeastOneExists(editSources, 20_000)
+        compose.awaitNode(editSources)
         compose.onNode(editSources).performClick()
         awaitText("Select all")
         compose.onAllNodesWithText("Select all")[0].performClick()

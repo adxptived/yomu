@@ -93,9 +93,9 @@ class BookPaneScreensTest {
             settings.onboardingDone.set(true)
         }
         val library = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        compose.waitUntilAtLeastOneExists(library, 20_000)
+        compose.awaitNode(library)
         compose.onAllNodes(library)[0].performClick()
-        compose.waitUntilAtLeastOneExists(hasText("Library") and !hasClickAction(), 20_000)
+        compose.awaitNode(hasText("Library") and !hasClickAction())
         val epub = File(compose.activity.cacheDir, fileName)
         EpubBuilder(EpubMeta(title = title, authors = listOf("Mara Ellison"), language = "en")).apply {
             coverHref = addResource("cover.png", "image/png", cover())
@@ -137,7 +137,7 @@ class BookPaneScreensTest {
         assertTrue("book content must scroll behind the bars", title.getUnclippedBoundsInRoot().top < beforeScroll)
         shot("314_details_scrolled_bars")
         compose.onNode(hasContentDescription("Add to favorites")).performClick()
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Remove from favorites"), 10_000)
+        compose.awaitNode(hasContentDescription("Remove from favorites"))
     }
 
     @Test

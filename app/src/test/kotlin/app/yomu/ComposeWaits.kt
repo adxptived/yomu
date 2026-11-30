@@ -2,6 +2,7 @@ package app.yomu
 
 import android.os.Looper
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import app.yomu.core.datastore.AppSettings
@@ -20,8 +21,12 @@ import java.time.Duration
  * looper between checks makes the wait independent of what queued the frame.
  */
 @OptIn(ExperimentalTestApi::class)
-fun ComposeContentTestRule.awaitText(text: String, timeoutMillis: Long = 90_000) {
-    val matcher = hasText(text, substring = true)
+fun ComposeContentTestRule.awaitText(text: String, timeoutMillis: Long = 90_000) =
+    awaitNode(hasText(text, substring = true), timeoutMillis)
+
+/** [awaitText] for any semantics matcher (an icon, a tab, a combined condition). */
+@OptIn(ExperimentalTestApi::class)
+fun ComposeContentTestRule.awaitNode(matcher: SemanticsMatcher, timeoutMillis: Long = 90_000) {
     val deadline = System.currentTimeMillis() + timeoutMillis
     while (System.currentTimeMillis() < deadline) {
         if (onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()) return

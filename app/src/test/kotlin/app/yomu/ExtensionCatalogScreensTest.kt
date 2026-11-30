@@ -214,7 +214,7 @@ class ExtensionCatalogScreensTest {
         compose.runOnIdle { browseId = null }
         // "Manage" is the extensions icon of the action row; its label lives in the content description (B1).
         val manageExtensions = hasContentDescription("Extensions") and hasClickAction()
-        compose.waitUntilAtLeastOneExists(manageExtensions, 60_000)
+        compose.awaitNode(manageExtensions)
         compose.onNode(manageExtensions).performClick()
         awaitText("Installed")
         compose.mainClock.advanceTimeBy(1_000)
