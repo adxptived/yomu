@@ -95,6 +95,7 @@ import app.yomu.core.common.Share
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.AppSettings.Companion.defaultSelectionActions
+import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.PreferenceHeader
@@ -435,13 +436,15 @@ internal fun ColumnScope.SecuritySection(vm: SettingsViewModel) {
     val s = vm.settings
     val context = LocalContext.current
     val lock by s.appLock.state()
-    val pin by s.pinHash.state()
+    val pinState by s.pinHash.storedSecret()
+    // A hash the Keystore cannot open is not a PIN the user can enter: enabling the lock asks for a new one.
+    val hasPin = pinState is SecretState.Available
     val bio by s.lockBiometric.state()
     val timeout by s.lockTimeoutSeconds.state()
     var setPin by remember { mutableStateOf(false) }
     val canBio = remember { biometricAvailable(context) }
     PreferenceSwitch(stringResource(R.string.set_app_lock), lock, { on ->
-        if (on && pin.isBlank()) setPin = true else vm.set(s.appLock, on)
+        if (on && !hasPin) setPin = true else vm.set(s.appLock, on)
     }, stringResource(R.string.set_app_lock_sum), icon = settingIcon(R.string.set_app_lock))
     PreferenceItem(stringResource(R.string.set_change_pin), enabled = lock, onClick = { setPin = true }, icon = settingIcon(R.string.set_change_pin))
     PreferenceSwitch(
@@ -524,6 +527,20 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
     val unlock by rememberUpdatedState(onUnlocked)
     var invalidatedKey by remember { mutableStateOf(false) }
     var pendingCipher by remember(activity) { mutableStateOf<Cipher?>(null) }
+    // The hash is read separately from the value: a Keystore that cannot open it must not look like "wrong PIN".
+    var pinState by remember { mutableStateOf<SecretState?>(null) }
+    var checkAttempt by remember { mutableIntStateOf(0) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var resetting by remember { mutableStateOf(false) }
+    LaunchedEffect(checkAttempt) {
+        var state = settings.pinHash.readSecret()
+        // A Keystore that is closed right now is retried once by itself, without a tap from the user.
+        if (state == SecretState.Unavailable) {
+            delay(UNAVAILABLE_RETRY_MS)
+            state = settings.pinHash.readSecret()
+        }
+        pinState = state
+    }
     val prompt = remember(activity) {
         activity?.let {
             BiometricPrompt(it, ContextCompat.getMainExecutor(it), object : BiometricPrompt.AuthenticationCallback() {
@@ -595,53 +612,101 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
             Icon(Icons.Filled.Lock, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.size(Dimens.l))
             Text(title, style = MaterialTheme.typography.headlineSmall)
-            Text(
-                if (error) stringResource(R.string.lock_wrong_pin) else stringResource(R.string.lock_enter_pin),
-                color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Dimens.s),
-            )
-            Row(Modifier.padding(vertical = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                repeat(maxOf(4, pin.length)) { i ->
-                    Box(Modifier.size(14.dp).background(if (i < pin.length) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+            val stored = pinState
+            val unreadable = stored == SecretState.Unavailable || stored == SecretState.Lost
+            when {
+                stored == null -> LinearProgressIndicator(Modifier.fillMaxWidth(0.4f).padding(vertical = Dimens.l))
+                unreadable -> {
+                    Text(
+                        stringResource(if (stored == SecretState.Lost) R.string.lock_pin_lost else R.string.lock_pin_unavailable),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = Dimens.s),
+                    )
+                    Spacer(Modifier.size(Dimens.l))
+                    // A closed Keystore comes back by itself; a lost key does not, so only that offers the reset.
+                    if (stored == SecretState.Lost) {
+                        FilledTonalButton(onClick = { confirmReset = true }, enabled = !resetting) { Text(stringResource(R.string.lock_reset)) }
+                    } else {
+                        FilledTonalButton(onClick = { checkAttempt++ }, enabled = !resetting) { Text(stringResource(R.string.lock_retry)) }
+                    }
                 }
-            }
-            // The check runs off the main thread; this line tells the user that the PIN is being checked.
-            if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(0.4f).padding(bottom = Dimens.m))
-            val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del")
-            keys.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.l), modifier = Modifier.padding(vertical = Dimens.xs)) {
-                    row.forEach { k ->
-                        Box(
-                            Modifier.size(72.dp).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape).clickable(enabled = !checking && (k != "bio" || (bio && canBio))) {
-                                error = false
-                                when (k) {
-                                    "del" -> pin = pin.dropLast(1)
-                                    "bio" -> promptBiometric()
-                                    else -> if (pin.length < 12) {
-                                        pin += k
-                                        // Auto-submit only for the classic four-digit PIN; longer PINs are confirmed
-                                        // with OK, otherwise the attempt would be made before the last digit.
-                                        if (pin.length == 4) scope.launch(ScreenErrors) { tryPin(pin) }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        if (error) stringResource(R.string.lock_wrong_pin) else stringResource(R.string.lock_enter_pin),
+                        color = if (error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = Dimens.s),
+                    )
+                    Row(Modifier.padding(vertical = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                        repeat(maxOf(4, pin.length)) { i ->
+                            Box(Modifier.size(14.dp).background(if (i < pin.length) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, CircleShape))
+                        }
+                    }
+                    // The check runs off the main thread; this line tells the user that the PIN is being checked.
+                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(0.4f).padding(bottom = Dimens.m))
+                    val keyBackground = MaterialTheme.colorScheme.surfaceVariant
+                    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del")
+                    keys.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.l), modifier = Modifier.padding(vertical = Dimens.xs)) {
+                            row.forEach { k ->
+                                val usable = !checking && (k != "bio" || (bio && canBio))
+                                Box(
+                                    Modifier.size(72.dp).background(keyBackground, CircleShape).clickable(enabled = usable) {
+                                        error = false
+                                        when (k) {
+                                            "del" -> pin = pin.dropLast(1)
+                                            "bio" -> promptBiometric()
+                                            else -> if (pin.length < 12) {
+                                                pin += k
+                                                // Auto-submit only for the classic four-digit PIN; longer PINs are confirmed
+                                                // with OK, otherwise the attempt would be made before the last digit.
+                                                if (pin.length == 4) scope.launch(ScreenErrors) { tryPin(pin) }
+                                            }
+                                        }
+                                    },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    when (k) {
+                                        "del" -> Icon(Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.lock_delete))
+                                        "bio" -> if (bio && canBio) Icon(Icons.Filled.Fingerprint, stringResource(R.string.set_biometric))
+                                        else -> Text(k, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                                     }
                                 }
-                            },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when (k) {
-                                "del" -> Icon(Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.lock_delete))
-                                "bio" -> if (bio && canBio) Icon(Icons.Filled.Fingerprint, stringResource(R.string.set_biometric))
-                                else -> Text(k, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
                             }
                         }
                     }
+                    TextButton(onClick = { submit() }, enabled = pin.length >= 4 && !checking, modifier = Modifier.padding(top = Dimens.l)) { Text(stringResource(CoreR.string.ok)) }
                 }
             }
-            TextButton(onClick = { submit() }, enabled = pin.length >= 4 && !checking, modifier = Modifier.padding(top = Dimens.l)) { Text(stringResource(CoreR.string.ok)) }
+        }
+        if (confirmReset) {
+            ConfirmDialog(
+                title = stringResource(R.string.lock_reset_title),
+                text = stringResource(R.string.lock_reset_text),
+                confirmLabel = stringResource(R.string.lock_reset),
+                onConfirm = {
+                    confirmReset = false
+                    resetting = true
+                    scope.launch(ScreenErrors) {
+                        try {
+                            settings.pinHash.reset()
+                            settings.appLock.set(false)
+                            unlock()
+                        } finally {
+                            resetting = false
+                        }
+                    }
+                },
+                onDismiss = { confirmReset = false },
+            )
         }
     }
 }
 
 // endregion
+
+/** How long the lock screen waits before it tries a closed Keystore again by itself. */
+private const val UNAVAILABLE_RETRY_MS = 1_500L
 
 // region About (the screen itself is in SettingsAbout.kt)
 

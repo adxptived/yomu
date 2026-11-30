@@ -26,7 +26,7 @@ Only by your action or a schedule you enabled:
 | Sync through GitHub (if chosen) | api.github.com — the `yomu-sync.json` (same content as for WebDAV), the `yomu-books.json`, `yomu-folders.json` and `yomu-tracking.json` indexes and the book files and image folders themselves (`books/yomu-book-<hash>.bin`, up to 100 MB each) — the full sync — in the repository you specified; "Create a private repository" creates one on your account. Keep the repository private: the app does not encrypt this data |
 | Checking and downloading Yomu updates (on "Check for updates" or daily if auto-check is on; off by default) | api.github.com and github.com — only the release list is requested, no data about you or your library is sent |
 
-API keys (DeepL, LibreTranslate, LLM), OPDS and WebDAV logins, the GitHub sync token and tracker sign-in tokens are stored only on the device and sent only to the corresponding service. Tracker tokens and the GitHub token never go into backups or the sync file.
+API keys (DeepL, LibreTranslate, LLM), OPDS and WebDAV logins, the GitHub sync token and tracker sign-in tokens are stored only on the device, encrypted with a key that stays in the Android Keystore, and sent only to the corresponding service. A save that cannot be encrypted fails and keeps the previous value instead of storing it in plain text. Tracker tokens and the GitHub token never go into backups or the sync file.
 
 ## Permissions
 

@@ -142,6 +142,9 @@ fun errorMessage(context: android.content.Context, error: Throwable): String = w
     is AppError.BackupChanged -> context.getString(R.string.error_backup_changed)
     is AppError.UnsupportedFormat -> context.getString(R.string.error_unsupported, e.format)
     is AppError.NoPermission -> context.getString(R.string.error_permission)
+    is AppError.SecretStorage -> context.getString(
+        if (e.reason == AppError.SecretStorage.Reason.KEY_LOST) R.string.error_secret_lost else R.string.error_secret_unavailable,
+    )
     is AppError.FileMissing -> context.getString(R.string.error_file_missing)
     is AppError.OfflineChapter -> context.getString(if (e.missing) R.string.error_offline_chapter_missing else R.string.error_offline_chapter_damaged)
     is AppError.NoSpace -> context.getString(R.string.error_no_space)
@@ -177,6 +180,7 @@ private fun errorTitle(e: AppError): String = stringResource(
         is AppError.BackupChanged -> R.string.error_title_file
         is AppError.NotConfigured -> R.string.error_title_setup
         is AppError.Incompatible -> R.string.error_title_incompatible
+        is AppError.SecretStorage -> R.string.error_title_secret
         is AppError.AudioLink -> R.string.error_title_audio_link
         is AppError.Unknown -> R.string.error_generic
     },
@@ -191,6 +195,7 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
     is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.FileMissing, is AppError.OfflineChapter,
     is AppError.BackupChanged -> Icons.AutoMirrored.Outlined.InsertDriveFile
     is AppError.NoPermission -> Icons.Outlined.Lock
+    is AppError.SecretStorage -> Icons.Outlined.Lock
     is AppError.NoSpace -> Icons.Outlined.SdCard
     is AppError.NotConfigured -> Icons.Outlined.Settings
     is AppError.Incompatible -> Icons.Outlined.Extension
@@ -202,6 +207,7 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
 private fun errorDetails(e: AppError, message: String): String? = when (e) {
     is AppError.NoNetwork, is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing, is AppError.OfflineChapter,
     is AppError.BackupChanged -> null
+    is AppError.SecretStorage -> null
     else -> e.technicalDetails?.takeIf { it != message && it.length > 3 }
 }
 

@@ -13,6 +13,7 @@ import app.yomu.core.common.CrashReport
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.LauncherIcons
 import app.yomu.core.ui.components.NavTab
@@ -87,6 +88,13 @@ class SettingsHintStore(private val settings: AppSettings) : HintStore {
 }
 
 /**
+ * The lock is on when the user turned it on and a PIN hash is stored. A hash that cannot be read still counts: it is
+ * not "no PIN", and opening the app without asking would silently turn the lock off on a device whose Keystore key is
+ * lost or still locked after a restart. The lock screen offers the way out (a retry or a data-preserving reset).
+ */
+internal fun shouldLock(appLock: Boolean, pin: SecretState): Boolean = appLock && pin !is SecretState.Empty
+
+/**
  * App lock state. The app is locked on a cold start and after it was in the background for longer than the
  * configured timeout (0 = any time it leaves the screen).
  */
@@ -104,7 +112,7 @@ class AppLockController(private val settings: AppSettings) : DefaultLifecycleObs
 
     fun start() {
         scope.launch {
-            combine(settings.appLock.flow, settings.pinHash.flow) { on, pin -> on && pin.isNotBlank() }.collect { on ->
+            combine(settings.appLock.flow, settings.pinHash.secretState) { on, pin -> shouldLock(on, pin) }.collect { on ->
                 if (_locked.value == null) _locked.value = on
                 if (!on) _locked.value = false
                 enabled = on
