@@ -1,9 +1,9 @@
 package app.yomu.feature.editor
 
 import android.annotation.SuppressLint
-import android.net.Uri
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -137,6 +137,8 @@ private fun blockLabel(tag: String): String = when (tag) {
 @Composable
 internal fun VisualEditorScreen(
     title: String,
+    /** The root of the book's working copy: every resource the page may load must be below it. */
+    root: File,
     file: File,
     images: List<InsertableImage>,
     onSave: (html: String, openSource: Boolean) -> Unit,
@@ -154,6 +156,14 @@ internal fun VisualEditorScreen(
     var finding by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(0 to 0) }
+
+    // The page is served from one https origin backed by the working copy; file:// access is off, so a page cannot
+    // reach anything the handler does not serve.
+    val assetLoader = remember(root) { BookResourceHandler.loader(root) }
+    val pageUrl = remember(file, root) {
+        val relative = runCatching { file.relativeTo(root).invariantSeparatorsPath }.getOrElse { file.name }
+        BookResourceHandler.url(relative)
+    }
 
     fun js(code: String) = webView?.evaluateJavascript(code, null)
     fun command(name: String, arg: String? = null) = js("yomuExec(${JsonPrimitive(name)}, ${arg?.let { JsonPrimitive(it).toString() } ?: "null"});")
@@ -265,7 +275,12 @@ internal fun VisualEditorScreen(
                 factory = { ctx ->
                     WebView(ctx).apply {
                         settings.javaScriptEnabled = true
-                        settings.allowFileAccess = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        @Suppress("DEPRECATION")
+                        settings.allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION")
+                        settings.allowUniversalAccessFromFileURLs = false
                         settings.blockNetworkLoads = true
                         settings.domStorageEnabled = false
                         addJavascriptInterface(object {
@@ -284,15 +299,22 @@ internal fun VisualEditorScreen(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
 
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                                assetLoader.shouldInterceptRequest(request.url)
+
                             override fun onPageFinished(view: WebView, url: String?) {
                                 view.evaluateJavascript(ENABLE_EDITING, null)
                             }
                         }
-                        loadUrl(Uri.fromFile(file).toString())
+                        loadUrl(pageUrl)
                         webView = this
                     }
                 },
-                onRelease = { it.destroy() },
+                onRelease = {
+                    it.removeJavascriptInterface("YomuEditor")
+                    if (webView === it) webView = null
+                    it.destroy()
+                },
             )
         }
     }
