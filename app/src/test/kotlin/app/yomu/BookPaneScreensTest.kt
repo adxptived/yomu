@@ -32,6 +32,7 @@ import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,13 +51,16 @@ class BookPaneScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
 
+    @Before
+    fun resetLibrary() = resetLibraryState()
+
     @After
     fun tearDown() {
         stopKoin()
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     private fun shot(name: String) {
         compose.mainClock.advanceTimeBy(1_500)

@@ -50,7 +50,7 @@ class HistoryScreensTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     @OptIn(ExperimentalTestApi::class)
     @Test

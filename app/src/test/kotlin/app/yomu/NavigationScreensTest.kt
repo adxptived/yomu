@@ -54,6 +54,7 @@ class NavigationScreensTest {
             settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
             settings.onboardingDone.set(true)
         }
+        resetLibraryState()
         val library = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.waitUntilAtLeastOneExists(library, 20_000)
         clickTab("Library")
@@ -65,8 +66,7 @@ class NavigationScreensTest {
         stopKoin()
     }
 
-    @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     private fun shot(name: String) {
         compose.waitForIdle()
@@ -74,11 +74,7 @@ class NavigationScreensTest {
     }
 
     /** Runs the platform animations too (the tab switch animates on the main looper). */
-    private fun settle() {
-        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
-    }
+    private fun settle() = compose.settlePlatform()
 
     /** Item of the bottom navigation bar (in-screen tabs use the same role). */
     private fun clickTab(label: String) {
@@ -176,22 +172,27 @@ class NavigationScreensTest {
     fun allShowsOnlineMangaWithTheShelfHidden() {
         val koin = GlobalContext.get()
         runBlocking { koin.get<AppSettings>().libraryShelfHidden.set(true) }
-        runBlocking {
-            koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
-                app.yomu.core.database.CatalogItemEntity(
-                    sourceId = 424_242L, url = "/all/online-manga", title = "Online Manga Only",
-                    author = "Remote Author", artist = null, description = null, genres = "Action", status = 1,
-                    coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
-                    addedAt = System.currentTimeMillis(), lastUpdateAt = 0, initialized = true,
-                ),
-            )
+        try {
+            runBlocking {
+                koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
+                    app.yomu.core.database.CatalogItemEntity(
+                        sourceId = 424_242L, url = "/all/online-manga", title = "Online Manga Only",
+                        author = "Remote Author", artist = null, description = null, genres = "Action", status = 1,
+                        coverUrl = null, type = "MANGA", favorite = true, categoryId = null,
+                        addedAt = System.currentTimeMillis(), lastUpdateAt = 0, initialized = true,
+                    ),
+                )
+            }
+            // The app opens on the Library tab; the catalog shelf is off, so the title can only come from the ordinary
+            // All grid.
+            settle()
+            awaitText("Online Manga Only")
+            compose.onAllNodesWithText("Online Manga Only")[0].assertIsDisplayed()
+            shot("79_library_all_online")
+        } finally {
+            // The settings store outlives this class: a hidden shelf would hide the catalog shelf in later screen tests.
+            runBlocking { koin.get<AppSettings>().libraryShelfHidden.set(false) }
         }
-        // The app opens on the Library tab; the catalog shelf is off, so the title can only come from the ordinary
-        // All grid.
-        settle()
-        awaitText("Online Manga Only")
-        compose.onAllNodesWithText("Online Manga Only")[0].assertIsDisplayed()
-        shot("79_library_all_online")
     }
 
     @Test

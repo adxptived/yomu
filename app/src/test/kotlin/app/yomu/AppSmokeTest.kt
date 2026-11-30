@@ -105,10 +105,7 @@ class AppSmokeTest {
         stopKoin()
     }
 
-    @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String, timeout: Long = 20_000) {
-        compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeout)
-    }
+    private fun awaitText(text: String, timeout: Long = 20_000) = compose.awaitText(text, timeout)
 
     /** Item of the bottom navigation bar (the screens themselves may contain the same words). */
     private fun clickTab(label: String) {

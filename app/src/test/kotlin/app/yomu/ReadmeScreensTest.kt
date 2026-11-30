@@ -48,10 +48,7 @@ class ReadmeScreensTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String, timeout: Long = 20_000) {
-        compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeout)
-    }
+    private fun awaitText(text: String, timeout: Long = 20_000) = compose.awaitText(text, timeout)
 
     private fun clickTab(label: String) {
         val nodes = compose.onAllNodes(

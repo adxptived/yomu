@@ -133,7 +133,7 @@ class UpdateAndSourcesScreensTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     /** Any composed text at all: enough for a screen whose labels are all localized. */
     @OptIn(ExperimentalTestApi::class)
