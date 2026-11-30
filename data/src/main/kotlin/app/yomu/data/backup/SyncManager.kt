@@ -33,6 +33,9 @@ class SyncManager(
 ) {
     private val mutex = Mutex()
 
+    /** What taking another device's book version did: the merged records and whether the document was left alone. */
+    data class RemoteVersionResult(val merged: Int, val privateCopy: Boolean)
+
     /** Whether a sync target is set up (the folder or the WebDAV address). */
     suspend fun isConfigured(): Boolean = isConfigured(settings)
 
@@ -98,12 +101,12 @@ class SyncManager(
     }
 
     /** Replaces a locally changed book file with the version another device adopted. */
-    suspend fun takeRemoteBookVersion(bookId: Long) = mutex.withLock {
+    suspend fun takeRemoteBookVersion(bookId: Long): RemoteVersionResult = mutex.withLock {
         withContext(Dispatchers.IO) {
             try {
                 val backend = backend()
-                adoption(backend).follow(bookId, forced = true)
-                cycle(backend)
+                val privateCopy = adoption(backend).follow(bookId, forced = true)
+                RemoteVersionResult(cycle(backend), privateCopy)
             } catch (e: Exception) {
                 throw failed(e)
             }

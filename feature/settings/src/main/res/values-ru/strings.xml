@@ -416,6 +416,7 @@
     <string name="set_sync_folder">Папка синхронизации</string>
     <string name="set_sync_now">Синхронизировать сейчас</string>
     <string name="set_sync_done">Синхронизировано, объединено изменений: %1$d</string>
+    <string name="set_sync_version_private">Синхронизировано, объединено изменений: %1$d. Документ книги не изменён; активная версия хранится внутри Yomu.</string>
     <string name="set_reset">Сброс</string>
     <string name="set_reset_all">Сбросить все настройки</string>
     <string name="set_reset_all_sum">Данные библиотеки не затрагиваются</string>
