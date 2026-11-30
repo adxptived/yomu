@@ -16,6 +16,9 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
     class Http(val code: Int, message: String? = null) : AppError(message ?: "HTTP $code")
     class NeedsWebView(val url: String) : AppError("Verification required: $url")
     class CorruptedFile(message: String? = null, cause: Throwable? = null) : AppError(message, cause)
+
+    /** A backup file was replaced after its preview, so the restore would apply a different archive than shown. */
+    class BackupChanged : AppError("The backup changed after the preview")
     class UnsupportedFormat(val format: String) : AppError("Unsupported format: $format")
     class NoPermission(message: String? = null) : AppError(message)
 
