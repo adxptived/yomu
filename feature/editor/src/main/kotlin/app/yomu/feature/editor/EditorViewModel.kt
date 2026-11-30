@@ -596,6 +596,9 @@ class EditorViewModel(
 
     fun file(path: String): File = File(workDir, path)
 
+    /** The root of the working copy: the visual editor serves its resources from here and nowhere else. */
+    val workRoot: File get() = workDir
+
     fun search(q: SearchQuery, scope: List<String>?) = viewModelScope.launch(ScreenErrors) {
         _searchHits.value = null
         runCatchingCancellable { withContext(Dispatchers.IO) { ws.search(q, scope ?: ws.spinePaths) } }
