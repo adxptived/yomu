@@ -62,7 +62,7 @@ class ReadmeScreensTest {
     fun libraryWithDemoBooks() {
         val welcome = hasText("Welcome to Yomu")
         val libraryTab = hasText("Library") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        compose.waitUntilAtLeastOneExists(welcome or libraryTab, 20_000)
+        compose.awaitNode(welcome or libraryTab)
         if (compose.onAllNodes(welcome).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Skip")[0].performClick()
         }

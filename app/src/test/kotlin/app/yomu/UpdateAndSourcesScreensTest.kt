@@ -111,6 +111,7 @@ class UpdateAndSourcesScreensTest {
     /** RU would otherwise default to Russian sources only; every screenshot shows all languages. */
     @Before
     fun prepare() {
+        resetScreenState()
         runBlocking {
             settings.catalogLanguages.set(setOf(app.yomu.data.source.SourceManager.ALL_LANGUAGES))
             // Other test classes share the settings file of the JVM: start from a quiet, unskipped state.

@@ -372,7 +372,7 @@ class JournalCompactScreensTest {
                 )
             }
         }
-        compose.waitUntilAtLeastOneExists(hasText("Blue Lock"), 60_000)
+        compose.awaitNode(hasText("Blue Lock"))
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/246_journal_360.png")
     }
