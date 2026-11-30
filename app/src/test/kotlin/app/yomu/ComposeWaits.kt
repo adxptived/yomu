@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import app.yomu.core.datastore.AppSettings
+import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.model.LibrarySort
 import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
@@ -46,13 +47,15 @@ fun ComposeContentTestRule.settlePlatform() {
 }
 
 /**
- * Restores the library state a screen test depends on. The settings store outlives a single test method in a Gradle
- * test JVM, so a hidden shelf, a saved filter or a smart shelf left by an earlier screen can hide the fixtures of the
- * next one — that is how the library and book-page screenshot tests failed only on CI.
+ * Restores the settings a screen test depends on. The settings store outlives a single test method in a Gradle test
+ * JVM (it is one DataStore per process pointing at one file), so a hidden shelf, a saved filter, a source or content
+ * filter, or a smart shelf left by an earlier screen can hide the fixtures of the next one — that is how the library,
+ * book-page and catalog screenshot tests failed only on CI.
  */
-fun resetLibraryState() {
+fun resetScreenState() {
     val settings = GlobalContext.get().get<AppSettings>()
     runBlocking {
+        // Library shelves, filter and order.
         settings.libraryShelfHidden.set(false)
         settings.libraryShelfBelow.set(false)
         settings.libraryFilter.reset()
@@ -61,5 +64,13 @@ fun resetLibraryState() {
         settings.libraryShelves.reset()
         settings.librarySort.set(LibrarySort.LAST_READ)
         settings.libraryAscending.set(false)
+        // Catalog: sources and content a previous screen may have hidden or filtered.
+        settings.catalogSourceFilter.reset()
+        settings.catalogLanguages.reset()
+        settings.sourceSort.reset()
+        settings.hiddenSources.reset()
+        settings.hiddenExtensions.reset()
+        settings.contentPreference.set(ContentPreference.MIXED)
+        settings.showNsfw.set(false)
     }
 }

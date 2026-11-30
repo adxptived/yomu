@@ -56,7 +56,7 @@ class Release150ScreensTest {
     private val dark = ThemeConfig(mode = ThemeMode.DARK)
 
     @Before
-    fun resetLibrary() = resetLibraryState()
+    fun resetLibrary() = resetScreenState()
 
     @After
     fun tearDown() {

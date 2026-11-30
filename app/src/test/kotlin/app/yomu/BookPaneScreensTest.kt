@@ -52,7 +52,7 @@ class BookPaneScreensTest {
     val compose = createAndroidComposeRule<YomuActivity>()
 
     @Before
-    fun resetLibrary() = resetLibraryState()
+    fun resetLibrary() = resetScreenState()
 
     @After
     fun tearDown() {
