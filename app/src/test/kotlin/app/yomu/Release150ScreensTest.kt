@@ -31,6 +31,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +55,9 @@ class Release150ScreensTest {
 
     private val dark = ThemeConfig(mode = ThemeMode.DARK)
 
+    @Before
+    fun resetLibrary() = resetLibraryState()
+
     @After
     fun tearDown() {
         stopKoin()
@@ -71,7 +75,7 @@ class Release150ScreensTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun awaitText(text: String) = compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 60_000)
+    private fun awaitText(text: String) = compose.awaitText(text)
 
     /** Followed titles of a source that is not installed (no refresh reaches the network); the first one is being read. */
     private fun seed(): List<Long> = runBlocking {
