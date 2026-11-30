@@ -177,6 +177,7 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
             }
             VisualEditorScreen(
                 title = o.title,
+                root = viewModel.workRoot,
                 file = viewModel.file(o.path),
                 images = images,
                 onSave = { html, openSource ->
