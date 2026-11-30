@@ -9,6 +9,7 @@ import app.yomu.core.common.Files
 import app.yomu.data.backup.FolderSnapshot
 import app.yomu.data.format.FormatDetector
 import app.yomu.data.format.NaturalOrder
+import app.yomu.data.importing.readBounded
 import app.yomu.domain.model.BookFormat
 import com.github.junrar.Archive
 import com.github.junrar.rarfile.FileHeader
@@ -26,7 +27,7 @@ import java.io.InputStream
 interface ResourceContainer : Closeable {
     val entries: List<String>
     fun open(path: String): InputStream?
-    fun read(path: String): ByteArray? = open(path)?.use { it.readBytes() }
+    fun read(path: String): ByteArray? = open(path)?.use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) }
     fun exists(path: String): Boolean = path in entrySet
     val entrySet: Set<String>
     fun size(path: String): Long = -1
@@ -69,6 +70,9 @@ class RarContainer(file: File, private val deleteOnClose: Boolean) : ResourceCon
 
     override fun open(path: String): InputStream? {
         val h = headers[path] ?: return null
+        if (h.fullUnpackSize > MAX_CONTAINER_ENTRY_BYTES) {
+            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_CONTAINER_ENTRY_BYTES)
+        }
         val bytes =
             synchronized(archive) { java.io.ByteArrayOutputStream().also { archive.extractFile(h, it) }.toByteArray() }
         return ByteArrayInputStream(bytes)
@@ -89,7 +93,10 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
 
     override fun open(path: String): InputStream? {
         val e = map[path] ?: return null
-        val bytes = synchronized(sevenZ) { sevenZ.getInputStream(e).use { it.readBytes() } }
+        if (e.size > MAX_CONTAINER_ENTRY_BYTES) {
+            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_CONTAINER_ENTRY_BYTES)
+        }
+        val bytes = synchronized(sevenZ) { sevenZ.getInputStream(e).use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) } }
         return ByteArrayInputStream(bytes)
     }
 
@@ -190,3 +197,6 @@ object Containers {
     fun imageEntries(container: ResourceContainer): List<String> =
         container.entries.filter { FormatDetector.isImage(it) && !it.startsWith("__MACOSX") }.sortedWith(NaturalOrder)
 }
+
+/** An entry of a RAR/7z/EPUB container is materialized in memory by its library; a larger one is refused. */
+private const val MAX_CONTAINER_ENTRY_BYTES = 512L * 1024 * 1024

@@ -19,6 +19,14 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
 
     /** A backup file was replaced after its preview, so the restore would apply a different archive than shown. */
     class BackupChanged : AppError("The backup changed after the preview")
+
+    /**
+     * A file inside an archive, or the archive itself, exceeds what one import may unpack. The limit is counted from
+     * the bytes actually read, not from a size an archive header or a provider declares.
+     */
+    class ImportTooLarge(val kind: Kind, val limit: Long) : AppError("Import limit: ${kind.name} $limit") {
+        enum class Kind { BYTES, ENTRIES }
+    }
     class UnsupportedFormat(val format: String) : AppError("Unsupported format: $format")
     class NoPermission(message: String? = null) : AppError(message)
 

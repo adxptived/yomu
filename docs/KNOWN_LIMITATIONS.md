@@ -50,6 +50,7 @@ An honest list of what is simplified, not done or not verified. Update on every 
 
 ## Translation, dictionaries, OCR
 
+- **Imports are bounded:** a dictionary archive may unpack at most 4 GiB in total, 512 MiB per file and 200 000 entries; a dictzip `.dz` dictionary is decompressed into memory (random access needs it) up to 512 MiB, other dictionary formats stream. An FB2 file inside a ZIP is read into memory up to 256 MiB. Larger inputs are refused with a message instead of exhausting storage or the process.
 - OCR and offline translation use Google ML Kit: they require Google Play Services and a one-time model download. Without GMS (e.g. an F-Droid build) these features are unavailable; online translation and dictionaries work.
 - "Google" in online translation is a public endpoint without a key: limits and blocks are possible. For reliability — DeepL/LibreTranslate/LLM with your own key.
 - Lemmatization is rule-based for en/ru/ja and simple suffix stripping for other languages; no morphological dictionaries. Japanese has no tokenizer (Kuromoji): a word under the finger is resolved by rule-based deinflection and the longest JMdict match.

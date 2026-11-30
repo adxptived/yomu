@@ -140,6 +140,11 @@ fun errorMessage(context: android.content.Context, error: Throwable): String = w
     is AppError.BadData -> context.getString(R.string.error_bad_data)
     is AppError.CorruptedFile -> context.getString(R.string.error_corrupted)
     is AppError.BackupChanged -> context.getString(R.string.error_backup_changed)
+    is AppError.ImportTooLarge -> when (e.kind) {
+        AppError.ImportTooLarge.Kind.BYTES ->
+            context.getString(R.string.error_import_too_large, android.text.format.Formatter.formatShortFileSize(context, e.limit))
+        AppError.ImportTooLarge.Kind.ENTRIES -> context.getString(R.string.error_import_too_many, e.limit)
+    }
     is AppError.UnsupportedFormat -> context.getString(R.string.error_unsupported, e.format)
     is AppError.NoPermission -> context.getString(R.string.error_permission)
     is AppError.SecretStorage -> context.getString(
@@ -177,7 +182,7 @@ private fun errorTitle(e: AppError): String = stringResource(
         is AppError.BadData -> R.string.error_title_bad_data
         is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.NoPermission,
         is AppError.FileMissing, is AppError.OfflineChapter, is AppError.NoSpace,
-        is AppError.BackupChanged -> R.string.error_title_file
+        is AppError.BackupChanged, is AppError.ImportTooLarge -> R.string.error_title_file
         is AppError.NotConfigured -> R.string.error_title_setup
         is AppError.Incompatible -> R.string.error_title_incompatible
         is AppError.SecretStorage -> R.string.error_title_secret
@@ -193,7 +198,7 @@ private fun errorIcon(e: AppError): ImageVector = when (e) {
     is AppError.NeedsWebView -> Icons.Outlined.GppMaybe
     is AppError.BadData -> Icons.Outlined.SyncProblem
     is AppError.CorruptedFile, is AppError.UnsupportedFormat, is AppError.FileMissing, is AppError.OfflineChapter,
-    is AppError.BackupChanged -> Icons.AutoMirrored.Outlined.InsertDriveFile
+    is AppError.BackupChanged, is AppError.ImportTooLarge -> Icons.AutoMirrored.Outlined.InsertDriveFile
     is AppError.NoPermission -> Icons.Outlined.Lock
     is AppError.SecretStorage -> Icons.Outlined.Lock
     is AppError.NoSpace -> Icons.Outlined.SdCard
@@ -208,6 +213,7 @@ private fun errorDetails(e: AppError, message: String): String? = when (e) {
     is AppError.NoNetwork, is AppError.NoSpace, is AppError.NotConfigured, is AppError.FileMissing, is AppError.OfflineChapter,
     is AppError.BackupChanged -> null
     is AppError.SecretStorage -> null
+    is AppError.ImportTooLarge -> null
     else -> e.technicalDetails?.takeIf { it != message && it.length > 3 }
 }
 

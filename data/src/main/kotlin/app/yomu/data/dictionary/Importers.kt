@@ -1,6 +1,8 @@
 package app.yomu.data.dictionary
 
+import app.yomu.core.common.AppError
 import app.yomu.core.database.DictionaryEntryEntity
+import app.yomu.data.importing.readBounded
 import app.yomu.domain.model.DictFormat
 import app.yomu.domain.text.Lemmatizer
 import kotlinx.serialization.json.Json
@@ -94,7 +96,9 @@ class StarDictImporter private constructor(
         val dictBytes: RandomAccessFile?
         val dictData: ByteArray?
         if (dict.name.endsWith(".dz", true) || dict.name.endsWith(".gz", true)) {
-            dictData = openMaybeGz(dict).use { it.readBytes() }
+            // A dictzip file must be addressable by offset, so it is decompressed into memory: bound that read instead
+            // of letting a crafted or simply huge dictionary exhaust the process.
+            dictData = openMaybeGz(dict).use { it.readBounded(MAX_DICTIONARY_BYTES) }
             dictBytes = null
         } else {
             dictData = null
@@ -113,9 +117,14 @@ class StarDictImporter private constructor(
                     }
                     val offset = if (offsetBits == 64) input.readLong() else input.readInt().toLong() and 0xFFFFFFFFL
                     val size = input.readInt()
+                    if (size < 0 || size > MAX_ENTRY_BYTES) throw AppError.CorruptedFile("StarDict entry is too large")
                     val data = ByteArray(size)
                     if (dictData != null) {
-                        System.arraycopy(dictData, offset.toInt(), data, 0, size.coerceAtMost(dictData.size - offset.toInt()))
+                        val start = offset.toInt()
+                        if (start < 0 || start >= dictData.size || size > dictData.size - start) {
+                            throw AppError.CorruptedFile("StarDict offset is out of range")
+                        }
+                        System.arraycopy(dictData, start, data, 0, size)
                     } else {
                         dictBytes!!.seek(offset)
                         dictBytes.readFully(data)
@@ -381,3 +390,9 @@ class JmdictImporter(private val file: File) : DictImporter {
 
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
+
+/** A dictzip dictionary is decompressed into memory for random access; this is the largest one accepted. */
+private const val MAX_DICTIONARY_BYTES = 512L * 1024 * 1024
+
+/** One StarDict definition; a longer record is corrupt rather than a legitimate entry. */
+private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024

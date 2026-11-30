@@ -9,6 +9,9 @@ import app.yomu.core.common.AppError.AudioLink.Reason
 import app.yomu.core.common.Files
 import app.yomu.core.database.BookEntity
 import app.yomu.data.format.NaturalOrder
+import app.yomu.data.importing.ImportBudget
+import app.yomu.data.importing.ImportLimits
+import app.yomu.data.importing.copyToBudgeted
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.authorsToText
@@ -406,7 +409,7 @@ class AudiobookStore(
 
         fun unzipAudio(zip: File, target: File) {
             target.mkdirs()
-            var total = 0L
+            val budget = ImportBudget(ImportLimits(maxTotalBytes = MAX_ZIP_BYTES, maxEntryBytes = MAX_ZIP_BYTES))
             ZipFile(zip).use { z ->
                 val root = target.canonicalFile
                 z.entries().asSequence().filter { !it.isDirectory && !it.name.startsWith("__MACOSX") }.forEach { e ->
@@ -416,8 +419,10 @@ class AudiobookStore(
                     val out = File(target, e.name).canonicalFile
                     if (!out.path.startsWith(root.path + File.separator)) throw IOException("Unsafe path in ZIP: ${e.name}")
                     out.parentFile?.mkdirs()
-                    z.getInputStream(e).use { input -> out.outputStream().use { total += input.copyTo(it) } }
-                    if (total > MAX_ZIP_BYTES) throw IOException("ZIP too large")
+                    budget.nextEntry()
+                    // Refuse a declared size beyond the budget before writing a single byte.
+                    if (e.size > MAX_ZIP_BYTES) throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_ZIP_BYTES)
+                    z.getInputStream(e).use { input -> out.outputStream().use { input.copyToBudgeted(it, budget) } }
                 }
             }
         }

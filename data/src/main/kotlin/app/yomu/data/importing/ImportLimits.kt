@@ -1,0 +1,72 @@
+package app.yomu.data.importing
+
+import app.yomu.core.common.AppError
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * What one import may unpack. The numbers count the bytes actually read, not the sizes declared by an archive header
+ * or a provider: a crafted ZIP can announce a small entry and expand to gigabytes, and a provider may not report a size
+ * at all.
+ */
+data class ImportLimits(
+    val maxTotalBytes: Long = 4L * 1024 * 1024 * 1024,
+    val maxEntryBytes: Long = 512L * 1024 * 1024,
+    val maxEntries: Int = 200_000,
+)
+
+/** Counts the bytes of every entry and the entries themselves against [limits]. */
+class ImportBudget(val limits: ImportLimits = ImportLimits()) {
+    private var entryBytes = 0L
+    private var totalBytes = 0L
+    private var entries = 0
+
+    /** Starts the next entry; an archive with more entries than allowed fails before its bytes are read. */
+    fun nextEntry() {
+        entryBytes = 0
+        if (++entries > limits.maxEntries) {
+            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.ENTRIES, limits.maxEntries.toLong())
+        }
+    }
+
+    fun count(bytes: Int) {
+        if (bytes <= 0) return
+        entryBytes += bytes
+        totalBytes += bytes
+        if (entryBytes > limits.maxEntryBytes) throw tooLarge(limits.maxEntryBytes)
+        if (totalBytes > limits.maxTotalBytes) throw tooLarge(limits.maxTotalBytes)
+    }
+
+    private fun tooLarge(limit: Long) = AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, limit)
+}
+
+/** Copies [this] into [output] while [budget] watches the bytes actually written. */
+fun InputStream.copyToBudgeted(output: OutputStream, budget: ImportBudget, bufferSize: Int = 64 * 1024): Long {
+    val buffer = ByteArray(bufferSize)
+    var copied = 0L
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) break
+        if (n == 0) continue
+        budget.count(n)
+        output.write(buffer, 0, n)
+        copied += n
+    }
+    return copied
+}
+
+/** Reads at most [maxBytes] into memory; a larger stream fails with [AppError.ImportTooLarge] instead of an OOM. */
+fun InputStream.readBounded(maxBytes: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val n = read(buffer)
+        if (n < 0) break
+        if (out.size().toLong() + n > maxBytes) {
+            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, maxBytes)
+        }
+        out.write(buffer, 0, n)
+    }
+    return out.toByteArray()
+}
