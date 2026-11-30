@@ -364,13 +364,7 @@ class BookRepositoryImpl(
         invalidateCaches(bookId)
     }
 
-    fun invalidateCaches(bookId: Long) {
-        BookFiles.convertedFile(context, bookId).delete()
-        File(context.filesDir, "converted/$bookId.epub").delete()
-        File(context.cacheDir, "book-html/$bookId.html").delete()
-        File(context.cacheDir, "book-html/$bookId.stamp").delete()
-        File(context.cacheDir, "pages/book_$bookId").deleteRecursively()
-    }
+    fun invalidateCaches(bookId: Long) = BookFiles.invalidate(context, bookId)
 
     suspend fun setCover(bookId: Long, bytes: ByteArray): String? {
         val path = covers.save("b$bookId", bytes) ?: return null
