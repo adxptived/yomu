@@ -136,18 +136,29 @@ private fun ListMenu(anchor: Offset, items: List<QuickMenuItem>, progress: Float
             }
         },
     ) { measurables, constraints ->
-        val placeable = measurables.first().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val horizontalMargin = margin.coerceAtMost(constraints.maxWidth / 2)
+        val verticalMargin = margin.coerceAtMost(constraints.maxHeight / 2)
+        val placeable = measurables.first().measure(
+            constraints.copy(
+                minWidth = 0,
+                minHeight = 0,
+                maxWidth = constraints.maxWidth - horizontalMargin * 2,
+                maxHeight = constraints.maxHeight - verticalMargin * 2,
+            ),
+        )
         layout(constraints.maxWidth, constraints.maxHeight) {
-            val centerX = if (anchor.isSpecified) anchor.x.roundToInt() else constraints.maxWidth / 2
-            val x = (centerX - placeable.width / 2).coerceIn(margin, (constraints.maxWidth - placeable.width - margin).coerceAtLeast(margin))
+            val centerX = if (anchor.isSpecified) anchor.x.roundToInt().coerceIn(0, constraints.maxWidth) else constraints.maxWidth / 2
+            val x = (centerX - placeable.width / 2).coerceIn(horizontalMargin, constraints.maxWidth - placeable.width - horizontalMargin)
             val y = if (anchor.isSpecified) {
-                val below = anchor.y.roundToInt() + margin
-                if (below + placeable.height <= constraints.maxHeight - margin) below else (anchor.y.roundToInt() - placeable.height - margin).coerceAtLeast(margin)
+                val anchorY = anchor.y.roundToInt().coerceIn(0, constraints.maxHeight)
+                val below = anchorY + verticalMargin
+                val maxY = constraints.maxHeight - placeable.height - verticalMargin
+                if (below <= maxY) below else (anchorY - placeable.height - verticalMargin).coerceIn(verticalMargin, maxY)
             } else {
                 (constraints.maxHeight - placeable.height) / 2
             }
             // The reveal grows from the anchor: horizontally from the finger, vertically from the edge nearest to it.
-            val originX = if (anchor.isSpecified) ((anchor.x - x) / placeable.width).coerceIn(0f, 1f) else 0.5f
+            val originX = if (anchor.isSpecified && placeable.width > 0) ((anchor.x - x) / placeable.width).coerceIn(0f, 1f) else 0.5f
             val originY = if (anchor.isSpecified && anchor.y < y) 0f else 1f
             placeable.placeWithLayer(x, y) {
                 alpha = progress
