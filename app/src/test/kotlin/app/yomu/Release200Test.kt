@@ -129,7 +129,7 @@ class Release200Test {
         }
     }
 
-    private fun settingsScreen(section: SettingsSection) {
+    private fun settingsScreen(section: SettingsSection): SettingsViewModel {
         val koin = GlobalContext.get()
         val vm = SettingsViewModel(
             context, settings, koin.get(), koin.get(), koin.get(), koin.get(), AppUpdates(context, settings, fetch = { null }),
@@ -138,6 +138,53 @@ class Release200Test {
         compose.setContent {
             YomuTheme(dark) { SettingsScreen(viewModel = vm, links = SettingsLinks(), initialSection = section) }
         }
+        return vm
+    }
+
+    @Test
+    fun restoreDialogShowsSettingsAndSyncOutcomesSeparately() {
+        val vm = settingsScreen(SettingsSection.BACKUP)
+        val backup = java.io.File.createTempFile("restore-result-", ".zip", context.cacheDir)
+        try {
+            java.util.zip.ZipOutputStream(backup.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("backup.json"))
+                zip.write("""{"format":"yomu-backup","version":1,"settings":false}""".toByteArray())
+                zip.closeEntry()
+            }
+            compose.runOnIdle { vm.restoreBackup(Uri.fromFile(backup)) }
+
+            awaitText("Settings could not be restored.")
+            awaitText("Local sync state reset.")
+        } finally {
+            backup.delete()
+        }
+    }
+
+    @Test
+    fun restoreDialogCancelsWhileTheArchiveIsBeingRead() {
+        val vm = settingsScreen(SettingsSection.BACKUP)
+        val uri = Uri.parse("content://app.yomu.test/backup.zip")
+        val releaseRead = java.util.concurrent.CountDownLatch(1)
+        val input = object : java.io.InputStream() {
+            override fun read(): Int {
+                check(releaseRead.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                return -1
+            }
+        }
+        shadowOf(context.contentResolver).registerInputStream(uri, input)
+        try {
+            compose.runOnIdle { vm.restoreBackup(uri) }
+            awaitText("Checking the backup and preparing its files…")
+            compose.onAllNodesWithText("Cancel")[0].performClick()
+            awaitText("Cancelling and cleaning up temporary files…")
+        } finally {
+            releaseRead.countDown()
+        }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.settlePlatform()
+            vm.restoreControl.value == null
+        }
+        assertTrue(compose.onAllNodesWithText("Restart the app?").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

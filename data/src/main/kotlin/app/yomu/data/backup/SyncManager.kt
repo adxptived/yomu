@@ -403,14 +403,16 @@ class SyncManager(
          */
         fun clearBase(context: Context) {
             val f = baseFile(context)
-            AtomicFile(f).delete()
-            File(f.path + ".tmp").delete()
+            for (path in listOf(f.path, f.path + ".bak", f.path + ".new", f.path + ".tmp")) {
+                java.nio.file.Files.deleteIfExists(File(path).toPath())
+            }
             // Tracker links have their own per-target merge bases. A restored database may have fewer links;
             // keeping the pre-restore bases would misinterpret those as intentional remote unlinks.
-            File(context.filesDir, "sync-tracking").deleteRecursively()
-            File(context.filesDir, "sync-books").deleteRecursively()
+            for (name in listOf("sync-tracking", "sync-books")) {
+                if (!File(context.filesDir, name).deleteRecursively()) throw IOException("Cannot clear local sync state")
+            }
             // Recorded problems describe the pre-restore state; a restored device starts clean.
-            SyncProblemStore(context).clear()
+            SyncProblemStore(context).clearForRestore()
         }
     }
 }

@@ -76,6 +76,11 @@ internal class SyncProblemStore(context: Context) {
         try { file.delete() } catch (_: Exception) { }
     }
 
+    @Synchronized
+    fun clearForRestore() {
+        java.nio.file.Files.deleteIfExists(file.toPath())
+    }
+
     private fun readBytes(): ByteArray {
         val bytes = file.readBytes()
         if (bytes.size > MAX_FILE_BYTES) throw IOException("Sync problem record is too large")
