@@ -26,6 +26,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import app.yomu.core.common.AppError
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.R
 import app.yomu.data.backup.BackupManager
@@ -460,15 +461,15 @@ internal fun syncFailureOf(error: Throwable): SyncFailureInfo = when {
         else -> SyncFailureInfo(SyncFailure.SERVER, error.status)
     }
     error is SecurityException -> SyncFailureInfo(SyncFailure.PERMISSION)
-    else -> when (val app = app.yomu.core.common.AppError.from(error)) {
-        is app.yomu.core.common.AppError.NoNetwork, is app.yomu.core.common.AppError.Timeout -> SyncFailureInfo(SyncFailure.NETWORK)
-        is app.yomu.core.common.AppError.NoPermission -> SyncFailureInfo(SyncFailure.PERMISSION)
-        is app.yomu.core.common.AppError.Http -> when (app.code) {
+    else -> when (val app = AppError.from(error)) {
+        is AppError.NoNetwork, is AppError.Timeout -> SyncFailureInfo(SyncFailure.NETWORK)
+        is AppError.NoPermission -> SyncFailureInfo(SyncFailure.PERMISSION)
+        is AppError.Http -> when (app.code) {
             401, 403 -> SyncFailureInfo(SyncFailure.AUTH, app.code)
             507 -> SyncFailureInfo(SyncFailure.SPACE, app.code)
             else -> SyncFailureInfo(SyncFailure.SERVER, app.code)
         }
-        is app.yomu.core.common.AppError.NoSpace -> SyncFailureInfo(SyncFailure.SPACE)
+        is AppError.NoSpace -> SyncFailureInfo(SyncFailure.SPACE)
         else -> SyncFailureInfo(SyncFailure.UNKNOWN)
     }
 }
