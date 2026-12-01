@@ -67,21 +67,55 @@ class NotificationActionsTest {
         val waiting = listOf(db.downloads().insert(task(1, DownloadStatus.QUEUED)), db.downloads().insert(task(2, DownloadStatus.RUNNING)))
         val failed = db.downloads().insert(task(3, DownloadStatus.FAILED))
 
-        press(DownloadActionReceiver.ACTION_PAUSE)
-        db.awaitStatus(waiting, DownloadStatus.PAUSED)
-        assertEquals(DownloadStatus.FAILED.name, db.downloads().get(failed)?.status)
+        val previous = DownloadActionReceiver.canControlDownloads
+        try {
+            val checked = kotlinx.coroutines.CompletableDeferred<Unit>()
+            DownloadActionReceiver.canControlDownloads = { checked.complete(Unit); false }
+            press(DownloadActionReceiver.ACTION_PAUSE)
+            withTimeout(5_000) { checked.await() }
+            assertEquals(DownloadStatus.QUEUED.name, db.downloads().get(waiting.first())?.status)
 
-        press(DownloadActionReceiver.ACTION_RETRY)
-        db.awaitStatus(listOf(failed), DownloadStatus.QUEUED)
-        assertEquals(DownloadStatus.PAUSED.name, db.downloads().get(waiting.first())?.status)
+            DownloadActionReceiver.canControlDownloads = { true }
+            press(DownloadActionReceiver.ACTION_PAUSE)
+            db.awaitStatus(waiting, DownloadStatus.PAUSED)
+            assertEquals(DownloadStatus.FAILED.name, db.downloads().get(failed)?.status)
 
-        press(DownloadActionReceiver.ACTION_RESUME)
-        db.awaitStatus(waiting, DownloadStatus.QUEUED)
+            press(DownloadActionReceiver.ACTION_RETRY)
+            db.awaitStatus(listOf(failed), DownloadStatus.QUEUED)
+            assertEquals(DownloadStatus.PAUSED.name, db.downloads().get(waiting.first())?.status)
 
-        // Anything else sent to the receiver is ignored.
-        press("app.yomu.action.SOMETHING_ELSE")
-        delay(200)
-        db.awaitStatus(waiting + failed, DownloadStatus.QUEUED)
+            press(DownloadActionReceiver.ACTION_RESUME)
+            db.awaitStatus(waiting, DownloadStatus.QUEUED)
+
+            // Anything else sent to the receiver is ignored.
+            press("app.yomu.action.SOMETHING_ELSE")
+            delay(200)
+            db.awaitStatus(waiting + failed, DownloadStatus.QUEUED)
+        } finally {
+            DownloadActionReceiver.canControlDownloads = previous
+        }
+    }
+
+    @Test
+    fun foregroundNotificationHidesBookDetailsWhenExternalControlsAreUnavailable() {
+        val previous = DownloadActionReceiver.canControlDownloads
+        DownloadActionReceiver.canControlDownloads = { false }
+        try {
+            val notification = Notifications.foreground(
+                context, 1, Notifications.DOWNLOADS, "Private book", 0.4f, "Private chapter",
+            ).notification
+            assertEquals(android.app.Notification.VISIBILITY_SECRET, notification.visibility)
+            assertEquals(
+                context.getString(app.yomu.data.R.string.notif_private_title),
+                notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString(),
+            )
+            assertEquals(
+                context.getString(app.yomu.data.R.string.notif_private_text),
+                notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString(),
+            )
+        } finally {
+            DownloadActionReceiver.canControlDownloads = previous
+        }
     }
 
     @Test

@@ -132,11 +132,13 @@ class YomuApp : Application(), SingletonImageLoader.Factory {
         get<PdfAnnotationStore>().start(appScope)
 
         val settings = get<AppSettings>()
-        val audioIncognito = kotlinx.coroutines.flow.MutableStateFlow(true)
-        AudioWidgetContract.canExposePlayback = { appLock.locked.value == false && !audioIncognito.value }
+        val externalControlsAllowed = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val canUseExternalControls = { appLock.locked.value == false && externalControlsAllowed.value }
+        AudioWidgetContract.canExposePlayback = canUseExternalControls
+        app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
         appScope.launch(Dispatchers.Main) {
             combine(settings.incognito.flow, appLock.locked) { incognito, _ -> incognito }.collect { incognito ->
-                audioIncognito.value = incognito
+                externalControlsAllowed.value = !incognito
                 AudioWidgetProvider().render(this@YomuApp)
             }
         }

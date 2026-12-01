@@ -162,16 +162,7 @@ object Notifications {
         val p = currentPrefs()
         val quiet = p.isQuiet(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
         if (quiet) builder.setSilent(true)
-        // A lock screen must not show what is being read. Privacy hides the shade content on the lock screen only;
-        // incognito also removes titles from the shade, because the mode promises no visible reading history.
-        if (p.privacy || p.incognito) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
-        if (p.incognito) {
-            val genericTitle = context.getString(R.string.notif_private_title)
-            val genericText = context.getString(R.string.notif_private_text)
-            builder.setContentTitle(genericTitle)
-                .setContentText(genericText)
-                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(genericText))
-        }
+        applyPrivacy(context, builder, p)
         val n = runCatching { builder.build() }.getOrNull() ?: return
         val k = kind ?: kindOf(n.channelId)
         val shown = p.allows(k)
@@ -186,6 +177,17 @@ object Notifications {
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
 
+    private fun applyPrivacy(context: Context, builder: NotificationCompat.Builder, prefs: NotificationPrefs) {
+        val redact = prefs.incognito || !DownloadActionReceiver.canControlDownloads()
+        if (prefs.privacy || redact) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        if (redact) {
+            val text = context.getString(R.string.notif_private_text)
+            builder.setContentTitle(context.getString(R.string.notif_private_title))
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        }
+    }
+
     fun foreground(
         context: Context,
         id: Int,
@@ -196,11 +198,12 @@ object Notifications {
         open: String? = null,
         extra: NotificationCompat.Builder.() -> Unit = {},
     ): ForegroundInfo {
-        val n = builder(context, channel, open).setContentTitle(title).setOngoing(true).setOnlyAlertOnce(true)
+        val notice = builder(context, channel, open).setContentTitle(title).setOngoing(true).setOnlyAlertOnce(true)
             .apply { if (text != null) setContentText(text) }
             .apply { if (progress != null) setProgress(100, (progress * 100).toInt(), progress <= 0f) }
             .apply(extra)
-            .build()
+        applyPrivacy(context, notice, currentPrefs())
+        val n = notice.build()
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(id, n)
     }
 }
