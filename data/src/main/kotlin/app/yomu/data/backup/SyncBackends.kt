@@ -36,6 +36,7 @@ class SyncFile(val bytes: ByteArray, val tag: String?)
 
 /** Thrown when the file changed on the server between reading and writing; the sync starts over. */
 class SyncConflictException : IOException("The sync file was changed by another device")
+internal class SyncHttpException(val status: Int, message: String) : IOException(message)
 
 /** Where the shared sync file lives. */
 interface SyncBackend {
@@ -240,10 +241,10 @@ class WebDavSyncBackend(private val client: OkHttpClient, url: String, user: Str
     }
 
     private fun fail(code: Int, what: String): Nothing = when (code) {
-        401, 403 -> throw IOException("WebDAV: wrong user name or password (HTTP $code)")
-        404 -> throw IOException("WebDAV: $what not found (HTTP 404)")
-        507 -> throw IOException("WebDAV: no space left on the server (HTTP 507)")
-        else -> throw IOException("WebDAV: $what failed (HTTP $code)")
+        401, 403 -> throw SyncHttpException(code, "WebDAV: wrong user name or password (HTTP $code)")
+        404 -> throw SyncHttpException(code, "WebDAV: $what not found (HTTP 404)")
+        507 -> throw SyncHttpException(code, "WebDAV: no space left on the server (HTTP 507)")
+        else -> throw SyncHttpException(code, "WebDAV: $what failed (HTTP $code)")
     }
 
     override suspend fun read(): SyncFile? = withContext(Dispatchers.IO) {
