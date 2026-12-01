@@ -45,10 +45,18 @@ import org.jsoup.Jsoup
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.text.Normalizer
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 data class DictImportProgress(val name: String, val entries: Int, val done: Boolean = false)
+
+sealed interface DictImportResult {
+    val name: String
+
+    data class Imported(override val name: String, val entries: Int) : DictImportResult
+    data class Failed(override val name: String, val error: AppError) : DictImportResult
+}
 
 class DictionaryRepository(
     private val context: Context,
@@ -74,22 +82,41 @@ class DictionaryRepository(
     suspend fun delete(id: Long) = dao.delete(id)
     suspend fun reorder(ids: List<Long>) = db.withTransaction { ids.forEachIndexed { i, id -> dao.setOrder(id, i) } }
 
-    /** Imports dictionaries from the picked documents (archives or loose files). Returns the number of dictionaries added. */
-    suspend fun import(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
+    /** Imports dictionaries and returns the count, or throws the first failure. */
+    suspend fun import(uris: List<Uri>): Int {
+        val results = importReport(uris)
+        results.filterIsInstance<DictImportResult.Failed>().firstOrNull()?.let { throw it.error }
+        return results.size
+    }
+
+    /** Stages the selection, then reports the outcome of each dictionary in it. */
+    suspend fun importReport(uris: List<Uri>): List<DictImportResult> = withContext(Dispatchers.IO) {
         val work = File(context.cacheDir, "dict_import_${System.nanoTime()}").also { it.mkdirs() }
         val budget = ImportBudget(importLimits)
+        val looseNames = HashSet<String>()
         try {
             uris.forEachIndexed { index, uri ->
                 val name = Files.sanitize(Files.displayName(context, uri) ?: "dict")
-                // One directory per picked document: dictionaries that use the same file names in different folders
-                // of an archive must not overwrite each other.
-                val into = File(work, "$index-$name").apply { mkdirs() }
+                // Loose StarDict parts need to share a directory. Each archive keeps a separate extraction root.
+                val looseStarDict = STAR_DICT_SUFFIXES.any { name.endsWith(it, ignoreCase = true) }
+                if (looseStarDict && !looseNames.add(pathKey(name))) duplicateEntry(name)
+                val into = File(work, if (looseStarDict) "stardict" else "$index-$name").apply { mkdirs() }
                 Files.open(context, uri).use { input -> unpack(input, name, into, budget) }
             }
-            val importers = DictionaryDetector.find(work)
+            val importers = DictionaryDetector.find(work, budget)
             if (importers.isEmpty()) throw AppError.UnsupportedFormat("dictionary")
-            importers.forEach { importOne(it) }
-            importers.size
+            importers.map { importer ->
+                var name = importer.sourceName
+                try {
+                    val header = importer.header
+                    name = header.name
+                    DictImportResult.Imported(name, importOne(importer, header))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DictImportResult.Failed(name, AppError.from(e))
+                }
+            }
         } finally {
             work.deleteRecursively()
             _importProgress.value = null
@@ -100,13 +127,15 @@ class DictionaryRepository(
         val lower = name.lowercase()
         when {
             lower.endsWith(".zip") -> ZipInputStream(input.buffered()).use { zip ->
+                val names = HashSet<String>()
                 while (true) {
                     val e = zip.nextEntry ?: break
-                    if (e.isDirectory) continue
                     budget.nextEntry()
-                    val out = safeEntry(dir, e.name)
-                    out.parentFile?.mkdirs()
-                    out.outputStream().use { zip.copyToBudgeted(it, budget) }
+                    if (e.isDirectory) {
+                        if (zip.read() >= 0) throw AppError.CorruptedFile("ZIP directory contains file data")
+                    } else {
+                        writeArchiveEntry(zip, dir, e.name, names, budget)
+                    }
                 }
             }
             lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> untar(GZIPInputStream(input.buffered()), dir, budget)
@@ -115,33 +144,57 @@ class DictionaryRepository(
             lower.endsWith(".tar") -> untar(input, dir, budget)
             else -> {
                 budget.nextEntry()
-                File(dir, name).outputStream().use { input.copyToBudgeted(it, budget) }
+                val out = File(dir, name)
+                if (!out.createNewFile()) duplicateEntry(name)
+                out.outputStream().use { input.copyToBudgeted(it, budget) }
             }
         }
     }
 
     private fun untar(input: InputStream, dir: File, budget: ImportBudget) {
         TarArchiveInputStream(input).use { tar ->
+            val names = HashSet<String>()
             while (true) {
                 val e = tar.nextEntry ?: break
-                if (e.isDirectory) continue
                 budget.nextEntry()
-                val out = safeEntry(dir, e.name)
-                out.parentFile?.mkdirs()
-                out.outputStream().use { tar.copyToBudgeted(it, budget) }
+                if (e.isDirectory) {
+                    if (e.size != 0L) throw AppError.CorruptedFile("TAR directory contains file data")
+                } else {
+                    if (!e.isFile || e.isLink || e.isSymbolicLink || !tar.canReadEntryData(e)) {
+                        throw AppError.CorruptedFile("Unsupported TAR dictionary entry")
+                    }
+                    writeArchiveEntry(tar, dir, e.name, names, budget)
+                }
             }
         }
     }
+
+    private fun writeArchiveEntry(input: InputStream, dir: File, name: String, names: MutableSet<String>, budget: ImportBudget) {
+        val out = safeEntry(dir, name)
+        val key = pathKey(out.relativeTo(dir.canonicalFile).invariantSeparatorsPath)
+        if (!names.add(key)) duplicateEntry(name)
+        out.parentFile?.mkdirs()
+        if (!out.createNewFile()) duplicateEntry(name)
+        out.outputStream().use { input.copyToBudgeted(it, budget) }
+    }
+
+    private fun pathKey(name: String): String = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase()
+
+    private fun duplicateEntry(name: String): Nothing = throw AppError.CorruptedFile("Duplicate dictionary part: $name")
 
     /**
      * The entry path inside [dir], with the archive's folders kept and every segment sanitized. A path that would
      * escape the working directory (a `..` segment, an absolute path) is refused.
      */
     private fun safeEntry(dir: File, name: String): File {
+        val segments = name.split('/', '\\')
+        if (name.startsWith('/') || name.startsWith('\\') || name.getOrNull(1) == ':' || ".." in segments) {
+            throw AppError.CorruptedFile("Unsafe path in the dictionary archive")
+        }
         val root = dir.canonicalFile
         var out = root
-        for (segment in name.split('/', '\\')) {
-            if (segment.isEmpty() || segment == "." || segment == "..") continue
+        for (segment in segments) {
+            if (segment.isEmpty() || segment == ".") continue
             out = File(out, Files.sanitize(segment))
         }
         val canonical = out.canonicalFile
@@ -149,12 +202,11 @@ class DictionaryRepository(
         return canonical
     }
 
-    private suspend fun importOne(importer: DictImporter) {
-        val h = importer.header
+    private suspend fun importOne(importer: DictImporter, h: DictHeader): Int {
         val id = dao.insert(
             DictionaryEntity(
                 name = h.name, format = h.format.name, sourceLang = h.sourceLang, targetLang = h.targetLang,
-                entryCount = 0, enabled = true, sortOrder = (System.currentTimeMillis() / 1000 % 100000).toInt(), importedAt = System.currentTimeMillis(),
+                entryCount = 0, enabled = false, sortOrder = (System.currentTimeMillis() / 1000 % 100000).toInt(), importedAt = System.currentTimeMillis(),
             ),
         )
         val batch = ArrayList<DictionaryEntryEntity>(BATCH)
@@ -176,17 +228,19 @@ class DictionaryRepository(
                     _importProgress.value = DictImportProgress(h.name, count)
                 }
             }
+            if (count == 0) throw AppError.CorruptedFile("Dictionary contains no usable entries")
             if (batch.isNotEmpty()) pending += batch.toList()
             db.withTransaction { pending.forEach { dao.insertEntries(it) } }
-            dao.refreshCount(id)
+            dao.finishImport(id, count)
             _importProgress.value = DictImportProgress(h.name, count, done = true)
+            return count
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Cancelled (the screen was left): the half-imported dictionary must not stay in the list.
             withContext(NonCancellable) { dao.delete(id) }
             throw e
         } catch (e: Throwable) {
             withContext(NonCancellable) { dao.delete(id) }
-            throw AppError.CorruptedFile(e.message, e)
+            throw (e as? AppError ?: AppError.CorruptedFile(e.message, e))
         }
     }
 
@@ -300,5 +354,6 @@ class DictionaryRepository(
 
     companion object {
         const val BATCH = 2000
+        private val STAR_DICT_SUFFIXES = listOf(".ifo", ".idx", ".idx.gz", ".dict", ".dict.dz", ".dict.gz")
     }
 }

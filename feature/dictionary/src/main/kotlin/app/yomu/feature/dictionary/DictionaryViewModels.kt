@@ -13,6 +13,7 @@ import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.data.dictionary.DictionaryRepository
+import app.yomu.data.dictionary.DictImportResult
 import app.yomu.data.export.AnkiPackageWriter
 import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.domain.export.WordExporter
@@ -323,20 +324,28 @@ class DictionariesViewModel(private val dict: DictionaryRepository, private val 
     val dictionaries: StateFlow<List<DictionaryInfo>?> = dict.observeDictionaries().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val progress = dict.importProgress
     val online = settings.onlineDictionary.stateIn(viewModelScope)
-    private val events = Channel<Result<Int>>(Channel.BUFFERED)
+    private val events = Channel<Throwable>(Channel.BUFFERED)
     val eventFlow = events.receiveAsFlow()
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing
+    private val _importReport = MutableStateFlow<List<DictImportResult>?>(null)
+    val importReport: StateFlow<List<DictImportResult>?> = _importReport
 
     fun import(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch(ScreenErrors) {
-            _importing.value = true
-            events.send(runCatching { dict.import(uris) })
-            delay(200)
-            _importing.value = false
+            if (!_importing.compareAndSet(false, true)) return@launch
+            try {
+                runCatchingApp { dict.importReport(uris) }
+                    .onSuccess { _importReport.value = it }
+                    .onFailure { events.send(it) }
+            } finally {
+                _importing.value = false
+            }
         }
     }
+
+    fun dismissImportReport() { _importReport.value = null }
 
     fun setEnabled(id: Long, enabled: Boolean) = viewModelScope.launch(ScreenErrors) { dict.setEnabled(id, enabled) }
     fun delete(id: Long) = viewModelScope.launch(ScreenErrors) { dict.delete(id) }

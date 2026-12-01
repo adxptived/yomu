@@ -26,7 +26,12 @@
 
     <string name="dicts_title">Dictionaries</string>
     <string name="dicts_import">Import dictionary</string>
-    <string name="dicts_imported">Dictionaries imported: %1$d</string>
+    <string name="dicts_import_result">Dictionary import results</string>
+    <string name="dicts_import_failed">Import failed. %1$s</string>
+    <plurals name="dicts_import_entries">
+        <item quantity="one">%1$d entry imported</item>
+        <item quantity="other">%1$d entries imported</item>
+    </plurals>
     <string name="dicts_importing">Importing %1$s: %2$d entries</string>
     <string name="dicts_preparing">Preparing files…</string>
     <string name="dicts_online">Online lookup</string>

@@ -1,9 +1,11 @@
 package app.yomu.data.dictionary
 
+import app.yomu.core.common.AppError
 import app.yomu.domain.model.DictFormat
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -18,6 +20,24 @@ class ImportersTest {
 
     private fun DictImporter.entries(): List<RawEntry> = runBlocking {
         mutableListOf<RawEntry>().also { list -> read { list += it } }
+    }
+
+    @Test
+    fun oversizedJsonLineIsRejected() {
+        val file = File(dir, "large.jsonl")
+        file.writeText("""{"word":"apple","definition":"${"x".repeat(1024 * 1024)}"}""")
+        assertThrows(AppError.CorruptedFile::class.java) { WiktionaryJsonImporter(file).entries() }
+    }
+
+    @Test
+    fun oversizedArticleIsRejectedAcrossMultipleLines() {
+        val part = "x".repeat(400_000)
+        val dsl = File(dir, "large.dsl").apply { writeText("word\r\n" + "\t$part\r\n".repeat(3)) }
+        val xml = File(dir, "jmdict.xml").apply {
+            writeText("<entry>\n<keb>word</keb>\n" + "<gloss>$part</gloss>\n".repeat(3) + "</entry>\n")
+        }
+        assertThrows(AppError.CorruptedFile::class.java) { DslImporter(dsl).entries() }
+        assertThrows(AppError.CorruptedFile::class.java) { JmdictImporter(xml).entries() }
     }
 
     /** Writes a StarDict triple (.ifo/.idx/.dict) and returns the .ifo file. */
