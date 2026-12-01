@@ -178,7 +178,9 @@ object Notifications {
     }
 
     private fun applyPrivacy(context: Context, builder: NotificationCompat.Builder, prefs: NotificationPrefs) {
-        val redact = prefs.incognito
+        // External controls are refused until the app is unlocked and not incognito: the notification must not show
+        // what is being downloaded either.
+        val redact = prefs.incognito || !DownloadActionReceiver.canControlDownloads()
         if (prefs.privacy || redact) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         if (redact) {
             val text = context.getString(R.string.notif_private_text)
@@ -198,20 +200,11 @@ object Notifications {
         open: String? = null,
         extra: NotificationCompat.Builder.() -> Unit = {},
     ): ForegroundInfo {
-<<<<<<< HEAD
-        val notice = builder(context, channel, open).setContentTitle(title).setOngoing(true).setOnlyAlertOnce(true)
-            .apply { if (text != null) setContentText(text) }
-=======
         // Before the app confirms that the device is unlocked and the session is not incognito, download commands are
         // refused; the ongoing notification must not show what is being downloaded either.
-        val redact = !DownloadActionReceiver.canControlDownloads()
-        val shownTitle = if (redact) context.getString(R.string.notif_private_title) else title
-        val shownText = if (redact) context.getString(R.string.notif_private_text) else text
-        val n = builder(context, channel, open).setContentTitle(shownTitle).setOngoing(true).setOnlyAlertOnce(true)
-            .apply { if (shownText != null) setContentText(shownText) }
->>>>>>> 0c49b9f (fix(privacy): drop deferred writes when incognito turns on)
+        val notice = builder(context, channel, open).setContentTitle(title).setOngoing(true).setOnlyAlertOnce(true)
+            .apply { if (text != null) setContentText(text) }
             .apply { if (progress != null) setProgress(100, (progress * 100).toInt(), progress <= 0f) }
-            .apply { if (redact) setVisibility(NotificationCompat.VISIBILITY_SECRET) }
             .apply(extra)
         applyPrivacy(context, notice, currentPrefs())
         val n = notice.build()
