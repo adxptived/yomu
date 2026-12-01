@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.util.AtomicFile
+import app.yomu.core.common.ErrorRedaction
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.library.ImportService
@@ -169,7 +170,7 @@ class SyncManager(
             else -> e
         }
         recordProblem(e)
-        settings.lastSyncError.set(displayed.message?.take(300) ?: displayed.javaClass.simpleName)
+        settings.lastSyncError.set(ErrorRedaction.redact(displayed.message?.let { it.take(400) } ?: displayed.javaClass.simpleName).take(300))
         return displayed
     }
 
@@ -200,7 +201,9 @@ class SyncManager(
     private fun persistProblemInfo(info: SyncProblemInfo) {
         try {
             val store = SyncProblemStore(context)
-            store.save(store.load().filterNot { it.id == info.id } + info)
+            // The conflicts screen is a plain-text file a user may share: no address, token or password goes into it.
+            val safe = info.asStored()
+            store.save(store.load().filterNot { it.id == safe.id } + safe)
         } catch (_: Exception) { }
     }
 

@@ -12,6 +12,8 @@ package app.yomu.core.common
 object ErrorRedaction {
     private val header = Regex("(?i)\\b(authorization|proxy-authorization|cookie|set-cookie)\\s*:\\s*[^\\r\\n]+")
     private val scheme = Regex("(?i)\\b(bearer|basic)\\s+[A-Za-z0-9+/=_.~-]{8,}")
+    // A WebDAV or OPDS address may carry a user name and a password before the host.
+    private val urlUserInfo = Regex("(?i)\\b([a-z][a-z0-9+.-]*://)[^/\\s@?#]+@")
     private val urlParam = Regex(
         "(?i)([?&;])((?:access_token|refresh_token|id_token|token|api_key|apikey|api-key|key|password|passwd|secret|client_secret|sig|signature|auth|session|sessionid|code)=)[^&#\\s\"']+",
     )
@@ -27,6 +29,7 @@ object ErrorRedaction {
         if (text.isEmpty()) return text
         var out = header.replace(text) { "${it.groupValues[1]}: [redacted]" }
         out = scheme.replace(out) { "${it.groupValues[1]} [redacted]" }
+        out = urlUserInfo.replace(out) { "${it.groupValues[1]}[redacted]@" }
         out = urlParam.replace(out) { "${it.groupValues[1]}${it.groupValues[2]}[redacted]" }
         out = jsonField.replace(out) { "\"${it.groupValues[1]}\":\"[redacted]\"" }
         out = formField.replace(out) { "${it.groupValues[1]}=[redacted]" }
