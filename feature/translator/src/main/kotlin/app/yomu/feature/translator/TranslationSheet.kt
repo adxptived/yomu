@@ -51,6 +51,7 @@ import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.CommonLanguages
 import app.yomu.core.ui.R as UiR
 
@@ -106,10 +107,13 @@ fun TranslationSheet(
                     }
                     is UiState.Error -> Column {
                         val downloadError = state.modelDownloadError
+                        val missingModel = state.translationError == TranslationException.Kind.MODEL_MISSING
                         Text(
                             when {
                                 downloadError != null -> modelDownloadErrorMessage(context, downloadError)
-                                state.missingModel -> stringResource(R.string.tr_model_missing)
+                                missingModel -> stringResource(R.string.tr_model_missing)
+                                state.translationError == TranslationException.Kind.MODEL_CHECK_FAILED ->
+                                    stringResource(R.string.tr_model_check_failed)
                                 else -> errorMessage(r.error)
                             },
                             color = MaterialTheme.colorScheme.error,
@@ -117,7 +121,7 @@ fun TranslationSheet(
                         )
                         Spacer(Modifier.height(Dimens.s))
                         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                            if (state.missingModel) {
+                            if (missingModel) {
                                 FilledTonalButton(onClick = viewModel::downloadModels, enabled = !state.downloading) {
                                     Icon(Icons.Default.Download, null)
                                     Text(stringResource(R.string.tr_download_models), Modifier.padding(start = 6.dp))

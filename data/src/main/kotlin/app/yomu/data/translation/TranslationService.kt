@@ -9,6 +9,7 @@ import app.yomu.domain.translation.TranslationEngine
 import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.TranslationMode
 import app.yomu.domain.translation.TranslationResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -63,13 +64,15 @@ class TranslationService(
             val key = cacheKey(engine.id, source, target, clean)
             if (useCache) db.translationCache().get(key)?.let { return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true) }
             if (!engine.isOffline && !monitor.isOnline) {
-                lastError = TranslationException("No network", TranslationException.Kind.NO_NETWORK)
+                if (lastError == null) lastError = TranslationException("No network", TranslationException.Kind.NO_NETWORK)
                 continue
             }
             try {
                 val translated = translateChunked(engine, clean, source, target)
                 if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, clean.take(2000), translated, System.currentTimeMillis()))
                 return TranslationResult(clean, translated, source, target, engine.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: TranslationException) {
                 lastError = e
             } catch (e: Exception) {

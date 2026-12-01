@@ -17,8 +17,8 @@ import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -47,6 +47,20 @@ suspend fun <T> Task<T>.awaitTask(): T = suspendCancellableCoroutine { cont ->
     addOnCanceledListener { cont.cancel() }
 }
 
+// Cancelling the coroutine only stops its wait. The SDK task can still be using the client.
+internal fun <T> Task<T>.closeOnCompletion(close: () -> Unit): Task<T> =
+    addOnCompleteListener({ it.run() }) { close() }
+
+private inline fun <T> sdkTask(noinline close: () -> Unit, start: () -> Task<T>): Task<T> {
+    val task = try {
+        start()
+    } catch (error: Exception) {
+        close()
+        throw error
+    }
+    return task.closeOnCompletion(close)
+}
+
 private val JsonType = "application/json; charset=utf-8".toMediaType()
 private val Parser = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -72,7 +86,7 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
     override val id = "mlkit"
     override val displayName = "ML Kit (offline)"
     override val isOffline = true
-    private val translators = LinkedHashMap<String, Translator>()
+    private val modelDownloads = ModelDownloads()
     private val modelManager by lazy { RemoteModelManager.getInstance() }
 
     private fun code(lang: String): String = TranslateLanguage.fromLanguageTag(lang)
@@ -86,26 +100,31 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         val downloaded = downloadedModels()
         val missing = listOf(source, target).filter { it != TranslateLanguage.ENGLISH && it !in downloaded }
         if (missing.isNotEmpty()) throw TranslationException("Offline model missing: ${missing.joinToString()}", TranslationException.Kind.MODEL_MISSING)
-        val key = "$source>$target"
-        val translator = synchronized(translators) {
-            translators.getOrPut(key) {
-                Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build())
-            }.also {
-                if (translators.size > 3) translators.entries.first().let { e -> e.value.close(); translators.remove(e.key) }
-            }
-        }
-        return translator.translate(text).awaitTask()
+        val translator = Translation.getClient(
+            TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
+        )
+        return sdkTask(translator::close) { translator.translate(text) }.awaitTask()
     }
 
-    override suspend fun detectLanguage(text: String): String? = runCatching {
-        LanguageIdentification.getClient().identifyLanguage(text.take(500)).awaitTask().takeIf { it != "und" }
-    }.getOrNull()
+    override suspend fun detectLanguage(text: String): String? = try {
+        val identifier = LanguageIdentification.getClient()
+        sdkTask(identifier::close) { identifier.identifyLanguage(text.take(500)) }.awaitTask().takeIf { it != "und" }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     override suspend fun supportedLanguages(): List<String> = TranslateLanguage.getAllLanguages().toList()
 
-    suspend fun downloadedModels(): Set<String> = runCatching {
+    suspend fun downloadedModels(): Set<String> = try {
         modelManager.getDownloadedModels(TranslateRemoteModel::class.java).awaitTask().map { it.language }.toSet()
-    }.getOrDefault(emptySet())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Timber.e(error, "Offline model inventory failed (ML Kit code %s)", (error as? MlKitException)?.errorCode)
+        throw TranslationException("Could not check installed offline models", TranslationException.Kind.MODEL_CHECK_FAILED, error)
+    }
 
     suspend fun download(lang: String, wifiOnly: Boolean) {
         val language = code(lang)
@@ -118,7 +137,9 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         if (wifiOnly && !wifiPossible) throw ModelDownloadWifiRequired()
         val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
         runCatching {
-            modelManager.download(TranslateRemoteModel.Builder(language).build(), conditions).awaitTask()
+            modelDownloads.getOrStart(language, wifiOnly) {
+                modelManager.download(TranslateRemoteModel.Builder(language).build(), conditions)
+            }.awaitTask()
         }.onFailure { error ->
             if (error is MlKitException) Timber.e(error, "Offline model download failed for %s (ML Kit code %d)", language, error.errorCode)
         }.getOrThrow()
@@ -128,14 +149,24 @@ class MlKitEngine(private val context: Context) : TranslationEngine {
         modelManager.deleteDownloadedModel(TranslateRemoteModel.Builder(code(lang)).build()).awaitTask()
     }
 
-    fun close() = synchronized(translators) {
-        translators.values.forEach { it.close() }
-        translators.clear()
-    }
-
     companion object {
         /** Approximate size of one ML Kit language pack. */
         const val MODEL_SIZE_MB = 30
+    }
+}
+
+internal class ModelDownloads {
+    private val inFlight = mutableMapOf<Pair<String, Boolean>, Task<Void>>()
+
+    fun getOrStart(language: String, wifiOnly: Boolean, start: () -> Task<Void>): Task<Void> = synchronized(inFlight) {
+        val key = language to wifiOnly
+        inFlight[key]?.let { return@synchronized it }
+        val task = start()
+        inFlight[key] = task
+        task.addOnCompleteListener({ it.run() }) {
+            synchronized(inFlight) { inFlight.remove(key) }
+        }
+        task
     }
 }
 
