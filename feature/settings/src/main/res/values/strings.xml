@@ -403,7 +403,13 @@
     <string name="set_restore_confirm">Restore data from this backup? Conflicting existing records or files will stop the restore instead of being replaced. Some settings may be updated.</string>
     <string name="set_backup_done">Backup saved</string>
     <string name="set_restore_done">Restored: %1$d records, %2$d files</string>
-    <string name="set_restore_follow_up_failed">The data was restored, but the settings or the sync state could not be updated. Check the sync settings before syncing again.</string>
+    <string name="set_restore_settings_done">Settings restored.</string>
+    <string name="set_restore_preparing">Checking the backup and preparing its files…</string>
+    <string name="set_restore_cancelling">Cancelling and cleaning up temporary files…</string>
+    <string name="set_restore_applying">Applying the backup…</string>
+    <string name="set_restore_settings_failed">Settings could not be restored.</string>
+    <string name="set_restore_sync_done">Local sync state reset.</string>
+    <string name="set_restore_sync_failed">Local sync state could not be reset. Check the sync settings before syncing again.</string>
     <string name="set_restore_restart_title">Restart the app?</string>
     <string name="set_restore_restart_text">Restart Yomu to apply the restored data everywhere.</string>
     <string name="set_auto_backup">Automatic backup</string>

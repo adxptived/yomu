@@ -95,6 +95,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.data.backup.RestorePhase
+import app.yomu.data.backup.RestoreResult
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
@@ -183,7 +185,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val busy by viewModel.busy.collectAsStateWithLifecycle()
-    var askRestart by remember { mutableStateOf(false) }
+    val restoreControl by viewModel.restoreControl.collectAsStateWithLifecycle()
+    var restoreResult by remember { mutableStateOf<RestoreResult?>(null) }
     val updateAvailable by viewModel.updates.available.collectAsStateWithLifecycle(null)
     val updateState by viewModel.updates.state.collectAsStateWithLifecycle()
     // An APK that is already downloaded is no longer "available": the card offers the install instead.
@@ -195,7 +198,7 @@ fun SettingsScreen(
             when (e) {
                 is SettingsEvent.Message -> launch { snackbar.showSnackbar(resources.getString(e.res, *e.args.toTypedArray())) }
                 is SettingsEvent.Failure -> launch { snackbar.showSnackbar(errorMessage(context, e.error)) }
-                SettingsEvent.Restored -> askRestart = true
+                is SettingsEvent.Restored -> restoreResult = e.result
             }
         }
     }
@@ -272,13 +275,50 @@ fun SettingsScreen(
 
     updateDialog?.let { release -> UpdateDialog(release, viewModel.updates) }
 
-    if (askRestart) {
+    restoreControl?.let { control ->
+        val phase by control.phase.collectAsStateWithLifecycle()
         AlertDialog(
-            onDismissRequest = { askRestart = false },
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.set_backup_restore)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(when (phase) {
+                        RestorePhase.PREPARING -> R.string.set_restore_preparing
+                        RestorePhase.CANCELLING -> R.string.set_restore_cancelling
+                        RestorePhase.APPLYING -> R.string.set_restore_applying
+                    }))
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                if (phase == RestorePhase.PREPARING) {
+                    TextButton(onClick = { control.cancel() }) { Text(stringResource(CoreR.string.cancel)) }
+                }
+            },
+        )
+    } ?: restoreResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = { restoreResult = null },
             title = { Text(stringResource(R.string.set_restore_restart_title)) },
-            text = { Text(stringResource(R.string.set_restore_restart_text)) },
-            confirmButton = { TextButton(onClick = { askRestart = false; restartApp(context) }) { Text(stringResource(R.string.set_restart)) } },
-            dismissButton = { TextButton(onClick = { askRestart = false }) { Text(stringResource(R.string.set_later)) } },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.set_restore_done, result.rows, result.files))
+                    result.settingsApplied?.let { applied ->
+                        Text(stringResource(if (applied) R.string.set_restore_settings_done else R.string.set_restore_settings_failed))
+                    }
+                    Text(stringResource(if (result.syncReset) R.string.set_restore_sync_done else R.string.set_restore_sync_failed))
+                    if (result.canRetry) {
+                        TextButton(onClick = { viewModel.retryRestoreFollowUp(result) }, enabled = !busy) {
+                            Text(stringResource(CoreR.string.retry))
+                        }
+                    }
+                    Text(stringResource(R.string.set_restore_restart_text))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { restoreResult = null; restartApp(context) }, enabled = !busy) { Text(stringResource(R.string.set_restart)) }
+            },
+            dismissButton = { TextButton(onClick = { restoreResult = null }) { Text(stringResource(R.string.set_later)) } },
         )
     }
 }

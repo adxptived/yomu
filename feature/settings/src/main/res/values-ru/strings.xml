@@ -407,7 +407,13 @@
     <string name="set_restore_confirm">Восстановить данные из копии? При конфликте с существующими записями или файлами восстановление остановится без их замены. Некоторые настройки могут измениться.</string>
     <string name="set_backup_done">Резервная копия сохранена</string>
     <string name="set_restore_done">Восстановлено: записей %1$d, файлов %2$d</string>
-    <string name="set_restore_follow_up_failed">Данные восстановлены, но настройки или состояние синхронизации обновить не удалось. Проверьте настройки синхронизации перед следующей синхронизацией.</string>
+    <string name="set_restore_settings_done">Настройки восстановлены.</string>
+    <string name="set_restore_preparing">Проверяем резервную копию и подготавливаем файлы…</string>
+    <string name="set_restore_cancelling">Отменяем восстановление и удаляем временные файлы…</string>
+    <string name="set_restore_applying">Применяем резервную копию…</string>
+    <string name="set_restore_settings_failed">Не удалось восстановить настройки.</string>
+    <string name="set_restore_sync_done">Локальное состояние синхронизации сброшено.</string>
+    <string name="set_restore_sync_failed">Не удалось сбросить локальное состояние синхронизации. Проверьте параметры перед следующей синхронизацией.</string>
     <string name="set_restore_restart_title">Перезапустить приложение?</string>
     <string name="set_restore_restart_text">Перезапустите Yomu, чтобы восстановленные данные применились везде.</string>
     <string name="set_auto_backup">Автоматическое резервное копирование</string>
