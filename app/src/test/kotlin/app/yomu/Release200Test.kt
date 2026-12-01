@@ -2,6 +2,7 @@ package app.yomu
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.net.Uri
 import android.view.View
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -103,6 +104,30 @@ class Release200Test {
 
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
+
+    @Test
+    fun dictionaryImportShowsTheOutcomeForEachDictionary() {
+        val vm = app.yomu.feature.dictionary.DictionariesViewModel(GlobalContext.get().get(), settings)
+        val broken = java.io.File.createTempFile("broken-", ".dsl", context.cacheDir)
+        val working = java.io.File.createTempFile("working-", ".dsl", context.cacheDir)
+        try {
+            broken.writeText("#NAME \"Broken glossary\"\n")
+            working.writeText("#NAME \"Working glossary\"\n\napple\n\tA fruit\n")
+            compose.setContent { YomuTheme(dark) { app.yomu.feature.dictionary.DictionariesScreen(vm, onBack = {}) } }
+            compose.runOnIdle { vm.import(listOf(Uri.fromFile(broken), Uri.fromFile(working))) }
+
+            awaitText("Dictionary import results")
+            awaitText("Broken glossary")
+            awaitText("Import failed.")
+            awaitText("Working glossary")
+            awaitText("1 entry imported")
+            compose.onAllNodesWithText("Done")[0].performClick()
+            assertTrue(compose.onAllNodesWithText("Dictionary import results").fetchSemanticsNodes().isEmpty())
+        } finally {
+            broken.delete()
+            working.delete()
+        }
+    }
 
     private fun settingsScreen(section: SettingsSection) {
         val koin = GlobalContext.get()

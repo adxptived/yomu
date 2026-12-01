@@ -58,15 +58,28 @@ fun InputStream.copyToBudgeted(output: OutputStream, budget: ImportBudget, buffe
 
 /** Reads at most [maxBytes] into memory; a larger stream fails with [AppError.ImportTooLarge] instead of an OOM. */
 fun InputStream.readBounded(maxBytes: Long): ByteArray {
-    val out = ByteArrayOutputStream()
-    val buffer = ByteArray(64 * 1024)
-    while (true) {
-        val n = read(buffer)
-        if (n < 0) break
-        if (out.size().toLong() + n > maxBytes) {
-            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, maxBytes)
+    return collectBounded(maxBytes) { output -> copyTo(output, 64 * 1024) }
+}
+
+/** Buffers output from a push-based decoder and checks each write before allocating space for it. */
+internal fun collectBounded(maxBytes: Long, writeTo: (OutputStream) -> Unit): ByteArray {
+    val out = object : ByteArrayOutputStream() {
+        private fun checkSize(length: Int) {
+            if (size().toLong() + length > maxBytes) {
+                throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, maxBytes)
+            }
         }
-        out.write(buffer, 0, n)
+
+        override fun write(value: Int) {
+            checkSize(1)
+            super.write(value)
+        }
+
+        override fun write(buffer: ByteArray, offset: Int, length: Int) {
+            checkSize(length)
+            super.write(buffer, offset, length)
+        }
     }
+    writeTo(out)
     return out.toByteArray()
 }

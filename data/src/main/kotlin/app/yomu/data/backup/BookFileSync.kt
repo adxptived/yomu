@@ -29,7 +29,12 @@ interface BookFilesTransport {
 }
 
 /** Content digest of a book file: full SHA-256, size and the "library identity" hash. */
-internal data class Digest(val sha256: String, val size: Long, val bookHash: String)
+internal data class Digest(val sha256: String, val size: Long, val bookHash: String) {
+    // Keep the historical wire shape for readers of existing snapshots.
+    val collisionHash: String get() = "${sha256.take(40)}:$size"
+
+    fun matchesBookHash(hash: String): Boolean = hash == bookHash || hash == collisionHash
+}
 
 /** A per-book file sync problem: sync continues for the other books; this book's file part is skipped. */
 internal class BookFileSyncProblem(val kind: Kind, subject: String, detail: String, val bookId: Long) : IOException(detail), SyncProblem {
@@ -126,7 +131,7 @@ internal class BookFileSync(
         // A book seen in this target's last successful sync and now removed is a local deletion,
         // not a missing file to repair. A manual re-import clears its suppression.
         val suppressed = ((base?.suppressed.orEmpty() + (base?.present.orEmpty() - localHashes)) - localHashes).toMutableSet()
-        val present = HashSet<String>()
+        val readable = HashSet<String>()
         val snapshots = mutableListOf<LocalSnapshot>()
         val changedBooks = mutableListOf<Long>()
         val followBooks = mutableListOf<Long>()
@@ -141,9 +146,10 @@ internal class BookFileSync(
                 if (key in replaced) followBooks += book.id // The follow step repairs the missing file from the new version.
                 continue // A copy from WebDAV can repair the missing file below.
             }
+            readable += key
             val original = Files.open(context, uri).use { digest(it) }
             if (original.size <= 0) throw IOException("Cannot sync an empty book: ${book.title}")
-            if (original.bookHash != key) {
+            if (!original.matchesBookHash(key)) {
                 // The file changed after the import (an external edit, or this device's own PDF
                 // annotation write). The file part of this book is skipped; metadata keeps syncing.
                 // The conflicts screen offers adoption; self-modified PDFs adopt automatically later
@@ -161,14 +167,12 @@ internal class BookFileSync(
                 // Another device re-registered this book under a new identity and the local copy is
                 // unchanged: adopt the replacement (the follow step downloads the new version).
                 followBooks += book.id
-                present += key
                 snapshots += LocalSnapshot(book.id, key, uri, original, book.title)
                 continue
             }
             if (index.deleted.containsKey(key)) {
                 // A deletion marker is pending for this book: do not re-publish the copy here,
                 // the removal step below decides its fate (apply, or keep on a recorded conflict).
-                present += key
                 snapshots += LocalSnapshot(book.id, key, uri, original, book.title)
                 continue
             }
@@ -179,7 +183,6 @@ internal class BookFileSync(
                         "Different files have the same library identifier: ${book.title}", book.id))
                     continue
                 }
-                present += key
                 snapshots += LocalSnapshot(book.id, key, uri, original, book.title)
                 continue
             }
@@ -195,7 +198,6 @@ internal class BookFileSync(
             val fallbackExt = extensions.firstOrNull() ?: "bin"
             val displayName = Files.displayName(context, uri)?.takeIf { it.isNotBlank() } ?: book.title
             entries[key] = BookFileEntry(key, original.sha256, original.size, safeName(displayName, extensions, fallbackExt))
-            present += key
             snapshots += LocalSnapshot(book.id, key, uri, original, book.title)
             added = true
         }
@@ -209,7 +211,7 @@ internal class BookFileSync(
         var imported = 0
         for (entry in entries.values) {
             currentCoroutineContext().ensureActive()
-            if (entry.bookHash in present || entry.bookHash in suppressed || entry.bookHash in skipVersions) continue
+            if (entry.bookHash in readable || entry.bookHash in suppressed || entry.bookHash in skipVersions) continue
             val directory = File(context.filesDir, "synced-books").apply { mkdirs() }
             // Random paths avoid overwriting any other book, including on case-insensitive providers.
             val suffix = "." + entry.name.substringAfterLast('.', "bin").take(12).filter { it.isLetterOrDigit() }.ifBlank { "bin" }
@@ -221,9 +223,9 @@ internal class BookFileSync(
                     temp.outputStream().use { out -> copyVerified(input, out, entry.sha256, entry.size) }
                 }
                 val identity = temp.inputStream().use { digest(it) }
-                if (identity.bookHash != entry.bookHash) throw IOException("Downloaded book does not match its library identifier")
+                if (!identity.matchesBookHash(entry.bookHash)) throw IOException("Downloaded book does not match its library identifier")
                 importStarted = true
-                when (val result = importer.importLocalFile(temp, entry.name)) {
+                when (val result = importer.importSyncedFile(temp, entry.name, entry.bookHash, identity)) {
                     is ImportOutcome.Added -> { keep = true; imported++ }
                     is ImportOutcome.Duplicate -> {
                         val path = importer.adoptFileForDuplicate(result.bookId, temp)
@@ -305,12 +307,13 @@ internal class BookFileSync(
             saveBase(context, remapped)
         }
 
-        internal fun digest(input: InputStream): Digest {
+        internal fun digest(input: InputStream, checkCancelled: () -> Unit = {}): Digest {
             val sha = MessageDigest.getInstance("SHA-256")
             val first = MessageDigest.getInstance("SHA-1")
             var size = 0L
             val buf = ByteArray(64 * 1024)
             while (true) {
+                checkCancelled()
                 val n = input.read(buf)
                 if (n < 0) break
                 if (n == 0) continue

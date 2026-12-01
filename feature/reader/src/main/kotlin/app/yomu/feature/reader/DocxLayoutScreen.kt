@@ -58,6 +58,7 @@ import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.RequireWebView
@@ -73,10 +74,13 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
@@ -126,7 +130,7 @@ class DocxLayoutViewModel(
         _state.value = UiState.Loading
         _laidOut.value = false
         viewModelScope.launch(ScreenErrors) {
-            _state.value = runCatching { prepare() }.fold(
+            _state.value = runCatchingApp { prepare() }.fold(
                 onSuccess = { UiState.Data(it) },
                 onFailure = { e -> Timber.w(e, "Print layout failed"); UiState.Error(AppError.from(e)) },
             )
@@ -152,24 +156,35 @@ class DocxLayoutViewModel(
         val dir = File(root, bookId.toString())
         val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
         val stamp = "${book.uri}|${Files.size(context, uri)}|$installed"
-        val stampFile = File(dir, ".stamp")
-        if (File(dir, INDEX).exists() && stampFile.exists() && stampFile.readText() == stamp) {
-            dir.setLastModified(System.currentTimeMillis())
-            return@withContext dir
-        }
-        // Only the last few documents stay cached.
-        root.listFiles()?.filter { it != dir }?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.deleteRecursively() }
-        dir.deleteRecursively()
-        dir.mkdirs()
-        val media = File(dir, DocxLayout.MEDIA_DIR)
-        val result = Containers.open(context, uri, BookFormat.CBZ).use { container ->
-            DocxLayout.render(container) { name, bytes ->
-                File(media, name).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+        layoutCacheMutex.withLock {
+            val stampFile = File(dir, ".stamp")
+            if (File(dir, INDEX).exists() && stampFile.exists() && stampFile.readText() == stamp) {
+                dir.setLastModified(System.currentTimeMillis())
+                return@withLock dir
             }
+            if (!root.mkdirs() && !root.isDirectory) throw java.io.IOException("Cannot create DOCX layout cache")
+            val stage = java.nio.file.Files.createTempDirectory(root.toPath(), ".pending-").toFile()
+            try {
+                val media = File(stage, DocxLayout.MEDIA_DIR)
+                val result = Containers.open(context, uri, BookFormat.CBZ).use { container ->
+                    DocxLayout.render(container) { name, bytes ->
+                        ensureActive()
+                        File(media, name).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+                    }
+                }
+                ensureActive()
+                File(stage, INDEX).writeText(result.html)
+                File(stage, ".stamp").writeText(stamp)
+                ensureActive()
+                if (!dir.deleteRecursively()) throw java.io.IOException("Cannot replace DOCX layout cache")
+                java.nio.file.Files.move(stage.toPath(), dir.toPath())
+            } finally {
+                stage.deleteRecursively()
+            }
+            // Only the last few completed documents stay cached.
+            root.listFiles()?.filter { it != dir }?.sortedByDescending { it.lastModified() }?.drop(2)?.forEach { it.deleteRecursively() }
+            dir
         }
-        File(dir, INDEX).writeText(result.html)
-        stampFile.writeText(stamp)
-        dir
     }
 
     // ------------------------------------------------------------------ bridge (called on the WebView's JavaBridge thread)
@@ -215,6 +230,7 @@ class DocxLayoutViewModel(
     private fun key() = "page_$bookId"
 
     companion object {
+        private val layoutCacheMutex = Mutex()
         internal const val HOST = "docx.yomu"
         internal const val INDEX = "index.html"
         private const val IDLE_MS = 5 * 60_000L

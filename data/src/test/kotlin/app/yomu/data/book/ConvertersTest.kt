@@ -1,12 +1,40 @@
 package app.yomu.data.book
 
+import app.yomu.core.common.AppError
+import app.yomu.data.importing.ImportLimits
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class ConvertersTest {
+    @Test
+    fun `fb2 zip counts skipped entries toward the total limit`() {
+        val archive = ByteArrayOutputStream()
+        ZipOutputStream(archive).use { zip ->
+            for ((name, content) in listOf("readme.txt" to "123456", "book.fb2" to "abcdef")) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content.toByteArray())
+                zip.closeEntry()
+            }
+        }
+        val bytes = archive.toByteArray()
+        val limits = ImportLimits(maxTotalBytes = 12, maxEntryBytes = 8, maxEntries = 2)
+
+        assertEquals("abcdef", Fb2Converter.unzipFirstFb2(bytes, limits).decodeToString())
+        assertThrows(AppError.ImportTooLarge::class.java) {
+            Fb2Converter.unzipFirstFb2(bytes, limits.copy(maxTotalBytes = 11))
+        }
+        assertThrows(AppError.ImportTooLarge::class.java) {
+            Fb2Converter.unzipFirstFb2(bytes, limits.copy(maxEntries = 1))
+        }
+    }
+
     @Test
     fun `txt chapters are detected by headings`() {
         val text = "Глава 1\n\nПервый абзац\nпродолжение.\n\nВторой абзац.\n\nГлава 2\n\nТекст второй главы, довольно длинный для определения языка.\n"

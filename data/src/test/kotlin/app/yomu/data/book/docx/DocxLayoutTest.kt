@@ -1,8 +1,11 @@
 package app.yomu.data.book.docx
 
+import app.yomu.core.common.AppError
+import app.yomu.data.book.DocxConverter
 import app.yomu.data.book.ResourceContainer
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -88,5 +91,30 @@ class DocxLayoutTest {
         assertEquals("07", DocxLayout.numberText(7, "decimalZero"))
         assertEquals("•", DocxLayout.symbolChar('\uF0B7', "Symbol"))
         assertEquals("▪", DocxLayout.symbolChar('\uF0A7', "Wingdings"))
+    }
+
+    @Test
+    fun bothDocxPathsEnforceXmlImageAndTotalByteLimits() {
+        val sample = container("docx/sample.docx")
+        val renders = listOf<(DocxLimits) -> Unit>(
+            { limits -> DocxLayout.render(sample, limits) { _, _ -> } },
+            { limits -> DocxConverter.convert(sample, "sample.docx", limits) },
+        )
+        for (render in renders) {
+            val xml = assertThrows(AppError.ImportTooLarge::class.java) { render(DocxLimits(maxXmlBytes = 7)) }
+            assertEquals(7L, xml.limit)
+            val image = assertThrows(AppError.ImportTooLarge::class.java) { render(DocxLimits(maxImageBytes = 11)) }
+            assertEquals(11L, image.limit)
+        }
+
+        val document = "<w:document><w:body/></w:document>".toByteArray()
+        val properties = "<properties/>".toByteArray()
+        val twoParts = MapContainer(mapOf("word/document.xml" to document, "docProps/core.xml" to properties))
+        val total = document.size + properties.size.toLong()
+        val limits = DocxLimits(maxTotalBytes = total - 1)
+        val layout = assertThrows(AppError.ImportTooLarge::class.java) { DocxLayout.render(twoParts, limits) { _, _ -> } }
+        val conversion = assertThrows(AppError.ImportTooLarge::class.java) { DocxConverter.convert(twoParts, "sample.docx", limits) }
+        assertEquals(total - 1, layout.limit)
+        assertEquals(total - 1, conversion.limit)
     }
 }

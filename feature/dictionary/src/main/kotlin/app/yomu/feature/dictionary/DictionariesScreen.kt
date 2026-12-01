@@ -3,12 +3,15 @@ package app.yomu.feature.dictionary
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +33,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,7 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +62,7 @@ import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.data.dictionary.DictImportResult
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.domain.model.DictFormat
@@ -68,20 +74,15 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
     val list by viewModel.dictionaries.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val importing by viewModel.importing.collectAsStateWithLifecycle()
+    val importReport by viewModel.importReport.collectAsStateWithLifecycle()
     val online by viewModel.online.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf<DictionaryInfo?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val resources = LocalResources.current
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { viewModel.import(it) }
     LaunchedEffect(viewModel) {
-        viewModel.eventFlow.collect { r ->
-            r.fold(
-                { snackbar.showSnackbar(resources.getString(R.string.dicts_imported, it)) },
-                { snackbar.showSnackbar(errorMessage(context, it)) },
-            )
-        }
+        viewModel.eventFlow.collect { snackbar.showSnackbar(errorMessage(context, it)) }
     }
     val topBarBackdrop = rememberHazeState()
     Scaffold(
@@ -155,6 +156,32 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
             }
         }
         }
+    }
+    importReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissImportReport,
+            title = { Text(stringResource(R.string.dicts_import_result)) },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(report) { result ->
+                        Column {
+                            Text(result.name, style = MaterialTheme.typography.titleSmall)
+                            when (result) {
+                                is DictImportResult.Imported ->
+                                    Text(pluralStringResource(R.plurals.dicts_import_entries, result.entries, result.entries))
+                                is DictImportResult.Failed -> Text(
+                                    stringResource(R.string.dicts_import_failed, errorMessage(context, result.error)),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissImportReport) { Text(stringResource(UiR.string.done)) }
+            },
+        )
     }
     confirm?.let { d ->
         ConfirmDialog(
