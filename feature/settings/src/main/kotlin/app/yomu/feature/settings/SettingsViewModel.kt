@@ -16,6 +16,9 @@ import app.yomu.data.backup.BackupManager
 import app.yomu.data.backup.BackupOptions
 import app.yomu.data.backup.BackupPreview
 import app.yomu.data.backup.MihonImporter
+import app.yomu.data.backup.RestoreControl
+import app.yomu.data.backup.RestorePhase
+import app.yomu.data.backup.RestoreResult
 import app.yomu.data.backup.SyncManager
 import app.yomu.data.backup.SyncProblemInfo
 import app.yomu.data.download.DownloadRepository
@@ -40,6 +43,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -55,7 +59,7 @@ sealed interface SettingsEvent {
     data class Failure(val error: Throwable) : SettingsEvent
 
     /** A restore finished; the app should restart to reload everything. */
-    data object Restored : SettingsEvent
+    data class Restored(val result: RestoreResult) : SettingsEvent
 }
 
 class SettingsViewModel(
@@ -224,6 +228,8 @@ class SettingsViewModel(
 
     /** The manifest of the archive the user picked, shown before anything is written. */
     val backupPreview = MutableStateFlow<SelectedBackup?>(null)
+    private val activeRestore = MutableStateFlow<RestoreControl?>(null)
+    val restoreControl = activeRestore.asStateFlow()
 
     fun previewBackup(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
@@ -252,26 +258,40 @@ class SettingsViewModel(
     }
 
     fun restoreBackup(uri: Uri, options: BackupOptions = BackupOptions(), fingerprint: String? = null) = viewModelScope.launch(ScreenErrors) {
-        busy.value = true
-        runCatchingApp {
-            appScope.detached {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it, options, fingerprint) }
-                        ?: error("Cannot read the file")
+        val control = RestoreControl()
+        if (!activeRestore.compareAndSet(null, control)) return@launch
+        try {
+            runCatchingApp {
+                appScope.detached {
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { backup.restore(it, options, fingerprint, control) }
+                            ?: error("Cannot read the file")
+                    }
                 }
+            }.onSuccess { r ->
+                _events.send(SettingsEvent.Restored(r))
+            }.onFailure {
+                if (control.phase.value != RestorePhase.CANCELLING) _events.send(SettingsEvent.Failure(it))
             }
-        }.onSuccess { r ->
-            _events.send(SettingsEvent.Message(R.string.set_restore_done, listOf(r.rows, r.files)))
-            if (r.followUpFailed) _events.send(SettingsEvent.Message(R.string.set_restore_follow_up_failed))
-            _events.send(SettingsEvent.Restored)
-        }.onFailure { _events.send(SettingsEvent.Failure(it)) }
-        busy.value = false
+        } finally {
+            activeRestore.value = null
+        }
     }
 
     fun setBackupFolder(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         persist(uri, write = true)
         settings.backupFolder.set(uri.toString())
         scheduler.scheduleBackup()
+    }
+
+    fun retryRestoreFollowUp(result: RestoreResult) = viewModelScope.launch(ScreenErrors) {
+        if (!result.canRetry || !busy.compareAndSet(false, true)) return@launch
+        try {
+            val updated = backup.retryRestoreFollowUp(result)
+            _events.send(SettingsEvent.Restored(updated))
+        } finally {
+            busy.value = false
+        }
     }
 
     fun backupNowToFolder() = viewModelScope.launch(ScreenErrors) {
