@@ -60,6 +60,14 @@ class ErrorRedactionTest {
     }
 
     @Test
+    fun `a user name and a password in an address are masked`() {
+        val out = redacted("WebDAV: could not reach https://reader:hunter2@dav.example.org/yomu?page=2")
+        assertFalse(out.contains("hunter2") || out.contains("reader:"))
+        assertTrue(out.contains("https://[redacted]@dav.example.org/yomu"))
+        assertTrue(out.contains("page=2"))
+    }
+
+    @Test
     fun `ordinary text is left alone`() {
         val text = "Update check of Solo Leveling failed: HTTP 503 after 2 attempts"
         assertEquals(text, redacted(text))

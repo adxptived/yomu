@@ -417,7 +417,7 @@ interface WordDao {
 
 @Dao
 interface DictionaryDao {
-    @Query("SELECT * FROM dictionaries ORDER BY sortOrder, id")
+    @Query("SELECT * FROM dictionaries WHERE entryCount > 0 ORDER BY sortOrder, id")
     fun observe(): Flow<List<DictionaryEntity>>
 
     @Query("SELECT * FROM dictionaries WHERE enabled = 1 ORDER BY sortOrder, id")
@@ -445,8 +445,8 @@ interface DictionaryDao {
     @Insert
     suspend fun insertEntries(entries: List<DictionaryEntryEntity>)
 
-    @Query("UPDATE dictionaries SET entryCount = (SELECT COUNT(*) FROM dictionary_entries WHERE dictId = :id) WHERE id = :id")
-    suspend fun refreshCount(id: Long)
+    @Query("UPDATE dictionaries SET entryCount = :count, enabled = 1 WHERE id = :id")
+    suspend fun finishImport(id: Long, count: Int)
 
     @Query(
         "SELECT e.* FROM dictionary_entries e JOIN dictionaries d ON d.id = e.dictId " +
@@ -454,7 +454,10 @@ interface DictionaryDao {
     )
     suspend fun lookup(keys: List<String>): List<DictionaryEntryEntity>
 
-    @Query("SELECT headword FROM dictionary_entries WHERE normalized LIKE :prefix || '%' GROUP BY normalized ORDER BY length(normalized) LIMIT 20")
+    @Query(
+        "SELECT e.headword FROM dictionary_entries e JOIN dictionaries d ON d.id = e.dictId " +
+            "WHERE d.entryCount > 0 AND e.normalized LIKE :prefix || '%' GROUP BY e.normalized ORDER BY length(e.normalized) LIMIT 20",
+    )
     suspend fun suggest(prefix: String): List<String>
 
     @Query("SELECT * FROM dictionaries WHERE id = :id")

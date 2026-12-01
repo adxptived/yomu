@@ -140,7 +140,7 @@ object NewChaptersWidgets : KoinComponent {
             settings.incognito.flow,
             lock.locked,
         ) { chapters, total, incognito, locked ->
-            if (incognito || locked == true) WidgetData(emptyList(), 0) else WidgetData(chapters, total)
+            if (incognito || locked != false) WidgetData(emptyList(), 0) else WidgetData(chapters, total)
         }
     }
 
@@ -154,7 +154,7 @@ object NewChaptersWidgets : KoinComponent {
         val covers = data.chapters.associate { row ->
             row.chapterId to loadCover(context, row.coverUrl)
         }
-        val hidden = get<app.yomu.core.datastore.AppSettings>().incognito.get() || get<AppLockController>().locked.value == true
+        val hidden = get<app.yomu.core.datastore.AppSettings>().incognito.get() || get<AppLockController>().locked.value != false
         val visible = if (hidden) WidgetData(emptyList(), 0) else data
         ids.forEach { id ->
             val options = manager.getAppWidgetOptions(id)

@@ -16,6 +16,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ListenableWorker.Result as WorkResult
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
@@ -29,6 +30,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.data.R
 import app.yomu.data.backup.BackupManager
 import app.yomu.data.backup.SyncManager
+import app.yomu.data.backup.SyncHttpException
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.library.ImportService
@@ -36,6 +38,8 @@ import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.domain.catalog.UpdatePolicy
 import app.yomu.domain.catalog.UpdateRunReport
 import app.yomu.domain.catalog.UpdateRunTitle
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
@@ -213,7 +217,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).cancel(Notifications.ID_DOWNLOAD_DONE) }
         // Without a foreground service the process may be killed mid-download and no notification explains the work.
         // Do not start the queue in that state: retry later instead of running invisibly.
-        val foreground = runCatching { setForeground(progressInfo(ctx, title, 0f)) }
+        val foreground = runWorkerStep { setForeground(progressInfo(ctx, title, 0f)) }
         if (foreground.isFailure) {
             Timber.w(foreground.exceptionOrNull(), "Downloads cannot run in the foreground")
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -224,7 +228,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             if (now - lastShown < NOTIFY_MS && p.fraction < 1f) return@runQueue
             lastShown = now
             val head = if (p.remaining > 0) ctx.resources.getQuantityString(R.plurals.notif_downloads_left, p.remaining, p.remaining) else title
-            runCatching { setForeground(progressInfo(ctx, head, p.fraction, p.title)) }
+            runWorkerStep { setForeground(progressInfo(ctx, head, p.fraction, p.title)) }
         }
         if (outcome.outOfSpace) {
             Notifications.notify(
@@ -299,11 +303,11 @@ class LibraryScanWorker(context: Context, params: WorkerParameters) : CoroutineW
         val results = settings.scanFolders.get().map { folder ->
             importer.scanFolder(Uri.parse(folder)).result
         }
-        runCatching { scans.record(app.yomu.domain.library.ScanReport(System.currentTimeMillis(), results)) }
+        runWorkerStep { scans.record(app.yomu.domain.library.ScanReport(System.currentTimeMillis(), results)) }
             .onFailure { Timber.w(it, "Scan report failed") }
         // Pictures of removed books (or of an import that never finished) stay in filesDir until someone collects
         // them; the scan already reads the whole table, so this is where the orphan set is known.
-        runCatching { covers.pruneOrphans(books.rawDb().books().all().mapNotNull { it.coverPath }) }
+        runWorkerStep { covers.pruneOrphans(books.rawDb().books().all().mapNotNull { it.coverPath }) }
             .onFailure { Timber.w(it, "Cover cleanup failed") }
         return Result.success()
     }
@@ -326,7 +330,7 @@ class AudioSubscriptionWorker(context: Context, params: WorkerParameters) : Coro
     private val subscriptions: app.yomu.data.audio.AudioSubscriptionRepository by inject()
 
     override suspend fun doWork(): Result {
-        val results = runCatching { subscriptions.refreshAll() }.onFailure { Timber.w(it, "Refreshing subscriptions failed") }
+        val results = runWorkerStep { subscriptions.refreshAll() }.onFailure { Timber.w(it, "Refreshing subscriptions failed") }
         results.getOrNull()?.forEach { (id, result) -> Timber.i("Subscription $id: $result") }
         return Result.success()
     }
@@ -349,9 +353,9 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val startedAt = System.currentTimeMillis()
         // The manual "check now" bypasses the interval, the prediction and the restrictions — not a broken source.
         val result = catalog.checkUpdates(force = inputData.getBoolean(KEY_FORCE, false))
-        val queued = runCatching { downloads.autoDownloadNew(result) }.onFailure { Timber.w(it, "Auto download failed") }.getOrDefault(0)
+        val queued = runWorkerStep { downloads.autoDownloadNew(result) }.onFailure { Timber.w(it, "Auto download failed") }.getOrDefault(0)
         // The result is persisted before the notification: a later screen must not depend on the notification surviving.
-        runCatching {
+        runWorkerStep {
             runs.record(
                 UpdateRunReport(
                     startedAt = startedAt,
@@ -421,29 +425,105 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
+/** Why a background sync stopped, in terms a notification can name without the exception's text. */
+internal enum class SyncFailure { NETWORK, PERMISSION, AUTH, SPACE, SERVER, UNKNOWN }
+
+/** [code] is the HTTP status when the sync server answered; it carries no address and no credentials. */
+internal data class SyncFailureInfo(val reason: SyncFailure, val code: Int? = null)
+
+internal suspend fun runSyncAttempt(
+    attempt: Int,
+    sync: suspend () -> Unit,
+    reportFailure: (SyncFailureInfo) -> Unit,
+): WorkResult = try {
+    sync()
+    WorkResult.success()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (denied: SecurityException) {
+    currentCoroutineContext().ensureActive()
+    Timber.w(denied, "Sync permission denied")
+    reportFailure(SyncFailureInfo(SyncFailure.PERMISSION))
+    WorkResult.failure()
+} catch (error: SyncHttpException) {
+    val requiresUserAction = error.status in 400..499 && error.status !in setOf(408, 425, 429) || error.status == 507
+    finishFailedSyncAttempt(error, requiresUserAction || attempt >= 3, reportFailure)
+} catch (error: Exception) {
+    finishFailedSyncAttempt(error, attempt >= 3, reportFailure)
+}
+
+/** The reason a failed attempt is reported with: the notification and the settings screen never repeat a message. */
+internal fun syncFailureOf(error: Throwable): SyncFailureInfo = when {
+    error is SyncHttpException -> when (error.status) {
+        401, 403 -> SyncFailureInfo(SyncFailure.AUTH, error.status)
+        507 -> SyncFailureInfo(SyncFailure.SPACE, error.status)
+        else -> SyncFailureInfo(SyncFailure.SERVER, error.status)
+    }
+    error is SecurityException -> SyncFailureInfo(SyncFailure.PERMISSION)
+    else -> when (val app = app.yomu.core.common.AppError.from(error)) {
+        is app.yomu.core.common.AppError.NoNetwork, is app.yomu.core.common.AppError.Timeout -> SyncFailureInfo(SyncFailure.NETWORK)
+        is app.yomu.core.common.AppError.NoPermission -> SyncFailureInfo(SyncFailure.PERMISSION)
+        is app.yomu.core.common.AppError.Http -> when (app.code) {
+            401, 403 -> SyncFailureInfo(SyncFailure.AUTH, app.code)
+            507 -> SyncFailureInfo(SyncFailure.SPACE, app.code)
+            else -> SyncFailureInfo(SyncFailure.SERVER, app.code)
+        }
+        is app.yomu.core.common.AppError.NoSpace -> SyncFailureInfo(SyncFailure.SPACE)
+        else -> SyncFailureInfo(SyncFailure.UNKNOWN)
+    }
+}
+
+/** Localized, secret-free explanation of [info] for the notification and the settings screen. */
+internal fun syncFailureText(context: Context, info: SyncFailureInfo): String = when (info.reason) {
+    SyncFailure.NETWORK -> context.getString(R.string.notif_sync_failed_network)
+    SyncFailure.PERMISSION -> context.getString(R.string.notif_sync_failed_permission)
+    SyncFailure.AUTH -> context.getString(R.string.notif_sync_failed_auth)
+    SyncFailure.SPACE -> context.getString(R.string.notif_sync_failed_space)
+    SyncFailure.SERVER -> info.code?.let { context.getString(R.string.notif_sync_failed_server, it) }
+        ?: context.getString(R.string.notif_sync_failed_unknown)
+    SyncFailure.UNKNOWN -> context.getString(R.string.notif_sync_failed_unknown)
+}
+
+private suspend fun finishFailedSyncAttempt(
+    error: Exception,
+    finalAttempt: Boolean,
+    reportFailure: (SyncFailureInfo) -> Unit,
+): WorkResult {
+    currentCoroutineContext().ensureActive()
+    Timber.w(error, "Sync failed")
+    return if (finalAttempt) {
+        reportFailure(syncFailureOf(error))
+        WorkResult.failure()
+    } else {
+        WorkResult.retry()
+    }
+}
+
+internal suspend inline fun <T> runWorkerStep(block: () -> T): kotlin.Result<T> = try {
+    kotlin.Result.success(block())
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    currentCoroutineContext().ensureActive()
+    kotlin.Result.failure(error)
+}
+
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), KoinComponent {
     private val sync: SyncManager by inject()
 
     override suspend fun doWork(): Result {
         if (!sync.isConfigured()) return Result.success()
-        return runCatching { sync.syncNow() }.fold(
-            { Result.success() },
-            { e ->
-                Timber.w(e, "Sync failed")
-                // Only the last attempt tells the user: short network blips are retried quietly.
-                if (runAttemptCount >= 2) {
-                    val ctx = applicationContext
-                    Notifications.notify(
-                        ctx, Notifications.ID_SYNC,
-                        Notifications.builder(ctx, Notifications.TASKS).setContentTitle(ctx.getString(R.string.notif_sync_failed))
-                            .setContentText(e.message ?: e.javaClass.simpleName).setAutoCancel(true),
-                        NotifyKind.SYNC,
-                    )
-                }
-                // A one-time sync (start, leaving the app) is not retried forever: the periodic one comes anyway.
-                if (runAttemptCount < 3) Result.retry() else Result.failure()
-            },
-        )
+        return runSyncAttempt(runAttemptCount, { sync.syncNow() }) { failure ->
+            val ctx = applicationContext
+            Notifications.notify(
+                ctx, Notifications.ID_SYNC,
+                Notifications.builder(ctx, Notifications.TASKS)
+                    .setContentTitle(ctx.getString(R.string.notif_sync_failed))
+                    .setContentText(syncFailureText(ctx, failure))
+                    .setAutoCancel(true),
+                NotifyKind.SYNC,
+            )
+        }
     }
 
     companion object {
@@ -522,7 +602,7 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         }
         // One periodic worker serves every title, so its window must fit the shortest title interval as well as the
         // app-wide one; the policy still skips titles whose own interval is longer.
-        val shortest = runCatching { catalog.shortestUpdateIntervalHours() }.getOrNull()
+        val shortest = runWorkerStep { catalog.shortestUpdateIntervalHours() }.getOrNull()
         val window = UpdatePolicy.schedulerIntervalHours(hours, listOfNotNull(shortest))
         val network = if (settings.updateWifiOnly.get()) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = PeriodicWorkRequestBuilder<UpdateWorker>(window.toLong(), TimeUnit.HOURS)

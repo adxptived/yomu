@@ -9,7 +9,6 @@ import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.room.withTransaction
 import androidx.sqlite.db.SimpleSQLiteQuery
-import app.yomu.core.common.Files
 import app.yomu.core.database.AuthorEntity
 import app.yomu.core.database.BookAuthorCrossRef
 import app.yomu.core.database.BookCollectionCrossRef
@@ -29,7 +28,7 @@ import app.yomu.data.backup.FolderSnapshot
 import app.yomu.data.book.FolderPageProof
 import app.yomu.data.library.BookFiles
 import app.yomu.data.library.CoverStore
-import app.yomu.data.library.ImportService
+import app.yomu.data.backup.BookFileSync
 import app.yomu.domain.model.BatchMetadata
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookCollection
@@ -334,7 +333,7 @@ class BookRepositoryImpl(
      */
     suspend fun replaceFile(bookId: Long, file: File, format: BookFormat) {
         val e = books.get(bookId) ?: return
-        val hash = Files.sha1(file.inputStream(), ImportService.HASH_LIMIT) + ":" + file.length()
+        val hash = updatedFileHash(file, e)
         books.update(e.copy(uri = Uri.fromFile(file).toString(), format = format.name, isLinked = false, fileSize = file.length(), fileHash = hash))
         invalidateCaches(bookId)
     }
@@ -357,11 +356,18 @@ class BookRepositoryImpl(
     suspend fun contentChanged(bookId: Long, file: File?) {
         if (file != null) {
             books.get(bookId)?.let { e ->
-                val hash = Files.sha1(file.inputStream(), ImportService.HASH_LIMIT) + ":" + file.length()
+                val hash = updatedFileHash(file, e)
                 books.update(e.copy(fileSize = file.length(), fileHash = hash))
             }
         }
         invalidateCaches(bookId)
+    }
+
+    private suspend fun updatedFileHash(file: File, book: BookEntity): String {
+        val digest = file.inputStream().use { BookFileSync.digest(it) }
+        book.fileHash?.takeIf(digest::matchesBookHash)?.let { return it }
+        val legacy = books.byHash(digest.bookHash)
+        return if (legacy == null || legacy.id == book.id) digest.bookHash else digest.collisionHash
     }
 
     fun invalidateCaches(bookId: Long) = BookFiles.invalidate(context, bookId)

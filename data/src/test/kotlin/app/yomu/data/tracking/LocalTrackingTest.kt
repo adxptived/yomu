@@ -35,6 +35,7 @@ class LocalTrackingTest {
     private class FakeTracker(store: TrackerStore) : Tracker(TrackService.ANILIST, store, TrackerKeys(), { OkHttpClient() }) {
         var remote: TrackEntry? = null
         var failSave = false
+        var refuseToken = false
         var failFind = false
         var deleted = false
         val saved = mutableListOf<TrackEntry>()
@@ -47,6 +48,7 @@ class LocalTrackingTest {
             return remote
         }
         override suspend fun save(entry: TrackEntry): TrackEntry {
+            if (refuseToken) throw TrackerException("${TrackService.ANILIST.displayName}: sign in again", unauthorized = true, code = 401)
             if (failSave) throw IOException("offline")
             saved += entry
             return entry.also { remote = it }
@@ -169,6 +171,28 @@ class LocalTrackingTest {
         assertEquals(9f, fake.saved.single().score, .001f)
         assertEquals(13f, fake.saved.single().lastChapterRead, .001f)
         assertEquals(77L, db.tracks().byId(id)!!.libraryId)
+    }
+
+    @Test fun aRefusedTokenSignsOutAndKeepsThePendingProgressForTheNextSignIn() = runBlocking {
+        store.saveTokens(service, "token", null, 0)
+        val bookId = addBook()
+        val row = manager.bindBook(bookId, service, result)
+        // The service refuses the token it was given: the account is signed out, the edit is not lost.
+        fake.refuseToken = true
+        assertFalse(manager.edit(row) { it.copy(lastChapterRead = 9f) })
+        assertNull("a refused token signs the service out", store.token(service))
+        val queued = db.tracks().getBook(bookId, service.id)!!
+        assertTrue(queued.pending)
+        assertEquals(9f, queued.lastChapterRead, .001f)
+        assertEquals("nothing is sent while signed out", 0, manager.pushPending())
+        // Signing in again sends what was waiting, without asking the reader to repeat the edit.
+        fake.refuseToken = false
+        store.saveTokens(service, "token-2", null, 0)
+        assertEquals(0, manager.pushPending())
+        val sent = db.tracks().getBook(bookId, service.id)!!
+        assertFalse(sent.pending)
+        assertEquals(9f, sent.lastChapterRead, .001f)
+        assertEquals(9f, fake.saved.last().lastChapterRead, .001f)
     }
 
     @Test fun localAndOnlineIdsDoNotCollideAndDeletionCascadesOnlyOwnTrack() = runBlocking {

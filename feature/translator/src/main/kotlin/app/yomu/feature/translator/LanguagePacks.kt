@@ -41,6 +41,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
@@ -52,8 +53,10 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.translation.MlKitEngine
 import app.yomu.data.translation.ModelDownloadWifiRequired
+import app.yomu.domain.translation.TranslationException
 import app.yomu.data.translation.TranslationService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,6 +69,11 @@ data class LanguagePack(val code: String, val name: String, val downloaded: Bool
 
 internal fun modelDownloadErrorMessage(context: Context, error: Throwable): String = when (error) {
     is ModelDownloadWifiRequired -> context.getString(R.string.packs_wifi_required)
+    is TranslationException -> if (error.kind == TranslationException.Kind.MODEL_CHECK_FAILED) {
+        context.getString(R.string.tr_model_check_failed)
+    } else {
+        errorMessage(context, error)
+    }
     else -> errorMessage(context, error)
 }
 
@@ -73,7 +81,10 @@ internal fun modelDownloadErrorMessage(context: Context, error: Throwable): Stri
 class LanguagePacksViewModel(private val service: TranslationService, private val settings: AppSettings) : ViewModel() {
     private val _packs = MutableStateFlow<List<LanguagePack>?>(null)
     val packs: StateFlow<List<LanguagePack>?> = _packs
+    private val _refreshError = MutableStateFlow<Throwable?>(null)
+    val refreshError: StateFlow<Throwable?> = _refreshError
     val wifiOnly = settings.modelsWifiOnly.stateIn(viewModelScope)
+    private var refreshJob: Job? = null
     private val errors = Channel<Throwable>(Channel.BUFFERED)
     val errorFlow = errors.receiveAsFlow()
 
@@ -81,12 +92,23 @@ class LanguagePacksViewModel(private val service: TranslationService, private va
         refresh()
     }
 
-    fun refresh() = viewModelScope.launch(ScreenErrors) {
-        val downloaded = service.mlKit.downloadedModels()
-        val all = service.mlKit.supportedLanguages()
-        val busy = _packs.value.orEmpty().filter { it.busy }.map { it.code }.toSet()
-        _packs.value = all.map { LanguagePack(it, Languages.name(it), it in downloaded || it == "en", it in busy) }
-            .sortedWith(compareByDescending<LanguagePack> { it.downloaded }.thenBy { it.name })
+    fun refresh() {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch(ScreenErrors) {
+            _refreshError.value = null
+            val downloaded = try {
+                service.mlKit.downloadedModels()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _refreshError.value = error
+                return@launch
+            }
+            val all = service.mlKit.supportedLanguages()
+            val busy = _packs.value.orEmpty().filter { it.busy }.map { it.code }.toSet()
+            _packs.value = all.map { LanguagePack(it, Languages.name(it), it in downloaded || it == "en", it in busy) }
+                .sortedWith(compareByDescending<LanguagePack> { it.downloaded }.thenBy { it.name })
+        }
     }
 
     private fun setBusy(code: String, busy: Boolean) = _packs.update { l -> l?.map { if (it.code == code) it.copy(busy = busy) else it } }
@@ -119,6 +141,7 @@ class LanguagePacksViewModel(private val service: TranslationService, private va
 @Composable
 fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
     val packs by viewModel.packs.collectAsStateWithLifecycle()
+    val refreshError by viewModel.refreshError.collectAsStateWithLifecycle()
     val wifiOnly by viewModel.wifiOnly.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf<LanguagePack?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -135,6 +158,11 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
             ) }
         },
     ) { padding ->
+        val error = refreshError
+        if (error != null) {
+            ErrorState(error, Modifier.padding(padding).hazeSource(topBarBackdrop), onRetry = { viewModel.refresh() })
+            return@Scaffold
+        }
         val list = packs
         if (list == null) {
             SkeletonList(Modifier.padding(padding).hazeSource(topBarBackdrop))

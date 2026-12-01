@@ -12,6 +12,9 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.widget.NewChaptersWidget
 import app.yomu.widget.NewChaptersWidgets
+import app.yomu.widget.AudioWidgetProvider
+import app.yomu.feature.audio.AudioWidgetContract
+import app.yomu.feature.audio.AudioWidgetState
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,6 +58,34 @@ class NewChaptersWidgetTest {
     }
 
     @Test
+    fun audioWidgetHidesCachedMetadataAndControlsUntilUnlocked() {
+        val lock = GlobalContext.get().get<AppLockController>()
+        val previous = AudioWidgetContract.canExposePlayback
+        AudioWidgetContract.canExposePlayback = { lock.locked.value == false }
+        try {
+            AudioWidgetContract.save(context, AudioWidgetState(1, "Private book", "Private chapter", false, 1_000, 2_000))
+            val manager = AppWidgetManager.getInstance(context)
+            val widget = shadowOf(manager).createWidget(AudioWidgetProvider::class.java, R.layout.widget_audio)
+            AudioWidgetProvider().render(context)
+            shadowOf(Looper.getMainLooper()).idle()
+            val hidden = shadowOf(manager).getViewFor(widget)
+            assertEquals(context.getString(R.string.widget_audio_label), hidden.findViewById<TextView>(R.id.widget_audio_title).text)
+            assertEquals(View.GONE, hidden.findViewById<View>(R.id.widget_audio_toggle).visibility)
+            assertEquals(View.GONE, hidden.findViewById<View>(R.id.widget_audio_progress).visibility)
+
+            lock.unlock()
+            AudioWidgetProvider().render(context)
+            shadowOf(Looper.getMainLooper()).idle()
+            val visible = shadowOf(manager).getViewFor(widget)
+            assertEquals("Private book", visible.findViewById<TextView>(R.id.widget_audio_title).text.toString())
+            assertEquals(View.VISIBLE, visible.findViewById<View>(R.id.widget_audio_toggle).visibility)
+        } finally {
+            AudioWidgetContract.clear(context)
+            AudioWidgetContract.canExposePlayback = previous
+        }
+    }
+
+    @Test
     fun showsNewUnreadChaptersAndHidesInIncognito() = runBlocking {
         val now = System.currentTimeMillis()
         val older = seedTitle("Older Title", now)
@@ -69,6 +100,13 @@ class NewChaptersWidgetTest {
         )
         val manager = AppWidgetManager.getInstance(context)
         val widget = shadowOf(manager).createWidget(NewChaptersWidget::class.java, R.layout.widget_new_chapters)
+        val lock = GlobalContext.get().get<AppLockController>()
+        assertEquals(null, lock.locked.value)
+        NewChaptersWidgets.refresh(context)
+        shadowOf(Looper.getMainLooper()).idle()
+        val startup = shadowOf(manager).getViewFor(widget)
+        assertEquals(View.GONE, startup.findViewById<View>(R.id.nc_row_0).visibility)
+        lock.unlock()
         NewChaptersWidgets.refresh(context)
         shadowOf(Looper.getMainLooper()).idle()
         val view = shadowOf(manager).getViewFor(widget)

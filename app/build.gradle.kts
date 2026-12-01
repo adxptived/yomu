@@ -90,9 +90,12 @@ android {
 }
 
 androidComponents {
-    // Its code is the release code: unit tests of its own would only run the same tests once more.
-    beforeVariants(selector().withBuildType("fast")) { variant ->
-        variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
+    // Compose host tests use the test activity declared by the debug-only test manifest.
+    // The debug variant runs the complete host suite, including the app's logic tests.
+    listOf("fast", "release").forEach { buildType ->
+        beforeVariants(selector().withBuildType(buildType)) { variant ->
+            variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
+        }
     }
 }
 

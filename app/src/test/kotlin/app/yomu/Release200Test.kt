@@ -2,6 +2,7 @@ package app.yomu
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.net.Uri
 import android.view.View
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
@@ -47,6 +49,8 @@ import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.settings.SettingsViewModel
+import app.yomu.feature.dictionary.DictionariesScreen
+import app.yomu.feature.dictionary.DictionariesViewModel
 import app.yomu.widget.ContinueReadingWidget
 import app.yomu.widget.ContinueWidgets
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -104,7 +108,7 @@ class Release200Test {
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
 
-    private fun settingsScreen(section: SettingsSection) {
+    private fun settingsScreen(section: SettingsSection): SettingsViewModel {
         val koin = GlobalContext.get()
         val vm = SettingsViewModel(
             context, settings, koin.get(), koin.get(), koin.get(), koin.get(), AppUpdates(context, settings, fetch = { null }),
@@ -113,6 +117,77 @@ class Release200Test {
         compose.setContent {
             YomuTheme(dark) { SettingsScreen(viewModel = vm, links = SettingsLinks(), initialSection = section) }
         }
+        return vm
+    }
+
+    @Test
+    fun dictionaryImportShowsTheOutcomeForEachDictionary() {
+        val vm = DictionariesViewModel(GlobalContext.get().get(), settings)
+        val broken = java.io.File.createTempFile("broken-", ".dsl", context.cacheDir)
+        val working = java.io.File.createTempFile("working-", ".dsl", context.cacheDir)
+        try {
+            broken.writeText("#NAME \"Broken glossary\"\n")
+            working.writeText("#NAME \"Working glossary\"\n\napple\n\tA fruit\n")
+            compose.setContent { YomuTheme(dark) { DictionariesScreen(vm, onBack = {}) } }
+            compose.runOnIdle { vm.import(listOf(Uri.fromFile(broken), Uri.fromFile(working))) }
+
+            awaitText("Dictionary import results")
+            awaitText("Broken glossary")
+            awaitText("Import failed.")
+            awaitText("Working glossary")
+            awaitText("1 entry imported")
+            compose.onAllNodesWithText("Done")[0].performClick()
+            assertTrue(compose.onAllNodesWithText("Dictionary import results").fetchSemanticsNodes().isEmpty())
+        } finally {
+            broken.delete()
+            working.delete()
+        }
+    }
+
+    @Test
+    fun restoreDialogShowsSettingsAndSyncOutcomesSeparately() {
+        val vm = settingsScreen(SettingsSection.BACKUP)
+        val backup = java.io.File.createTempFile("restore-result-", ".zip", context.cacheDir)
+        try {
+            java.util.zip.ZipOutputStream(backup.outputStream()).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("backup.json"))
+                zip.write("""{"format":"yomu-backup","version":1,"settings":false}""".toByteArray())
+                zip.closeEntry()
+            }
+            compose.runOnIdle { vm.restoreBackup(Uri.fromFile(backup)) }
+
+            awaitText("Settings could not be restored.")
+            awaitText("Local sync state reset.")
+        } finally {
+            backup.delete()
+        }
+    }
+
+    @Test
+    fun restoreDialogCancelsWhileTheArchiveIsBeingRead() {
+        val vm = settingsScreen(SettingsSection.BACKUP)
+        val uri = Uri.parse("content://app.yomu.test/backup.zip")
+        val releaseRead = java.util.concurrent.CountDownLatch(1)
+        val input = object : java.io.InputStream() {
+            override fun read(): Int {
+                check(releaseRead.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                return -1
+            }
+        }
+        shadowOf(context.contentResolver).registerInputStream(uri, input)
+        try {
+            compose.runOnIdle { vm.restoreBackup(uri) }
+            awaitText("Checking the backup and preparing its files…")
+            compose.onAllNodesWithText("Cancel")[0].performClick()
+            awaitText("Cancelling and cleaning up temporary files…")
+        } finally {
+            releaseRead.countDown()
+        }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.settlePlatform()
+            vm.restoreControl.value == null
+        }
+        assertTrue(compose.onAllNodesWithText("Restart the app?").fetchSemanticsNodes().isEmpty())
     }
 
     @Test
@@ -182,6 +257,27 @@ class Release200Test {
         assertTrue("a tap on an item closes the menu", closed > 0)
     }
 
+    @Test
+    fun listQuickMenuKeepsActionVisibleWhenWindowShrinksPastAnchor() {
+        var chosen = false
+        val item = menuItems().first().copy(onClick = { chosen = true })
+        compose.setContent {
+            YomuTheme(dark) {
+                Box(Modifier.fillMaxSize()) {
+                    QuickActionMenu(
+                        radial = false,
+                        anchor = Offset(10_000f, 10_000f),
+                        items = listOf(item),
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        compose.onAllNodesWithText(item.label)[0].assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(chosen) }
+    }
+
     /** A followed title of a source that is not installed (so no refresh can reach the network) with 10 chapters. */
     private fun seedTitle(title: String = "Tracked Manga"): Long = runBlocking {
         val now = System.currentTimeMillis()
@@ -247,6 +343,7 @@ class Release200Test {
         seedTitle("Online Title")
         val manager = AppWidgetManager.getInstance(context)
         val widget = shadowOf(manager).createWidget(ContinueReadingWidget::class.java, R.layout.widget_continue)
+        GlobalContext.get().get<AppLockController>().unlock()
         ContinueWidgets.refresh(context)
         val view = shadowOf(manager).getViewFor(widget)
         fun text(id: Int) = view.findViewById<TextView>(id).text.toString()

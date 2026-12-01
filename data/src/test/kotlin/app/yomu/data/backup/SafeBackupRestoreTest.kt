@@ -187,4 +187,100 @@ class SafeBackupRestoreTest {
             assertEquals("original", sync.readText())
         } finally { db.close(); root.deleteRecursively() }
     }
+
+    @Test fun unselectedArchiveFileCountsTowardRestoreBudget() = runBlocking {
+        val root = File(app.cacheDir, "backup-skipped-entry-${UUID.randomUUID()}")
+        val dest = context(root)
+        val db = YomuDatabase.build(dest, true)
+        try {
+            val output = ByteArrayOutputStream()
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("backup.json"))
+                zip.write("""{"format":"yomu-backup","version":1,"tables":{}}""".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("files/books/book.txt"))
+                zip.write(byteArrayOf(1, 2, 3, 4))
+                zip.closeEntry()
+            }
+            val manager = BackupManager(dest, db, AppSettings(dest))
+            val options = BackupOptions(categories = setOf(BackupCategory.BOOKS))
+            val archive = output.toByteArray()
+            val failed = runCatching { manager.restore(archive.inputStream(), options, null, 3) }
+
+            assertEquals("Backup files are too large", failed.exceptionOrNull()?.message)
+            assertFalse(dest.filesDir.listFiles().orEmpty().any { it.name.startsWith(".yomu-restore-") })
+            assertEquals(0, manager.restore(archive.inputStream(), options, null, 4).files)
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun failedSyncResetIsReportedAndDoesNotSkipRestoringSettings() = runBlocking {
+        val root = File(app.cacheDir, "backup-sync-reset-${UUID.randomUUID()}")
+        val dest = context(root)
+        val db = YomuDatabase.build(dest, true)
+        try {
+            val settings = AppSettings(dest)
+            settings.haptics.set(true)
+            val blocker = File(dest.filesDir, "sync/base.json/child").apply { parentFile!!.mkdirs(); writeText("blocked") }
+            val output = ByteArrayOutputStream()
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("backup.json"))
+                val manifest = """{"format":"yomu-backup","version":1,"settings":{"haptics":{"t":"b","v":false}}}"""
+                zip.write(manifest.toByteArray())
+                zip.closeEntry()
+            }
+
+            val manager = BackupManager(dest, db, settings)
+            val archive = output.toByteArray()
+            val options = BackupOptions(categories = setOf(BackupCategory.SETTINGS))
+            val result = manager.restore(archive.inputStream(), options)
+
+            assertFalse(result.syncReset)
+            assertEquals(true, result.settingsApplied)
+            assertFalse(settings.haptics.get())
+            assertTrue(blocker.delete())
+
+            assertTrue(result.canRetry)
+            settings.haptics.set(true)
+            val retry = manager.retryRestoreFollowUp(result)
+            assertTrue(retry.syncReset)
+            assertEquals(true, retry.settingsApplied)
+            assertFalse(retry.canRetry)
+            assertTrue(settings.haptics.get())
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun cancellingPreparationChangesNothingAndTheArchiveCanBeRestoredAgain() = runBlocking {
+        val root = File(app.cacheDir, "backup-cancel-${UUID.randomUUID()}")
+        val source = context(File(root, "a")); val dest = context(File(root, "b"))
+        val a = YomuDatabase.build(source, true); val b = YomuDatabase.build(dest, true)
+        try {
+            val original = File(source.filesDir, "books/cancelled.txt").apply { parentFile.mkdirs(); writeText("backup content") }
+            book(a, original, "backup")
+            val archive = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, true) }.toByteArray()
+            val manager = BackupManager(dest, b, AppSettings(dest))
+            val options = BackupOptions(categories = setOf(BackupCategory.BOOKS, BackupCategory.FILES))
+
+            val cancelled = RestoreControl()
+            assertTrue(cancelled.cancel())
+            val failure = runCatching { manager.restore(archive.inputStream(), options, null, cancelled) }.exceptionOrNull()
+            assertTrue("a cancelled preparation stops the restore: $failure", failure is kotlinx.coroutines.CancellationException)
+            assertEquals(0, b.books().all().size)
+            assertFalse(File(dest.filesDir, "books/cancelled.txt").exists())
+            assertFalse("staging is removed", dest.filesDir.listFiles().orEmpty().any { it.name.startsWith(".yomu-restore-") })
+
+            // The same archive restores after the user starts over; the cancel of the finished restore is refused.
+            val control = RestoreControl()
+            val result = manager.restore(archive.inputStream(), options, null, control)
+            assertEquals(1, result.files)
+            assertEquals(RestorePhase.APPLYING, control.phase.value)
+            assertFalse("a restore that already published cannot be cancelled", control.cancel())
+            assertEquals("backup content", File(dest.filesDir, "books/cancelled.txt").readText())
+        } finally { a.close(); b.close(); root.deleteRecursively() }
+    }
 }

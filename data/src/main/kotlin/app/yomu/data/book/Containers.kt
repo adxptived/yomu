@@ -9,9 +9,14 @@ import app.yomu.core.common.Files
 import app.yomu.data.backup.FolderSnapshot
 import app.yomu.data.format.FormatDetector
 import app.yomu.data.format.NaturalOrder
+import app.yomu.data.importing.ImportBudget
+import app.yomu.data.importing.ImportLimits
+import app.yomu.data.importing.collectBounded
+import app.yomu.data.importing.copyToBudgeted
 import app.yomu.data.importing.readBounded
 import app.yomu.domain.model.BookFormat
 import com.github.junrar.Archive
+import com.github.junrar.exception.RarException
 import com.github.junrar.rarfile.FileHeader
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
@@ -22,6 +27,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.io.IOException
 
 /** Read only access to the files of a book: a ZIP based EPUB/CBZ, a RAR or 7z archive, or a folder. */
 interface ResourceContainer : Closeable {
@@ -68,14 +74,18 @@ class RarContainer(file: File, private val deleteOnClose: Boolean) : ResourceCon
     override val entries: List<String> = headers.keys.toList()
     override val entrySet: Set<String> = headers.keys
 
-    override fun open(path: String): InputStream? {
+    override fun open(path: String): InputStream? = read(path)?.let(::ByteArrayInputStream)
+
+    override fun read(path: String): ByteArray? {
         val h = headers[path] ?: return null
         if (h.fullUnpackSize > MAX_CONTAINER_ENTRY_BYTES) {
             throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_CONTAINER_ENTRY_BYTES)
         }
-        val bytes =
-            synchronized(archive) { java.io.ByteArrayOutputStream().also { archive.extractFile(h, it) }.toByteArray() }
-        return ByteArrayInputStream(bytes)
+        return try {
+            synchronized(archive) { collectBounded(MAX_CONTAINER_ENTRY_BYTES) { archive.extractFile(h, it) } }
+        } catch (error: RarException) {
+            throw (error.cause as? AppError.ImportTooLarge ?: error)
+        }
     }
 
     override fun size(path: String): Long = headers[path]?.fullUnpackSize ?: -1
@@ -91,13 +101,14 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
     override val entries: List<String> = map.keys.toList()
     override val entrySet: Set<String> = map.keys
 
-    override fun open(path: String): InputStream? {
+    override fun open(path: String): InputStream? = read(path)?.let(::ByteArrayInputStream)
+
+    override fun read(path: String): ByteArray? {
         val e = map[path] ?: return null
         if (e.size > MAX_CONTAINER_ENTRY_BYTES) {
             throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_CONTAINER_ENTRY_BYTES)
         }
-        val bytes = synchronized(sevenZ) { sevenZ.getInputStream(e).use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) } }
-        return ByteArrayInputStream(bytes)
+        return synchronized(sevenZ) { sevenZ.getInputStream(e).use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) } }
     }
 
     override fun size(path: String): Long = map[path]?.size ?: -1
@@ -171,8 +182,7 @@ object Containers {
                 BookFormat.CBR -> if (file != null) {
                     RarContainer(file, deleteOnClose = false)
                 } else {
-                    val tmp = File(context.cacheDir, "rar/${System.nanoTime()}.rar")
-                    RarContainer(Files.copy(context, uri, tmp), deleteOnClose = true)
+                    openRarDocument(context, uri)
                 }
                 BookFormat.CB7 -> if (file != null) SevenZContainer.open(file) else SevenZContainer.open(pfd(context, uri))
                 else -> if (file != null) ZipContainer.open(file) else ZipContainer.open(pfd(context, uri))
@@ -187,6 +197,23 @@ object Containers {
             throw missingOrDenied(context, uri, e)
         } catch (e: Exception) {
             throw AppError.CorruptedFile(e.message, e)
+        }
+    }
+
+    internal fun openRarDocument(context: Context, uri: Uri, maxStagedBytes: Long = ImportLimits().maxTotalBytes): RarContainer {
+        val dir = File(context.cacheDir, "rar")
+        if (!dir.mkdirs() && !dir.isDirectory) throw IOException("Cannot create RAR staging directory")
+        val temp = File.createTempFile("comic-", ".rar", dir)
+        try {
+            val budget = ImportBudget(ImportLimits(maxTotalBytes = maxStagedBytes, maxEntryBytes = maxStagedBytes))
+            budget.nextEntry()
+            Files.open(context, uri).use { input ->
+                temp.outputStream().use { output -> input.copyToBudgeted(output, budget) }
+            }
+            return RarContainer(temp, deleteOnClose = true)
+        } catch (error: Throwable) {
+            temp.delete()
+            throw error
         }
     }
 

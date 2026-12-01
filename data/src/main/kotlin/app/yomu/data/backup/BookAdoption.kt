@@ -145,10 +145,11 @@ internal class BookAdoption(
         val (snapshot, digest) = snapshotOf(uri, book.title)
         try {
             val old = if (journal != null && rowId == journal.new) journal.old else rowId
-            val new = digest.bookHash
-            if (new == old && journal == null) return // Already consistent; nothing to adopt.
-            if (journal != null && new != journal.new && new != old)
+            if (journal == null && digest.matchesBookHash(old)) return
+            if (journal != null && (!digest.matchesBookHash(journal.new) || digest.sha256 != journal.sha256 || digest.size != journal.size)) {
                 throw IOException("The file changed again during the interrupted adoption; resolve it before syncing")
+            }
+            val new = journal?.new ?: if (db.books().byHash(digest.bookHash) == null) digest.bookHash else digest.collisionHash
             val name = if (journal != null) journal.name else entryName(book)
             adoptIdentity(book.id, old, new, digest.sha256, digest.size, book.title, name, uri, upload = snapshot, replace = null)
         } finally {
@@ -162,7 +163,7 @@ internal class BookAdoption(
         val old = book.fileHash ?: return
         val uri = Uri.parse(book.uri)
         val original = runCatching { digestOf(uri, book.title) }.getOrNull() ?: return
-        if (original.bookHash == old) return // Already consistent.
+        if (original.matchesBookHash(old)) return // Already consistent.
         if (book.format != "PDF") return // Stays a recorded problem for the conflicts screen.
         if (!PdfAnnotationStore(context, db, settings).isOwnAppendage(bookId, uri, old)) return
         adopt(bookId)
@@ -185,11 +186,11 @@ internal class BookAdoption(
             ?: throw IOException("The replacement version is missing from the book index: ${book.title}")
         val uri = Uri.parse(book.uri)
         val local = runCatching { digestOf(uri, book.title) }.getOrNull()
-        if (local != null && local.bookHash != old && !forced) {
+        if (local != null && !local.matchesBookHash(old) && !forced) {
             problem(BookFileSyncProblem(BookFileSyncProblem.Kind.UPDATE_CONFLICT, book.title,
                 "The book changed here and on another device: ${book.title}", bookId))
         }
-        val replace = if (local == null || local.bookHash != new) {
+        val replace = if (local == null || !local.matchesBookHash(new) || local.sha256 != entry.sha256) {
             ReplaceTarget(uri, entry.sha256, entry.size, entry.name, book.format)
         } else null
         return adoptIdentity(book.id, old, new, entry.sha256, entry.size, book.title, entry.name, uri, upload = null, replace = replace)

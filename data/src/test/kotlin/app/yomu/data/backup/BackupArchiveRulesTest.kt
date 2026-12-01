@@ -4,6 +4,7 @@ import android.content.Context
 import app.yomu.core.common.AppError
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -16,6 +17,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -83,6 +85,16 @@ class BackupArchiveRulesTest {
         }
     }
 
+    @Test fun streamingPreviewCountsUnlistedEntriesTowardTheByteLimit() {
+        val bytes = archive(manifest(), mapOf("extra.txt" to ByteArray(4), "files/books/a.txt" to ByteArray(3)))
+
+        val error = runCatching { BackupManager.previewZip(bytes.inputStream(), 6) }.exceptionOrNull()
+        assertEquals("Backup files are too large", error?.message)
+        val preview = BackupManager.previewZip(bytes.inputStream(), 7)
+        assertEquals(1, preview.files)
+        assertEquals(3L, preview.bytes)
+    }
+
     @Test fun aManifestBetweenTheOldPreviewLimitAndTheRestoreLimitIsAccepted() {
         // Preview used to stop at 8 MiB while restore accepted 128 MiB: the dialog then lied about the archive.
         val padding = "x".repeat(9 * 1024 * 1024)
@@ -117,5 +129,31 @@ class BackupArchiveRulesTest {
         } catch (_: IOException) {
             // expected
         }
+    }
+
+    @Test fun cancellingDuringArchiveReadKeepsSettingsAndCleansStaging() = runBlocking {
+        val database = YomuDatabase.build(context, inMemory = true).also { db = it }
+        val settings = AppSettings(context)
+        settings.haptics.set(true)
+        val manager = BackupManager(context, database, settings)
+        val bytes = archive(manifest(extra = """, "settings":{"haptics":{"t":"b","v":false}}"""))
+        val control = RestoreControl()
+        val input = object : FilterInputStream(bytes.inputStream()) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                control.cancel()
+                return super.read(buffer, offset, length)
+            }
+        }
+
+        val error = runCatching { manager.restore(input, control = control) }.exceptionOrNull()
+        assertTrue(error is CancellationException)
+        assertTrue(settings.haptics.get())
+        assertTrue(context.filesDir.listFiles().orEmpty().none { it.name.startsWith(".yomu-restore-") })
+
+        val retry = RestoreControl()
+        manager.restore(bytes.inputStream(), control = retry)
+        assertEquals(RestorePhase.APPLYING, retry.phase.value)
+        assertTrue(!retry.cancel())
+        assertTrue(!settings.haptics.get())
     }
 }

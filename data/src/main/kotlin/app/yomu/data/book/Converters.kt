@@ -1,7 +1,11 @@
 package app.yomu.data.book
 
 import app.yomu.core.common.AppError
-import app.yomu.data.importing.readBounded
+import app.yomu.data.book.docx.DocxLimits
+import app.yomu.data.book.docx.DocxResources
+import app.yomu.data.importing.ImportBudget
+import app.yomu.data.importing.ImportLimits
+import app.yomu.data.importing.copyToBudgeted
 import app.yomu.domain.text.Typography
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -9,6 +13,8 @@ import org.jsoup.nodes.Node
 import org.jsoup.nodes.TextNode
 import org.jsoup.parser.Parser
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
@@ -284,11 +290,25 @@ object Fb2Converter {
         }
     }
 
-    private fun unzipFirstFb2(bytes: ByteArray): ByteArray {
+    internal fun unzipFirstFb2(
+        bytes: ByteArray,
+        limits: ImportLimits = ImportLimits(maxEntryBytes = MAX_FB2_BYTES),
+    ): ByteArray {
+        val budget = ImportBudget(limits)
+        val discard = object : OutputStream() {
+            override fun write(value: Int) = Unit
+            override fun write(buffer: ByteArray, offset: Int, length: Int) = Unit
+        }
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val e = zip.nextEntry ?: break
-                if (e.name.endsWith(".fb2", true)) return zip.readBounded(MAX_FB2_BYTES)
+                budget.nextEntry()
+                if (e.name.endsWith(".fb2", true)) {
+                    val document = ByteArrayOutputStream()
+                    zip.copyToBudgeted(document, budget)
+                    return document.toByteArray()
+                }
+                zip.copyToBudgeted(discard, budget)
             }
         }
         throw AppError.CorruptedFile("No .fb2 inside the archive")
@@ -299,10 +319,13 @@ object Fb2Converter {
 private const val MAX_FB2_BYTES = 256L * 1024 * 1024
 
 object DocxConverter {
-    fun convert(container: ResourceContainer, fileName: String): Converted {
-        val docXml = container.read("word/document.xml") ?: throw AppError.CorruptedFile("Not a DOCX document")
+    fun convert(container: ResourceContainer, fileName: String): Converted = convert(container, fileName, DocxLimits())
+
+    internal fun convert(container: ResourceContainer, fileName: String, limits: DocxLimits): Converted {
+        val resources = DocxResources(container, limits)
+        val docXml = resources.xml("word/document.xml") ?: throw AppError.CorruptedFile("Not a DOCX document")
         val doc = EpubParser.parseXml(docXml)
-        val core = container.read("docProps/core.xml")?.let { EpubParser.parseXml(it) }
+        val core = resources.xml("docProps/core.xml")?.let { EpubParser.parseXml(it) }
         val meta = EpubMeta(
             title = core?.firstLocal("title")?.text()?.takeIf { it.isNotBlank() } ?: fileName.substringBeforeLast('.'),
             authors = listOfNotNull(core?.firstLocal("creator")?.text()?.takeIf { it.isNotBlank() }),
@@ -310,13 +333,13 @@ object DocxConverter {
             description = core?.firstLocal("description")?.text()?.takeIf { it.isNotBlank() },
         )
         val builder = EpubBuilder(meta)
-        val rels = container.read("word/_rels/document.xml.rels")?.let { EpubParser.parseXml(it) }
+        val rels = resources.xml("word/_rels/document.xml.rels")?.let { EpubParser.parseXml(it) }
             ?.allLocal("Relationship")?.associate { it.attr("Id") to it.attr("Target") }.orEmpty()
         val images = HashMap<String, String>()
         fun image(rid: String): String? = images.getOrPut(rid) {
             val target = rels[rid] ?: return null
             val path = EpubPaths.resolve("word/document.xml", target)
-            val bytes = container.read(path) ?: return null
+            val bytes = resources.image(path) ?: return null
             val ext = path.substringAfterLast('.').lowercase()
             builder.addResource(path.substringAfterLast('/'), "image/" + if (ext == "jpg") "jpeg" else ext, bytes)
         }

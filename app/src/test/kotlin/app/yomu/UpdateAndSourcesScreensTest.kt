@@ -432,6 +432,7 @@ class UpdateAndSourcesScreensTest {
         size(shelfId, 340, 250)
         size(streakId, 160, 160)
         size(audioId, 340, 110)
+        GlobalContext.get().get<AppLockController>().unlock()
         runBlocking {
             ContinueWidgets.refresh(context)
             NewChaptersWidgets.refresh(context)

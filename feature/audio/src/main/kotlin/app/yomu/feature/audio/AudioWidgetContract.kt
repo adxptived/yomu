@@ -22,6 +22,10 @@ data class AudioWidgetState(
  * service from a widget never starts playback on its own.
  */
 object AudioWidgetContract {
+    /** The application supplies its lock and privacy state during startup. */
+    @Volatile
+    var canExposePlayback: () -> Boolean = { false }
+
     const val ACTION_UPDATE = "app.yomu.audio.WIDGET_UPDATE"
     const val ACTION_TOGGLE = "app.yomu.audio.WIDGET_TOGGLE"
     const val ACTION_BACK = "app.yomu.audio.WIDGET_BACK"

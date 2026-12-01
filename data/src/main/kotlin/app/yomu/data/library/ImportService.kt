@@ -13,6 +13,8 @@ import app.yomu.data.audio.YouTubeClient
 import app.yomu.data.backup.FolderEntry
 import app.yomu.data.backup.FolderManifestCodec
 import app.yomu.data.backup.FolderRevisionCommit
+import app.yomu.data.backup.BookFileSync
+import app.yomu.data.backup.Digest
 import app.yomu.data.backup.FolderSnapshot
 import app.yomu.data.book.Containers
 import app.yomu.data.format.FormatDetector
@@ -29,7 +31,10 @@ import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.library.ScanFolderResult
 import app.yomu.domain.model.ReadingStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,7 +81,7 @@ class ImportService(
                 _progress.value = ImportProgress(i, uris.size, name)
                 out += runCatching { importOne(uri, name, asLink, scanFolder, null) }
                     // Leaving the screen stops the import; it must not count as a failed file and go on.
-                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    .onFailure { if (it is CancellationException) throw it }
                     .getOrElse { e ->
                         Timber.w(e, "Import failed for $name")
                         ImportOutcome.Failed(name, e)
@@ -104,7 +109,7 @@ class ImportService(
                         importOne(uri, name, true, scanFolder, BookFormat.FOLDER, folderIdentity = id, initialFolderRevision = revision)
                     }
                 }
-            }.getOrElse { ImportOutcome.Failed(name, it) }
+            }.getOrElse { if (it is CancellationException) throw it else ImportOutcome.Failed(name, it) }
         }
     }
 
@@ -112,7 +117,14 @@ class ImportService(
     suspend fun importLocalFile(file: File, displayName: String = file.name): ImportOutcome = withContext(Dispatchers.IO) {
         mutex.withLock {
             runCatching { importOne(Uri.fromFile(file), displayName, false, null, null, alreadyLocal = true) }
-                .getOrElse { ImportOutcome.Failed(displayName, it) }
+                .getOrElse { if (it is CancellationException) throw it else ImportOutcome.Failed(displayName, it) }
+        }
+    }
+
+    /** Imports bytes verified against the identity assigned by the remote index. */
+    internal suspend fun importSyncedFile(file: File, displayName: String, hash: String, digest: Digest): ImportOutcome = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            importOne(Uri.fromFile(file), displayName, false, null, null, alreadyLocal = true, remoteFile = hash to digest)
         }
     }
 
@@ -126,7 +138,7 @@ class ImportService(
                 val revision = FolderSnapshot.snapshot(context, uri, id, displayName)
                 importOne(uri, displayName, false, null, BookFormat.FOLDER, alreadyLocal = true, folderIdentity = id, initialFolderRevision = revision)
             }
-                .getOrElse { ImportOutcome.Failed(displayName, it) }
+                .getOrElse { if (it is CancellationException) throw it else ImportOutcome.Failed(displayName, it) }
         }
     }
 
@@ -157,6 +169,7 @@ class ImportService(
         alreadyLocal: Boolean = false,
         folderIdentity: String? = null,
         initialFolderRevision: FolderEntry? = null,
+        remoteFile: Pair<String, Digest>? = null,
     ): ImportOutcome {
         val format = forced ?: run {
             val header = Files.open(context, uri).use { input ->
@@ -168,13 +181,30 @@ class ImportService(
         }
         if (format == BookFormat.UNKNOWN) throw AppError.UnsupportedFormat(FormatDetector.extension(name).ifEmpty { "?" })
         if (format == BookFormat.CBZ && forced == null) importAudioZip(uri, name, alreadyLocal)?.let { return it }
-        // A provider may not report the size (-1). The identity must still match what another device hashes from the
-        // real file, otherwise every sync sees the same book as changed and never uploads it.
-        val reportedSize = if (format == BookFormat.FOLDER) 0L else Files.size(context, uri)
-        val size = if (reportedSize >= 0) reportedSize else Files.count(context, uri)
-        val hash = if (format == BookFormat.FOLDER) (folderIdentity ?: "dir:$uri") else Files.sha1(Files.open(context, uri), HASH_LIMIT) + ":" + size
-        books.findByHash(hash)?.let { return ImportOutcome.Duplicate(name, it) }
         books.findByUri(uri.toString())?.let { return ImportOutcome.Duplicate(name, it) }
+        val digest = if (format == BookFormat.FOLDER) null else remoteFile?.second ?: digestFile(uri)
+        val size = digest?.size ?: 0L
+        val hash = when {
+            digest == null -> (folderIdentity ?: "dir:$uri").also { key ->
+                books.findByHash(key)?.let { return ImportOutcome.Duplicate(name, it) }
+            }
+            remoteFile != null -> remoteFile.first.also { key ->
+                val existing = books.rawDb().books().byHash(key)
+                if (existing != null) {
+                    val local = digestIfAvailable(Uri.parse(existing.uri))
+                    if (local != null && local.sha256 != digest.sha256) throw java.io.IOException("Different book bytes for the same sync identity")
+                    return ImportOutcome.Duplicate(name, existing.id)
+                }
+            }
+            else -> {
+                books.findByHash(digest.collisionHash)?.let { return ImportOutcome.Duplicate(name, it) }
+                val legacy = books.rawDb().books().byHash(digest.bookHash)
+                if (legacy != null && digestIfAvailable(Uri.parse(legacy.uri))?.sha256 == digest.sha256) {
+                    return ImportOutcome.Duplicate(name, legacy.id)
+                }
+                if (legacy == null) digest.bookHash else digest.collisionHash
+            }
+        }
 
         val storedUri: Uri
         val isLinked: Boolean
@@ -184,12 +214,30 @@ class ImportService(
             isLinked = !alreadyLocal
         } else {
             val dest = unique(File(booksDir, Files.sanitize(name)))
+            var verified = false
             try {
-                Files.copy(context, uri, dest)
+                val coroutine = currentCoroutineContext()
+                Files.open(context, uri).use { input ->
+                    dest.outputStream().use { output ->
+                        val buffer = ByteArray(Files.BUFFER)
+                        while (true) {
+                            coroutine.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                val copied = digestFile(Uri.fromFile(dest))
+                if (digest == null || copied.size != digest.size || copied.sha256 != digest.sha256) {
+                    throw AppError.CorruptedFile("Book contents changed during import")
+                }
+                verified = true
             } catch (e: java.io.IOException) {
-                dest.delete()
                 if (e.message?.contains("ENOSPC") == true) throw AppError.NoSpace()
                 throw e
+            } finally {
+                if (!verified) dest.delete()
             }
             storedUri = Uri.fromFile(dest)
             isLinked = false
@@ -197,15 +245,17 @@ class ImportService(
         val copiedFile = if (!isLinked && !alreadyLocal) storedUri.path?.let(::File) else null
         var committed = false
         try {
+            currentCoroutineContext().ensureActive()
             val meta = try {
                 MetadataExtractor.extract(context, storedUri, format, name)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: AppError) {
-                if (!isLinked && !alreadyLocal) File(storedUri.path!!).delete()
                 throw e
             } catch (e: Exception) {
-                if (!isLinked && !alreadyLocal) File(storedUri.path!!).delete()
                 throw AppError.CorruptedFile(e.message, e)
             }
+            currentCoroutineContext().ensureActive()
             val entity = BookEntity(
                 title = meta.title,
                 sortTitle = sortTitle(meta.title),
@@ -247,6 +297,19 @@ class ImportService(
             // Cancelled or failed before the book was saved: no orphan copy stays in the library folder.
             if (!committed) copiedFile?.delete()
         }
+    }
+
+    private suspend fun digestFile(uri: Uri): Digest {
+        val coroutine = currentCoroutineContext()
+        return Files.open(context, uri).use { BookFileSync.digest(it, coroutine::ensureActive) }
+    }
+
+    private suspend fun digestIfAvailable(uri: Uri): Digest? = try {
+        digestFile(uri)
+    } catch (_: java.io.IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
     }
 
     private fun takePermission(uri: Uri) {
@@ -301,7 +364,7 @@ class ImportService(
                 ScanFolderResult(uri = uri.toString(), name = label, added = outcomes.count { it is ImportOutcome.Added }),
                 outcomes,
             )
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
             FolderScan(
@@ -350,7 +413,6 @@ class ImportService(
     }
 
     companion object {
-        const val HASH_LIMIT = 1024L * 1024
         val SUPPORTED_EXT = setOf("epub", "pdf", "cbz", "cbr", "cb7", "zip", "rar", "7z", "fb2", "fb2.zip", "txt", "html", "htm", "xhtml", "docx", "mobi", "azw3", "azw", "prc") +
             AudioFiles.EXTENSIONS + AudiobookManifest.EXTENSION
         const val RTL_SETTINGS = "{\"manga\":{\"direction\":\"RTL\"}}"

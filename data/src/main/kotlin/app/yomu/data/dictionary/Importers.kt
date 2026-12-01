@@ -2,10 +2,13 @@ package app.yomu.data.dictionary
 
 import app.yomu.core.common.AppError
 import app.yomu.core.database.DictionaryEntryEntity
+import app.yomu.data.importing.ImportBudget
 import app.yomu.data.importing.readBounded
 import app.yomu.domain.model.DictFormat
 import app.yomu.domain.text.Lemmatizer
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,6 +20,7 @@ import org.jsoup.Jsoup
 import java.io.BufferedReader
 import java.io.DataInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.util.zip.GZIPInputStream
@@ -50,19 +54,38 @@ data class DictHeader(val name: String, val format: DictFormat, val sourceLang: 
 
 /** A dictionary found in a folder of extracted files. */
 interface DictImporter {
+    val sourceName: String
     val header: DictHeader
 
     /** Streams entries to [sink]. */
     suspend fun read(sink: suspend (RawEntry) -> Unit)
 }
 
-private fun openMaybeGz(file: File): InputStream {
+private fun openMaybeGz(file: File, budget: ImportBudget, checkActive: () -> Unit = {}): InputStream {
     val input = file.inputStream().buffered()
-    input.mark(2)
-    val b1 = input.read()
-    val b2 = input.read()
-    input.reset()
-    return if (b1 == 0x1f && b2 == 0x8b) GZIPInputStream(input, 64 * 1024).buffered() else input
+    try {
+        input.mark(2)
+        val b1 = input.read()
+        val b2 = input.read()
+        input.reset()
+        if (b1 != 0x1f || b2 != 0x8b) return input
+        budget.nextEntry()
+        val decoded = GZIPInputStream(input, 64 * 1024)
+        return object : FilterInputStream(decoded) {
+            override fun read(): Int {
+                checkActive()
+                return super.read().also { if (it >= 0) budget.count(1) }
+            }
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                checkActive()
+                return super.read(buffer, offset, length).also(budget::count)
+            }
+        }.buffered()
+    } catch (error: Throwable) {
+        input.close()
+        throw error
+    }
 }
 
 private fun htmlToText(s: String): String = if (s.contains('<')) {
@@ -71,16 +94,41 @@ private fun htmlToText(s: String): String = if (s.contains('<')) {
     s.trim()
 }
 
+private fun BufferedReader.readDictionaryLine(): String? {
+    val line = StringBuilder()
+    while (true) {
+        when (val char = read()) {
+            -1 -> return line.takeIf { it.isNotEmpty() }?.toString()
+            10 -> return line.toString()
+            13 -> {
+                mark(1)
+                if (read() != 10) reset()
+                return line.toString()
+            }
+            else -> {
+                checkTextSize(line.length + 1, MAX_RECORD_CHARS)
+                line.append(char.toChar())
+            }
+        }
+    }
+}
+
+private fun BufferedReader.dictionaryLines(): Sequence<String> = generateSequence { readDictionaryLine() }
+
+private fun checkTextSize(chars: Int, limit: Int) {
+    if (chars > limit) throw AppError.CorruptedFile("Dictionary text exceeds the parser limit")
+}
+
 object DictionaryDetector {
-    fun find(dir: File): List<DictImporter> {
+    fun find(dir: File, budget: ImportBudget = ImportBudget()): List<DictImporter> {
         val files = dir.walkTopDown().filter { it.isFile }.toList()
         val out = mutableListOf<DictImporter>()
-        files.filter { it.name.endsWith(".ifo", true) }.forEach { ifo -> StarDictImporter.create(ifo)?.let { out += it } }
-        files.filter { it.name.endsWith(".dsl", true) || it.name.endsWith(".dsl.dz", true) }.forEach { out += DslImporter(it) }
+        files.filter { it.name.endsWith(".ifo", true) }.forEach { ifo -> StarDictImporter.create(ifo, budget)?.let { out += it } }
+        files.filter { it.name.endsWith(".dsl", true) || it.name.endsWith(".dsl.dz", true) }.forEach { out += DslImporter(it, budget) }
         files.filter { it.name.contains("jmdict", true) && (it.name.endsWith(".xml", true) || it.name.endsWith(".gz", true) || !it.name.contains('.')) }
-            .forEach { out += JmdictImporter(it) }
+            .forEach { out += JmdictImporter(it, budget) }
         files.filter { (it.name.endsWith(".json", true) || it.name.endsWith(".jsonl", true) || it.name.endsWith(".jsonl.gz", true) || it.name.endsWith(".json.gz", true)) && !it.name.contains("jmdict", true) }
-            .forEach { out += WiktionaryJsonImporter(it) }
+            .forEach { out += WiktionaryJsonImporter(it, budget) }
         return out
     }
 }
@@ -90,53 +138,53 @@ class StarDictImporter private constructor(
     private val dict: File,
     private val offsetBits: Int,
     private val sameType: String?,
+    private val budget: ImportBudget,
     override val header: DictHeader,
 ) : DictImporter {
+    override val sourceName: String get() = idx.name
+
     override suspend fun read(sink: suspend (RawEntry) -> Unit) {
-        val dictBytes: RandomAccessFile?
-        val dictData: ByteArray?
-        if (dict.name.endsWith(".dz", true) || dict.name.endsWith(".gz", true)) {
-            // A dictzip file must be addressable by offset, so it is decompressed into memory: bound that read instead
-            // of letting a crafted or simply huge dictionary exhaust the process.
-            dictData = openMaybeGz(dict).use { it.readBounded(MAX_DICTIONARY_BYTES) }
-            dictBytes = null
-        } else {
-            dictData = null
-            dictBytes = RandomAccessFile(dict, "r")
-        }
+        val coroutine = currentCoroutineContext()
+        val expanded = if (dict.name.endsWith(".dz", true) || dict.name.endsWith(".gz", true)) {
+            File.createTempFile("expanded-dict-", ".tmp", dict.parentFile)
+        } else null
         try {
-            DataInputStream(openMaybeGz(idx)).use { input ->
-                val word = java.io.ByteArrayOutputStream()
-                while (true) {
-                    word.reset()
-                    var b = input.read()
-                    if (b < 0) break
-                    while (b > 0) {
-                        word.write(b)
-                        b = input.read()
-                    }
-                    val offset = if (offsetBits == 64) input.readLong() else input.readInt().toLong() and 0xFFFFFFFFL
-                    val size = input.readInt()
-                    if (size < 0 || size > MAX_ENTRY_BYTES) throw AppError.CorruptedFile("StarDict entry is too large")
-                    val data = ByteArray(size)
-                    if (dictData != null) {
-                        val start = offset.toInt()
-                        if (start < 0 || start >= dictData.size || size > dictData.size - start) {
+            if (expanded != null) {
+                openMaybeGz(dict, budget) { coroutine.ensureActive() }.use { input ->
+                    expanded.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            RandomAccessFile(expanded ?: dict, "r").use { dictBytes ->
+                DataInputStream(openMaybeGz(idx, budget) { coroutine.ensureActive() }).use { input ->
+                    val word = java.io.ByteArrayOutputStream()
+                    while (true) {
+                        coroutine.ensureActive()
+                        word.reset()
+                        var b = input.read()
+                        if (b < 0) break
+                        while (b > 0) {
+                            if (word.size() >= MAX_HEADWORD_BYTES) throw AppError.CorruptedFile("StarDict headword is too large")
+                            word.write(b)
+                            b = input.read()
+                        }
+                        val offset = if (offsetBits == 64) input.readLong() else input.readInt().toLong() and 0xFFFFFFFFL
+                        val size = input.readInt()
+                        if (size < 0 || size > MAX_ENTRY_BYTES) throw AppError.CorruptedFile("StarDict entry is too large")
+                        if (offset < 0 || offset > dictBytes.length() || size > dictBytes.length() - offset) {
                             throw AppError.CorruptedFile("StarDict offset is out of range")
                         }
-                        System.arraycopy(dictData, start, data, 0, size)
-                    } else {
-                        dictBytes!!.seek(offset)
+                        val data = ByteArray(size)
+                        dictBytes.seek(offset)
                         dictBytes.readFully(data)
+                        val text = decode(data)
+                        val headword = word.toString(Charsets.UTF_8.name())
+                        val (ipa, body) = extractTranscription(text)
+                        sink(RawEntry(headword, body.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(40), ipa = ipa))
                     }
-                    val text = decode(data)
-                    val headword = word.toString(Charsets.UTF_8.name())
-                    val (ipa, body) = extractTranscription(text)
-                    sink(RawEntry(headword, body.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(40), ipa = ipa))
                 }
             }
         } finally {
-            dictBytes?.close()
+            expanded?.delete()
         }
     }
 
@@ -172,22 +220,27 @@ class StarDictImporter private constructor(
     }
 
     companion object {
-        fun create(ifo: File): StarDictImporter? {
-            val props = ifo.readLines().mapNotNull { line -> line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+        fun create(ifo: File, budget: ImportBudget = ImportBudget()): StarDictImporter? {
+            val metadata = ifo.inputStream().use { it.readBounded(MAX_RECORD_CHARS.toLong()) }.decodeToString()
+            val props = metadata.lineSequence().mapNotNull { line ->
+                line.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() }
+            }.toMap()
             val base = ifo.path.removeSuffix(".ifo").removeSuffix(".IFO")
             val idx = listOf("$base.idx", "$base.idx.gz").map(::File).firstOrNull { it.exists() } ?: return null
-            val dict = listOf("$base.dict", "$base.dict.dz").map(::File).firstOrNull { it.exists() } ?: return null
+            val dict = listOf("$base.dict", "$base.dict.dz", "$base.dict.gz").map(::File).firstOrNull { it.exists() } ?: return null
             return StarDictImporter(
                 idx, dict,
                 props["idxoffsetbits"]?.toIntOrNull() ?: 32,
                 props["sametypesequence"],
+                budget,
                 DictHeader(props["bookname"] ?: ifo.nameWithoutExtension, DictFormat.STARDICT),
             )
         }
     }
 }
 
-class DslImporter(private val file: File) : DictImporter {
+class DslImporter(private val file: File, private val budget: ImportBudget = ImportBudget()) : DictImporter {
+    override val sourceName: String get() = file.name
     private var name = file.name.removeSuffix(".dz").removeSuffix(".dsl")
     private var from: String? = null
     private var to: String? = null
@@ -196,7 +249,7 @@ class DslImporter(private val file: File) : DictImporter {
         get() {
             reader().use { r ->
                 repeat(10) {
-                    val line = (r.readLine() ?: return@repeat).removePrefix("\uFEFF")
+                    val line = (r.readDictionaryLine() ?: return@repeat).removePrefix("\uFEFF")
                     if (line.startsWith("#NAME")) name = line.substringAfter('"').substringBeforeLast('"')
                     if (line.startsWith("#INDEX_LANGUAGE")) from = lang(line.substringAfter('"').substringBeforeLast('"'))
                     if (line.startsWith("#CONTENTS_LANGUAGE")) to = lang(line.substringAfter('"').substringBeforeLast('"'))
@@ -210,8 +263,8 @@ class DslImporter(private val file: File) : DictImporter {
         "ukrainian" -> "uk"; "japanese" -> "ja"; "chinese" -> "zh"; "polish" -> "pl"; "portuguese" -> "pt"; else -> null
     }
 
-    private fun reader(): BufferedReader {
-        val input = openMaybeGz(file)
+    private fun reader(checkActive: () -> Unit = {}): BufferedReader {
+        val input = openMaybeGz(file, budget, checkActive)
         input.mark(4)
         val b1 = input.read()
         val b2 = input.read()
@@ -226,9 +279,11 @@ class DslImporter(private val file: File) : DictImporter {
     }
 
     override suspend fun read(sink: suspend (RawEntry) -> Unit) {
-        reader().use { r ->
+        val coroutine = currentCoroutineContext()
+        reader { coroutine.ensureActive() }.use { r ->
             val heads = mutableListOf<String>()
             val body = mutableListOf<String>()
+            var recordChars = 0
             suspend fun flush() {
                 if (heads.isNotEmpty() && body.isNotEmpty()) {
                     val parsed = parseBody(body)
@@ -236,18 +291,17 @@ class DslImporter(private val file: File) : DictImporter {
                 }
                 heads.clear()
                 body.clear()
+                recordChars = 0
             }
-            r.lineSequence().forEach { raw ->
+            r.dictionaryLines().forEach { raw ->
+                coroutine.ensureActive()
                 val line = raw.trimEnd().removePrefix("\uFEFF")
-                when {
-                    line.startsWith("#") -> Unit
-                    line.isEmpty() -> Unit
-                    line[0] == ' ' || line[0] == '\t' -> body += line.trim()
-                    else -> {
-                        if (body.isNotEmpty()) flush()
-                        heads += line
-                    }
-                }
+                if (line.isEmpty() || line.startsWith("#")) return@forEach
+                val definition = line[0] == ' ' || line[0] == '\t'
+                if (!definition && body.isNotEmpty()) flush()
+                recordChars += line.length
+                checkTextSize(recordChars, MAX_RECORD_CHARS)
+                if (definition) body += line.trim() else heads += line
             }
             flush()
         }
@@ -279,24 +333,35 @@ class DslImporter(private val file: File) : DictImporter {
         .replace(Regex("\\s+"), " ").trim()
 }
 
-class WiktionaryJsonImporter(private val file: File) : DictImporter {
+class WiktionaryJsonImporter(private val file: File, private val budget: ImportBudget = ImportBudget()) : DictImporter {
+    override val sourceName: String get() = file.name
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     override val header = DictHeader(file.name.substringBefore('.'), DictFormat.WIKTIONARY)
 
     override suspend fun read(sink: suspend (RawEntry) -> Unit) {
-        val reader = openMaybeGz(file).bufferedReader()
+        val coroutine = currentCoroutineContext()
+        val reader = openMaybeGz(file, budget) { coroutine.ensureActive() }.bufferedReader()
         reader.use { r ->
-            r.mark(16)
-            val first = r.read().toChar()
-            r.reset()
-            if (first == '[' || (first == '{' && !isJsonLines())) {
-                when (val root = json.parseToJsonElement(r.readText())) {
+            val firstLine = r.dictionaryLines().firstOrNull { it.isNotBlank() } ?: return
+            val first = firstLine.trim()
+            if (first.startsWith('[') || (first.startsWith('{') && !first.endsWith('}'))) {
+                val document = StringBuilder(firstLine).append('\n')
+                val buffer = CharArray(8192)
+                while (true) {
+                    coroutine.ensureActive()
+                    val count = r.read(buffer)
+                    if (count < 0) break
+                    checkTextSize(document.length + count, MAX_JSON_DOCUMENT_CHARS)
+                    document.append(buffer, 0, count)
+                }
+                when (val root = json.parseToJsonElement(document.toString())) {
                     is JsonArray -> root.forEach { el -> (el as? JsonObject)?.let { obj -> entryOf(obj)?.let { sink(it) } } }
                     is JsonObject -> emitObject(root, sink)
                     else -> Unit
                 }
             } else {
-                r.lineSequence().forEach { line ->
+                (sequenceOf(firstLine) + r.dictionaryLines()).forEach { line ->
+                    coroutine.ensureActive()
                     if (line.isBlank()) return@forEach
                     runCatching { json.parseToJsonElement(line).jsonObject }.getOrNull()?.let { emitObject(it, sink) }
                 }
@@ -318,11 +383,6 @@ class WiktionaryJsonImporter(private val file: File) : DictImporter {
             }
             if (defs.isNotEmpty()) sink(RawEntry(word, defs))
         }
-    }
-
-    private fun isJsonLines(): Boolean = openMaybeGz(file).bufferedReader().use { r ->
-        val l1 = r.readLine() ?: return false
-        l1.trim().startsWith("{") && l1.trim().endsWith("}")
     }
 
     private fun entryOf(obj: JsonObject): RawEntry? {
@@ -352,20 +412,24 @@ class WiktionaryJsonImporter(private val file: File) : DictImporter {
 }
 
 /** JMdict (XML, optionally gzip) parsed line by line, which is fast and avoids DTD entity handling. */
-class JmdictImporter(private val file: File) : DictImporter {
+class JmdictImporter(private val file: File, private val budget: ImportBudget = ImportBudget()) : DictImporter {
+    override val sourceName: String get() = file.name
     override val header = DictHeader("JMdict", DictFormat.JMDICT, "ja", null)
 
     override suspend fun read(sink: suspend (RawEntry) -> Unit) {
+        val coroutine = currentCoroutineContext()
         val kebs = mutableListOf<String>()
         val rebs = mutableListOf<String>()
         val glosses = mutableListOf<String>()
         val pos = mutableListOf<String>()
         val tag = Regex("<(keb|reb|gloss|pos)(?: [^>]*)?>(.*?)</\\1>")
-        openMaybeGz(file).bufferedReader().use { r ->
-            r.lineSequence().forEach { line ->
+        openMaybeGz(file, budget) { coroutine.ensureActive() }.bufferedReader().use { r ->
+            var recordChars = 0
+            r.dictionaryLines().forEach { line ->
+                coroutine.ensureActive()
                 val t = line.trim()
                 when {
-                    t == "<entry>" -> { kebs.clear(); rebs.clear(); glosses.clear(); pos.clear() }
+                    t == "<entry>" -> { kebs.clear(); rebs.clear(); glosses.clear(); pos.clear(); recordChars = 0 }
                     t == "</entry>" -> {
                         val reading = rebs.firstOrNull()
                         val defs = glosses.toList()
@@ -376,6 +440,8 @@ class JmdictImporter(private val file: File) : DictImporter {
                     }
                     else -> tag.find(t)?.let { m ->
                         val value = unescape(m.groupValues[2])
+                        recordChars += value.length + 1
+                        checkTextSize(recordChars, MAX_RECORD_CHARS)
                         when (m.groupValues[1]) {
                             "keb" -> kebs += value
                             "reb" -> rebs += value
@@ -391,8 +457,10 @@ class JmdictImporter(private val file: File) : DictImporter {
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
-/** A dictzip dictionary is decompressed into memory for random access; this is the largest one accepted. */
-private const val MAX_DICTIONARY_BYTES = 512L * 1024 * 1024
+/** StarDict headwords are null-terminated, including in compressed indexes. */
+private const val MAX_HEADWORD_BYTES = 16 * 1024
 
 /** One StarDict definition; a longer record is corrupt rather than a legitimate entry. */
 private const val MAX_ENTRY_BYTES = 16 * 1024 * 1024
+private const val MAX_RECORD_CHARS = 1024 * 1024
+private const val MAX_JSON_DOCUMENT_CHARS = 16 * 1024 * 1024

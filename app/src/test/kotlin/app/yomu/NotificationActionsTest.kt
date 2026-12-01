@@ -2,6 +2,8 @@ package app.yomu
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Looper
 import androidx.work.Configuration
 import androidx.work.WorkManager
 import app.yomu.core.database.DownloadTaskEntity
@@ -10,11 +12,14 @@ import app.yomu.data.work.DownloadActionReceiver
 import app.yomu.data.work.Notifications
 import app.yomu.domain.model.DownloadStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,7 +27,9 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 
 /** Buttons and taps of the download notifications: "Pause", "Resume", "Retry" act on the queue, a tap opens it. */
 @RunWith(RobolectricTestRunner::class)
@@ -80,15 +87,49 @@ class NotificationActionsTest {
     @Test
     fun tapOpensTheQueue() = runBlocking {
         val koin = GlobalContext.get()
-        val main = MainViewModel(koin.get(), koin.get(), koin.get(), koin.get())
+        val lock = AppLockController(koin.get())
+        val main = MainViewModel(koin.get(), koin.get(), koin.get(), koin.get(), lock)
         main.handleIntent(Intent(Notifications.ACTION_OPEN_DOWNLOADS))
+        assertNull(withTimeoutOrNull(100) { main.events.first() })
+        lock.unlock()
         assertEquals(MainEvent.OpenDownloads, withTimeout(5_000) { main.events.first() })
+    }
+
+    @Test
+    fun sharedFileIsImportedOnlyAfterUnlock() = runBlocking {
+        val koin = GlobalContext.get()
+        val db = koin.get<YomuDatabase>()
+        val lock = AppLockController(koin.get())
+        val main = MainViewModel(koin.get(), koin.get(), koin.get(), koin.get(), lock)
+        val source = File.createTempFile("locked-share-", ".txt", context.cacheDir)
+        try {
+            source.writeText("A shared book for the lock regression.")
+            val before = db.books().all().size
+            main.handleIntent(Intent(Intent.ACTION_VIEW, Uri.fromFile(source)))
+            assertNull(withTimeoutOrNull(300) { main.events.first() })
+            assertEquals(before, db.books().all().size)
+
+            lock.unlock()
+            val received = async { main.events.first() }
+            val event = withTimeout(10_000) {
+                while (!received.isCompleted) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    delay(20)
+                }
+                received.await()
+            } as MainEvent.OpenBook
+            assertEquals(before + 1, db.books().all().size)
+            assertEquals(event.bookId, db.books().all().last { it.id == event.bookId }.id)
+        } finally {
+            source.delete()
+        }
     }
 
     @Test
     fun aSharedLinkOpensTheConnectionWizardInsteadOfGuessing() = runBlocking {
         val koin = GlobalContext.get()
-        val main = MainViewModel(koin.get(), koin.get(), koin.get(), koin.get())
+        val lock = AppLockController(koin.get()).apply { unlock() }
+        val main = MainViewModel(koin.get(), koin.get(), koin.get(), koin.get(), lock)
         main.handleIntent(
             Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Example library\nhttps://example.org/feed.xml"),

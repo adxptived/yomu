@@ -45,9 +45,15 @@ data class RestoreResult(
     val rows: Int,
     val files: Int,
     val skipped: Int = 0,
-    /** The data was restored, but resetting the sync state or importing the settings failed afterwards. */
-    val followUpFailed: Boolean = false,
-)
+    /** Null when settings were absent from the backup or excluded from the restore. */
+    val settingsApplied: Boolean?,
+    val syncReset: Boolean,
+    internal val pendingSettings: PendingRestoreSettings? = null,
+) {
+    val canRetry: Boolean get() = !syncReset || pendingSettings != null
+}
+
+class PendingRestoreSettings internal constructor(internal val values: JsonObject)
 
 /** What a restore may take. Merge keeps the library and adds what is missing; replace clears the selected categories. */
 enum class BackupCategory { BOOKS, ANNOTATIONS, WORDS, CATALOG, SESSIONS, SETTINGS, FILES, GLOSSARY }
@@ -238,7 +244,7 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
      * damaged or foreign archive is refused before the restore prompt.
      */
     suspend fun preview(input: InputStream): BackupPreview =
-        withContext(Dispatchers.IO) { previewZip(input) }
+        withContext(Dispatchers.IO) { previewZip(input, MAX_TOTAL_FILES_BYTES) { ensureActive() } }
 
     /**
      * The same preview for a document the user picked. A small archive is copied to a private temp file and read
@@ -257,14 +263,29 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             val dir = File(context.cacheDir, "backup-preview").apply { mkdirs() }
             val temp = File.createTempFile("preview-", ".zip", dir)
             try {
-                context.contentResolver.openInputStream(uri)?.use { input -> temp.outputStream().use { input.copyTo(it, 64 * 1024) } }
-                    ?: throw IOException("Cannot read the file")
-                return@withContext previewFile(temp)
+                val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot read the file")
+                val copied = input.use {
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(Files.BUFFER)
+                        var size = 0L
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            size += n
+                            if (size > PREVIEW_COPY_LIMIT) break
+                            output.write(buffer, 0, n)
+                        }
+                        size <= PREVIEW_COPY_LIMIT
+                    }
+                }
+                if (copied) return@withContext previewFile(temp)
             } finally {
                 temp.delete()
             }
         }
-        context.contentResolver.openInputStream(uri)?.use { previewZip(it) } ?: throw IOException("Cannot read the file")
+        context.contentResolver.openInputStream(uri)?.use { previewZip(it, MAX_TOTAL_FILES_BYTES) { ensureActive() } }
+            ?: throw IOException("Cannot read the file")
     }
 
     suspend fun restore(
@@ -272,9 +293,24 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
         options: BackupOptions = BackupOptions(),
         /** The fingerprint of the preview the user confirmed; a different archive is refused before anything changes. */
         expectedFingerprint: String? = null,
+        control: RestoreControl = RestoreControl(),
+    ): RestoreResult = restore(input, options, expectedFingerprint, MAX_TOTAL_FILES_BYTES, control)
+
+    internal suspend fun restore(
+        input: InputStream,
+        options: BackupOptions,
+        expectedFingerprint: String?,
+        maxFileBytes: Long,
+        control: RestoreControl = RestoreControl(),
     ): RestoreResult = withContext(Dispatchers.IO) {
         // The only cancellable part is staging; the publish below is claimed separately. The digest covers the whole
         // archive, so a file replaced between the preview and this call is detected before the database is touched.
+        val jobContext = currentCoroutineContext()
+        fun checkPreparing() {
+            jobContext.ensureActive()
+            control.checkPreparing()
+        }
+        checkPreparing()
         val archiveDigest = MessageDigest.getInstance("SHA-256")
         val source = java.security.DigestInputStream(input.buffered(), archiveDigest)
         // Extract to a private staging directory first. No existing book or cover may be
@@ -291,26 +327,20 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             var processedBytes = 0L
             var processedEntries = 0
             fun trackBytes(bytes: Int) {
+                checkPreparing()
                 processedBytes += bytes
-                if (processedBytes > MAX_TOTAL_FILES_BYTES) throw IOException("Backup files are too large")
+                if (processedBytes > maxFileBytes) throw IOException("Backup files are too large")
             }
             ZipInputStream(source).use { zip ->
+                val drain = ByteArray(Files.BUFFER)
                 while (true) {
-                    currentCoroutineContext().ensureActive()
+                    checkPreparing()
                     val e = zip.nextEntry ?: break
                     if (++processedEntries > MAX_ARCHIVE_ENTRIES) throw IOException("Backup has too many entries")
                     when {
                         e.name == "backup.json" -> {
                             if (root != null || e.isDirectory) throw java.io.IOException("Duplicate or invalid backup.json")
-                            val out = java.io.ByteArrayOutputStream()
-                            val buffer = ByteArray(8192)
-                            while (true) {
-                                val n = zip.read(buffer)
-                                if (n < 0) break
-                                if (out.size().toLong() + n > MAX_METADATA_BYTES) throw java.io.IOException("Backup metadata is too large")
-                                out.write(buffer, 0, n)
-                            }
-                            val metadata = json.parseToJsonElement(SyncJson.text(out.toByteArray())).jsonObject
+                            val metadata = readManifest(zip, ::checkPreparing)
                             root = metadata
                             if (needsEmbeddedProofs && !filesSelected) {
                                 val books = ((metadata["tables"] as? JsonObject)?.get("books") as? JsonArray).orEmpty()
@@ -352,24 +382,24 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                             }
                         }
                     }
-                    zip.closeEntry()
+                    while (true) {
+                        checkPreparing()
+                        val n = zip.read(drain)
+                        if (n < 0) break
+                        trackBytes(n)
+                    }
                 }
                 // A ZIP comment (or padding) after the last entry still belongs to the file the user picked.
-                val drain = ByteArray(64 * 1024)
-                while (source.read(drain) >= 0) { /* drain */ }
+                do {
+                    checkPreparing()
+                } while (source.read(drain) >= 0)
             }
             val actualFingerprint = archiveDigest.digest().joinToString("") { "%02x".format(it) }
             if (expectedFingerprint != null && !actualFingerprint.equals(expectedFingerprint, ignoreCase = true)) {
                 throw AppError.BackupChanged()
             }
-            val r = root ?: error("backup.json missing")
-            require(r["format"]?.jsonPrimitive?.content == FORMAT) { "Not a Yomu backup" }
-            val version = r["version"]?.jsonPrimitive?.longOrNull?.toInt() ?: 0
-            if (version !in 1..VERSION) {
-                throw java.io.IOException(
-                    if (version > VERSION) "This backup was made by a newer version of Yomu" else "This backup has an unknown format",
-                )
-            }
+            val r = root ?: throw IOException("backup.json missing")
+            val version = backupVersion(r)
             val oldFiles = r["filesDir"]?.jsonPrimitive?.content
             val newFiles = context.filesDir.absolutePath
             val tables = r["tables"]?.jsonObject ?: JsonObject(emptyMap())
@@ -378,6 +408,7 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             // manifest files themselves must be rewritten too, or the restored book points at the old installation.
             if (oldFiles != null && oldFiles != newFiles) {
                 stagedFiles.forEach { (rel, staged) ->
+                    checkPreparing()
                     if (rel.startsWith("audiobooks/") && rel.substringBefore('?').endsWith(".${app.yomu.domain.model.AudiobookManifest.EXTENSION}", ignoreCase = true)) {
                         runCatching {
                             val text = staged.readText()
@@ -403,6 +434,7 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             val rawPositions = r["folderPositionRevisions"]
             if (rawPositions != null && rawPositions !is JsonArray) throw java.io.IOException("Invalid folder position revisions in backup")
             for (item in (rawPositions as? JsonArray).orEmpty()) {
+                checkPreparing()
                 val raw = (item as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw java.io.IOException("Invalid folder position revision in backup")
                 val entry = FolderManifestCodec.decode(raw.toByteArray()).folders.singleOrNull()
                     ?: throw java.io.IOException("Invalid folder position revision in backup")
@@ -412,11 +444,12 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             // Validate every destination before publishing any staged file. Only files inside the
             // app's known backup directories are accepted, and symlink aliases are rejected.
             val destinations = stagedFiles.map { (rel, staged) ->
+                checkPreparing()
                 val requested = filesRootPath.resolve(rel)
                 val destination = requested.toFile().canonicalFile
                 if (!destination.toPath().startsWith(filesRootPath) || destination.path != requested.toString() || destination == filesRoot)
                     throw java.io.IOException("Unsafe backup destination: $rel")
-                if (destination.exists() && (!destination.isFile || !sameFile(destination, staged)))
+                if (destination.exists() && (!destination.isFile || !sameFile(destination, staged, ::checkPreparing)))
                     throw java.io.IOException("Backup file conflicts with an existing file: $rel")
                 staged to destination
             }
@@ -508,6 +541,8 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                 skippedIds.getOrPut(table) { HashSet() }.add(old)
             }
 
+            checkPreparing()
+            control.beginApplying()
             sqlDb.beginTransaction()
             try {
                 if (options.replace) {
@@ -738,22 +773,40 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             } finally {
                 sqlDb.endTransaction()
             }
-            var followUpFailed = false
             withContext(NonCancellable) {
                 db.invalidationTracker.refreshVersionsAsync()
-                try {
-                    // The data is not what the last sync left: the next sync only adds and applies deletion marks.
-                    SyncManager.clearBase(context)
-                    if (BackupCategory.SETTINGS in options.categories) (r["settings"] as? JsonObject)?.let { settings.importJson(it) }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // The data is already committed; a failing settings import must not hide that.
-                    followUpFailed = true
-                }
+                // The data is not what the last sync left: the next sync only adds and applies deletion marks.
+                val syncReset = restoreFollowUp { SyncManager.clearBase(context) }
+                val savedSettings = r["settings"].takeIf { BackupCategory.SETTINGS in options.categories }
+                val settingsApplied = savedSettings?.let { restoreFollowUp { settings.importJson(it.jsonObject) } }
+                RestoreResult(
+                    selectedTables.size, rows, if (filesSelected) stagedFiles.size else 0, skipped, settingsApplied, syncReset,
+                    pendingSettings = (savedSettings as? JsonObject)?.takeIf { settingsApplied == false }?.let(::PendingRestoreSettings),
+                )
             }
-            RestoreResult(selectedTables.size, rows, if (filesSelected) stagedFiles.size else 0, skipped, followUpFailed)
         } finally { staging.deleteRecursively() }
+    }
+
+    suspend fun retryRestoreFollowUp(result: RestoreResult): RestoreResult = withContext(Dispatchers.IO + NonCancellable) {
+        val syncReset = result.syncReset || restoreFollowUp { SyncManager.clearBase(context) }
+        val settingsApplied = result.pendingSettings?.let { pending ->
+            restoreFollowUp { settings.importJson(pending.values) }
+        } ?: result.settingsApplied
+        result.copy(
+            syncReset = syncReset,
+            settingsApplied = settingsApplied,
+            pendingSettings = result.pendingSettings.takeIf { settingsApplied == false },
+        )
+    }
+
+    private inline fun restoreFollowUp(block: () -> Unit): Boolean = try {
+        block()
+        true
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        // The database is already committed. Return the outcome of this stage to the caller.
+        false
     }
 
     /** Replacing a parent must not cascade-delete or silently retarget data outside the chosen categories. */
@@ -770,10 +823,10 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
         }
     }
 
-    private fun sameFile(a: File, b: File): Boolean {
+    private fun sameFile(a: File, b: File, checkCancelled: () -> Unit = {}): Boolean {
         if (a.length() != b.length()) return false
         return a.inputStream().use { left -> b.inputStream().use { right ->
-            BookFileSync.digest(left).sha256 == BookFileSync.digest(right).sha256
+            BookFileSync.digest(left, checkCancelled).sha256 == BookFileSync.digest(right, checkCancelled).sha256
         } }
     }
 
@@ -829,33 +882,42 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
          * with any archive; [preview] only adds the IO dispatcher. The whole stream is read and hashed, so the returned
          * fingerprint names the exact archive the user was shown.
          */
-        fun previewZip(input: InputStream): BackupPreview {
+        fun previewZip(input: InputStream): BackupPreview = previewZip(input, MAX_TOTAL_FILES_BYTES)
+
+        internal fun previewZip(input: InputStream, maxFileBytes: Long, checkActive: () -> Unit = {}): BackupPreview {
             val digest = MessageDigest.getInstance("SHA-256")
             val source = java.security.DigestInputStream(input.buffered(), digest)
             var root: JsonObject? = null
             var files = 0
             var bytes = 0L
+            var processedBytes = 0L
             var entries = 0
             ZipInputStream(source).use { zip ->
+                val buffer = ByteArray(Files.BUFFER)
                 while (true) {
+                    checkActive()
                     val e = zip.nextEntry ?: break
                     if (++entries > MAX_ARCHIVE_ENTRIES) throw IOException("Backup has too many entries")
-                    when {
-                        e.name == "backup.json" && !e.isDirectory -> {
-                            if (root != null) throw IOException("Duplicate backup.json")
-                            root = readManifest(zip)
-                        }
-                        e.name.startsWith("files/") && !e.isDirectory -> {
-                            if (++files > MAX_FILE_ENTRIES) throw IOException("Backup has too many files")
-                            // The header size avoids inflating the entry; a writer that omitted it is read to be counted.
-                            bytes += if (e.size > 0) e.size else countEntry(zip)
-                        }
+                    if (e.name == "backup.json") {
+                        if (root != null || e.isDirectory) throw IOException("Duplicate or invalid backup.json")
+                        root = readManifest(zip, checkActive)
+                        continue
                     }
-                    zip.closeEntry()
+                    val listedFile = e.name.startsWith("files/") && !e.isDirectory
+                    if (listedFile && ++files > MAX_FILE_ENTRIES) throw IOException("Backup has too many files")
+                    while (true) {
+                        checkActive()
+                        val n = zip.read(buffer)
+                        if (n < 0) break
+                        processedBytes += n
+                        if (processedBytes > maxFileBytes) throw IOException("Backup files are too large")
+                        if (listedFile) bytes += n
+                    }
                 }
                 // A ZIP comment (or padding) after the last entry belongs to the same file.
-                val drain = ByteArray(64 * 1024)
-                while (source.read(drain) >= 0) { /* drain */ }
+                do {
+                    checkActive()
+                } while (source.read(buffer) >= 0)
             }
             val r = root ?: throw IOException("backup.json missing")
             return buildPreview(r, files, bytes, digest.digest().joinToString("") { "%02x".format(it) })
@@ -869,9 +931,15 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             var manifests = 0
             var files = 0
             var bytes = 0L
+            var processedBytes = 0L
             var entries = 0
             for (entry in zip.entries()) {
                 if (++entries > MAX_ARCHIVE_ENTRIES) throw IOException("Backup has too many entries")
+                if (entry.name != "backup.json") {
+                    val size = entry.size.coerceAtLeast(0)
+                    if (size > MAX_TOTAL_FILES_BYTES - processedBytes) throw IOException("Backup files are too large")
+                    processedBytes += size
+                }
                 if (entry.isDirectory) continue
                 when {
                     entry.name == "backup.json" -> manifests++
@@ -888,15 +956,19 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             buildPreview(root, files, bytes, sha256(file))
         }
 
-        /** Shared by [previewZip] and [previewFile]: the same format and version rules for every preview. */
-        private fun buildPreview(root: JsonObject, files: Int, bytes: Long, fingerprint: String): BackupPreview {
+        private fun backupVersion(root: JsonObject): Int {
             if (root["format"]?.jsonPrimitive?.content != FORMAT) throw IOException("Not a Yomu backup")
-            val version = root["version"]?.jsonPrimitive?.longOrNull?.toInt() ?: 0
-            if (version !in 1..VERSION) {
+            val version = root["version"]?.jsonPrimitive?.longOrNull ?: 0L
+            if (version !in 1L..VERSION.toLong()) {
                 throw IOException(
                     if (version > VERSION) "This backup was made by a newer version of Yomu" else "This backup has an unknown format",
                 )
             }
+            return version.toInt()
+        }
+
+        private fun buildPreview(root: JsonObject, files: Int, bytes: Long, fingerprint: String): BackupPreview {
+            val version = backupVersion(root)
             val tables = root["tables"]?.jsonObject
             fun count(name: String) = (tables?.get(name) as? JsonArray)?.size ?: 0
             val declared = root["categories"]?.jsonObject
@@ -931,27 +1003,17 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
             )
         }
 
-        private fun readManifest(input: InputStream): JsonObject {
+        private fun readManifest(input: InputStream, checkActive: () -> Unit = {}): JsonObject {
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(8192)
             while (true) {
+                checkActive()
                 val n = input.read(buffer)
                 if (n < 0) break
                 if (out.size().toLong() + n > MAX_METADATA_BYTES) throw IOException("Backup metadata is too large")
                 out.write(buffer, 0, n)
             }
             return previewJson.parseToJsonElement(SyncJson.text(out.toByteArray())).jsonObject
-        }
-
-        private fun countEntry(input: InputStream): Long {
-            val buffer = ByteArray(8192)
-            var total = 0L
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-            }
-            return total
         }
 
         private fun sha256(file: File): String = file.inputStream().use { input ->

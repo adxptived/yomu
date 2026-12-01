@@ -9,12 +9,20 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
 - Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.
 - A picked backup is previewed through the ZIP central directory, with the same format, version and manifest rules as the restore, and a repeated manifest is refused before the dialog appears.
-- Restoring refuses an archive that changed after its preview, and reports it when the data was restored but the settings or the sync state could not be updated.
+- Restoring refuses an archive that changed after its preview, can be cancelled while it prepares, and shows a separate result for the books, the settings and the sync state, with a retry of the stage that failed.
 - Translation keys, sync tokens and the app-lock PIN are saved only after the Android Keystore encrypted them; when the key store is unavailable the save reports the reason and keeps the previous value instead of storing it in plain text.
 - A PIN that cannot be read no longer turns the app lock off: the lock screen says why and offers a retry, or a reset of the app lock that keeps books, notes and settings.
 - Dictionary archives are unpacked against byte and file-count budgets, keep their folders so two dictionaries with the same file names both survive, and report a clear error instead of filling the disk.
 - A dictzip dictionary, an FB2 inside a ZIP and an audiobook ZIP are read with explicit size limits; a larger file is refused before memory or the disk is exhausted.
 - The visual chapter editor serves the chapter and its styles, images and fonts from one local https page with file access switched off; only the book's working copy is readable, and the editor bridge is removed when the screen closes.
+- Importing a book whose first megabyte and size match a book already in the library compares the complete content, so two different files with the same beginning both stay in the library.
+- A dictionary batch reports the number of entries or the error of every dictionary it recognised; a damaged one no longer stops its neighbours, and an unfinished one is left out of search and suggestions.
+- DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
+- Offline translation tells the difference between a missing language pack and a model check that failed, and a failed pack download inside a book translation removes the unfinished book instead of keeping it half translated.
+- Cancelling a sync, an import or a download no longer posts a failure notification, and a lost permission fails at once instead of retrying.
+- Background sync names the reason in a notification (connection, sign-in, full server or lost access) without the address, and saved sync errors hide credentials.
+- Incognito also drops progress, statistics and audiobook history that were queued before it was turned on, and the reading widgets stay empty until the app is unlocked.
+- The journal keeps the saved chapter readable at large font sizes instead of truncating it to fit the author.
 
 ## 2.21.0
 
