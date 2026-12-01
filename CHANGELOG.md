@@ -18,6 +18,7 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - Importing a book whose first megabyte and size match a book already in the library compares the complete content, so two different files with the same beginning both stay in the library.
 - A dictionary batch reports the number of entries or the error of every dictionary it recognised; a damaged one no longer stops its neighbours, and an unfinished one is left out of search and suggestions.
 - DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
+- The journal keeps the saved chapter readable at a large font size instead of truncating it to fit the author, and the list menu stays inside the window when it opens near an edge.
 
 ## 2.21.0
 

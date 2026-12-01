@@ -81,6 +81,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -534,6 +535,7 @@ private fun ContinueCard(item: ReadingHistoryItem, place: String? = null, onOpen
             else -> R.string.profile_open_title
         },
     )
+    val chapterAtLargeFont = place?.takeIf { it.isNotBlank() && LocalDensity.current.fontScale >= 1.5f }
     val meta = buildList {
         // The saved chapter or page first: it is the one thing the progress bar cannot tell.
         place?.takeIf { it.isNotBlank() }?.let(::add)
@@ -557,8 +559,15 @@ private fun ContinueCard(item: ReadingHistoryItem, place: String? = null, onOpen
             Column(Modifier.weight(1f)) {
                 Text(heading, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (meta.isNotEmpty()) {
-                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val detail = chapterAtLargeFont ?: meta
+                if (detail.isNotEmpty()) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = if (chapterAtLargeFont == null) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

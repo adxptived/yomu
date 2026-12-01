@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -205,6 +206,27 @@ class Release200Test {
         compose.onAllNodesWithText("Translate page")[0].performClick()
         compose.waitForIdle()
         assertTrue("a tap on an item closes the menu", closed > 0)
+    }
+
+    @Test
+    fun listQuickMenuKeepsActionVisibleWhenWindowShrinksPastAnchor() {
+        var chosen = false
+        val item = menuItems().first().copy(onClick = { chosen = true })
+        compose.setContent {
+            YomuTheme(dark) {
+                Box(Modifier.fillMaxSize()) {
+                    QuickActionMenu(
+                        radial = false,
+                        anchor = Offset(10_000f, 10_000f),
+                        items = listOf(item),
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        compose.onAllNodesWithText(item.label)[0].assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(chosen) }
     }
 
     /** A followed title of a source that is not installed (so no refresh can reach the network) with 10 chapters. */

@@ -306,8 +306,13 @@ class JournalScreensTest {
         context.resources.updateConfiguration(config, context.resources.displayMetrics)
         val bookId = seedBook()
         seedSession(bookId)
+        val chapter = "The long road that leads back to the mountains"
+        val books: BookRepository = GlobalContext.get().get()
+        runBlocking { books.saveProgress(bookId, app.yomu.domain.model.Locator(chapter = 2, chapterTitle = chapter)) }
         setJournal()
         awaitText("Blue Lock")
+        awaitText(chapter)
+        compose.onNode(hasText(chapter) and hasClickAction()).assertExists()
         shot("244_journal_font_200")
         // Every tool stays reachable: the list scrolls, so the last row can be brought above the bar.
         compose.onNode(hasText("Tracking")).performScrollTo()
