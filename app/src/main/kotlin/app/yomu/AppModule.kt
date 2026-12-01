@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.CrashReport
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.HintStore
@@ -42,6 +43,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -66,7 +68,7 @@ val appModule = module {
     }
     single<HintStore> { SettingsHintStore(get()) }
     single { AppLauncherIcons(androidContext()) } bind LauncherIcons::class
-    viewModel { MainViewModel(get(), get(), get(), get()) }
+    viewModel { MainViewModel(get(), get(), get(), get(), get()) }
     // The audiobook notification opens the player of its book (through the widget action that opens a book).
     single<AudioSessionActivity> {
         AudioSessionActivity { context, bookId ->
@@ -182,6 +184,7 @@ class MainViewModel(
     private val importer: ImportService,
     private val updates: AppUpdates,
     private val history: ReadingHistoryRepository,
+    private val lock: AppLockController,
 ) : ViewModel() {
     val state: StateFlow<AppUiState?> = combine(
         combine(settings.themeMode.flow, settings.dynamicColor.flow, settings.amoled.flow, settings.accent.flow, settings.accentCustom.flow) { mode, dynamic, amoled, accent, custom ->
@@ -202,6 +205,7 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _events = Channel<MainEvent>(Channel.BUFFERED)
+    private val incomingIntents = Channel<Intent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
     private val _importing = MutableStateFlow(false)
     val importing: StateFlow<Boolean> = _importing.asStateFlow()
@@ -239,6 +243,12 @@ class MainViewModel(
 
     init {
         viewModelScope.launch(ScreenErrors) {
+            for (intent in incomingIntents) {
+                lock.locked.first { it == false }
+                runCatchingApp { dispatchIntent(intent) }.onFailure { ErrorLog.handled(it) }
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
             val code = BuildConfig.VERSION_CODE.toLong()
             val seen = settings.whatsNewSeen.get()
             if (seen >= code) return@launch
@@ -270,7 +280,10 @@ class MainViewModel(
     }
 
     fun handleIntent(intent: Intent?) {
-        intent ?: return
+        if (intent != null) incomingIntents.trySend(Intent(intent))
+    }
+
+    private fun dispatchIntent(intent: Intent) {
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { data ->
                 val store = storeLink(data)

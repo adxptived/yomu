@@ -154,7 +154,7 @@ object ShelfWidgets : KoinComponent {
             catalog.tabs.observeOnline(),
             gate(),
         ) { favorites, shelves, memberships, gate ->
-            if (gate.incognito || gate.locked == true) return@combine ShelfData("", emptyList())
+            if (gate.incognito || gate.locked != false) return@combine ShelfData("", emptyList())
             val visible = if (gate.shelfId == 0L) {
                 favorites
             } else {

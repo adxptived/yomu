@@ -39,6 +39,7 @@ import app.yomu.domain.model.AudioNavEntry
 import app.yomu.domain.model.AudioPositions
 import app.yomu.domain.model.AudioTrack
 import app.yomu.domain.model.AudiobookManifest
+import app.yomu.domain.model.Locator
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.privacy.IncognitoPolicy
@@ -58,6 +59,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import timber.log.Timber
@@ -90,6 +93,7 @@ class AudioPlaybackService : MediaSessionService() {
     // Incognito keeps listening out of progress, status and statistics, like reading a text book. Kept current by a
     // collector and read explicitly on every load, where a suspend read is possible.
     @Volatile private var incognito = false
+    @Volatile private var privacyGeneration = 0L
 
     /** "Hide on the lock screen" for the media notification (privacy without incognito keeps the shade content). */
     @Volatile private var hideOnLockScreen = false
@@ -125,6 +129,7 @@ class AudioPlaybackService : MediaSessionService() {
     /** Volume left by the sleep fade, kept apart so a track change does not undo it. */
     private var sleepVolume = 1f
     private val historyStore by lazy { AudioHistoryStore(this) }
+    private val historyWrites = Mutex()
 
     /** The last manual jumps of the open book; published to the player screen and saved to a file per book. */
     private var recent = emptyList<AudioPositionEvent>()
@@ -208,14 +213,27 @@ class AudioPlaybackService : MediaSessionService() {
             combine(appSettings.incognito.flow, appSettings.notifyPrivacy.flow) { hidden, hide -> hidden to hide }
                 .collect { (hidden, hide) ->
                     val changed = incognito != hidden
-                    incognito = hidden
+                    updateIncognito(hidden)
                     hideOnLockScreen = hide
                     // Turning incognito on or off during playback must change what the shade, the lock screen and
                     // Bluetooth show right away, not only from the next load.
-                    if (changed) applyMetadata()
+                    if (changed) {
+                        applyMetadata()
+                        publish()
+                    }
                 }
         }
     }
+
+    private fun updateIncognito(enabled: Boolean) {
+        if (incognito == enabled) return
+        privacyGeneration++
+        incognito = enabled
+        listeningSince = if (!enabled && player.isPlaying) System.currentTimeMillis() else 0L
+    }
+
+    private suspend fun canPersistAudio(stamp: Long): Boolean =
+        !appSettings.incognito.get() && !incognito && privacyGeneration == stamp
 
     // Rewind/forward instead of previous/next in the notification: chapters of an audiobook are long.
     private fun skipButtons(): ImmutableList<CommandButton> {
@@ -272,7 +290,7 @@ class AudioPlaybackService : MediaSessionService() {
      * starts the service, finds no book and plays nothing.
      */
     override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
-        if (::player.isInitialized) {
+        if (::player.isInitialized && AudioWidgetContract.canExposePlayback()) {
             when (intent?.action) {
                 AudioWidgetContract.ACTION_TOGGLE -> if (player.mediaItemCount > 0) {
                     if (player.playWhenReady) player.pause() else player.play()
@@ -298,7 +316,7 @@ class AudioPlaybackService : MediaSessionService() {
         retryJob?.cancel()
         generation++
         loadJob = scope.launch {
-            incognito = withContext(Dispatchers.IO) { appSettings.incognito.get() }
+            updateIncognito(withContext(Dispatchers.IO) { appSettings.incognito.get() })
             publish(error = null, loading = bookId)
             runCatching {
                 val b = withContext(Dispatchers.IO) { books.getBook(bookId) } ?: error("Book $bookId not found")
@@ -342,7 +360,12 @@ class AudioPlaybackService : MediaSessionService() {
                 applyGain()
                 player.prepare()
                 player.playWhenReady = play
-                if (b.status == ReadingStatus.NEW && !incognito) withContext(Dispatchers.IO) { books.setStatus(listOf(b.id), ReadingStatus.READING) }
+                if (b.status == ReadingStatus.NEW && !incognito) {
+                    val stamp = privacyGeneration
+                    withContext(Dispatchers.IO) {
+                        if (canPersistAudio(stamp)) books.setStatus(listOf(b.id), ReadingStatus.READING)
+                    }
+                }
                 sessionActivity.intent(this@AudioPlaybackService, b.id)?.let { session?.setSessionActivity(it) }
                 startError?.let { e -> publish(error = e.message ?: "YouTube"); return@launch }
             }.onFailure {
@@ -501,9 +524,10 @@ class AudioPlaybackService : MediaSessionService() {
 
     /**
      * Remembers a manual jump of the open book before it happens. Short moves and a repeat of the same swipe do not
-     * fill the journal; incognito keeps it in memory only for the session and does not write the file.
+     * fill the journal. Incognito seeks are excluded from the journal.
      */
     private fun recordSeek(toTrack: Int, toMs: Long) {
+        if (incognito) return
         val b = book ?: return
         val fromTrack = player.currentMediaItemIndex
         val fromMs = player.currentPosition
@@ -511,14 +535,22 @@ class AudioPlaybackService : MediaSessionService() {
         val event = AudioPositionEvent(fromTrack, fromMs, toTrack, toMs, seekReason, System.currentTimeMillis())
         recent = AudioHistory.append(recent, event)
         publish()
-        if (!incognito) scope.launch { historyStore.write(b.id, recent) }
+        val snapshot = recent
+        val stamp = privacyGeneration
+        scope.launch {
+            historyWrites.withLock {
+                if (canPersistAudio(stamp)) {
+                    historyStore.write(b.id, snapshot) { !incognito && privacyGeneration == stamp }
+                }
+            }
+        }
     }
 
     private fun clearHistory() {
         recent = emptyList()
         publish()
         val id = book?.id ?: return
-        scope.launch { historyStore.clear(id) }
+        scope.launch { historyWrites.withLock { historyStore.clear(id) } }
     }
 
     private fun saveSettings() {
@@ -533,7 +565,7 @@ class AudioPlaybackService : MediaSessionService() {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isPlaying) {
-                listeningSince = System.currentTimeMillis()
+                listeningSince = if (incognito) 0L else System.currentTimeMillis()
                 startSaving()
             } else {
                 endListening()
@@ -592,11 +624,13 @@ class AudioPlaybackService : MediaSessionService() {
             }
             if (state == Player.STATE_ENDED) {
                 val b = book ?: return
-                // Incognito: the end of the book is not recorded.
                 if (incognito) return
+                val stamp = privacyGeneration
+                val locator = AudioPositions.locator(tracks.lastIndex.coerceAtLeast(0), 0, 0, 1f, tracks.lastOrNull()?.title)
                 scope.launch(Dispatchers.IO) {
-                    books.saveProgress(b.id, AudioPositions.locator(tracks.lastIndex.coerceAtLeast(0), 0, 0, 1f, tracks.lastOrNull()?.title))
-                    books.setStatus(listOf(b.id), ReadingStatus.FINISHED)
+                    if (!canPersistAudio(stamp)) return@launch
+                    books.saveProgress(b.id, locator)
+                    if (canPersistAudio(stamp)) books.setStatus(listOf(b.id), ReadingStatus.FINISHED)
                 }
             }
         }
@@ -645,11 +679,16 @@ class AudioPlaybackService : MediaSessionService() {
         val total = AudioPositions.total(tracks.indices.map { durations[it] ?: 0 }, index, position)
         val title = nav.getOrNull(AudioPositions.current(nav, index, position))?.title ?: tracks[index].title
         val locator = AudioPositions.locator(index, position, duration, total, title)
+        val stamp = privacyGeneration
         if (blocking) {
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) { runCatching { books.saveProgress(b.id, locator) } }
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) { persistPosition(b.id, locator, stamp) }
         } else {
-            scope.launch(Dispatchers.IO + NonCancellable) { runCatching { books.saveProgress(b.id, locator) } }
+            scope.launch(Dispatchers.IO + NonCancellable) { persistPosition(b.id, locator, stamp) }
         }
+    }
+
+    private suspend fun persistPosition(bookId: Long, locator: Locator, stamp: Long) {
+        if (canPersistAudio(stamp)) runCatching { books.saveProgress(bookId, locator) }
     }
 
     /** Listening time counts in the reading statistics like reading time. */
@@ -662,7 +701,10 @@ class AudioPlaybackService : MediaSessionService() {
         if (incognito) return
         val duration = System.currentTimeMillis() - since
         if (duration < MIN_SESSION_MS) return
-        CoroutineScope(Dispatchers.IO).launch { runCatching { stats.recordSession(b.id, since, duration, 0, 0) } }
+        val stamp = privacyGeneration
+        CoroutineScope(Dispatchers.IO).launch {
+            if (canPersistAudio(stamp)) runCatching { stats.recordSession(b.id, since, duration, 0, 0) }
+        }
     }
 
     /** Applies the track's ReplayGain (only when the reader turned it on) over the current sleep-fade volume. */
@@ -731,7 +773,7 @@ class AudioPlaybackService : MediaSessionService() {
                 putLong(KEY_SLEEP_AT, sleepAt)
                 putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
                 putBoolean(KEY_SKIP_SILENCE, skipSilence)
-                putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
+                if (!incognito) putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
                 error?.let { putString(KEY_ERROR, it) }
             },
         )

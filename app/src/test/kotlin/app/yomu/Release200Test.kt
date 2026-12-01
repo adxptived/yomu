@@ -341,6 +341,8 @@ class Release200Test {
         seedTitle("Online Title")
         val manager = AppWidgetManager.getInstance(context)
         val widget = shadowOf(manager).createWidget(ContinueReadingWidget::class.java, R.layout.widget_continue)
+        // The widgets hide their content until the app confirms that the device is unlocked.
+        GlobalContext.get().get<AppLockController>().unlock()
         ContinueWidgets.refresh(context)
         val view = shadowOf(manager).getViewFor(widget)
         fun text(id: Int) = view.findViewById<TextView>(id).text.toString()

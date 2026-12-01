@@ -30,11 +30,11 @@ class AudioWidgetProvider : AppWidgetProvider() {
         if (intent.action == AudioWidgetContract.ACTION_UPDATE) render(context)
     }
 
-    private fun render(context: Context) {
+    internal fun render(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, AudioWidgetProvider::class.java))
         if (ids.isEmpty()) return
-        val state = AudioWidgetContract.read(context)
+        val state = if (AudioWidgetContract.canExposePlayback()) AudioWidgetContract.read(context) else null
         ids.forEach { id -> manager.updateAppWidget(id, views(context, state, id)) }
     }
 
