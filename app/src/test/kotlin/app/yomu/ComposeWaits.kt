@@ -39,6 +39,22 @@ fun ComposeContentTestRule.awaitNode(matcher: SemanticsMatcher, timeoutMillis: L
     waitUntilAtLeastOneExists(matcher, 1_000)
 }
 
+/**
+ * Waits for [condition] while pumping the Compose clock and the platform looper, for a state that is not a single node
+ * (a filtered list, a query result). A bare `waitUntil(5_000)` measures wall clock only: a loaded CI worker can spend
+ * it inside the queue without advancing the frame the condition needs.
+ */
+fun ComposeContentTestRule.awaitCondition(timeoutMillis: Long = 30_000, condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + timeoutMillis
+    while (System.currentTimeMillis() < deadline) {
+        if (condition()) return
+        settlePlatform()
+        if (condition()) return
+        Thread.sleep(20)
+    }
+    if (!condition()) throw AssertionError("Condition not met within $timeoutMillis ms")
+}
+
 /** Runs the queued platform tasks and one second of the Compose clock (the animations of a tab switch). */
 fun ComposeContentTestRule.settlePlatform() {
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
