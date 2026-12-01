@@ -1,0 +1,37 @@
+package app.yomu.feature.reader
+
+import app.yomu.domain.model.Locator
+
+/** Holds the debounced position and invalidates work claimed before a privacy change. */
+internal class PendingReaderProgress {
+    data class Write(val locator: Locator, val generation: Long)
+
+    private var incognito: Boolean? = null
+    private var generation = 0L
+    private var pending: Write? = null
+
+    @Synchronized
+    fun setIncognito(enabled: Boolean): Boolean {
+        if (incognito == enabled) return false
+        incognito = enabled
+        generation++
+        pending = null
+        return true
+    }
+
+    @Synchronized
+    fun schedule(locator: Locator): Boolean {
+        if (incognito != false) return false
+        pending = Write(locator, generation)
+        return true
+    }
+
+    @Synchronized
+    fun take(): Write? = pending.also { pending = null }
+
+    @Synchronized
+    fun activeGeneration(): Long? = generation.takeIf { incognito == false }
+
+    @Synchronized
+    fun isCurrent(stamp: Long): Boolean = incognito == false && stamp == generation
+}

@@ -34,6 +34,8 @@ import app.yomu.source.SourceException
 import app.yomu.source.SourceNetwork
 import app.yomu.source.WebViewRequiredException
 import app.yomu.widget.ContinueWidgets
+import app.yomu.widget.AudioWidgetProvider
+import app.yomu.feature.audio.AudioWidgetContract
 import app.yomu.widget.NewChaptersWidgets
 import app.yomu.widget.ShelfWidgets
 import app.yomu.widget.StreakWidgets
@@ -115,7 +117,8 @@ class YomuApp : Application(), SingletonImageLoader.Factory {
         }
         Notifications.createChannels(this)
         Notifications.watch(appScope, get())
-        get<AppLockController>().start()
+        val appLock = get<AppLockController>()
+        appLock.start()
         get<AppLauncherIcons>().start()
         get<AutoSync>().start()
         // The "Continue reading" widget follows the reading progress while the app runs (when it is on the home screen).
@@ -129,6 +132,16 @@ class YomuApp : Application(), SingletonImageLoader.Factory {
         get<PdfAnnotationStore>().start(appScope)
 
         val settings = get<AppSettings>()
+        val externalControlsAllowed = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val canUseExternalControls = { appLock.locked.value == false && externalControlsAllowed.value }
+        AudioWidgetContract.canExposePlayback = canUseExternalControls
+        app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
+        appScope.launch(Dispatchers.Main) {
+            combine(settings.incognito.flow, appLock.locked) { incognito, _ -> incognito }.collect { incognito ->
+                externalControlsAllowed.value = !incognito
+                AudioWidgetProvider().render(this@YomuApp)
+            }
+        }
         appScope.launch { runCatching { settings.migrate() }.onFailure { Timber.w(it, "Settings migration failed") } }
         // A process killed during a dictionary import leaves it half-written: nothing can be importing at start.
         appScope.launch { runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() } }

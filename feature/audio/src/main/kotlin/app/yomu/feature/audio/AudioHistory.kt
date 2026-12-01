@@ -64,8 +64,8 @@ object AudioHistory {
 }
 
 /** The journal on disk: one small JSON file per book, kept out of progress and sync. */
-class AudioHistoryStore(context: Context) {
-    private val dir = File(context.filesDir, "audio_history").apply { mkdirs() }
+class AudioHistoryStore internal constructor(private val dir: File) {
+    constructor(context: Context) : this(File(context.filesDir, "audio_history").apply { mkdirs() })
 
     private fun file(bookId: Long) = File(dir, "$bookId.json")
 
@@ -75,9 +75,9 @@ class AudioHistoryStore(context: Context) {
         }
     }
 
-    suspend fun write(bookId: Long, list: List<AudioPositionEvent>) = withContext(Dispatchers.IO) {
+    suspend fun write(bookId: Long, list: List<AudioPositionEvent>, canWrite: () -> Boolean) = withContext(Dispatchers.IO) {
         synchronized(this@AudioHistoryStore) {
-            runCatching { file(bookId).writeText(AudioHistory.encode(list)) }
+            if (canWrite()) runCatching { file(bookId).writeText(AudioHistory.encode(list)) }
         }
         Unit
     }
