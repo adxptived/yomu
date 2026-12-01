@@ -1,5 +1,7 @@
 # Screenshot tests
 
+The app runs its host tests on the debug variant, which provides the Compose test Activity. The release and fast variants keep their production manifests.
+
 The Robolectric screen tests capture PNGs into `app/build/outputs/roborazzi`. Those files are **review artifacts**: they
 prove that a screen still renders and let a reviewer look at it, but comparing them with nothing cannot fail a build.
 

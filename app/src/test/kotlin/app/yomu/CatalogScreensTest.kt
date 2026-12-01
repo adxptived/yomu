@@ -345,7 +345,7 @@ class CatalogScreensTest {
         }
         awaitText("Internet Archive")
         compose.runOnIdle { model.sourceQuery.value = "Wikisource fr" }
-        compose.waitUntil(5_000) {
+        compose.awaitCondition {
             model.sourceListing.value.sources.singleOrNull()?.let { it.name == "Wikisource" && it.lang == "fr" } == true
         }
     }
@@ -380,7 +380,7 @@ class CatalogScreensTest {
         // A package broadcast is sent by the OS on Android. Dispatch it to the registered receiver in Robolectric.
         val receiver = shadowOf(context as Application).getReceiversForIntent(added).single()
         compose.runOnIdle { receiver.onReceive(context, added) }
-        compose.waitUntil(5_000) { manager.installed.value.any { it.pkg == pkg } }
+        compose.awaitCondition { manager.installed.value.any { it.pkg == pkg } }
     }
 
     @Test
@@ -463,7 +463,7 @@ class CatalogScreensTest {
         awaitText("Added sources")
         awaitText(source.name)
         compose.runOnIdle { model.sourceQuery.value = source.name }
-        compose.waitUntil(5_000) { model.sourceListing.value.sources.singleOrNull()?.id == source.id }
+        compose.awaitCondition { model.sourceListing.value.sources.singleOrNull()?.id == source.id }
     }
 
     @Test
@@ -490,11 +490,11 @@ class CatalogScreensTest {
         awaitText("1 source filtered out")
         assertTrue(model.sourceListing.value.sources.none { it.id == source.id })
         compose.onNode(hasText("Show matches") and hasClickAction()).performClick()
-        compose.waitUntil(5_000) { model.sourceListing.value.sources.singleOrNull()?.id == source.id }
+        compose.awaitCondition { model.sourceListing.value.sources.singleOrNull()?.id == source.id }
         compose.onNode(hasText(source.name) and hasText("Books") and hasClickAction()).performClick()
         compose.runOnIdle { assertEquals(source.id, opened) }
         compose.onNode(hasText("Apply filters") and hasClickAction()).performClick()
-        compose.waitUntil(5_000) { model.sourceListing.value.sources.none { it.id == source.id } }
+        compose.awaitCondition { model.sourceListing.value.sources.none { it.id == source.id } }
         assertEquals(NsfwFilter.HIDE, runBlocking { settings.catalogSourceFilter.get() }.nsfw)
     }
 
@@ -519,7 +519,7 @@ class CatalogScreensTest {
         // The startup/package scan publishes a complete inventory. Wait for it before adding the fake package.
         runBlocking { GlobalContext.get().get<ExtensionManager>().reload() }
         val source = seedExtensionSources(warning = ContentWarning.NSFW).single()
-        compose.waitUntil(10_000) { model.installedAdultSourcesHidden.value }
+        compose.awaitCondition { model.installedAdultSourcesHidden.value }
         val notice = hasText("Show installed 18+ sources") and hasClickAction()
         val sourceList = compose.onNode(
             hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange),
@@ -678,7 +678,7 @@ class CatalogScreensTest {
             ItemsPage(listOf(SItem(url = "/slow/1", title = "Beta Fixture", author = "Slow Source")), false)
         }).single()
         runBlocking { manager.setEnabled(manager.infos.value.filter { it.id != quick.id && it.id != slow.id }.map { it.id }, false) }
-        compose.waitUntil(5_000) { manager.infos.value.none { it.id != quick.id && it.id != slow.id && it.enabled } }
+        compose.awaitCondition { manager.infos.value.none { it.id != quick.id && it.id != slow.id && it.enabled } }
 
         lateinit var model: GlobalSearchViewModel
         compose.setContent {
