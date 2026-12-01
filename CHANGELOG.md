@@ -15,6 +15,9 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - Dictionary archives are unpacked against byte and file-count budgets, keep their folders so two dictionaries with the same file names both survive, and report a clear error instead of filling the disk.
 - A dictzip dictionary, an FB2 inside a ZIP and an audiobook ZIP are read with explicit size limits; a larger file is refused before memory or the disk is exhausted.
 - The visual chapter editor serves the chapter and its styles, images and fonts from one local https page with file access switched off; only the book's working copy is readable, and the editor bridge is removed when the screen closes.
+- Importing a book whose first megabyte and size match a book already in the library compares the complete content, so two different files with the same beginning both stay in the library.
+- A dictionary batch reports the number of entries or the error of every dictionary it recognised; a damaged one no longer stops its neighbours, and an unfinished one is left out of search and suggestions.
+- DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
 
 ## 2.21.0
 

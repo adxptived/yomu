@@ -12,6 +12,7 @@ import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.data.repository.BookRepositoryImpl
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
 import io.mockk.coEvery
 import io.mockk.mockk
 import org.junit.After
@@ -20,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
@@ -29,6 +31,40 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BookFileSyncTest {
+    @Test fun parallelImportsOfTheSameBytesPublishOneBook() = runBlocking {
+        val device = Device("parallel")
+        val first = File(root, "first.txt").apply { writeText("Same book") }
+        val second = File(root, "second.txt").apply { writeText("Same book") }
+        val results = listOf(first, second).map { file -> async { device.importer.import(listOf(Uri.fromFile(file)), link = false).single() } }
+            .map { it.await() }
+        assertEquals(1, results.filterIsInstance<ImportOutcome.Added>().size)
+        assertEquals(1, results.filterIsInstance<ImportOutcome.Duplicate>().size)
+        assertEquals(1, device.db.books().all().size)
+    }
+
+    @Test fun failedOrChangedProviderCopyLeavesNoBookOrFile() = runBlocking {
+        val device = Device("changed-document")
+        val uri = Uri.parse("content://app.yomu.test/book.txt")
+        val original = "Original book text"
+        for (failRead in listOf(false, true)) {
+            var opens = 0
+            shadowOf(app.contentResolver).registerInputStreamSupplier(uri) {
+                if (++opens <= 2) original.byteInputStream()
+                else if (!failRead) "A different book".byteInputStream()
+                else object : InputStream() {
+                    private var first = true
+                    override fun read(): Int {
+                        if (first) { first = false; return 'a'.code }
+                        throw SecurityException("Document access revoked")
+                    }
+                }
+            }
+            assertTrue(device.importer.import(listOf(uri), link = false).single() is ImportOutcome.Failed)
+            assertTrue(device.db.books().all().isEmpty())
+            assertTrue(File(device.context.filesDir, "books").listFiles().orEmpty().isEmpty())
+        }
+    }
+
     private val app: Context = RuntimeEnvironment.getApplication()
     private val root = File(app.cacheDir, "book-sync-tests-${UUID.randomUUID()}").apply { mkdirs() }
     private val devices = mutableListOf<Device>()
@@ -124,7 +160,7 @@ class BookFileSyncTest {
         a.add("example.txt", content); a.sync.sync(remote)
         val original = a.db.books().all().single()
         val failingImporter = mockk<ImportService>()
-        coEvery { failingImporter.importLocalFile(any(), any()) } coAnswers {
+        coEvery { failingImporter.importSyncedFile(any(), any(), any(), any()) } coAnswers {
             val file = firstArg<File>()
             b.db.books().insert(original.copy(id = 0, uri = android.net.Uri.fromFile(file).toString()))
             ImportOutcome.Failed(file.name, IOException("cover save failed after commit"))
@@ -187,6 +223,31 @@ class BookFileSyncTest {
         assertNull(remote.index)
         assertTrue(remote.blobs.isEmpty())
         assertEquals(2, a.db.books().all().size)
+    }
+
+    @Test fun samePrefixBooksImportAndSyncAsSeparateFiles() = runBlocking {
+        val source = Device("source")
+        val target = Device("target")
+        val remote = FakeServer()
+        val prefix = ByteArray(1024 * 1024) { 'a'.code.toByte() }
+        val first = prefix + "first".toByteArray()
+        val second = prefix + "other".toByteArray()
+
+        val firstId = source.add("first.txt", first)
+        val secondId = source.add("second.txt", second)
+        val duplicate = File(source.context.filesDir, "duplicate.txt").apply { writeBytes(second) }
+        assertEquals(ImportOutcome.Duplicate("duplicate.txt", secondId), source.importer.importLocalFile(duplicate))
+        val hashes = source.db.books().all().associate { it.id to it.fileHash }
+        assertEquals(BookFileSync.digest(first.inputStream()).bookHash, hashes[firstId])
+        assertNotEquals(hashes[firstId], hashes[secondId])
+
+        source.sync.sync(remote)
+        assertEquals(2, target.sync.sync(remote))
+        val copies = target.db.books().all().associateBy { it.fileHash }
+        assertEquals(hashes.values.toSet(), copies.keys)
+        assertArrayEquals(first, File(android.net.Uri.parse(copies.getValue(hashes[firstId]).uri).path!!).readBytes())
+        assertArrayEquals(second, File(android.net.Uri.parse(copies.getValue(hashes[secondId]).uri).path!!).readBytes())
+        assertEquals(0, target.sync.sync(remote))
     }
 
     @Test fun samePrefixDifferentFileIsReportedNotOverwritten() = runBlocking {

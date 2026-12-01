@@ -23,7 +23,7 @@ import kotlin.math.max
  * (plain text), comments and tracked changes (the final text is shown).
  */
 class DocxLayout private constructor(
-    private val container: ResourceContainer,
+    private val resources: DocxResources,
     private val media: (name: String, bytes: ByteArray) -> Unit,
 ) {
     class Result(val html: String, val title: String?, val sections: Int, val images: Int, val footnotes: Int)
@@ -33,7 +33,10 @@ class DocxLayout private constructor(
         const val MEDIA_DIR = "m"
 
         /** Renders the document; images are passed to [media] with file names inside [MEDIA_DIR]. */
-        fun render(container: ResourceContainer, media: (name: String, bytes: ByteArray) -> Unit): Result = DocxLayout(container, media).run()
+        fun render(container: ResourceContainer, media: (name: String, bytes: ByteArray) -> Unit): Result = render(container, DocxLimits(), media)
+
+        internal fun render(container: ResourceContainer, limits: DocxLimits, media: (String, ByteArray) -> Unit): Result =
+            DocxLayout(DocxResources(container, limits), media).run()
 
         private val TABLE_SIDES = listOf("top", "left", "bottom", "right", "insideH", "insideV")
         private val SIDES = listOf("top", "left", "bottom", "right")
@@ -165,7 +168,7 @@ class DocxLayout private constructor(
     private val rPrCache = HashMap<String, RPr>()
     private val partCache = HashMap<String, String>()
 
-    private fun xml(path: String): Document? = container.read(path)?.let { EpubParser.parseXml(it) }
+    private fun xml(path: String): Document? = resources.xml(path)?.let { EpubParser.parseXml(it) }
 
     private fun relsOf(path: String): Map<String, Rel> {
         val dir = path.substringBeforeLast('/', "")
@@ -1071,7 +1074,7 @@ class DocxLayout private constructor(
         mediaNames[rel.target]?.let { return it }
         val ext = rel.target.substringAfterLast('.', "").lowercase()
         if (ext !in IMAGE_TYPES) return null
-        val bytes = container.read(rel.target) ?: return null
+        val bytes = resources.image(rel.target) ?: return null
         val name = "${mediaNames.size + 1}.$ext"
         media(name, bytes)
         mediaNames[rel.target] = name

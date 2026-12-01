@@ -26,7 +26,14 @@
 
     <string name="dicts_title">Словари</string>
     <string name="dicts_import">Импорт словаря</string>
-    <string name="dicts_imported">Импортировано словарей: %1$d</string>
+    <string name="dicts_import_result">Результаты импорта словарей</string>
+    <string name="dicts_import_failed">Импорт не удался. %1$s</string>
+    <plurals name="dicts_import_entries">
+        <item quantity="one">Импортирована %1$d статья</item>
+        <item quantity="few">Импортированы %1$d статьи</item>
+        <item quantity="many">Импортировано %1$d статей</item>
+        <item quantity="other">Импортировано %1$d статей</item>
+    </plurals>
     <string name="dicts_importing">Импорт %1$s: %2$d статей</string>
     <string name="dicts_preparing">Подготовка файлов…</string>
     <string name="dicts_online">Онлайн-поиск</string>
