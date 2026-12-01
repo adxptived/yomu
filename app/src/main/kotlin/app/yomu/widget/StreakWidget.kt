@@ -107,7 +107,7 @@ object StreakWidgets : KoinComponent {
         val settings = get<AppSettings>()
         val lock = get<AppLockController>()
         return combine(stats.observeSessions(), settings.incognito.flow, lock.locked) { sessions, incognito, locked ->
-            if (incognito || locked == true) Streak(0, 0, false) else summarize(sessions)
+            if (incognito || locked != false) Streak(0, 0, false) else summarize(sessions)
         }
     }
 

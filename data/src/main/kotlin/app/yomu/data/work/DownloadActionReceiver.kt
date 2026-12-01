@@ -28,6 +28,7 @@ class DownloadActionReceiver : BroadcastReceiver(), KoinComponent {
         val pending: PendingResult? = goAsync()
         scope.launch {
             try {
+                if (!canControlDownloads()) return@launch
                 when (action) {
                     ACTION_PAUSE -> downloads.pauseAll()
                     ACTION_RETRY -> downloads.retryFailed()
@@ -44,6 +45,9 @@ class DownloadActionReceiver : BroadcastReceiver(), KoinComponent {
     }
 
     companion object {
+        @Volatile
+        var canControlDownloads: () -> Boolean = { false }
+
         const val ACTION_PAUSE = "app.yomu.action.DOWNLOADS_PAUSE"
         const val ACTION_RETRY = "app.yomu.action.DOWNLOADS_RETRY"
         const val ACTION_RESUME = "app.yomu.action.DOWNLOADS_RESUME"

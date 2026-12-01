@@ -423,9 +423,7 @@ class ReaderViewModel(
         _preview.value = false
         val chapter = _chapterId.value
         val page = if (current() is ReaderContent.Manga) _position.value.page else 0
-        viewModelScope.launch(ScreenErrors) {
-            if (chapter > 0 && recordsReading()) catalog.saveProgress(chapter, page, finished = false)
-        }
+        if (chapter > 0) queueOnlineProgress(chapter, page, finished = false)
     }
 
     private var sessionStart = 0L
@@ -441,7 +439,8 @@ class ReaderViewModel(
     private var saveJob: Job? = null
 
     /** The position waiting for [scheduleSave]'s debounce; written right away when the reader is left. */
-    @Volatile private var pendingLocator: Locator? = null
+    private val pendingProgress = PendingReaderProgress()
+    private val progressWriteMutex = Mutex()
     private val openBookMutex = Mutex()
 
     /** One OCR at a time: two large pages decoded together would peak far beyond what one page needs. */
@@ -463,6 +462,15 @@ class ReaderViewModel(
     private var folderReadSession: BookRepositoryImpl.FolderReadSession? = null
 
     init {
+        viewModelScope.launch(ScreenErrors) {
+            settings.incognito.flow.collect { enabled ->
+                if (pendingProgress.setIncognito(enabled)) {
+                    if (sessionStart != 0L) onResume()
+                    lastOffset = null
+                    lastPage = -1
+                }
+            }
+        }
         tts.onSentence = { i -> onTtsSentence(i) }
         tts.onQueueFinished = { onTtsQueueFinished() }
         // A failing engine must not leave the UI saying "reading" with no sound and a stalled queue.
@@ -960,12 +968,12 @@ class ReaderViewModel(
      */
     private fun openChapter(targetId: Long, finished: Boolean, mangaPage: Int? = null) {
         windowJob?.cancel()
-        val finishPrevious = finished && !_preview.value
+        val finishPrevious = if (finished && !_preview.value) pendingProgress.activeGeneration() else null
         chapterNavigator.navigate {
             chapterOpenMutex.withLock {
                 flushStats()
                 // Incognito: chapters read online are not marked read.
-                if (finishPrevious && recordsReading()) catalog.saveProgress(_chapterId.value, 0, finished = true)
+                if (finishPrevious != null) saveOnlineProgress(_chapterId.value, 0, finished = true, stamp = finishPrevious)
                 val target = chapters.firstOrNull { it.id == targetId }
                 val mode = sourceResolver.windowMode(onlineType)
                 val windowed = target != null && onlineEntry != null &&
@@ -1106,11 +1114,12 @@ class ReaderViewModel(
     /** Debounced write of the online novel position: the library needs the chapter, not every scroll tick. */
     private fun scheduleTextSave() {
         if (!isOnline || _preview.value) return
+        val stamp = pendingProgress.activeGeneration() ?: return
         textSaveJob?.cancel()
         textSaveJob = viewModelScope.launch(ScreenErrors) {
             delay(800)
             val (chapterId, _) = textAnchor ?: return@launch
-            if (recordsReading()) catalog.saveProgress(chapterId, 0, finished = false)
+            saveOnlineProgress(chapterId, 0, finished = false, stamp = stamp)
         }
     }
 
@@ -1880,14 +1889,16 @@ class ReaderViewModel(
     // ================================================================== progress & stats
     private fun queueOnlineProgress(chapterId: Long, page: Int, finished: Boolean) {
         if (_preview.value) return
-        viewModelScope.launch(ScreenErrors) {
-            if (recordsReading()) catalog.saveProgress(chapterId, page, finished)
-        }
+        val stamp = pendingProgress.activeGeneration() ?: return
+        viewModelScope.launch(ScreenErrors) { saveOnlineProgress(chapterId, page, finished, stamp) }
+    }
+
+    private suspend fun saveOnlineProgress(chapterId: Long, page: Int, finished: Boolean, stamp: Long) {
+        if (recordsReading() && pendingProgress.isCurrent(stamp)) catalog.saveProgress(chapterId, page, finished)
     }
 
     private fun scheduleSave(locator: Locator) {
-        if (args.bookId <= 0) return
-        pendingLocator = locator
+        if (args.bookId <= 0 || _preview.value || !pendingProgress.schedule(locator)) return
         saveJob?.cancel()
         saveJob = viewModelScope.launch(ScreenErrors) {
             delay(800)
@@ -1896,15 +1907,16 @@ class ReaderViewModel(
     }
 
     /** Writes the debounced position now; it must not be lost when the app goes to the background or is closed. */
-    private suspend fun flushProgress() {
-        val locator = pendingLocator ?: return
-        pendingLocator = null
-        // Incognito: the position is kept only while the reader is open.
-        if (!recordsReading()) return
+    private suspend fun flushProgress() = progressWriteMutex.withLock {
+        val pending = pendingProgress.take() ?: return@withLock
         withContext(NonCancellable) {
+            if (!recordsReading() || !pendingProgress.isCurrent(pending.generation)) return@withContext
+            val locator = pending.locator
             books.saveProgress(args.bookId, locator)
-            // Text books remember every chapter separately: coming back to a chapter restores where it was left.
-            if (current() is ReaderContent.Text && locator.offset != null) books.saveChapterProgress(args.bookId, locator.chapter, locator)
+            // Text books remember each chapter separately.
+            if (current() is ReaderContent.Text && locator.offset != null && recordsReading() && pendingProgress.isCurrent(pending.generation)) {
+                books.saveChapterProgress(args.bookId, locator.chapter, locator)
+            }
         }
     }
 
@@ -1952,6 +1964,7 @@ class ReaderViewModel(
     }
 
     private suspend fun flushStats(endAt: Long? = null) {
+        val stamp = pendingProgress.activeGeneration() ?: return
         val start = sessionStart
         if (start == 0L) return
         val now = System.currentTimeMillis()
@@ -1965,13 +1978,16 @@ class ReaderViewModel(
         sessionChars = 0
         if (duration < 5_000) return
         // Incognito: no reading history or statistics.
-        if (!recordsReading()) return
+        if (!recordsReading() || !pendingProgress.isCurrent(stamp)) return
         withContext(NonCancellable) {
+            if (!pendingProgress.isCurrent(stamp)) return@withContext
             stats.recordSession(args.bookId.takeIf { it > 0 }, start, duration, pages, chars, onlineEntryId.takeIf { isOnline })
             if (chars > 500 && duration > 60_000) {
                 val cpm = chars * 60_000f / duration
                 val old = settings.readingSpeedCpm.get()
-                settings.readingSpeedCpm.set(if (old <= 0f) cpm else old * 0.8f + cpm * 0.2f)
+                if (recordsReading() && pendingProgress.isCurrent(stamp)) {
+                    settings.readingSpeedCpm.set(if (old <= 0f) cpm else old * 0.8f + cpm * 0.2f)
+                }
             }
         }
     }

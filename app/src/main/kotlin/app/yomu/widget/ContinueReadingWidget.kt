@@ -148,7 +148,7 @@ object ContinueWidgets : KoinComponent {
             books.observeContinueReading(MAX_ROWS), catalog.observeFavorites(), settings.hideCovers.flow,
             settings.incognito.flow, lock.locked,
         ) { b, o, hide, incognito, locked ->
-            if (incognito || locked == true) return@combine emptyList()
+            if (incognito || locked != false) return@combine emptyList()
             val local = b.map { WidgetEntry(it.id, false, it.title, it.authors.firstOrNull(), it.progress, 0, it.coverPath.takeUnless { hide }, it.lastReadAt ?: 0) }
             val remote = o.filter { it.lastReadAt > 0 && it.unread > 0 }.map { e ->
                 val fraction = if (e.chapterCount <= 0) 0f else (e.chapterCount - e.unread).coerceAtLeast(0).toFloat() / e.chapterCount
