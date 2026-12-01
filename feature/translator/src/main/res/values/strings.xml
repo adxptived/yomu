@@ -8,6 +8,7 @@
     <string name="tr_cached">from cache</string>
     <string name="tr_engine_auto">Automatic</string>
     <string name="tr_model_missing">The offline language pack is not downloaded yet.</string>
+    <string name="tr_model_check_failed">Could not check which offline language packs are installed.</string>
     <string name="tr_download_models">Download pack</string>
     <string name="tr_title">Translation</string>
     <string name="packs_title">Offline language packs</string>

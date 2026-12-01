@@ -8,6 +8,7 @@
     <string name="tr_cached">из кэша</string>
     <string name="tr_engine_auto">Автоматически</string>
     <string name="tr_model_missing">Офлайн-пакет языка ещё не скачан.</string>
+    <string name="tr_model_check_failed">Не удалось проверить, какие офлайн-пакеты языков установлены.</string>
     <string name="tr_download_models">Скачать пакет</string>
     <string name="tr_title">Перевод</string>
     <string name="packs_title">Офлайн-пакеты языков</string>

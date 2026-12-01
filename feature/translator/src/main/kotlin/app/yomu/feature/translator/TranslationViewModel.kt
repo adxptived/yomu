@@ -26,7 +26,7 @@ data class TranslationUi(
     val engineId: String? = null,
     val engines: List<EngineOption> = emptyList(),
     val result: UiState<TranslationResult> = UiState.Empty,
-    val missingModel: Boolean = false,
+    val translationError: TranslationException.Kind? = null,
     val downloading: Boolean = false,
     val modelDownloadError: Throwable? = null,
 )
@@ -112,14 +112,18 @@ class TranslationViewModel(
         if (s.source.isBlank()) return
         job?.cancel()
         job = viewModelScope.launch(ScreenErrors) {
-            _state.update { it.copy(result = UiState.Loading, missingModel = false, modelDownloadError = null) }
+            _state.update { it.copy(result = UiState.Loading, translationError = null, modelDownloadError = null) }
             val to = s.to.ifBlank { service.targetLanguage() }
             runCatching { service.translate(s.source, s.from, to, s.engineId) }
                 .onSuccess { r -> _state.update { it.copy(result = UiState.Data(r), to = to) } }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
-                    val missing = (e as? TranslationException)?.kind == TranslationException.Kind.MODEL_MISSING
-                    _state.update { it.copy(result = UiState.Error(app.yomu.core.common.AppError.from(e)), missingModel = missing) }
+                    _state.update {
+                        it.copy(
+                            result = UiState.Error(app.yomu.core.common.AppError.from(e)),
+                            translationError = (e as? TranslationException)?.kind,
+                        )
+                    }
                 }
         }
     }

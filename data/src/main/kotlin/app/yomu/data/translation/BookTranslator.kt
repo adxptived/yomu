@@ -20,7 +20,11 @@ import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.work.Notifications
+import app.yomu.domain.translation.TranslationException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -69,36 +73,47 @@ class BookTranslator(
         val outDir = File(context.filesDir, "books").also { it.mkdirs() }
         var out = File(outDir, "${Files.sanitize(book.title)} [$target].epub")
         if (out.exists()) out = File(outDir, "${Files.sanitize(book.title)} [$target] ${System.currentTimeMillis()}.epub")
-        Containers.open(context, uri, format).use { container ->
-            val pkg = EpubParser.parse(container)
-            val documents = pkg.spine.filterIndexed { i, _ -> only == null || i in only }.map { it.path }.toSet()
-            val total = documents.size.coerceAtLeast(1)
-            var done = 0
-            ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                EpubBuilder.writeMimetype(zip)
-                for (entry in container.entries) {
-                    if (entry == "mimetype") continue
-                    val bytes = container.read(entry) ?: continue
-                    val data = if (entry in documents) {
-                        val doc = EpubParser.parseXml(bytes)
-                        translateDocument(doc, target, bilingual, engineId)
-                        done++
-                        progress(done.toFloat() / total)
-                        doc.outerHtml().toByteArray()
-                    } else if (entry == pkg.opfPath) {
-                        retitle(bytes, target)
-                    } else {
-                        bytes
+        try {
+            Containers.open(context, uri, format).use { container ->
+                val pkg = EpubParser.parse(container)
+                val documents = pkg.spine.filterIndexed { i, _ -> only == null || i in only }.map { it.path }.toSet()
+                val total = documents.size.coerceAtLeast(1)
+                var done = 0
+                ZipOutputStream(out.outputStream().buffered()).use { zip ->
+                    EpubBuilder.writeMimetype(zip)
+                    for (entry in container.entries) {
+                        val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
+                        val data = if (entry in documents) {
+                            val doc = EpubParser.parseXml(bytes)
+                            translateDocument(doc, target, bilingual, engineId)
+                            done++
+                            progress(done.toFloat() / total)
+                            doc.outerHtml().toByteArray()
+                        } else if (entry == pkg.opfPath) {
+                            retitle(bytes, target)
+                        } else {
+                            bytes
+                        }
+                        zip.putNextEntry(java.util.zip.ZipEntry(entry))
+                        zip.write(data)
+                        zip.closeEntry()
                     }
-                    zip.putNextEntry(java.util.zip.ZipEntry(entry))
-                    zip.write(data)
-                    zip.closeEntry()
                 }
             }
+            currentCoroutineContext().ensureActive()
+        } catch (error: Exception) {
+            out.delete()
+            throw error
         }
         val result = importer.importLocalFile(out, out.name)
-        // The imported book keeps pointing at [out]; only remove the file when it was not added.
-        if (result !is ImportOutcome.Added) out.delete()
+        when (result) {
+            is ImportOutcome.Added -> Unit
+            is ImportOutcome.Duplicate -> out.delete()
+            is ImportOutcome.Failed -> {
+                if (books.rawDb().books().byUri(Uri.fromFile(out).toString()) == null) out.delete()
+                throw result.error
+            }
+        }
         result
     }
 
@@ -108,7 +123,19 @@ class BookTranslator(
         for (block in blocks) {
             val text = block.text().trim()
             if (text.length < 2 || text.none { it.isLetter() }) continue
-            val translated = runCatching { translator.translate(text, null, target, engineId).translated }.getOrNull() ?: continue
+            currentCoroutineContext().ensureActive()
+            val translated = try {
+                translator.translate(text, null, target, engineId).translated
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: TranslationException) {
+                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED) {
+                    throw error
+                }
+                continue
+            } catch (_: Exception) {
+                continue
+            }
             if (bilingual) {
                 val tag = if (block.tagName().substringAfterLast(':').lowercase() in setOf("li", "td")) "div" else "p"
                 block.after(Element(tag).addClass("yomu-tr").text(translated))
@@ -159,11 +186,11 @@ class BookTranslationWorker(context: Context, params: WorkerParameters) : Corout
         val engine = inputData.getString(KEY_ENGINE)
         val only = inputData.getIntArray(KEY_CHAPTERS)?.toSet()
         val title = applicationContext.getString(R.string.notif_translating)
-        runCatching { setForeground(Notifications.foreground(applicationContext, Notifications.ID_TRANSLATION, Notifications.TASKS, title, 0f)) }
+        showProgress(title, 0f)
         return runCatching {
             translator.translate(bookId, target, bilingual, engine, only) { p ->
                 setProgress(workDataOf(KEY_PROGRESS to p))
-                runCatching { setForeground(Notifications.foreground(applicationContext, Notifications.ID_TRANSLATION, Notifications.TASKS, title, p)) }
+                showProgress(title, p)
             }
         }.fold(
             onSuccess = { outcome ->
@@ -175,8 +202,17 @@ class BookTranslationWorker(context: Context, params: WorkerParameters) : Corout
                 )
                 Result.success()
             },
-            onFailure = { Result.failure(workDataOf(KEY_ERROR to (it.message ?: it.javaClass.simpleName))) },
+            onFailure = {
+                if (it is CancellationException) throw it
+                Result.failure(workDataOf(KEY_ERROR to (it.message ?: it.javaClass.simpleName)))
+            },
         )
+    }
+
+    private suspend fun showProgress(title: String, progress: Float) {
+        runCatching {
+            setForeground(Notifications.foreground(applicationContext, Notifications.ID_TRANSLATION, Notifications.TASKS, title, progress))
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo =
