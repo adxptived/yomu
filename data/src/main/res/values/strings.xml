@@ -18,6 +18,12 @@
     <string name="notif_backup_done">Backup created</string>
     <string name="notif_backup_failed">Backup failed</string>
     <string name="notif_sync_failed">Sync failed</string>
+    <string name="notif_sync_failed_network">No connection to the sync target. Check the network and try again.</string>
+    <string name="notif_sync_failed_permission">Yomu lost access to the sync folder. Pick the folder again in Settings → Sync.</string>
+    <string name="notif_sync_failed_auth">The sync server refused the sign-in. Check the WebDAV or GitHub account in Settings → Sync.</string>
+    <string name="notif_sync_failed_space">The sync target is full. Free up space and try again.</string>
+    <string name="notif_sync_failed_server">The sync server returned an error (HTTP %1$d).</string>
+    <string name="notif_sync_failed_unknown">A sync step failed. Open Settings → Sync for the stage and the details.</string>
     <string name="notif_sync_done">Synchronised</string>
     <string name="notif_review_title">Time to review words</string>
     <plurals name="notif_review_text">

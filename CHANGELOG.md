@@ -19,6 +19,7 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - A dictionary batch reports the number of entries or the error of every dictionary it recognised; a damaged one no longer stops its neighbours, and an unfinished one is left out of search and suggestions.
 - DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
 - The journal keeps the saved chapter readable at a large font size instead of truncating it to fit the author, and the list menu stays inside the window when it opens near an edge.
+- Cancelling a sync no longer posts a failure notification, a lost permission fails at once instead of retrying, and a failed background sync names the reason (connection, sign-in, full server or lost access) instead of repeating the address or the exception's message.
 
 ## 2.21.0
 

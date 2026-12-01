@@ -36,6 +36,13 @@ data class SyncProblemInfo(
 )
 
 /**
+ * The form written to disk and shown on the conflicts screen: addresses, user names, passwords and tokens inside
+ * [detail] are masked, because that file may outlive a session and a user may share it. A raising engine never puts
+ * a secret in a problem on purpose; this is the second line of defence for messages built from a network failure.
+ */
+internal fun SyncProblemInfo.asStored(): SyncProblemInfo = copy(detail = app.yomu.core.common.ErrorRedaction.redact(detail))
+
+/**
  * Remembers the problems of failed sync attempts in `filesDir/sync/problems.json` so they survive
  * process death and appear on the conflicts screen until the next successful sync. The record is
  * disposable (a successful sync clears it), so a plain verified publish is used instead of
