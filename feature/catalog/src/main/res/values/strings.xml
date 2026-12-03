@@ -573,6 +573,8 @@
     <string name="track_unlink_remote">Also remove it from my list on %1$s</string>
     <string name="track_not_sent">Not sent yet: it will be sent when the service is reachable</string>
     <string name="track_not_sent_signed_out">Not sent: sign in again under Settings → Tracking</string>
+    <string name="track_not_sent_unknown_account">These changes are saved on this device. Link the title again to resume sending updates.</string>
+    <string name="track_not_sent_other_account">Sign in to the account that linked this title to send the saved changes.</string>
     <string name="track_pending">Saved; it will be sent when the service is reachable</string>
     <string name="track_no_results">Nothing found</string>
     <string name="track_result_chapters">%1$d ch.</string>

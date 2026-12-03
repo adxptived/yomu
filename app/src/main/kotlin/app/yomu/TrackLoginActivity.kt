@@ -27,7 +27,7 @@ class TrackLoginActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val name = tracker.service.displayName
-            runCatching { tracker.finishLogin(uri) }
+            runCatching { trackers.finishLogin(tracker.service, uri) }
                 .onSuccess {
                     val user = tracker.userName()
                     val text = if (user.isNullOrBlank()) getString(R.string.track_login_ok_anon, name) else getString(R.string.track_login_ok, name, user)

@@ -102,6 +102,7 @@ interface TrackingViewModel {
     val trackSearch: StateFlow<TrackSearchState?>
     val localFile: Boolean get() = false
     fun trackerSignedIn(service: TrackService): Boolean
+    fun trackerAccountId(service: TrackService): Long
     fun refreshTracks(): Job
     fun openTrackSearch(service: TrackService)
     fun closeTrackSearch()
@@ -239,11 +240,12 @@ fun TrackingSheet(
             var anySignedIn = false
             TrackService.entries.forEach { service ->
                 val signedIn = remember(version, service) { viewModel.trackerSignedIn(service) }
+                val accountId = remember(version, service) { viewModel.trackerAccountId(service) }
                 if (signedIn) anySignedIn = true
                 val track = tracks.firstOrNull { it.service == service.id }
                 if (track != null) {
                     TrackCard(
-                        service, track, signedIn, viewModel,
+                        service, track, signedIn, accountId, viewModel,
                         onUnlink = { unlink = track },
                         onOpenPage = onOpenTrackerPage?.takeIf { service == TrackService.ANILIST || service == TrackService.MYANIMELIST }
                             ?.let { open -> { open(service, track.remoteId) } },
@@ -304,6 +306,7 @@ private fun TrackCard(
     service: TrackService,
     track: TrackEntity,
     signedIn: Boolean,
+    accountId: Long,
     viewModel: TrackingViewModel,
     onUnlink: () -> Unit,
     onOpenPage: (() -> Unit)? = null,
@@ -381,7 +384,14 @@ private fun TrackCard(
                 Row(Modifier.padding(top = Dimens.xs), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     Icon(Icons.Outlined.CloudOff, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        stringResource(if (signedIn) R.string.track_not_sent else R.string.track_not_sent_signed_out),
+                        stringResource(
+                            when {
+                                track.accountId == null -> R.string.track_not_sent_unknown_account
+                                !signedIn -> R.string.track_not_sent_signed_out
+                                track.accountId != accountId -> R.string.track_not_sent_other_account
+                                else -> R.string.track_not_sent
+                            },
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

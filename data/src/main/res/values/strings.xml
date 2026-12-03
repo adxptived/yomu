@@ -82,4 +82,5 @@
     <string name="sync_annotation_conflict">An annotation has conflicting changes on different devices. No conflicting annotation changes were applied. Keep both copies and backups; automatic conflict resolution is not yet available.</string>
     <string name="sync_annotation_no_proof">An annotation deletion has no trustworthy saved revision. No annotation was deleted. Keep backups and use the same updated Yomu version on every device.</string>
     <string name="sync_annotation_duplicate">Two annotations have the same sync identity. No data was changed. Keep a backup before resolving the duplicates.</string>
+    <string name="track_account_required">Sign in to the account that linked this title or link the title again.</string>
 </resources>

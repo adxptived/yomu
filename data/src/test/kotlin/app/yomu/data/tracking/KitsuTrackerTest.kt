@@ -24,7 +24,7 @@ class KitsuTrackerTest {
     private lateinit var tracker: KitsuTracker
     @Before fun setup() {
         server = MockWebServer(); server.start()
-        store = TrackerStore(RuntimeEnvironment.getApplication()); store.logout(TrackService.KITSU)
+        store = TrackerStore(RuntimeEnvironment.getApplication(), trackerTestCipher()); store.logout(TrackService.KITSU)
         tracker = KitsuTracker(store, TrackerKeys(), { OkHttpClient() }, server.url("/").toString().removeSuffix("/"))
     }
     @After fun cleanup() { server.shutdown() }

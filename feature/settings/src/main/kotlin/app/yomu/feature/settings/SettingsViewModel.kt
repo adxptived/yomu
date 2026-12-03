@@ -553,15 +553,25 @@ class SettingsViewModel(
     fun trackerPasswordLogin(service: TrackService, username: String, password: String) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
         try {
-            runCatchingApp { trackers.tracker(service).loginWithPassword(username, password) }
+            runCatchingApp { trackers.loginWithPassword(service, username, password) }
                 .onSuccess { TrackSyncWorker.schedule(context, restart = true); _events.send(SettingsEvent.Message(R.string.set_track_login_done)) }
                 .onFailure { _events.send(SettingsEvent.Failure(it)) }
         } finally { busy.value = false }
     }
 
-    fun trackerLogout(service: TrackService) = trackers.tracker(service).logout()
+    fun trackerLogout(service: TrackService) = viewModelScope.launch(ScreenErrors) { trackers.logout(service) }
 
-    fun setTrackerClient(service: TrackService, id: String, secret: String?) = trackers.store.setClient(service, id, secret)
+    fun startTrackerAuth(service: TrackService, open: (String) -> Unit) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp { withContext(Dispatchers.IO) { trackers.tracker(service).startAuth() } }
+            .onSuccess(open)
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+    }
+
+    fun setTrackerClient(service: TrackService, id: String, secret: String?, onSaved: () -> Unit = {}) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp { withContext(Dispatchers.IO) { trackers.store.setClient(service, id, secret) } }
+            .onSuccess { onSaved() }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+    }
 
     fun pushTracking() = viewModelScope.launch(ScreenErrors) {
         busy.value = true
