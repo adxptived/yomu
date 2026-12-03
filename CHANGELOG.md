@@ -20,6 +20,7 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - DOCX and EPUB documents are converted against the bytes actually read, so one oversized part fails with a clear message instead of exhausting memory.
 - The journal keeps the saved chapter readable at a large font size instead of truncating it to fit the author, and the list menu stays inside the window when it opens near an edge.
 - Cancelling a sync no longer posts a failure notification, a lost permission fails at once instead of retrying, and a failed background sync names the reason (connection, sign-in, full server or lost access) instead of repeating the address or the exception's message.
+- Deleting a downloaded chapter also cancels its unfinished downloads and removes files left by an interrupted download.
 - Incognito also drops progress, statistics and audiobook history that were queued before it was turned on, and an incognito seek stays out of the audiobook journal.
 - The reading widgets and the audiobook widget stay empty until the app confirms that the device is unlocked, and the download notification cannot control the queue before that either.
 - Offline translation tells the difference between a missing language pack and a model check that failed, keeps a translator alive until its request finishes, shares one download between screens, and removes the unfinished book when a pack download inside a book translation fails.
