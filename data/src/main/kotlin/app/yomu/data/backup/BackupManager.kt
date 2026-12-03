@@ -11,10 +11,17 @@ import app.yomu.core.common.AppError
 import app.yomu.core.common.Files
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -95,7 +102,12 @@ data class BackupPreview(
  * Backup = zip with backup.json (settings + database tables as JSON rows) and optionally the copied book files and covers.
  * Large derived tables (dictionary entries, caches) are not included; dictionaries must be imported again.
  */
-class BackupManager(private val context: Context, private val db: YomuDatabase, private val settings: AppSettings) {
+class BackupManager(
+    private val context: Context,
+    private val db: YomuDatabase,
+    private val settings: AppSettings,
+    private val publication: Mutex = Mutex(),
+) {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     suspend fun create(out: OutputStream, includeFiles: Boolean) = withContext(Dispatchers.IO) {
@@ -319,6 +331,7 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
         val filesRootPath = filesRoot.toPath()
         val staging = java.nio.file.Files.createTempDirectory(filesRootPath, ".yomu-restore-").toFile()
         val filesSelected = BackupCategory.FILES in options.categories
+        var publicationAcquired = false
         try {
             var root: JsonObject? = null
             val stagedFiles = LinkedHashMap<String, File>()
@@ -541,6 +554,20 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                 skippedIds.getOrPut(table) { HashSet() }.add(old)
             }
 
+            // Uploading or reading the sync base must finish before restore changes the library and clears that base.
+            coroutineScope {
+                val waiting = this
+                val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
+                    control.phase.first { it == RestorePhase.CANCELLING }
+                    waiting.cancel("Backup restore cancelled")
+                }
+                try {
+                    publication.lock()
+                    publicationAcquired = true
+                } finally {
+                    cancellation.cancel()
+                }
+            }
             checkPreparing()
             control.beginApplying()
             sqlDb.beginTransaction()
@@ -784,19 +811,24 @@ class BackupManager(private val context: Context, private val db: YomuDatabase, 
                     pendingSettings = (savedSettings as? JsonObject)?.takeIf { settingsApplied == false }?.let(::PendingRestoreSettings),
                 )
             }
-        } finally { staging.deleteRecursively() }
+        } finally {
+            if (publicationAcquired) publication.unlock()
+            staging.deleteRecursively()
+        }
     }
 
-    suspend fun retryRestoreFollowUp(result: RestoreResult): RestoreResult = withContext(Dispatchers.IO + NonCancellable) {
-        val syncReset = result.syncReset || restoreFollowUp { SyncManager.clearBase(context) }
-        val settingsApplied = result.pendingSettings?.let { pending ->
-            restoreFollowUp { settings.importJson(pending.values) }
-        } ?: result.settingsApplied
-        result.copy(
-            syncReset = syncReset,
-            settingsApplied = settingsApplied,
-            pendingSettings = result.pendingSettings.takeIf { settingsApplied == false },
-        )
+    suspend fun retryRestoreFollowUp(result: RestoreResult): RestoreResult = publication.withLock {
+        withContext(Dispatchers.IO + NonCancellable) {
+            val syncReset = result.syncReset || restoreFollowUp { SyncManager.clearBase(context) }
+            val settingsApplied = result.pendingSettings?.let { pending ->
+                restoreFollowUp { settings.importJson(pending.values) }
+            } ?: result.settingsApplied
+            result.copy(
+                syncReset = syncReset,
+                settingsApplied = settingsApplied,
+                pendingSettings = result.pendingSettings.takeIf { settingsApplied == false },
+            )
+        }
     }
 
     private inline fun restoreFollowUp(block: () -> Unit): Boolean = try {

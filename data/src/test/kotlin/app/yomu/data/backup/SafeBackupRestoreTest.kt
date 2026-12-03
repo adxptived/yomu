@@ -8,7 +8,13 @@ import app.yomu.core.database.BookmarkEntity
 import app.yomu.core.database.ReadingProgressEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +42,38 @@ class SafeBackupRestoreTest {
         language = null, description = null, publisher = null, format = "TXT", uri = Uri.fromFile(file).toString(),
         isLinked = false, fileSize = file.length(), fileHash = title, coverPath = null, status = "READING",
         isManga = false, addedAt = 1, lastReadAt = 1, progress = .5f, readerSettingsJson = null))
+
+    @Test fun restoreCanCancelWhileWaitingForSyncToReleasePublication() = runBlocking {
+        val root = File(app.cacheDir, "backup-wait-${UUID.randomUUID()}")
+        val source = context(File(root, "source"))
+        val destination = context(File(root, "destination"))
+        val from = YomuDatabase.build(source, true)
+        val to = YomuDatabase.build(destination, true)
+        val publication = Mutex(locked = true)
+        try {
+            val file = File(source.filesDir, "books/book.txt").apply { parentFile.mkdirs(); writeText("book") }
+            book(from, file, "From backup")
+            val archive = ByteArrayOutputStream().also { BackupManager(source, from, AppSettings(source)).create(it, true) }.toByteArray()
+            val manager = BackupManager(destination, to, AppSettings(destination), publication)
+            val control = RestoreControl()
+            val failed = async(Dispatchers.IO) { runCatching { manager.restore(archive.inputStream(), control = control) } }
+            fun hasStaging() = destination.filesDir.listFiles().orEmpty().any { it.name.startsWith(".yomu-restore-") }
+            withTimeout(5_000) { while (!hasStaging()) delay(10) }
+            assertTrue(to.books().all().isEmpty())
+            assertTrue(control.cancel())
+            assertTrue(withTimeout(5_000) { failed.await() }.exceptionOrNull() is CancellationException)
+            assertFalse(hasStaging())
+            assertTrue(publication.isLocked)
+            publication.unlock()
+            manager.restore(archive.inputStream())
+            assertEquals("From backup", to.books().all().single().title)
+        } finally {
+            if (publication.isLocked) publication.unlock()
+            from.close()
+            to.close()
+            root.deleteRecursively()
+        }
+    }
 
     @Test fun conflictingExistingFileIsNeverOverwritten() = runBlocking {
         val root = File(app.cacheDir, "backup-safe-${UUID.randomUUID()}"); val source = context(File(root, "a")); val dest = context(File(root, "b"))

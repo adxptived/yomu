@@ -31,8 +31,8 @@ class SyncManager(
     private val settings: AppSettings,
     private val client: () -> OkHttpClient,
     private val importer: ImportService,
+    private val mutex: Mutex = Mutex(),
 ) {
-    private val mutex = Mutex()
 
     /** What taking another device's book version did: the merged records and whether the document was left alone. */
     data class RemoteVersionResult(val merged: Int, val privateCopy: Boolean)

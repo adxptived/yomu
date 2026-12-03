@@ -42,8 +42,10 @@ import app.yomu.domain.repository.AnnotationRepository
 import app.yomu.domain.repository.BookRepository
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.domain.repository.WordRepository
+import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
 import org.koin.android.ext.koin.androidContext
+import org.koin.core.qualifier.named
 import org.koin.dsl.bind
 import org.koin.dsl.module
 
@@ -82,8 +84,9 @@ val dataModule = module {
     single { MetadataRepository(get(), get(), { get<NetworkClients>().client }) } bind app.yomu.data.catalog.TrackerPageSource::class
     single { DownloadRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
     single { DownloadOverview(get(), get(), get(), get(), get()) }
-    single { BackupManager(androidContext(), get(), get()) }
-    single { SyncManager(androidContext(), get(), get(), get(), get()) }
+    single<Mutex>(named("backupPublication")) { Mutex() }
+    single { BackupManager(androidContext(), get(), get(), get(named("backupPublication"))) }
+    single { SyncManager(androidContext(), get(), get(), get(), get(), get(named("backupPublication"))) }
     single {
         val sources = get<SourceManager>()
         MihonImporter(get(), installedSource = { id -> sources.get(id)?.name }, contentOf = { id -> sources.get(id)?.content })
