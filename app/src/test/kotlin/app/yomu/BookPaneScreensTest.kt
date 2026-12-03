@@ -156,6 +156,8 @@ class BookPaneScreensTest {
     @Test
     @Config(qualifiers = "w360dp-h460dp-xhdpi")
     fun libraryScrollsBehindItsHeader() {
+        val settings = GlobalContext.get().get<AppSettings>()
+        runBlocking { settings.themeMode.set("LIGHT") }
         val title = "The Tide Archive"
         importBook(title, "library-tide.epub")
         for (index in 1..6) importBook("Field Notes $index", "field-notes-$index.epub")
