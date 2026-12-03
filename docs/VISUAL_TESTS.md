@@ -10,9 +10,9 @@ prove that a screen still renders and let a reviewer look at it, but comparing t
 `app/src/test/screenshots/` holds the approved images. They are copied into `app/build/outputs/roborazzi` before
 verification, so `-Proborazzi.test.verify=true` compares the new render with the committed PNG at the same path.
 
-The CI "Snapshot tests" step runs only when at least one golden is committed; until then it is skipped and only the
-review artifacts are produced. After the goldens are added it becomes a gate: a broken spacing, a clipped label or an
-overlapping button fails the job and the differing images are uploaded as `screenshot-diffs-*`.
+The CI "Snapshot tests" step verifies the journal at 200% text size, the empty state component, the compact download
+queue and the backup settings. Every screenshot from a test selected in the workflow needs a golden. The full debug
+host suite still records screenshots for review. Snapshot failures upload the comparison images as `screenshot-diffs-*`.
 
 ### Recording the goldens
 
@@ -21,7 +21,7 @@ Windows, macOS and Linux, and a golden recorded on another OS produces a diff on
 
 1. Run a workflow with the normal "Unit and Robolectric tests (records review screenshots)" step.
 2. Download the `reports-java21` artifact and take `app/build/outputs/roborazzi/`.
-3. Copy that tree to `app/src/test/screenshots/` and commit it.
+3. Inspect the images for the tests selected by "Snapshot tests" and copy each approved PNG to the same relative path in `app/src/test/screenshots/`.
 4. Re-run CI: "Snapshot tests" now verifies the committed images.
 
 To update a golden intentionally, change the screen, record again the same way and commit the new PNG in the same pull
