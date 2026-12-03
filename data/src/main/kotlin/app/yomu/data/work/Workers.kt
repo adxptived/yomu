@@ -190,6 +190,27 @@ object Notifications {
         }
     }
 
+    /** Redacts notifications already published before privacy was enabled. */
+    fun redactActive(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val title = context.getString(R.string.notif_private_title)
+        val text = context.getString(R.string.notif_private_text)
+        runCatching {
+            manager.activeNotifications.filter { it.id in ID_DOWNLOAD..ID_AUDIO_DOWNLOAD_DONE }.forEach { active ->
+                val notification = android.app.Notification.Builder.recoverBuilder(context, active.notification)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setSubText(null)
+                    .setTicker(null)
+                    .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+                    .setVisibility(android.app.Notification.VISIBILITY_SECRET)
+                    .setOnlyAlertOnce(true)
+                    .build()
+                manager.notify(active.tag, active.id, notification)
+            }
+        }.onFailure { Timber.w(it, "Refreshing notification privacy failed") }
+    }
+
     fun foreground(
         context: Context,
         id: Int,
