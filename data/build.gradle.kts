@@ -34,6 +34,7 @@ dependencies {
     implementation(libs.mlkit.ocr.korean)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage)
     testImplementation(libs.robolectric)
