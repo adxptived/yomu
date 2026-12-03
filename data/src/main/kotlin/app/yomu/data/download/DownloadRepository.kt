@@ -978,7 +978,7 @@ class DownloadRepository(
         cancelAttempts(pending)
         dao.delete(pending.filter { dao.get(it)?.status == DownloadStatus.CANCELLED.name })
         val ids = catalog.chapters(entryId).filter { it.downloaded }.map { it.id }
-        deleteChapterFiles(ids)
+        deleteChapterFilesLocked(ids)
         ids.size
     }
 
@@ -1009,7 +1009,13 @@ class DownloadRepository(
     }
 
     /** Deletes downloaded files of chapters (used manually and by auto delete after reading). */
-    suspend fun deleteChapterFiles(chapterIds: Collection<Long>) = withContext(Dispatchers.IO) {
+    suspend fun deleteChapterFiles(chapterIds: Collection<Long>) = controls.withLock {
+        if (chapterIds.isEmpty()) return@withLock
+        cancelAttempts(dao.pendingForChapters(chapterIds).map { it.id })
+        deleteChapterFilesLocked(chapterIds)
+    }
+
+    private suspend fun deleteChapterFilesLocked(chapterIds: Collection<Long>) = withContext(Dispatchers.IO) {
         claim.withLock {
             chapterIds.forEach { id ->
                 val chapter = catalog.chapter(id) ?: return@forEach
