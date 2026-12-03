@@ -593,8 +593,39 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrates19To20KeepingPendingProgressWithoutAssumingItsOwner() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val file = context.getDatabasePath("migration-test-19.db").apply { parentFile?.mkdirs(); delete() }
+        createFromSchema(file, 19)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL(
+                "INSERT INTO tracks (service, remoteId, libraryId, title, url, status, score, lastChapterRead, " +
+                    "totalChapters, startedAt, finishedAt, updatedAt, pending) " +
+                    "VALUES (2, 22, 77, 'Series', '', 1, 0, 9, 100, 0, 0, 1, 1)",
+            )
+        }
+        val room = Room.databaseBuilder(context, YomuDatabase::class.java, file.path)
+            .addMigrations(*YomuDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(CURRENT_VERSION, db.version)
+            db.query("SELECT lastChapterRead, pending, accountId FROM tracks").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(9f, cursor.getFloat(0), .001f)
+                assertEquals(1, cursor.getInt(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            room.close()
+            file.delete()
+        }
+    }
+
     private companion object {
-        const val CURRENT_VERSION = 19
+        const val CURRENT_VERSION = 20
     }
 }
 

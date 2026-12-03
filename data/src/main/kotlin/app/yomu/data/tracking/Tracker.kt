@@ -1,6 +1,8 @@
 package app.yomu.data.tracking
 
 import android.content.Context
+import app.yomu.core.common.AppError
+import app.yomu.core.common.SecretCipher
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
@@ -45,9 +47,8 @@ class TrackerException(message: String, val unauthorized: Boolean = false, cause
  * Accounts of the tracking services: tokens in private preferences of the app (never in backups or sync files) and the
  * client ids the user entered instead of the built-in ones.
  */
-class TrackerStore(context: Context) {
+class TrackerStore(context: Context, private val secrets: SecretCipher = TrackerSecrets()) {
     private val prefs = context.getSharedPreferences("trackers", Context.MODE_PRIVATE)
-    private val secrets = TrackerSecrets()
     private val _version = MutableStateFlow(0)
 
     /** Changes on every sign-in, sign-out and client id edit. */
@@ -58,7 +59,12 @@ class TrackerStore(context: Context) {
     private fun readString(name: String): String? = prefs.getString(name, null)?.let { secrets.decode(it) }
 
     private fun writeString(editor: android.content.SharedPreferences.Editor, name: String, value: String?) {
-        if (value == null) editor.remove(name) else editor.putString(name, secrets.encode(value) ?: value)
+        if (value.isNullOrEmpty()) {
+            editor.remove(name)
+        } else {
+            val encrypted = secrets.encode(value) ?: throw AppError.SecretStorage(AppError.SecretStorage.Reason.KEY_UNAVAILABLE)
+            editor.putString(name, encrypted)
+        }
     }
 
     fun token(s: TrackService): String? = readString(key(s, "token"))?.takeIf { it.isNotBlank() }
@@ -120,6 +126,15 @@ abstract class Tracker(
     protected val client: () -> OkHttpClient,
 ) {
     protected val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
+
+    protected data class OAuthTokens(val access: String, val refresh: String?, val expiresAt: Long)
+
+    protected fun parseOAuthTokens(text: String): OAuthTokens {
+        val value = json.parseToJsonElement(text)
+        val access = value["access_token"].str() ?: throw TrackerException("${service.displayName}: no token in the answer")
+        val expires = value["expires_in"].long()?.let { System.currentTimeMillis() + it * 1000 } ?: 0
+        return OAuthTokens(access, value["refresh_token"].str(), expires)
+    }
 
     /** `yomu://<host>`: must be registered as the redirect URI of the OAuth application. */
     abstract val redirectHost: String
@@ -202,6 +217,8 @@ abstract class Tracker(
     protected fun token(): String = store.token(service) ?: throw TrackerException("${service.displayName}: not signed in", unauthorized = true)
 
     private val refreshLock = Mutex()
+
+    internal suspend fun changeAccount(change: suspend () -> Unit) = refreshLock.withLock { change() }
 
     /**
      * Runs a token refresh once for requests made at the same time: refresh tokens are single-use (Shikimori), so a second

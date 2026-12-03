@@ -446,6 +446,8 @@ data class TrackEntity(
     val pending: Boolean = false,
     /** Exactly one of itemId and bookId is set by the app. */
     val bookId: Long? = null,
+    /** The account that owns the list entry. Null for bindings saved before account ownership was recorded. */
+    val accountId: Long? = null,
 )
 
 /** Last successfully applied folder revision. Stored transactionally with page-position migration. */

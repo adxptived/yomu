@@ -3,6 +3,7 @@ package app.yomu.data.backup
 import android.content.Context
 import androidx.room.Room
 import app.yomu.core.database.YomuDatabase
+import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -99,6 +100,22 @@ class MihonImporterTest {
         assertTrue(chapters.all { it.read })
         assertEquals(2, db.collections().bookCollections().size)
         assertEquals(2, db.tracks().all().size)
+    }
+
+    @Test
+    fun importingHigherForeignProgressKeepsTheOwnedPendingEdit() = runBlocking {
+        val importer = importer()
+        importer.import(backup)
+        val item = db.catalog().find(2499283573021220255, "/manga/one")!!
+        val service = TrackService.ANILIST.id
+        val pending = db.tracks().get(item.id, service)!!.copy(accountId = 42, pending = true, lastChapterRead = 2f)
+        db.tracks().update(pending)
+
+        val foreign = MihonTrack(syncId = service, mediaId = 30014, libraryId = 88, lastChapterRead = 12f)
+        val title = MihonManga(source = 2499283573021220255, url = "/manga/one", title = "One", tracking = listOf(foreign))
+        importer.import(MihonBackup(backupManga = listOf(title)))
+
+        assertEquals(pending, db.tracks().get(item.id, service))
     }
 
     @Test(expected = IllegalArgumentException::class)

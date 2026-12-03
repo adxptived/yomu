@@ -41,24 +41,24 @@ class AniListTracker(
         val p = redirectParams(redirect)
         val token = p["access_token"] ?: throw TrackerException("AniList: ${p["error_description"] ?: p["error"] ?: "no token in the answer"}")
         val expires = p["expires_in"]?.toLongOrNull()?.let { System.currentTimeMillis() + it * 1000 } ?: 0
-        store.saveTokens(service, token, null, expires)
-        try {
-            val viewer = query("query { Viewer { id name } }")["Viewer"]
-            store.saveUser(service, viewer["id"].long() ?: 0, viewer["name"].str())
-        } catch (e: Exception) {
-            store.logout(service)
-            throw e
-        }
+        val viewer = query("query { Viewer { id name } }", accessToken = token)["Viewer"]
+        val id = viewer["id"].long()?.takeIf { it > 0 } ?: throw TrackerException("AniList: invalid account ID")
+        store.saveAccount(service, token, null, expires, id, viewer["name"].str())
     }
 
-    private suspend fun query(q: String, variables: JsonObject = JsonObject(emptyMap()), authorized: Boolean = true): JsonElement? {
+    private suspend fun query(
+        q: String,
+        variables: JsonObject = JsonObject(emptyMap()),
+        authorized: Boolean = true,
+        accessToken: String? = null,
+    ): JsonElement? {
         val body = buildJsonObject {
             put("query", q)
             put("variables", variables)
         }.toString().toRequestBody(JSON)
         val request = Request.Builder().url(apiUrl).post(body)
             .header("Accept", "application/json")
-            .apply { if (authorized) header("Authorization", "Bearer ${token()}") }
+            .apply { if (authorized) header("Authorization", "Bearer ${accessToken ?: token()}") }
             .build()
         val text = execute(request, allowNotFound = true) ?: return null
         val root = json.parseToJsonElement(text)

@@ -7,9 +7,9 @@ Since 2.0.0 Yomu marks the read chapters of online titles in your Shikimori, Ani
 1. **Settings → Tracking** — tap a service: a browser opens on the service's sign-in page. After "Allow" the browser returns you to Yomu (the `yomu://…-auth` address) and "Signed in: name" appears under the service.
 2. On a catalog title page — the **Tracking** button: "Find on …" searches the service by title, pick an entry. A bound entry's status, chapters read and score can be edited, it can be opened on the site or unbound (optionally removing the list entry too).
 3. Everything else is automatic: when a chapter is finished, the chapters-read count goes to all bound services ("Update progress automatically" in tracking settings). Progress only grows; the first chapter sets the status to "Reading" (from "Plan to read", "On hold", "Dropped") and the start date, the last one — "Completed" and the finish date.
-4. Offline, changes are saved and sent when the network returns ("Send changes" — immediately).
+4. Offline, changes are saved and sent when the network returns ("Send changes" — immediately). They resume when the account that linked the title signs in again. To use a different account for that title, unlink it locally and link it again. Pending edits from old backups with an unknown account stay visible locally until the title is relinked.
 
-Importing from Mihon/Tachiyomi carries tracker bindings over: after signing into a service they work right away.
+Importing from Mihon/Tachiyomi carries tracker bindings over. For a binding without a known account, sign in and refresh the title's tracking entries. If the service has no matching entry in your list, link the title again. This also applies to existing bindings carried forward when updating Yomu.
 
 Sign-in tokens are stored in the app's private settings — they are not in backups or the sync file; sign in separately on each device. Bindings (which title maps to which service entry) go into a backup.
 
