@@ -20,7 +20,7 @@ Record them **on the CI runner (Linux)**, not on a laptop: fonts and antialiasin
 Windows, macOS and Linux, and a golden recorded on another OS produces a diff on every run.
 
 1. Run a workflow with the normal "Unit and Robolectric tests (records review screenshots)" step.
-2. Download the `reports-java21` artifact and take `app/build/outputs/roborazzi/`.
+2. Download the `review-screenshots-java21` artifact. It contains the recorded PNGs captured before verification.
 3. Inspect the images for the tests selected by "Snapshot tests" and copy each approved PNG to the same relative path in `app/src/test/screenshots/`.
 4. Re-run CI: "Snapshot tests" now verifies the committed images.
 
