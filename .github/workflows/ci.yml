@@ -36,6 +36,14 @@ jobs:
       - name: Unit and Robolectric tests (records review screenshots)
         run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel
 
+      - name: Upload recorded screenshots
+        if: ${{ always() && matrix.java == 21 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-screenshots-java21
+          path: app/build/outputs/roborazzi/
+          if-no-files-found: ignore
+
       - name: Snapshot tests
         # A PNG comparison against the approved images, not another recording: the artifacts of the step above are for
         # review only. See docs/VISUAL_TESTS.md.
