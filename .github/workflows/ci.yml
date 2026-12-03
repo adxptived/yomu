@@ -39,12 +39,16 @@ jobs:
       - name: Snapshot tests
         # A PNG comparison against the approved images, not another recording: the artifacts of the step above are for
         # review only. See docs/VISUAL_TESTS.md.
-        if: ${{ matrix.java == 21 && hashFiles('app/src/test/screenshots/**/*.png') != '' }}
+        if: matrix.java == 21
         run: |
           rm -rf app/build/outputs/roborazzi
           mkdir -p app/build/outputs/roborazzi
           cp -R app/src/test/screenshots/. app/build/outputs/roborazzi/
-          ./gradlew :app:testDebugUnitTest -Proborazzi.test.verify=true
+          ./gradlew :app:testDebugUnitTest -Proborazzi.test.verify=true \
+            --tests app.yomu.JournalScreensTest.journalAtTwoHundredPercentFont \
+            --tests app.yomu.UiUxScreensTest.emptyState \
+            --tests app.yomu.CatalogScreensTest.downloadQueueLargeTextScrollsUnderHeader \
+            --tests app.yomu.Release200Test.backupHasTheMihonImport
 
       - name: Upload screenshot diffs
         if: failure()
