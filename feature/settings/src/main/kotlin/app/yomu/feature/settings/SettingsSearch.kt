@@ -18,10 +18,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.unit.IntSize
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.navBarBottomPadding
 import kotlinx.coroutines.delay
 
 /**
@@ -121,10 +126,18 @@ internal fun SettingsAnchor(title: String, content: @Composable () -> Unit) {
     val color = MaterialTheme.colorScheme.primary
     val hit = focus.target == title
     val reducedMotion = LocalReduceMotion.current
-    LaunchedEffect(hit, focus.nonce, reducedMotion) {
+    val bottomInset = with(LocalDensity.current) { navBarBottomPadding().toPx() }
+    var rowSize by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(hit, focus.nonce, reducedMotion, bottomInset) {
         if (!hit) return@LaunchedEffect
         delay(300) // let the section transition finish and the scroll range settle
-        requester.bringIntoView()
+        // The scroll viewport extends behind the floating navigation bar.
+        val target = if (bottomInset > 0f && rowSize != IntSize.Zero) {
+            Rect(0f, 0f, rowSize.width.toFloat(), rowSize.height + bottomInset)
+        } else {
+            null
+        }
+        requester.bringIntoView(target)
         if (reducedMotion) {
             flash.snapTo(1f)
             delay(650)
@@ -136,7 +149,10 @@ internal fun SettingsAnchor(title: String, content: @Composable () -> Unit) {
         }
         focus.request(null)
     }
-    Box(Modifier.fillMaxWidth().bringIntoViewRequester(requester).drawBehind { drawRect(color.copy(alpha = 0.22f * flash.value)) }) { content() }
+    Box(
+        Modifier.fillMaxWidth().bringIntoViewRequester(requester).onSizeChanged { rowSize = it }
+            .drawBehind { drawRect(color.copy(alpha = 0.22f * flash.value)) },
+    ) { content() }
 }
 
 @Composable

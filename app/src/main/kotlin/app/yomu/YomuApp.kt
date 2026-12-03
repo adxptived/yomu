@@ -61,6 +61,7 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
+import org.koin.core.module.Module
 import timber.log.Timber
 
 /** Koin modules of the whole app (also used by the DI verification test). */
@@ -69,8 +70,10 @@ val yomuModules = listOf(
     catalogModule, downloadsModule, settingsModule, editorModule, audioModule, appModule,
 )
 
-class YomuApp : Application(), SingletonImageLoader.Factory {
+open class YomuApp : Application(), SingletonImageLoader.Factory {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    protected open fun applicationModules(): List<Module> = yomuModules
 
     override fun onCreate() {
         super.onCreate()
@@ -93,7 +96,7 @@ class YomuApp : Application(), SingletonImageLoader.Factory {
         if (org.koin.core.context.GlobalContext.getOrNull() != null) org.koin.core.context.stopKoin()
         startKoin {
             androidContext(this@YomuApp)
-            modules(yomuModules)
+            modules(applicationModules())
         }
 
         // Settings → Storage clears the pictures through the image loader, so its own files are not pulled apart

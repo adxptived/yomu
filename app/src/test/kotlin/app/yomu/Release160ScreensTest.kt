@@ -6,8 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -18,7 +22,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +38,8 @@ import androidx.paging.PagingData
 import app.yomu.core.common.AppError
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.FloatingNavBarDefaults
+import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.item
 import app.yomu.core.ui.theme.ThemeConfig
@@ -45,6 +54,7 @@ import app.yomu.feature.catalog.SourceBrowseScreen
 import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
+import app.yomu.navigation.NavShell
 import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.SItem
@@ -56,6 +66,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -203,23 +214,66 @@ class Release160ScreensTest {
     @Test
     fun browseSearchPanel() {
         browse(FakeBrowse(initialTab = BrowseTab.SEARCH))
-        awaitText("Show results")
+        resultsAction().assertIsDisplayed()
         awaitText("Recent searches")
         compose.mainClock.advanceTimeBy(1_000)
         shot("65_browse_search_filters")
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun browseSearchActionClearsFloatingNavigation() {
+        val model = FakeBrowse(initialTab = BrowseTab.SEARCH)
+        compose.setContent {
+            YomuTheme(dark) {
+                val navInset = FloatingNavBarDefaults.height(false) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                NavShell(
+                    type = NavigationSuiteType.NavigationBar,
+                    visible = true,
+                    items = NavTab.entries.map { it.item() },
+                    selected = NavTab.CATALOG.ordinal,
+                    showLabels = false,
+                    onSelect = {},
+                ) {
+                    CompositionLocalProvider(LocalNavBarInset provides navInset) {
+                        SourceBrowseScreen(model, onBack = {}, onOpenTitle = {}, onOpenNavigation = { _, _, _ -> }, onOpenWebView = {})
+                    }
+                }
+            }
+        }
+        awaitText("Filters")
+        val action = compose.onNode(hasContentDescription("Show results")).assertIsDisplayed()
+        val navigation = compose.onNode(tab("Catalog")).assertIsDisplayed()
+        assertTrue(
+            "Results action overlaps floating navigation",
+            action.getUnclippedBoundsInRoot().bottom <= navigation.getUnclippedBoundsInRoot().top,
+        )
+        val bounds = action.getUnclippedBoundsInRoot()
+        assertTrue("Results action has equal width and height", bounds.right - bounds.left == bounds.bottom - bounds.top)
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        assertTrue("Results action is on the right", bounds.left > root.left + (root.right - root.left) / 2f)
+        shot("65_browse_filters_above_navigation")
+        action.performClick()
+        awaitText(RESULTS[0])
+    }
+
+    @Test
     fun browseSearchResults() {
         val model = FakeBrowse(initialTab = BrowseTab.SEARCH)
         browse(model)
-        awaitText("Show results")
+        val action = resultsAction()
         model.query.value = "isekai"
-        compose.onAllNodesWithText("Show results")[0].performClick()
+        action.performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText(RESULTS[0])
-        compose.onAllNodesWithText("Show results").assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("Show results")).assertCountEquals(0)
         shot("66_browse_search_results")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun resultsAction() = hasContentDescription("Show results").let { matcher ->
+        compose.awaitNode(matcher)
+        compose.onNode(matcher)
     }
 
     /** What a source screen needs, without a source: three fixed lists and filters like Weeb Central's. */

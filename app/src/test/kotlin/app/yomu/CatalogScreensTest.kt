@@ -684,7 +684,9 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel<GlobalSearchViewModel> { parametersOf(SearchArgs()) }
-                GlobalSearchScreen(viewModel = model, onBack = {}, onOpenTitle = {}, onOpenSource = { _, _ -> })
+                GlobalSearchScreen(
+                    viewModel = model, onBack = {}, onOpenTitle = {}, onOpenSource = { _, _ -> }, focusSearchOnOpen = false,
+                )
             }
         }
         awaitText("Search languages:")
@@ -699,6 +701,8 @@ class CatalogScreensTest {
         compose.onNode(hasContentDescription("Retry")).performClick()
         awaitText("Beta Fixture")
         compose.onAllNodesWithText("Alpha Fixture")[0].assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1_000)
+        shot("49_global_search_retry_results")
     }
 
     /** A source search keeps its ready pages when the next page fails; Retry finishes the list (package 2). */

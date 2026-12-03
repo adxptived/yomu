@@ -312,14 +312,14 @@ private fun FilterCard(
             ) {
                 Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).animateContentSize(sizeSpec())) {
-                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!expanded && summary != null) {
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(count.toString()) }
                 if (onClear != null && count > 0) {
-                    IconButton(onClick = onClear, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onClear) {
                         Icon(Icons.Filled.Clear, stringResource(R.string.filters_clear_group), Modifier.size(18.dp))
                     }
                 }

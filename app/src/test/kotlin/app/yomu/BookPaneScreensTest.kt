@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 /** The book page tinted with its cover colour: as a screen on a phone and as a side pane next to the library on a tablet. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], application = IsolatedSettingsApplication::class)
 class BookPaneScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
