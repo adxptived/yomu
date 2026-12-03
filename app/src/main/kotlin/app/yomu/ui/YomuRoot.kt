@@ -105,7 +105,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
  * own "Reduce motion" setting. The value can change without leaving the screen.
  */
 @Composable
-private fun rememberSystemReduceMotion(): Boolean {
+internal fun rememberSystemReduceMotion(): Boolean {
     val context = LocalContext.current
     var reduce by remember { mutableStateOf(readSystemReduceMotion(context)) }
     DisposableEffect(context) {

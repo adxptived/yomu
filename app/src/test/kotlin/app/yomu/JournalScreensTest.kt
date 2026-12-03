@@ -2,8 +2,10 @@ package app.yomu
 
 import android.content.Context
 import android.content.res.Configuration
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
@@ -25,9 +27,13 @@ import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.domain.repository.BookRepository
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.profile.ProfileScreen
+import app.yomu.profile.ProfileViewModel
+import app.yomu.ui.rememberSystemReduceMotion
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -39,6 +45,7 @@ import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -157,12 +164,19 @@ class JournalScreensTest {
     @Test
     fun hiddenBlocksKeepHistoryAndStatisticsReachable() {
         seedSession(seedBook())
+        val legacy = Json.parseToJsonElement(
+            """{
+                "profile_show_recent":{"t":"b","v":false},
+                "profile_show_stats":{"t":"b","v":false},
+                "profile_show_milestones":{"t":"b","v":false},
+                "profile_show_top":{"t":"b","v":false},
+                "profile_show_share":{"t":"b","v":false}
+            }""",
+        ).jsonObject
         runBlocking {
-            settings.profileShowRecent.set(false)
-            settings.profileShowStats.set(false)
-            settings.profileShowMilestones.set(false)
-            settings.profileShowTop.set(false)
-            settings.profileShowShare.set(false)
+            settings.importJson(legacy)
+            val exported = settings.exportJson()
+            legacy.forEach { (key, entry) -> assertEquals(entry, exported[key]) }
         }
         setJournal()
         awaitText("My tools")
@@ -173,6 +187,47 @@ class JournalScreensTest {
         compose.onNodeWithContentDescription("Back").performClick()
         awaitText("My tools")
         shot("242_journal_hidden_blocks")
+    }
+
+    @Test
+    fun historyCsvKeepsUnicodeAndQuotes() {
+        val title = "Том, \"Луна\""
+        val bookId = seedBook(title)
+        seedSession(bookId)
+        val csv = runBlocking {
+            GlobalContext.get().get<ProfileViewModel>().exportHistoryCsv(compose.activity.cacheDir).readText()
+        }
+        assertTrue(csv.startsWith("\uFEFFdate,time,type,title,details,source,minutes,pages,progress_percent,chapters\n"))
+        assertTrue(csv.contains(",book,\"Том, \"\"Луна\"\"\","))
+    }
+
+    @Test
+    fun systemAnimationScaleIsObservedWhileTheScreenStaysOpen() {
+        val resolver = compose.activity.contentResolver
+        val key = Settings.Global.ANIMATOR_DURATION_SCALE
+        val original = Settings.Global.getString(resolver, key)
+        val uri = Settings.Global.getUriFor(key)
+        var reduced = false
+        try {
+            Settings.Global.putFloat(resolver, key, 1f)
+            compose.setContent {
+                val systemReduced = rememberSystemReduceMotion()
+                SideEffect { reduced = systemReduced }
+            }
+            compose.runOnIdle { assertEquals(false, reduced) }
+            val observers = Shadows.shadowOf(resolver).getContentObservers(uri)
+            assertTrue(observers.isNotEmpty())
+            // Deliver the framework callback explicitly in the host test.
+            for (scale in listOf(0f, 1f)) {
+                compose.runOnIdle {
+                    Settings.Global.putFloat(resolver, key, scale)
+                    observers.forEach { it.onChange(false) }
+                }
+                compose.runOnIdle { assertEquals(scale == 0f, reduced) }
+            }
+        } finally {
+            Settings.Global.putString(resolver, key, original)
+        }
     }
 
     @Test
