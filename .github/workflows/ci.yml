@@ -54,6 +54,7 @@ jobs:
           cp -R app/src/test/screenshots/. app/build/outputs/roborazzi/
           ./gradlew :app:testDebugUnitTest -Proborazzi.test.verify=true \
             --tests app.yomu.JournalScreensTest.journalAtTwoHundredPercentFont \
+            --tests app.yomu.BookPaneScreensTest.libraryScrollsBehindItsHeader \
             --tests app.yomu.UiUxScreensTest.emptyState \
             --tests app.yomu.CatalogScreensTest.downloadQueueLargeTextScrollsUnderHeader \
             --tests app.yomu.Release200Test.backupHasTheMihonImport
