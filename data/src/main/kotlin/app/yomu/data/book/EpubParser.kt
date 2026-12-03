@@ -1,6 +1,7 @@
 package app.yomu.data.book
 
 import app.yomu.core.common.AppError
+import app.yomu.data.importing.readBounded
 import app.yomu.domain.model.TocItem
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
@@ -81,22 +82,27 @@ internal fun Element.firstLocal(local: String): Element? = getAllElements().firs
 internal fun Element.childrenLocal(local: String): List<Element> = children().filter { it.tagName().substringAfterLast(':').equals(local, true) }
 
 object EpubParser {
+    private const val MAX_METADATA_BYTES = 16L * 1024 * 1024
+
     fun parseXml(bytes: ByteArray, baseUri: String = ""): Document = Jsoup.parse(bytes.inputStream(), null, baseUri, Parser.xmlParser())
+
+    private fun readMetadata(container: ResourceContainer, path: String): ByteArray? =
+        container.open(path)?.use { it.readBounded(MAX_METADATA_BYTES) }
 
     fun parse(container: ResourceContainer): EpubPackage {
         // EPUBs may obfuscate fonts without DRM; encrypted content, however, cannot be read by this engine.
-        container.read("META-INF/encryption.xml")?.let { encryption ->
+        readMetadata(container, "META-INF/encryption.xml")?.let { encryption ->
             val encrypted = parseXml(encryption).allLocal("EncryptedData")
             val fontObfuscation = setOf("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC")
             if (encrypted.any { it.firstLocal("EncryptionMethod")?.attr("Algorithm") !in fontObfuscation }) {
                 throw AppError.UnsupportedFormat("EPUB (encrypted / DRM)")
             }
         }
-        val containerXml = container.read("META-INF/container.xml")
+        val containerXml = readMetadata(container, "META-INF/container.xml")
         val opfPath = containerXml?.let { parseXml(it).firstLocal("rootfile")?.attr("full-path") }?.takeIf { it.isNotBlank() }
             ?: container.entries.firstOrNull { it.endsWith(".opf", true) }
             ?: throw AppError.CorruptedFile("No OPF package in EPUB")
-        val opf = parseXml(container.read(opfPath) ?: throw AppError.CorruptedFile("Missing $opfPath"))
+        val opf = parseXml(readMetadata(container, opfPath) ?: throw AppError.CorruptedFile("Missing $opfPath"))
         val metadata = opf.firstLocal("metadata")
         val manifest = opf.firstLocal("manifest")?.childrenLocal("item").orEmpty().map {
             EpubItem(it.attr("id"), EpubPaths.resolve(opfPath, it.attr("href")), it.attr("media-type"), it.attr("properties"))
@@ -162,7 +168,7 @@ object EpubParser {
     }
 
     private fun parseNav(container: ResourceContainer, navPath: String, pkg: EpubPackage): List<TocItem> {
-        val doc = Jsoup.parse(container.read(navPath)!!.inputStream(), null, "", Parser.xmlParser())
+        val doc = parseXml(readMetadata(container, navPath) ?: return emptyList())
         val nav = doc.allLocal("nav").firstOrNull { it.attr("epub:type") == "toc" } ?: doc.allLocal("nav").firstOrNull() ?: return emptyList()
         val out = mutableListOf<TocItem>()
         fun walk(ol: Element, level: Int) {
@@ -183,7 +189,7 @@ object EpubParser {
     }
 
     private fun parseNcx(container: ResourceContainer, ncxPath: String, pkg: EpubPackage): List<TocItem> {
-        val doc = parseXml(container.read(ncxPath)!!)
+        val doc = parseXml(readMetadata(container, ncxPath) ?: return emptyList())
         val out = mutableListOf<TocItem>()
         fun walk(parent: Element, level: Int) {
             parent.childrenLocal("navPoint").forEach { np ->
@@ -199,12 +205,12 @@ object EpubParser {
     }
 
     private fun titleOf(container: ResourceContainer, item: EpubItem): String? = runCatching {
-        val doc = Jsoup.parse(container.read(item.path)!!.inputStream(), null, "")
+        val doc = Jsoup.parse(readMetadata(container, item.path)!!.inputStream(), null, "")
         doc.selectFirst("h1, h2, h3")?.text()?.take(80) ?: doc.title().takeIf { it.isNotBlank() }
     }.getOrNull()
 
     private fun firstImageOf(container: ResourceContainer, item: EpubItem): String? = runCatching {
-        val doc = Jsoup.parse(container.read(item.path)!!.inputStream(), null, "")
+        val doc = Jsoup.parse(readMetadata(container, item.path)!!.inputStream(), null, "")
         val src = doc.selectFirst("img[src]")?.attr("src") ?: doc.getElementsByTag("image").firstOrNull()?.let { it.attr("xlink:href").ifEmpty { it.attr("href") } }
         src?.let { EpubPaths.resolve(item.path, it) }?.takeIf { container.exists(it) }
     }.getOrNull()

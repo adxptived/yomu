@@ -28,12 +28,18 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.IOException
+import java.io.OutputStream
 
 /** Read only access to the files of a book: a ZIP based EPUB/CBZ, a RAR or 7z archive, or a folder. */
 interface ResourceContainer : Closeable {
     val entries: List<String>
     fun open(path: String): InputStream?
     fun read(path: String): ByteArray? = open(path)?.use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) }
+    fun copyTo(path: String, output: OutputStream, budget: ImportBudget): Boolean {
+        val input = open(path) ?: return false
+        input.use { it.copyToBudgeted(output, budget) }
+        return true
+    }
     fun exists(path: String): Boolean = path in entrySet
     val entrySet: Set<String>
     fun size(path: String): Long = -1
@@ -90,6 +96,27 @@ class RarContainer(file: File, private val deleteOnClose: Boolean) : ResourceCon
 
     override fun size(path: String): Long = headers[path]?.fullUnpackSize ?: -1
 
+    override fun copyTo(path: String, output: OutputStream, budget: ImportBudget): Boolean {
+        val header = headers[path] ?: return false
+        val counted = object : OutputStream() {
+            override fun write(value: Int) {
+                budget.count(1)
+                output.write(value)
+            }
+
+            override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                budget.count(length)
+                output.write(buffer, offset, length)
+            }
+        }
+        try {
+            synchronized(archive) { archive.extractFile(header, counted) }
+        } catch (error: RarException) {
+            throw (error.cause as? AppError.ImportTooLarge ?: error)
+        }
+        return true
+    }
+
     override fun close() {
         runCatching { archive.close() }
         if (deleteOnClose) file.delete()
@@ -112,6 +139,12 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
     }
 
     override fun size(path: String): Long = map[path]?.size ?: -1
+
+    override fun copyTo(path: String, output: OutputStream, budget: ImportBudget): Boolean {
+        val entry = map[path] ?: return false
+        synchronized(sevenZ) { sevenZ.getInputStream(entry).use { it.copyToBudgeted(output, budget) } }
+        return true
+    }
 
     override fun close() {
         runCatching { sevenZ.close() }
