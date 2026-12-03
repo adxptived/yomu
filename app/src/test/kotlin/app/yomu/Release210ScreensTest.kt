@@ -24,7 +24,6 @@ import app.yomu.core.ui.components.IncognitoBanner
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
-import app.yomu.data.backup.BackupManager
 import app.yomu.data.backup.SyncManager
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.SettingsLinks
@@ -32,7 +31,10 @@ import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.settings.SettingsViewModel
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -46,6 +48,7 @@ import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowStatFs
 
 /** Incognito on the settings root (with the strip shown above every screen) and GitHub sync in Settings → Sync. */
 @RunWith(RobolectricTestRunner::class)
@@ -149,10 +152,17 @@ class Release210ScreensTest {
     fun restoreRequiresASelectionAndCancelLeavesPreferencesAlone() {
         val vm = model()
         val archive = File(context.cacheDir, "settings-test.zip")
+        ShadowStatFs.registerStats(context.filesDir, 1024, 512, 512)
         runBlocking {
             settings.profileShowStats.set(false)
-            val manager = GlobalContext.get().get<BackupManager>()
-            archive.outputStream().use { manager.create(it, includeFiles = false) }
+            val settingsJson = settings.exportJson()
+            ZipOutputStream(archive.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("backup.json"))
+                zip.write("""{"format":"yomu-backup","version":1,"settings":$settingsJson,"tables":{}}""".toByteArray())
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("files/books/test.epub"))
+                zip.write(ByteArray(2048))
+            }
             settings.profileShowStats.set(true)
         }
         compose.setContent {
@@ -160,6 +170,11 @@ class Release210ScreensTest {
         }
         compose.runOnIdle { vm.previewBackup(Uri.fromFile(archive)) }
         awaitText("What is in this backup")
+        compose.onNodeWithText("Available in app storage: 2.0 MB").assertExists()
+        compose.onNodeWithText("Selected files: 2.0 KB").assertExists()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/224_backup_restore_preview.png")
         val categories = listOf(
             "Books and progress", "Highlights, notes, bookmarks", "Words", "Catalog and tracking",
             "Reading sessions", "Settings", "Book files", "Glossary notes",
@@ -167,6 +182,7 @@ class Release210ScreensTest {
         for (category in categories) {
             compose.onNodeWithText(category).performScrollTo().performClick()
         }
+        compose.onNodeWithText("Selected files: 0 B").assertExists()
         compose.onNodeWithText("Restore").assertIsNotEnabled()
         compose.onNodeWithText("Cancel").performClick()
 

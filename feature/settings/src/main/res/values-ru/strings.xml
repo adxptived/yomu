@@ -390,6 +390,9 @@
     <string name="set_restore_preview_counts">Книг: %1$d · выделений: %2$d · заметок: %3$d · закладок: %4$d · слов: %5$d</string>
     <string name="set_restore_preview_files">Файлов в архиве: %1$d (%2$s)</string>
     <string name="set_restore_preview_no_files">Файлов книг нет: книги восстановятся как записи, файлы нужно будет добавить снова.</string>
+    <string name="set_restore_preview_selected_size">Выбранные файлы: %1$s</string>
+    <string name="set_restore_preview_available_size">Доступно в хранилище приложения: %1$s</string>
+    <string name="set_restore_preview_available_unknown">Не удалось определить свободное место в хранилище приложения.</string>
     <string name="set_restore_preview_merge">Существующие записи не перезаписываются, а объединяются: конфликт останавливает только этот элемент и попадает в отчёт. Запись начнётся после нажатия «Восстановить».</string>
     <string name="set_restore_replace">Заменить выбранные категории</string>
     <string name="set_restore_replace_sum">Всё в выбранных категориях удаляется перед восстановлением копии.</string>

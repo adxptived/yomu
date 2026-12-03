@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class SelectedBackup(val uri: Uri, val displayName: String?, val manifest: BackupPreview)
+data class SelectedBackup(val uri: Uri, val displayName: String?, val manifest: BackupPreview, val availableBytes: Long?)
 
 sealed interface SettingsEvent {
     data class Message(val res: Int, val args: List<Any> = emptyList()) : SettingsEvent
@@ -237,7 +237,8 @@ class SettingsViewModel(
             appScope.detached {
                 withContext(Dispatchers.IO) {
                     val manifest = backup.preview(uri)
-                    SelectedBackup(uri, Files.displayName(context, uri), manifest)
+                    val availableBytes = runCatching { android.os.StatFs(context.filesDir.path).availableBytes }.getOrNull()
+                    SelectedBackup(uri, Files.displayName(context, uri), manifest, availableBytes)
                 }
             }
         }.onSuccess { p ->
