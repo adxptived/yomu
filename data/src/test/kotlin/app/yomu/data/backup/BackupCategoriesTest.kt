@@ -13,7 +13,9 @@ import app.yomu.source.SourceIds
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -157,6 +159,29 @@ class BackupCategoriesTest {
             assertTrue(runCatching { sources.addOpds("Private", newAddress, "user", "private-secret") }.isFailure)
             val newId = SourceIds.generate("opds:$newAddress", "all")
             assertNull(db.sources().get(newId))
+        } finally {
+            db.close()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun legacyOpdsSourceStaysAvailableWhenKeystoreIsUnavailable() = runBlocking {
+        val root = File(app.cacheDir, "opds-legacy-keystore-${UUID.randomUUID()}")
+        val ctx = context(root)
+        val db = YomuDatabase.build(ctx, true)
+        try {
+            val config = """{"url":"https://example.invalid/feed","username":"user","password":"legacy-fixture"}"""
+            val saved = SourceEntity(42, "Legacy feed", "all", "opds", true, true, config, 0)
+            db.sources().upsert(saved)
+            val extensions = mockk<ExtensionManager>(relaxed = true)
+            every { extensions.installed } returns MutableStateFlow(emptyList())
+            val sources = SourceManager(ctx, db, AppSettings(ctx), extensions, mockk<YouTubeClient>())
+
+            val restored = withTimeout(10_000) { sources.infos.first { entries -> entries.any { it.id == saved.id } } }
+                .single { it.id == saved.id }
+            assertEquals(saved.name, restored.name)
+            assertEquals(saved, db.sources().get(saved.id))
         } finally {
             db.close()
             root.deleteRecursively()
