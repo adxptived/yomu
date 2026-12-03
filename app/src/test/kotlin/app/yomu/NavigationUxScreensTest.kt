@@ -48,7 +48,7 @@ import org.robolectric.annotation.GraphicsMode
 /** Settings search (phone and the tablet two-pane layout) and the reader's first-run tap-zone diagram. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], application = IsolatedSettingsApplication::class)
 class NavigationUxScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
@@ -262,6 +262,8 @@ class NavigationUxScreensTest {
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun readerTapZonesOnFirstOpen() {
         skipOnboarding()
+        resetScreenState()
+        compose.onAllNodes(tab("Library"))[0].performClick()
         val bmp = Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPaint(Paint().apply { color = 0xFF7C3AED.toInt() }) }
         val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val epub = File(compose.activity.cacheDir, "zones.epub")
