@@ -10,8 +10,8 @@ prove that a screen still renders and let a reviewer look at it, but comparing t
 `app/src/test/screenshots/` holds the approved images. They are copied into `app/build/outputs/roborazzi` before
 verification, so `-Proborazzi.test.verify=true` compares the new render with the committed PNG at the same path.
 
-The CI "Snapshot tests" step verifies the journal at 200% text size, the empty state component, the compact download
-queue and the backup settings. Every screenshot from a test selected in the workflow needs a golden. The full debug
+The CI "Snapshot tests" step verifies the journal at 200% text size, the scrolled library, the empty state component,
+the compact download queue and the backup settings. Every screenshot from a test selected in the workflow needs a golden. The full debug
 host suite still records screenshots for review. Snapshot failures upload the comparison images as `screenshot-diffs-*`.
 
 ### Recording the goldens
