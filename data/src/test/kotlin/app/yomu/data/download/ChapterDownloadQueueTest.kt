@@ -394,6 +394,44 @@ class ChapterDownloadQueueTest {
     }
 
     @Test
+    fun deletingDownloadsWhileRepairRunsCannotPublishAnActiveChapter() = runBlocking {
+        val entryId = addTitle()
+        val chapter = chapter(entryId, "/c1")
+        settings.pageDownloadThreads.set(1)
+        downloads.enqueueChapters(entryId, listOf(chapter.id))
+        val id = task(chapter.id)!!.id
+        val entered = CompletableDeferred<Unit>()
+        val unblock = CompletableDeferred<Unit>()
+        source.imageGate = { url ->
+            if (url.endsWith("/1.png") && entered.complete(Unit)) withContext(NonCancellable) { unblock.await() }
+        }
+        val queue = async(Dispatchers.IO) { downloads.runQueue {} }
+        try {
+            withTimeout(10_000) { entered.await() }
+            val deleting = async(Dispatchers.IO) { downloads.deleteAllDownloads(entryId) }
+            withTimeout(10_000) {
+                while (task(chapter.id)?.status != DownloadStatus.CANCELLED.name) delay(10)
+            }
+            assertEquals(0, downloads.repairIndex().restored)
+            unblock.complete(Unit)
+            deleting.await()
+            queue.await()
+            downloads.resumePending()
+            assertEquals(0, downloads.repairIndex().restored)
+            assertNull(task(chapter.id))
+            assertFalse(catalog.chapter(chapter.id)!!.downloaded)
+            assertFalse(File(downloads.chaptersDir, ".staging/$id").exists())
+            val remaining = downloads.chaptersDir.walkTopDown()
+                .filter { it.isFile && it.name != ".nomedia" }
+                .map { it.relativeTo(downloads.chaptersDir).path }
+                .toList()
+            assertEquals(emptyList<String>(), remaining)
+        } finally {
+            unblock.complete(Unit)
+        }
+    }
+
+    @Test
     fun reorderingPagesAtTheSameCountDiscardsTheOldDraft() = runBlocking {
         checkPageResume(pack = true, order = listOf(1, 0, 2), downloadedAgain = listOf(1, 0, 2))
         checkPageResume(pack = false, order = listOf(1, 0, 2), downloadedAgain = listOf(1, 0, 2))
@@ -471,6 +509,34 @@ class ChapterDownloadQueueTest {
         assertTrue(requests.isEmpty())
         assertEquals(1, File(chapter(entryId, "/c1").localPath!!).parentFile.listFiles()!!.count { it.extension == "cbz" })
         downloads.deleteChapterFiles(listOf(chapter.id))
+    }
+
+    @Test
+    fun deletionPreventsRecoveryOfAPublishedButUnindexedChapter() = runBlocking {
+        val entryId = addTitle()
+        val chapter = chapter(entryId, "/c1")
+        downloads.enqueueChapters(entryId, listOf(chapter.id))
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL(
+            """CREATE TRIGGER fail_download_index BEFORE UPDATE OF downloaded ON chapters
+               WHEN NEW.downloaded = 1 BEGIN SELECT RAISE(ABORT, 'index unavailable'); END""",
+        )
+        try {
+            downloads.runQueue {}
+        } finally {
+            sql.execSQL("DROP TRIGGER fail_download_index")
+        }
+        val published = File(checkNotNull(task(chapter.id)?.destPath))
+        assertTrue(published.isFile)
+        assertFalse(chapter(entryId, "/c1").downloaded)
+
+        downloads.deleteChapterFiles(listOf(chapter.id))
+        downloads.resumePending()
+        downloads.repairIndex()
+
+        assertFalse(published.exists())
+        assertFalse(chapter(entryId, "/c1").downloaded)
+        assertEquals(DownloadStatus.CANCELLED.name, task(chapter.id)?.status)
     }
 
     private suspend fun addTitle(): Long {
