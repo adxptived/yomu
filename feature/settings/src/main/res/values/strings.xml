@@ -386,6 +386,9 @@
     <string name="set_restore_preview_counts">Books: %1$d · highlights: %2$d · notes: %3$d · bookmarks: %4$d · words: %5$d</string>
     <string name="set_restore_preview_files">Files in the archive: %1$d (%2$s)</string>
     <string name="set_restore_preview_no_files">No book files: books are restored as records and need their files again.</string>
+    <string name="set_restore_preview_selected_size">Selected files: %1$s</string>
+    <string name="set_restore_preview_available_size">Available in app storage: %1$s</string>
+    <string name="set_restore_preview_available_unknown">Available space in app storage could not be determined.</string>
     <string name="set_restore_preview_merge">Merge keeps this library and adds what is missing; replace clears the chosen categories first. Nothing is written until you tap Restore.</string>
     <string name="set_restore_replace">Replace the chosen categories</string>
     <string name="set_restore_replace_sum">Everything in the chosen categories is deleted before the backup is restored.</string>

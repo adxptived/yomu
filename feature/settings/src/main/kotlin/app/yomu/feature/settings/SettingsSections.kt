@@ -1601,6 +1601,13 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                         if (p.files > 0) stringResource(R.string.set_restore_preview_files, p.files, Files.humanSize(p.bytes))
                         else stringResource(R.string.set_restore_preview_no_files),
                     )
+                    val selectedBytes = if (BackupCategory.FILES in chosen) p.bytes else 0L
+                    Text(stringResource(R.string.set_restore_preview_selected_size, Files.humanSize(selectedBytes)))
+                    val availableSpace = selected.availableBytes
+                    Text(
+                        if (availableSpace == null) stringResource(R.string.set_restore_preview_available_unknown)
+                        else stringResource(R.string.set_restore_preview_available_size, Files.humanSize(availableSpace)),
+                    )
                     Text(stringResource(R.string.set_restore_preview_merge))
                     BackupCategory.entries.forEach { category ->
                         val count = p.categories[category] ?: 0
