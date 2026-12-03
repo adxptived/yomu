@@ -16,6 +16,7 @@ import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.book.EpubParser
 import app.yomu.data.book.ZipContainer
+import app.yomu.data.importing.ImportBudget
 import app.yomu.data.library.BookFiles
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
@@ -34,9 +35,12 @@ import app.yomu.domain.task.RecoveryJournalSnapshot
 import app.yomu.domain.task.TaskRegistry
 import app.yomu.domain.task.TaskState
 import app.yomu.domain.task.publishPlan
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -225,8 +229,14 @@ class EditorViewModel(
                 if (fresh) {
                     draftDir.deleteRecursively()
                     workDir.mkdirs()
-                    if (kind == EditorKind.TEXT) extractEpub(book) else extractManga(book)
-                    writeDraft(dirty = false)
+                    try {
+                        if (kind == EditorKind.TEXT) extractEpub(book) else extractManga(book)
+                        currentCoroutineContext().ensureActive()
+                        writeDraft(dirty = false)
+                    } catch (error: CancellationException) {
+                        draftDir.deleteRecursively()
+                        throw error
+                    }
                 }
                 history = History(workDir, historyDir)
                 loadJournal()
@@ -248,30 +258,30 @@ class EditorViewModel(
 
     private suspend fun extractEpub(book: Book) {
         val uri = BookFiles.readingUri(context, book)
+        val budget = ImportBudget()
         Containers.open(context, uri, BookFormat.EPUB).use { c ->
             c.entries.forEach { name ->
+                currentCoroutineContext().ensureActive()
                 if (!safeEntry(name)) return@forEach
-                val dest = File(workDir, name)
-                dest.parentFile?.mkdirs()
-                c.open(name)?.use { input -> dest.outputStream().use { input.copyTo(it) } }
+                c.copyEditorResource(name, File(workDir, name), budget)
             }
         }
     }
 
-    private fun extractManga(book: Book) {
+    private suspend fun extractManga(book: Book) {
+        val budget = ImportBudget()
         Containers.open(context, Uri.parse(book.uri), book.format).use { c ->
             val images = Containers.imageEntries(c)
             if (images.isEmpty()) throw AppError.CorruptedFile("No images")
             val files = images.mapIndexedNotNull { i, name ->
+                currentCoroutineContext().ensureActive()
                 val ext = name.substringAfterLast('.', "jpg").lowercase().take(5)
                 val rel = "${MangaWorkspace.IMG_DIR}/%05d.%s".format(i + 1, ext)
-                val dest = File(workDir, rel)
-                dest.parentFile?.mkdirs()
-                c.open(name)?.use { input -> dest.outputStream().use { input.copyTo(it) } } ?: return@mapIndexedNotNull null
-                rel
+                rel.takeIf { c.copyEditorResource(name, File(workDir, rel), budget) }
             }
             val infoEntry = c.entries.firstOrNull { it.substringAfterLast('/').equals("ComicInfo.xml", true) }
-            val info = infoEntry?.let { runCatchingCancellable { ComicInfoXml.parse(String(c.read(it)!!)) }.getOrNull() }
+            val info = infoEntry?.let { c.readComicInfoXml(it, budget) }
+                ?.let { runCatchingCancellable { ComicInfoXml.parse(it) }.getOrNull() }
                 ?: ComicInfo(title = book.title, series = book.series.orEmpty(), writer = book.authorsText, languageIso = book.language.orEmpty())
             MangaWorkspace.create(workDir, files, info)
         }

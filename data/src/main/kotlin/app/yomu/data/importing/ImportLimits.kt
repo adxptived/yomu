@@ -18,12 +18,14 @@ data class ImportLimits(
 
 /** Counts the bytes of every entry and the entries themselves against [limits]. */
 class ImportBudget(val limits: ImportLimits = ImportLimits()) {
+    private var entryLimit = limits.maxEntryBytes
     private var entryBytes = 0L
     private var totalBytes = 0L
     private var entries = 0
 
     /** Starts the next entry; an archive with more entries than allowed fails before its bytes are read. */
-    fun nextEntry() {
+    fun nextEntry(maxBytes: Long = limits.maxEntryBytes) {
+        entryLimit = minOf(maxBytes, limits.maxEntryBytes)
         entryBytes = 0
         if (++entries > limits.maxEntries) {
             throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.ENTRIES, limits.maxEntries.toLong())
@@ -34,7 +36,7 @@ class ImportBudget(val limits: ImportLimits = ImportLimits()) {
         if (bytes <= 0) return
         entryBytes += bytes
         totalBytes += bytes
-        if (entryBytes > limits.maxEntryBytes) throw tooLarge(limits.maxEntryBytes)
+        if (entryBytes > entryLimit) throw tooLarge(entryLimit)
         if (totalBytes > limits.maxTotalBytes) throw tooLarge(limits.maxTotalBytes)
     }
 

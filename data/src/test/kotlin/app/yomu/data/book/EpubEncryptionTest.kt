@@ -7,7 +7,7 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 
 class EpubEncryptionTest {
-    private fun container(algorithm: String) = object : ResourceContainer {
+    private fun container(algorithm: String, largeEntry: String? = null) = object : ResourceContainer {
         private val contents = mapOf(
             "META-INF/encryption.xml" to """<encryption xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData><enc:EncryptionMethod Algorithm="$algorithm"/></enc:EncryptedData></encryption>""",
             "book.opf" to """<package><metadata><title>Test</title></metadata><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>""",
@@ -15,7 +15,12 @@ class EpubEncryptionTest {
         )
         override val entries get() = contents.keys.toList()
         override val entrySet get() = contents.keys
-        override fun open(path: String): InputStream? = contents[path]?.let { ByteArrayInputStream(it.toByteArray()) }
+        override fun open(path: String): InputStream? {
+            val bytes = contents[path]?.toByteArray() ?: return null
+            if (path != largeEntry) return ByteArrayInputStream(bytes)
+            val padding = ByteArray(17 * 1024 * 1024) { ' '.code.toByte() }
+            return java.io.SequenceInputStream(ByteArrayInputStream(padding), ByteArrayInputStream(bytes))
+        }
         override fun close() {}
     }
     @Test fun rejectsEncryptedContent() {
@@ -23,5 +28,12 @@ class EpubEncryptionTest {
     }
     @Test fun permitsObfuscatedFonts() {
         assertEquals("Test", EpubParser.parse(container("http://www.idpf.org/2008/embedding")).meta.title)
+    }
+
+    @Test fun rejectsOversizedPackageMetadata() {
+        val error = assertThrows(AppError.ImportTooLarge::class.java) {
+            EpubParser.parse(container("http://www.idpf.org/2008/embedding", largeEntry = "book.opf"))
+        }
+        assertEquals(16L * 1024 * 1024, error.limit)
     }
 }
