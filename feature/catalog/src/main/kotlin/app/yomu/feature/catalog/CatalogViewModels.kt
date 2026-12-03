@@ -1353,6 +1353,7 @@ class TitleViewModel(
     }
 
     override fun trackerSignedIn(service: TrackService): Boolean = trackers.tracker(service).loggedIn()
+    override fun trackerAccountId(service: TrackService): Long = trackers.store.userId(service)
 
     /** Reads the entries from the services again when the sheet opens (quietly: offline is fine). */
     override fun refreshTracks() = viewModelScope.launch(ScreenErrors) { runCatchingApp { trackers.refresh(entryId) } }

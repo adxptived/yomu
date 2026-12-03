@@ -335,7 +335,7 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
                     loggedIn -> signOut = service
                     tracker.passwordLogin -> passwordService = service
                     !tracker.configured() -> noKey = service
-                    else -> Share.openUrl(context, tracker.startAuth())
+                    else -> vm.startTrackerAuth(service) { Share.openUrl(context, it) }
                 }
             },
         )
@@ -407,14 +407,14 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
             SecretInputDialog(
                 stringResource(R.string.set_track_client_secret, service.displayName),
                 store.clientSecretOverride(service),
-                onConfirm = { v -> vm.setTrackerClient(service, store.clientIdOverride(service), v); editKey = null },
+                onConfirm = { v -> vm.setTrackerClient(service, store.clientIdOverride(service), v) { editKey = null } },
                 onDismiss = { editKey = null },
             )
         } else {
             TextInputDialog(
                 stringResource(R.string.set_track_client_id, service.displayName),
                 store.clientIdOverride(service),
-                onConfirm = { v -> vm.setTrackerClient(service, v, null); editKey = null },
+                onConfirm = { v -> vm.setTrackerClient(service, v, null) },
                 onDismiss = { editKey = null },
             )
         }

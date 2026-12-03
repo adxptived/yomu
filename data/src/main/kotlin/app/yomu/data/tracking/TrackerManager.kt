@@ -1,6 +1,7 @@
 package app.yomu.data.tracking
 
 import android.content.Context
+import app.yomu.data.R
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -60,6 +61,30 @@ class TrackerManager(
 
     fun tracker(service: TrackService): Tracker = trackers.first { it.service == service }
 
+    suspend fun finishLogin(service: TrackService, redirect: String) = mutex.withLock {
+        tracker(service).run { changeAccount { finishLogin(redirect) } }
+    }
+
+    suspend fun loginWithPassword(service: TrackService, username: String, password: String) = mutex.withLock {
+        tracker(service).run { changeAccount { loginWithPassword(username, password) } }
+    }
+
+    suspend fun logout(service: TrackService) = mutex.withLock {
+        tracker(service).run { changeAccount { logout() } }
+    }
+
+    private fun accountId(service: TrackService): Long? =
+        store.userId(service).takeIf { it > 0 && tracker(service).loggedIn() }
+
+    private fun requireAccount(service: TrackService): Long = accountId(service) ?: throw accountMismatch()
+
+    private fun canSend(track: TrackEntity, service: TrackService): Boolean =
+        track.accountId != null && track.accountId == accountId(service)
+
+    private fun accountMismatch() = TrackerException(
+        context?.getString(R.string.track_account_required) ?: "Sign in to the account that linked this title or link it again.",
+    )
+
     /** The tracker whose redirect this is (`yomu://anilist-auth…`); scheme and host must match exactly. */
     fun trackerForRedirect(uri: String): Tracker? {
         val parsed = runCatching { java.net.URI(uri) }.getOrNull() ?: return null
@@ -92,6 +117,7 @@ class TrackerManager(
      * chapters or the service's); a new entry starts as reading (or planned when nothing is read yet).
      */
     suspend fun bind(itemId: Long, service: TrackService, result: TrackSearchResult): TrackEntity = mutex.withLock {
+        val account = requireAccount(service)
         val t = tracker(service)
         val now = System.currentTimeMillis()
         val read = readUpTo(itemId)
@@ -101,7 +127,7 @@ class TrackerManager(
         TrackProgress.afterReading(entry, read, now)?.let { entry = it }
         val saved = if (remote == null || entry != remote) t.save(entry).withLocal(entry) else entry
         val old = db.tracks().get(itemId, service.id)
-        val entity = saved.toEntity(itemId, old?.id ?: 0, now)
+        val entity = saved.toEntity(itemId, old?.id ?: 0, now).copy(accountId = account)
         if (old == null) db.tracks().insert(entity) else db.tracks().update(entity)
         db.tracks().get(itemId, service.id)!!
     }
@@ -109,13 +135,14 @@ class TrackerManager(
     /** Local files have no reliable service chapter numbering: preserve remote progress, do not infer it from pages. */
     suspend fun bindBook(bookId: Long, service: TrackService, result: TrackSearchResult): TrackEntity = mutex.withLock {
         require(db.books().get(bookId) != null) { "Book not found" }
+        val account = requireAccount(service)
         val t = tracker(service)
         val remote = t.find(result.remoteId)
         val entry = (remote ?: TrackEntry(service, result.remoteId, title = result.title, url = result.url, status = TrackStatus.PLAN_TO_READ))
             .let { it.copy(title = it.title.ifBlank { result.title }, url = it.url.ifBlank { result.url }, totalChapters = it.totalChapters.takeIf { n -> n > 0 } ?: result.totalChapters) }
         val saved = if (remote == null) t.save(entry).withLocal(entry) else entry
         val old = db.tracks().getBook(bookId, service.id)
-        val row = saved.toEntity(null, old?.id ?: 0, System.currentTimeMillis(), bookId)
+        val row = saved.toEntity(null, old?.id ?: 0, System.currentTimeMillis(), bookId).copy(accountId = account)
         if (old == null) db.tracks().insert(row) else db.tracks().update(row)
         db.tracks().getBook(bookId, service.id)!!
     }
@@ -132,7 +159,7 @@ class TrackerManager(
     suspend fun update(track: TrackEntity, entry: TrackEntry): Boolean = mutex.withLock {
         val current = db.tracks().byId(track.id) ?: return@withLock false
         // A full entry from a stale UI could contain placeholder values and overwrite remote state.
-        if (current.libraryId == NEEDS_REMOTE_REFRESH) throw TrackerException("Refresh this tracking entry before editing it")
+        if (current.accountId == null) throw accountMismatch()
         saveEdit(current, entry)
     }
 
@@ -144,7 +171,10 @@ class TrackerManager(
     }
 
     private suspend fun saveEdit(track: TrackEntity, entry: TrackEntry): Boolean {
-        val local = entry.toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId).copy(pending = true)
+        val service = TrackService.of(track.service) ?: throw accountMismatch()
+        if (track.accountId == null || (tracker(service).loggedIn() && !canSend(track, service))) throw accountMismatch()
+        val local = entry.toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId)
+            .copy(pending = true, accountId = track.accountId)
         db.tracks().update(local)
         return push(local)
     }
@@ -152,7 +182,11 @@ class TrackerManager(
     /** Unlinks the title; [removeRemote] also deletes the entry from the user's list on the service. */
     suspend fun unbind(track: TrackEntity, removeRemote: Boolean) = mutex.withLock {
         val current = db.tracks().byId(track.id) ?: return@withLock
-        if (removeRemote) TrackService.of(current.service)?.let { tracker(it).delete(current.toEntry()) }
+        if (removeRemote) {
+            val service = TrackService.of(current.service) ?: throw accountMismatch()
+            if (!canSend(current, service)) throw accountMismatch()
+            tracker(service).delete(current.toEntry())
+        }
         db.tracks().deleteById(current.id)
     }
 
@@ -194,13 +228,16 @@ class TrackerManager(
 
     /** A synced binding is only an identity, not a service account's state. */
     private suspend fun resolveImported(track: TrackEntity): TrackEntity {
-        if (track.libraryId != NEEDS_REMOTE_REFRESH) return track
+        if (track.accountId != null) return track
+        if (track.pending) throw accountMismatch()
         val service = TrackService.of(track.service) ?: throw TrackerException("Unsupported tracking service")
+        val account = requireAccount(service)
         val t = tracker(service)
-        if (!t.loggedIn()) throw TrackerException("${service.displayName}: sign in and refresh this tracking entry before editing it")
         val remote = t.find(track.remoteId)
-        val local = track.toEntry().copy(libraryId = 0)
-        val ready = (remote?.withLocal(local) ?: local).toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId)
+        if (remote == null && track.libraryId != NEEDS_REMOTE_REFRESH) throw accountMismatch()
+        val identity = TrackEntry(service, track.remoteId, title = track.title, url = track.url, status = TrackStatus.PLAN_TO_READ)
+        val ready = (remote?.withLocal(identity) ?: identity).toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId)
+            .copy(accountId = account)
         db.tracks().update(ready)
         return ready
     }
@@ -209,17 +246,19 @@ class TrackerManager(
         val track = db.tracks().byId(snapshot.id) ?: return@withLock
         val service = TrackService.of(track.service) ?: return@withLock
         val t = tracker(service)
-        if (!t.loggedIn()) return@withLock
-        if (track.libraryId == NEEDS_REMOTE_REFRESH) {
-            resolveImported(track)
+        if (accountId(service) == null) return@withLock
+        if (track.accountId == null) {
+            if (!track.pending) resolveImported(track)
             return@withLock
         }
+        if (!canSend(track, service)) return@withLock
         if (track.pending) {
             push(track, reconcileQueuedProgress = true)
             return@withLock
         }
         val remote = t.find(track.remoteId) ?: return@withLock
         val fresh = remote.withLocal(track.toEntry()).toEntity(track.itemId, track.id, track.updatedAt, track.bookId)
+            .copy(accountId = track.accountId)
         if (fresh != track) db.tracks().update(fresh.copy(updatedAt = System.currentTimeMillis()))
     }
 
@@ -248,11 +287,12 @@ class TrackerManager(
         val now = System.currentTimeMillis()
         var changed = 0
         tracks.forEach { track ->
-            // Never send default placeholder values over an existing service entry.
-            if (track.libraryId == NEEDS_REMOTE_REFRESH && !tracker(TrackService.of(track.service) ?: return@forEach).loggedIn()) return@forEach
+            val service = TrackService.of(track.service) ?: return@forEach
+            if (track.accountId == null && (track.libraryId != NEEDS_REMOTE_REFRESH || accountId(service) == null)) return@forEach
+            if (track.accountId != null && tracker(service).loggedIn() && !canSend(track, service)) return@forEach
             val ready = resolveImported(track)
             val next = TrackProgress.afterReading(ready.toEntry(), read, now) ?: return@forEach
-            val local = next.toEntity(itemId, ready.id, now).copy(pending = true)
+            val local = next.toEntity(itemId, ready.id, now).copy(pending = true, accountId = ready.accountId)
             db.tracks().update(local)
             push(local)
             changed++
@@ -287,8 +327,11 @@ class TrackerManager(
         for (track in tracks) {
             val service = TrackService.of(track.service) ?: continue
             val t = tracker(service)
-            if (!t.loggedIn()) {
-                if (track.pending) remotes += ProgressParticipant(service.name, track.lastChapterRead, pending = true)
+            val account = accountId(service)
+            if (account == null || (track.accountId != null && track.accountId != account) || (track.accountId == null && track.pending)) {
+                if (!t.loggedIn() && track.accountId != null && track.pending) {
+                    remotes += ProgressParticipant(service.name, track.lastChapterRead, pending = true)
+                }
                 continue
             }
             val entry = try {
@@ -299,7 +342,7 @@ class TrackerManager(
                 failed[service] = e.message.orEmpty()
                 null
             }
-            if (entry != null) remoteEntries[service.name] = track to entry
+            if (entry != null) remoteEntries[service.name] = track.copy(accountId = account) to entry
             else if (service !in failed) failed[service] = ""
             val pending = track.lastChapterRead.takeIf { track.pending }
             val confirmed = entry?.lastChapterRead
@@ -326,7 +369,7 @@ class TrackerManager(
                 val desired = remote.copy(lastChapterRead = change.to)
                 try {
                     val saved = tracker(service).save(desired)
-                    db.tracks().update(saved.withLocal(desired).toEntity(itemId, track.id, System.currentTimeMillis()))
+                    db.tracks().update(saved.withLocal(desired).toEntity(itemId, track.id, System.currentTimeMillis()).copy(accountId = track.accountId))
                     written += service to saved.lastChapterRead
                 } catch (e: CancellationException) {
                     throw e
@@ -357,13 +400,13 @@ class TrackerManager(
      */
     suspend fun pushPending(): Int = mutex.withLock {
         db.tracks().pending().forEach { push(it, reconcileQueuedProgress = true) }
-        db.tracks().pending().count { track -> TrackService.of(track.service)?.let { tracker(it).loggedIn() } == true }
+        db.tracks().pending().count { track -> TrackService.of(track.service)?.let { canSend(track, it) } == true }
     }
 
     private suspend fun push(track: TrackEntity, reconcileQueuedProgress: Boolean = false): Boolean {
         val service = TrackService.of(track.service) ?: return false
         val t = tracker(service)
-        if (!t.loggedIn()) return false
+        if (!canSend(track, service)) return false
         return try {
             val local = track.toEntry()
             val remote = if (reconcileQueuedProgress && track.itemId != null && settings?.trackAlignProgress?.get() == true) {
@@ -373,12 +416,13 @@ class TrackerManager(
                 local.copy(lastChapterRead = remote.lastChapterRead)
             } else local
             val saved = t.save(desired)
-            db.tracks().update(saved.withLocal(desired).toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId).copy(pending = false))
+            val sent = saved.withLocal(desired).toEntity(track.itemId, track.id, System.currentTimeMillis(), track.bookId)
+            db.tracks().update(sent.copy(accountId = track.accountId))
             true
         } catch (e: CancellationException) {
             throw e
         } catch (e: TrackerException) {
-            if (e.unauthorized) t.logout() else context?.let { TrackSyncWorker.schedule(it) }
+            if (e.unauthorized) t.changeAccount { t.logout() } else context?.let { TrackSyncWorker.schedule(it) }
             Timber.w(e, "Tracking ${service.displayName}")
             false
         } catch (e: Exception) {

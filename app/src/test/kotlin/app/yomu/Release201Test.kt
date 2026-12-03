@@ -130,10 +130,10 @@ class Release201Test {
             db.tracks().insert(track(berserk, TrackService.SHIKIMORI, 2, TrackStatus.READING, 118f, score = 9f))
             db.tracks().insert(track(frieren, TrackService.MYANIMELIST, 126287, TrackStatus.COMPLETED, 140f, 140, 10f, updatedAt = 1_000))
         }
-        // Signed in to AniList only (nothing is sent: the screen only reads the accounts).
-        val store: TrackerStore = GlobalContext.get().get()
-        store.saveTokens(TrackService.ANILIST, "token", null, 0)
-        store.saveUser(TrackService.ANILIST, 1, "reader")
+        // Use an existing account from before encrypted storage. The screen only reads it.
+        val account = TrackService.ANILIST.id
+        context.getSharedPreferences("trackers", android.content.Context.MODE_PRIVATE).edit()
+            .putString("$account.token", "token").putLong("$account.user_id", 1).putString("$account.user_name", "reader").apply()
         compose.setContent {
             YomuTheme(dark) {
                 ProfileScreen(
@@ -199,12 +199,16 @@ class Release201Test {
     @Test
     fun refreshAllReadsEveryEntryAndKeepsGoingAfterAnError() = runBlocking {
         val id = seedTitle("Refreshed")
-        val store = TrackerStore(context)
-        TrackService.entries.forEach { store.saveTokens(it, "token", null, 0) }
+        val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val store = TrackerStore(context, app.yomu.core.common.SecretCipher("tracker-test", key))
+        val accountId = 42L
+        TrackService.entries.forEach { store.saveAccount(it, "token", null, 0, accountId, "reader") }
         val old = 1_000L
-        db.tracks().insert(track(id, TrackService.ANILIST, 1, TrackStatus.READING, 3f, updatedAt = old))
-        db.tracks().insert(track(id, TrackService.SHIKIMORI, 2, TrackStatus.READING, 3f, updatedAt = old))
-        db.tracks().insert(track(id, TrackService.MYANIMELIST, 3, TrackStatus.READING, 5f, pending = true, updatedAt = old))
+        db.tracks().insert(track(id, TrackService.ANILIST, 1, TrackStatus.READING, 3f, updatedAt = old).copy(accountId = accountId))
+        db.tracks().insert(track(id, TrackService.SHIKIMORI, 2, TrackStatus.READING, 3f, updatedAt = old).copy(accountId = accountId))
+        db.tracks().insert(
+            track(id, TrackService.MYANIMELIST, 3, TrackStatus.READING, 5f, pending = true, updatedAt = old).copy(accountId = accountId),
+        )
         val anilist = FakeTracker(TrackService.ANILIST, store) { TrackEntry(TrackService.ANILIST, it, title = "Refreshed", url = "", status = TrackStatus.READING, lastChapterRead = 7f) }
         val shikimori = FakeTracker(TrackService.SHIKIMORI, store) { throw TrackerException("Shikimori: HTTP 503", code = 503) }
         val mal = FakeTracker(TrackService.MYANIMELIST, store) { error("a pending change is sent, not read") }

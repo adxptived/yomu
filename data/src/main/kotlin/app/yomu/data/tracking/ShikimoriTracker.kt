@@ -50,34 +50,30 @@ class ShikimoriTracker(
         val code = p["code"] ?: throw TrackerException("Shikimori: ${p["error_description"] ?: p["error"] ?: "no code in the answer"}")
         val verifier = store.extra(service, "verifier") ?: throw TrackerException("Shikimori: start signing in again")
         store.setExtra(service, "verifier", null)
-        tokenRequest(
+        val tokens = tokenRequest(
             FormBody.Builder().add("grant_type", "authorization_code").add("code", code).add("redirect_uri", redirectUri),
             verifier,
         )
-        try {
-            val me = json.parseToJsonElement(get("$baseUrl/api/users/whoami")!!)
-            store.saveUser(service, me["id"].long() ?: 0, me["nickname"].str())
-        } catch (e: Exception) {
-            store.logout(service)
-            throw e
-        }
+        val profile = Request.Builder().url("$baseUrl/api/users/whoami")
+            .header("User-Agent", USER_AGENT).header("Authorization", "Bearer ${tokens.access}").build()
+        val me = json.parseToJsonElement(execute(profile)!!)
+        val id = me["id"].long()?.takeIf { it > 0 } ?: throw TrackerException("Shikimori: invalid account ID")
+        store.saveAccount(service, tokens.access, tokens.refresh, tokens.expiresAt, id, me["nickname"].str())
     }
 
-    private suspend fun tokenRequest(form: FormBody.Builder, verifier: String? = null) {
+    private suspend fun tokenRequest(form: FormBody.Builder, verifier: String? = null): OAuthTokens {
         if (verifier != null) form.add("code_verifier", verifier)
         val body = form.add("client_id", clientId()).add("client_secret", clientSecret()).build()
         val text = execute(Request.Builder().url("$baseUrl/oauth/token").header("User-Agent", USER_AGENT).post(body).build())!!
-        val t = json.parseToJsonElement(text)
-        val access = t["access_token"].str() ?: throw TrackerException("Shikimori: no token in the answer")
-        val expires = t["expires_in"].long()?.let { System.currentTimeMillis() + it * 1000 } ?: 0
-        store.saveTokens(service, access, t["refresh_token"].str(), expires)
+        return parseOAuthTokens(text)
     }
 
     /** Renews the access token, unless a request made at the same time already did (see [refreshOnce]). */
     private suspend fun refresh(staleToken: String?) = refreshOnce(staleToken) {
         val refresh = store.refreshToken(service) ?: throw TrackerException("Shikimori: sign in again", unauthorized = true)
         try {
-            tokenRequest(FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh))
+            val tokens = tokenRequest(FormBody.Builder().add("grant_type", "refresh_token").add("refresh_token", refresh))
+            store.saveTokens(service, tokens.access, tokens.refresh, tokens.expiresAt)
         } catch (e: TrackerException) {
             // A server error or a broken answer is tried again later; only a refused refresh token signs out.
             if (!e.refused) throw e

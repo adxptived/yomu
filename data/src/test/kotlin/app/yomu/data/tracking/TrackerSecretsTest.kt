@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import javax.crypto.KeyGenerator
 
+internal fun trackerTestCipher() = TrackerSecrets(KeyGenerator.getInstance("AES").apply { init(256) }.generateKey())
+
 class TrackerSecretsTest {
     private fun key() = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 

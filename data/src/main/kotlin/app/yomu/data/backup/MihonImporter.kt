@@ -238,13 +238,13 @@ class MihonImporter(
                 if (tabIds.isNotEmpty()) collections.addItems(tabIds.map { CatalogCollectionCrossRef(itemId, it) })
             }
 
-            // Trackers Yomu supports; a local entry with more progress stays.
+            // Preserve local account bindings and edits when importing progress from another backup.
             m.tracking.forEach { t ->
                 val service = TrackService.of(t.syncId) ?: return@forEach
                 val remoteId = t.mediaId.takeIf { it > 0 } ?: t.mediaIdInt.toLong()
                 if (remoteId <= 0) return@forEach
                 val old = tracks.get(itemId, service.id)
-                if (old != null && old.lastChapterRead >= t.lastChapterRead) return@forEach
+                if (old != null && (old.accountId != null || old.pending || old.lastChapterRead >= t.lastChapterRead)) return@forEach
                 val entity = TrackEntity(
                     id = old?.id ?: 0, itemId = itemId, service = service.id, remoteId = remoteId, libraryId = t.libraryId,
                     title = t.title.ifBlank { m.title }, url = t.trackingUrl, status = MihonTracking.status(t.syncId, t.status).code,

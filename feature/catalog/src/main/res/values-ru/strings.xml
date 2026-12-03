@@ -589,6 +589,8 @@
     <string name="track_unlink_remote">Удалить и из моего списка на %1$s</string>
     <string name="track_not_sent">Ещё не отправлено: отправится, когда сервис будет доступен</string>
     <string name="track_not_sent_signed_out">Не отправлено: войдите снова в «Настройки → Трекинг»</string>
+    <string name="track_not_sent_unknown_account">Изменения сохранены на устройстве. Привяжите произведение заново, чтобы возобновить отправку обновлений.</string>
+    <string name="track_not_sent_other_account">Войдите в аккаунт, с которым связано произведение, чтобы отправить сохранённые изменения.</string>
     <string name="track_pending">Сохранено, отправится, когда сервис будет доступен</string>
     <string name="track_no_results">Ничего не найдено</string>
     <string name="track_result_chapters">%1$d гл.</string>

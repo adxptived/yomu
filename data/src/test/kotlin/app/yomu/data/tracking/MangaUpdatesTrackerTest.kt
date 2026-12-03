@@ -29,7 +29,7 @@ class MangaUpdatesTrackerTest {
     private lateinit var tracker: MangaUpdatesTracker
     @Before fun setup() {
         server = MockWebServer(); server.start()
-        store = TrackerStore(RuntimeEnvironment.getApplication()); store.logout(TrackService.MANGAUPDATES)
+        store = TrackerStore(RuntimeEnvironment.getApplication(), trackerTestCipher()); store.logout(TrackService.MANGAUPDATES)
         tracker = MangaUpdatesTracker(store, TrackerKeys(), { OkHttpClient() }, server.url("/").toString().removeSuffix("/"))
     }
     @After fun cleanup() { server.shutdown() }

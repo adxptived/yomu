@@ -47,7 +47,7 @@ class TrackersTest {
 
     @Before
     fun setUp() {
-        store = TrackerStore(RuntimeEnvironment.getApplication())
+        store = TrackerStore(RuntimeEnvironment.getApplication(), trackerTestCipher())
         TrackService.entries.forEach { store.logout(it) }
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -70,6 +70,20 @@ class TrackersTest {
     private fun json(text: String) = MockResponse().setHeader("Content-Type", "application/json").setBody(text)
     private fun form(body: String): Map<String, String> = body.split('&').filter { '=' in it }.associate {
         URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+    }
+
+    @Test
+    fun aniListKeepsThePreviousAccountWhenTheNewProfileHasNoId() = runBlocking {
+        val service = TrackService.ANILIST
+        val t = AniListTracker(store, keys, { client }, apiUrl = url("/graphql"))
+        store.saveAccount(service, "previous-token", null, 0, 42, "reader")
+        val state = t.startAuth().toHttpUrl().queryParameter("state")
+        answer = { _, _ -> json("""{"data":{"Viewer":{"name":"unidentified"}}}""") }
+        val error = runCatching { t.finishLogin("yomu://anilist-auth#access_token=new-token&state=$state") }.exceptionOrNull()
+        assertTrue(error is TrackerException)
+        assertEquals("Bearer new-token", requests.single().getHeader("Authorization"))
+        assertEquals(42L, store.userId(service))
+        assertEquals("previous-token", store.token(service))
     }
 
     @Test

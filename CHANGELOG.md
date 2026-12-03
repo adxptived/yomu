@@ -12,6 +12,8 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - Restoring refuses an archive that changed after its preview, can be cancelled while it prepares, and shows a separate result for the books, the settings and the sync state, with a retry of the stage that failed.
 - Backup previews show the size of the selected files and the free space available in app storage.
 - Translation keys, sync tokens and the app-lock PIN are saved only after the Android Keystore encrypted them; when the key store is unavailable the save reports the reason and keeps the previous value instead of storing it in plain text.
+- Queued tracking changes stay with the account that linked the title and resume when that account signs in again.
+- A failed tracker sign-in preserves the previous account and its saved credentials.
 - A PIN that cannot be read no longer turns the app lock off: the lock screen says why and offers a retry, or a reset of the app lock that keeps books, notes and settings.
 - Dictionary archives are unpacked against byte and file-count budgets, keep their folders so two dictionaries with the same file names both survive, and report a clear error instead of filling the disk.
 - A dictzip dictionary, an FB2 inside a ZIP and an audiobook ZIP are read with explicit size limits; a larger file is refused before memory or the disk is exhausted.

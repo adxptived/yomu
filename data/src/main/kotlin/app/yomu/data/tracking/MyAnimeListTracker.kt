@@ -47,22 +47,15 @@ class MyAnimeListTracker(
             .add("code_verifier", verifier)
             .add("redirect_uri", redirectUri)
             .build()
-        saveTokens(execute(Request.Builder().url("$authBase/token").post(form).build())!!)
-        try {
-            val me = json.parseToJsonElement(get("$apiUrl/users/@me")!!)
-            store.saveUser(service, me["id"].long() ?: 0, me["name"].str())
-        } catch (e: Exception) {
-            store.logout(service)
-            throw e
-        }
+        val tokens = requestTokens(form)
+        val profile = Request.Builder().url("$apiUrl/users/@me").header("Authorization", "Bearer ${tokens.access}").build()
+        val me = json.parseToJsonElement(execute(profile)!!)
+        val id = me["id"].long()?.takeIf { it > 0 } ?: throw TrackerException("MyAnimeList: invalid account ID")
+        store.saveAccount(service, tokens.access, tokens.refresh, tokens.expiresAt, id, me["name"].str())
     }
 
-    private fun saveTokens(text: String) {
-        val t = json.parseToJsonElement(text)
-        val access = t["access_token"].str() ?: throw TrackerException("MyAnimeList: no token in the answer")
-        val expires = t["expires_in"].long()?.let { System.currentTimeMillis() + it * 1000 } ?: 0
-        store.saveTokens(service, access, t["refresh_token"].str(), expires)
-    }
+    private suspend fun requestTokens(form: FormBody): OAuthTokens =
+        parseOAuthTokens(execute(Request.Builder().url("$authBase/token").post(form).build())!!)
 
     /** Access tokens live about a month; an expired one is renewed with the refresh token. */
     private suspend fun freshToken(): String {
@@ -76,7 +69,8 @@ class MyAnimeListTracker(
         val refresh = store.refreshToken(service) ?: throw TrackerException("MyAnimeList: sign in again", unauthorized = true)
         val form = FormBody.Builder().add("client_id", clientId()).add("grant_type", "refresh_token").add("refresh_token", refresh).build()
         try {
-            saveTokens(execute(Request.Builder().url("$authBase/token").post(form).build())!!)
+            val tokens = requestTokens(form)
+            store.saveTokens(service, tokens.access, tokens.refresh, tokens.expiresAt)
         } catch (e: TrackerException) {
             // A server error or a broken answer is tried again later; only a refused refresh token signs out.
             if (!e.refused) throw e
