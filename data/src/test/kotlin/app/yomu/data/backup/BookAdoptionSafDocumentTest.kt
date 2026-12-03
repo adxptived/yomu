@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 import java.io.File
+import java.io.IOException
 
 /**
  * R2: a book whose document belongs to the user (a SAF `content:` URI) is never opened for writing. The other
@@ -29,6 +32,7 @@ class BookAdoptionSafDocumentTest : BookAdoptionTestBase() {
     private val providerAuthority = "app.yomu.booktest"
     private lateinit var document: File
     private var writes = 0
+    private var readRevoked = false
 
     private val provider = object : ContentProvider() {
         override fun onCreate() = true
@@ -42,6 +46,7 @@ class BookAdoptionSafDocumentTest : BookAdoptionTestBase() {
                 writes++
                 return ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE or ParcelFileDescriptor.MODE_CREATE)
             }
+            if (readRevoked) throw SecurityException("The picker grant was revoked")
             return ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY)
         }
     }
@@ -79,5 +84,41 @@ class BookAdoptionSafDocumentTest : BookAdoptionTestBase() {
         val active = Uri.parse(row.uri)
         assertEquals("file", active.scheme)
         assertEquals("version adopted by A", File(active.path!!).readText())
+    }
+
+    @Test fun shortRemoteCopyKeepsRevokedDocumentAndCanBeRetried() = runBlocking {
+        val a = Device("a")
+        val b = Device("b")
+        val server = FakeBackend()
+        val aId = a.add("example.txt", "original content".toByteArray())
+        a.sync(server)
+        b.sync(server)
+
+        val linked = b.db.books().all().single().copy(uri = "content://$providerAuthority/book.txt")
+        b.db.books().update(linked)
+        val installedCopies = File(b.context.filesDir, "synced-books")
+        val copiesBefore = installedCopies.list().orEmpty().toSet()
+        readRevoked = true
+        bookFile(a.db.books().get(aId)!!.uri).writeText("version adopted by A")
+        BookAdoption(a.context, a.db, a.settings, server, server.id).adopt(aId)
+        val replacement = BookFileSync.decodeIndex(server.readBookIndex()?.bytes).books.single()
+        val bytes = server.blobs.getValue(replacement.sha256)
+        server.blobs[replacement.sha256] = bytes.copyOf(bytes.size - 1)
+
+        val first = BookAdoption(b.context, b.db, b.settings, server, server.id)
+        assertTrue(runCatching { first.follow(linked.id, forced = false) }.exceptionOrNull() is IOException)
+        assertEquals(linked, b.db.books().get(linked.id))
+        assertEquals("original content", document.readText())
+        assertEquals(copiesBefore, installedCopies.list().orEmpty().toSet())
+
+        server.blobs[replacement.sha256] = bytes
+        val reopened = BookAdoption(b.context, b.db, b.settings, server, server.id)
+        assertTrue(reopened.follow(linked.id, forced = false))
+        val installed = b.db.books().get(linked.id)!!
+        assertEquals(replacement.bookHash, installed.fileHash)
+        assertEquals("version adopted by A", bookFile(installed.uri).readText())
+        assertEquals("original content", document.readText())
+        assertEquals(0, writes)
+        assertNull(BookAdoption.loadJournal(b.context))
     }
 }
