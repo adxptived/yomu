@@ -28,12 +28,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       - uses: github/codeql-action/init@v3
         with:
           languages: java-kotlin
           build-mode: manual
       - name: Build debug APK for analysis
-        run: chmod +x gradlew && ./gradlew :app:assembleDebug --no-daemon
+        # CodeQL must observe compilation even when Gradle can reuse the downloaded dependencies.
+        run: chmod +x gradlew && ./gradlew :app:assembleDebug --no-daemon --no-build-cache
       - uses: github/codeql-action/analyze@v3
 
   dependency-review:
