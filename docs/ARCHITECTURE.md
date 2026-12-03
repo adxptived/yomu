@@ -59,7 +59,7 @@ Compose UI  ──events──▶  ViewModel (StateFlow<UiState>)  ──▶  Re
 - **DI** — Koin: a module per feature + `dataModule` + `appModule`; the list is `yomuModules` in `YomuApp.kt`.
 
 ### Book import
-`SAF Uri / file → FormatDetector (signature + extension) → MetadataExtractor (cover, author, series, language) → [EPUB conversion for FB2/TXT/HTML/DOCX/MOBI] → BookEntity (Room) → library (Paging)`. "Copy" and "link" modes; duplicates are matched by the file's SHA-1 prefix + size. Folder scanning — `LibraryScanWorker`.
+`SAF Uri / file → FormatDetector (signature + extension) → MetadataExtractor (cover, author, series, language) → [EPUB conversion for FB2/TXT/HTML/DOCX/MOBI] → BookEntity (Room) → library (Paging)`. In copy and link modes, the legacy key combines the SHA-1 of the first MiB with the file size. A full SHA-256 match confirms a duplicate. A different file that shares the legacy key receives a SHA-256-based key. Folder scanning runs in `LibraryScanWorker`.
 
 ### Reading
 `ReaderRoute(bookId, locator) → ReaderViewModel → an engine by format (EPUB/PDF/manga)`. The position is a `Locator` (chapter, progress, text offset); saved with debounce and on exit; reading sessions (`reading_sessions`) are written for history and statistics (`ReadingHistoryRepository`, `StatsCalculator`). DOCX additionally opens in "Page layout": `DocxLayout` (DOCX → HTML with page geometry) + `paginate.js` in a WebView (`DocxLayoutScreen`). Text selection → the floating panel (customizable actions: copy, color, note, dictionary, translate, speak, search, share, custom URLs/apps).
