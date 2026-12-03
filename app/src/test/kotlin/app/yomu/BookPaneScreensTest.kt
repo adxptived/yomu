@@ -21,6 +21,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
@@ -96,6 +97,10 @@ class BookPaneScreensTest {
         compose.awaitNode(library)
         compose.onAllNodes(library)[0].performClick()
         compose.awaitNode(hasText("Library") and !hasClickAction())
+        val libraryEmpty = runBlocking { GlobalContext.get().get<YomuDatabase>().books().all().isEmpty() }
+        if (libraryEmpty) {
+            awaitText("Your library is empty")
+        }
         val epub = File(compose.activity.cacheDir, fileName)
         EpubBuilder(EpubMeta(title = title, authors = listOf("Mara Ellison"), language = "en")).apply {
             coverHref = addResource("cover.png", "image/png", cover())
