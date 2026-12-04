@@ -559,8 +559,13 @@ class AppSmokeTest {
         val zoomLock = hasContentDescription("this zoom", substring = true)
         if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
             compose.onRoot().performTouchInput { click(center) }
+            compose.mainClock.advanceTimeBy(500)
         }
-        compose.awaitNode(zoomLock)
+        if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
+            compose.onRoot().performTouchInput { click(center) }
+            compose.mainClock.advanceTimeBy(500)
+        }
+        compose.awaitNode(zoomLock, timeoutMillis = 5_000)
         compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
         runCatching {

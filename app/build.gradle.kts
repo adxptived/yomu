@@ -77,6 +77,13 @@ android {
             matchingFallbacks += "release"
             signingConfig = signingConfigs.getByName(if (sharedDebugKey != null) "sharedDebug" else "debug")
         }
+        // Isolated build for plan acceptance on a device with the user's main app and library.
+        create("planQa") {
+            initWith(getByName("fast"))
+            applicationIdSuffix = ".acceptance"
+            versionNameSuffix = "-planqa"
+            matchingFallbacks += "fast"
+        }
     }
     splits {
         abi {
