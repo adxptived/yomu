@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -352,6 +353,28 @@ class AppSmokeTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
+    fun journalResumesComicAtSavedPage() {
+        val koin = GlobalContext.get()
+        val file = File(compose.activity.cacheDir, "Journal Resume.cbz")
+        writeCbz(file, 4)
+        runBlocking {
+            val settings = koin.get<AppSettings>()
+            settings.onboardingDone.set(true)
+            settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
+            val book = koin.get<ImportService>().importLocalFile(file, file.name) as ImportOutcome.Added
+            koin.get<BookRepository>().saveProgress(book.bookId, app.yomu.domain.model.Locator(chapter = 2, totalProgression = 0.5f))
+            val now = System.currentTimeMillis()
+            koin.get<StatsRepository>().recordSession(book.bookId, now - 60_000L, 60_000L, pages = 1, chars = 0L)
+        }
+        compose.awaitNode(hasText("Journal") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        clickTab("Journal")
+        awaitText("Journal Resume")
+        compose.onNode(hasText("Journal Resume") and hasClickAction()).performClick()
+        awaitText("3 / 4")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
     fun pageGridSelectsMultipleComicPages() {
         val koin = GlobalContext.get()
         runBlocking {
@@ -531,6 +554,14 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         assertTrue("tap zones shown on opening", compose.onAllNodesWithText("Forward").fetchSemanticsNodes().isEmpty())
         shot("23_manga_reader")
+        val gestureHint = compose.onAllNodes(hasText("Got it") and hasClickAction())
+        if (gestureHint.fetchSemanticsNodes().isNotEmpty()) gestureHint[0].performClick()
+        val zoomLock = hasContentDescription("this zoom", substring = true)
+        if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
+            compose.onRoot().performTouchInput { click(center) }
+        }
+        compose.awaitNode(zoomLock)
+        compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
         runCatching {
             val view = compose.onAllNodes(hasText("Settings") and hasClickAction())

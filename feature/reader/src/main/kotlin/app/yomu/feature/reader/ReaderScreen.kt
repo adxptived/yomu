@@ -804,7 +804,7 @@ fun ReaderScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                        label,
+                        contentDescription = null,
                         Modifier.size(22.dp),
                         tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
