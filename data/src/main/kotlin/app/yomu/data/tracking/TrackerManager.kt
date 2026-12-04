@@ -290,7 +290,12 @@ class TrackerManager(
             val service = TrackService.of(track.service) ?: return@forEach
             if (track.accountId == null && (track.libraryId != NEEDS_REMOTE_REFRESH || accountId(service) == null)) return@forEach
             if (track.accountId != null && tracker(service).loggedIn() && !canSend(track, service)) return@forEach
-            val ready = resolveImported(track)
+            val ready = runCatching { resolveImported(track) }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    Timber.w(error, "Tracking binding could not be resolved for ${track.service}")
+                }
+                .getOrNull() ?: return@forEach
             val next = TrackProgress.afterReading(ready.toEntry(), read, now) ?: return@forEach
             val local = next.toEntity(itemId, ready.id, now).copy(pending = true, accountId = ready.accountId)
             db.tracks().update(local)
