@@ -247,6 +247,11 @@ class LocalTrackingTest {
         assertEquals(0, manager.advance(title))
         assertTrue(fake.saved.isEmpty())
         store.saveAccount(service, "token", null, 0, 42, "reader")
+        fake.failFind = true
+        assertEquals(0, manager.advance(title))
+        assertEquals(TrackerManager.NEEDS_REMOTE_REFRESH, db.tracks().byId(id)!!.libraryId)
+        assertTrue(fake.saved.isEmpty())
+        fake.failFind = false
         fake.remote = TrackEntry(service, 22, libraryId = 77, title = "Series", url = result.url,
             status = TrackStatus.READING, score = 9f, lastChapterRead = 12f)
         assertEquals(1, manager.advance(title))

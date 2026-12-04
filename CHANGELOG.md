@@ -28,6 +28,11 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - The reading widgets and the audiobook widget stay empty until the app confirms that the device is unlocked, and the download notification cannot control the queue before that either.
 - Locking the app or turning on incognito hides book and chapter titles in notifications that are already visible.
 - Offline translation tells the difference between a missing language pack and a model check that failed, keeps a translator alive until its request finishes, shares one download between screens, and removes the unfinished book when a pack download inside a book translation fails.
+- Queued tracking changes stay with the account that linked the title and resume when that account signs in again.
+- A failed tracker sign-in preserves the previous account and its saved credentials.
+- Backup previews show the size of the selected files and the free space available in app storage.
+- Deleting a downloaded chapter also cancels its unfinished downloads and removes files left by an interrupted download.
+- Locking the app or turning on incognito hides book and chapter titles in notifications that are already visible.
 
 ## 2.21.0
 
