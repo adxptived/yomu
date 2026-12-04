@@ -708,11 +708,13 @@ fun LibraryScreen(
                     )
                 },
             ) {
+                val emptyPane = Modifier.fillMaxSize().padding(bottom = navBarBottomPadding())
                 when {
                     inOnline -> online.pane(snackbar, search)
                     loading -> if (grid) SkeletonGrid() else SkeletonList()
                     fullEmpty -> EmptyState(
                         title = stringResource(R.string.library_empty_title),
+                        modifier = emptyPane.verticalScroll(rememberScrollState()),
                         message = stringResource(R.string.library_empty_text),
                         icon = Icons.Outlined.AutoStories,
                         // Both ways the text promises are visible: importing and the catalog.
@@ -724,6 +726,7 @@ fun LibraryScreen(
                     emptyResults -> when {
                         filtered -> EmptyState(
                             title = stringResource(R.string.library_nothing_found),
+                            modifier = emptyPane.verticalScroll(rememberScrollState()),
                             icon = Icons.Default.Search,
                             actionLabel = stringResource(
                                 when {
@@ -739,6 +742,7 @@ fun LibraryScreen(
                         )
                         else -> EmptyState(
                             title = stringResource(R.string.library_tab_empty_title),
+                            modifier = emptyPane.verticalScroll(rememberScrollState()),
                             message = stringResource(R.string.library_tab_empty_text),
                             icon = Icons.Outlined.Bookmarks,
                         )

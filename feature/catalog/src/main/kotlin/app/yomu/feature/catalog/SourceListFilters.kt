@@ -17,7 +17,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Checkbox
@@ -87,7 +86,7 @@ internal fun languagesSummary(langs: Set<String>): String = when {
 }
 
 /**
- * The bar over the source list: Filters (with the number of active filters), Languages and Sort buttons, then every
+ * The bar over the source list: Filters (with the number of active filters), Languages, then every
  * active filter as a chip that removes it. The count excludes results unrelated to the current search.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -95,7 +94,6 @@ internal fun languagesSummary(langs: Set<String>): String = when {
 internal fun SourceFilterBar(
     filter: SourceListFilter,
     langs: Set<String>,
-    sort: SourceSortMode,
     listing: CatalogSourceListing,
     searching: Boolean,
     onToggleExcluded: () -> Unit,
@@ -114,7 +112,6 @@ internal fun SourceFilterBar(
         ) {
             ToolbarPill(Icons.Filled.FilterList, stringResource(R.string.source_filters), onClick = onOpenFilters, badge = filter.activeCount)
             ToolbarPill(Icons.Filled.Translate, languagesSummary(langs), onClick = onOpenLanguages, badge = if (allLanguages) 0 else langs.size)
-            ToolbarPill(Icons.AutoMirrored.Filled.Sort, sourceSortLabel(sort), onClick = onOpenFilters)
         }
         if (filter.isActive && !listing.showingExcluded) LazyRow(
             Modifier.fillMaxWidth(),

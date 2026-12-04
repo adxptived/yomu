@@ -6,11 +6,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import app.yomu.core.datastore.AppSettings
@@ -30,6 +34,7 @@ import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
@@ -67,6 +72,28 @@ class NavigationScreensTest {
     }
 
     private fun awaitText(text: String) = compose.awaitText(text)
+
+    @Test
+    @Config(qualifiers = "w360dp-h400dp-xhdpi")
+    fun emptyLibraryActionsRemainReachableWithLargeText() {
+        RuntimeEnvironment.setFontScale(2f)
+        compose.activityRule.scenario.recreate()
+        awaitText("Your library is empty")
+        val online = compose.onNode(hasText("Find books online") and hasClickAction())
+        online.performScrollTo().assertIsDisplayed().performClick()
+        awaitText("Add a source")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun clearEmptySearchReturnsToExistingBooks() {
+        importBook("The Tide Archive", "nav-search-tide.epub")
+        compose.onNode(hasContentDescription("Search") and hasClickAction()).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("unmatched title")
+        awaitText("Nothing found")
+        compose.onNode(hasText("Clear search") and hasClickAction()).performScrollTo().performClick()
+        awaitText("The Tide Archive")
+    }
 
     private fun shot(name: String) {
         compose.waitForIdle()

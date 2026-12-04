@@ -1,5 +1,6 @@
 package app.yomu
 
+import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.datastore.AppSettings
@@ -18,8 +19,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.koin.core.context.GlobalContext
-import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.IOException
@@ -30,12 +29,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * trustworthy release and waits before the next automatic try, while a manual tap may always retry.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class UpdatePolicyTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
-    private val settings: AppSettings get() = GlobalContext.get().get()
+    private val settings: AppSettings by lazy { AppSettings(context) }
 
-    /** Update objects of this class: their scopes stop before Koin goes away, so no late write hits the next test. */
+    /** Stop the update scopes so a late write cannot alter the settings of the next test. */
     private val created = mutableListOf<AppUpdates>()
 
     private fun track(updates: AppUpdates): AppUpdates = updates.also { created += it }
@@ -44,7 +43,6 @@ class UpdatePolicyTest {
     fun tearDown() {
         created.forEach { it.shutdown() }
         created.clear()
-        stopKoin()
     }
 
     private fun release(version: String = "9.9.0") = ReleaseInfo(
@@ -185,7 +183,9 @@ class UpdatePolicyTest {
             now = { System.currentTimeMillis() },
         ))
         updates.check()
-        val available = withTimeout(60_000) { updates.state.first { it is UpdateState.Available } } as UpdateState.Available
+        val result = withTimeout(60_000) { updates.state.first { it !is UpdateState.Idle && it !is UpdateState.Checking } }
+        assertTrue("Expected an available release, got $result", result is UpdateState.Available)
+        val available = result as UpdateState.Available
         assertNull(available.release.apkUrl)
         assertEquals(ApkAvailability.METADATA_UNAVAILABLE, available.release.apkAvailability)
         clean()

@@ -72,10 +72,11 @@ val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLen
 
 /** All user settings of the app, backed by Preferences DataStore. Every value is exposed as a [Pref] with a Flow. */
 class AppSettings(
-    context: Context,
+    private val store: DataStore<Preferences>,
     private val secretCipher: SecretCipher = SecretCipher(ALIAS),
 ) {
-    private val store: DataStore<Preferences> = context.applicationContext.yomuStore
+    constructor(context: Context, secretCipher: SecretCipher = SecretCipher(ALIAS)) :
+        this(context.applicationContext.yomuStore, secretCipher)
 
     private fun bool(name: String, default: Boolean) = Pref(store, booleanPreferencesKey(name), default, { it }, { it })
     private fun int(name: String, default: Int) = Pref(store, intPreferencesKey(name), default, { it }, { it })
