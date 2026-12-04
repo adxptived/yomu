@@ -72,6 +72,7 @@ import app.yomu.core.ui.components.LocalNavAnimatedScope
 import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.LocalSharedTransitionScope
+import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.errorMessage
@@ -187,13 +188,14 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     LaunchedEffect(main, nav) {
         main.events.collect { e ->
             when (e) {
-                is MainEvent.OpenBook -> nav.navigate(ReaderRoute(bookId = e.bookId))
+                is MainEvent.OpenBook -> nav.navigate(ReaderRoute(bookId = e.bookId)) { launchSingleTop = true }
+                is MainEvent.OpenBookDetails -> nav.navigate(BookDetailsRoute(e.bookId)) { launchSingleTop = true }
                 is MainEvent.Lookup -> nav.navigate(LookupRoute(e.text))
                 is MainEvent.AddExtensionStore -> nav.navigate(ExtensionsRoute(addStore = e.url))
                 MainEvent.OpenDownloads -> nav.navigate(DownloadsRoute) { launchSingleTop = true }
                 MainEvent.OpenCatalog -> tabsState.select(TopLevel.CATALOG)
-                is MainEvent.OpenChapter -> nav.navigate(ReaderRoute(chapterId = e.chapterId))
-                is MainEvent.OpenTitle -> nav.navigate(TitleRoute(e.entryId))
+                is MainEvent.OpenChapter -> nav.navigate(ReaderRoute(chapterId = e.chapterId)) { launchSingleTop = true }
+                is MainEvent.OpenTitle -> nav.navigate(TitleRoute(e.entryId)) { launchSingleTop = true }
                 is MainEvent.AddSource -> nav.navigate(SourceConnectionRoute(e.url))
                 is MainEvent.Imported -> {
                     val text = when {
@@ -217,6 +219,10 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barInset = if (adaptive == NavigationSuiteType.NavigationBar) FloatingNavBarDefaults.height(navLabels) + navBarsBottom else 0.dp
     val incognito by main.incognito.collectAsStateWithLifecycle()
+    val latest by main.continueReading.collectAsStateWithLifecycle()
+    val resume = latest?.takeUnless { incognito }?.let { item ->
+        NavResumeAction(item.title, { main.continueLatest(item) }, { main.continueLatest(item, details = true) })
+    }
     // The bar is on every screen but the reader and the editor. On the tabs themselves the library's own bar for
     // selected books can take its place for a while; there is nothing to replace on a detail screen, so it stays.
     val barVisible = !immersive && (!onHome || !barHidden.value)
@@ -235,7 +241,10 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             // The mini player floats above the navigation bar; the screens leave room for it in their lists.
             val density = LocalDensity.current
             var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
-            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main)
+            Shell(
+                adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState,
+                barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main, resume,
+            )
             playing?.let { np ->
                 MiniPlayer(
                     audio, np,
@@ -288,6 +297,7 @@ private fun Shell(
     nav: NavHostController,
     reduceMotion: Boolean,
     main: MainViewModel,
+    resume: NavResumeAction?,
 ) {
     NavShell(
         type = adaptive,
@@ -295,12 +305,13 @@ private fun Shell(
         items = items,
         selected = shown.indexOf(selectedTab),
         showLabels = navLabels,
+        resume = resume,
         onSelect = { index ->
             shown.getOrNull(index)?.let { target ->
                 // From a detail screen the tab goes back to the tabs: switching the hidden tab alone would leave the
                 // same screen on top and make the tap look dead.
                 if (!onHome) nav.popBackStack(HomeRoute, inclusive = false)
-                tabsState.select(target)
+                if (onHome && selectedTab == target) tabsState.reselect(target) else tabsState.select(target)
             }
         },
         // A press already composes a tab never opened: by the time the finger lifts, it is ready to be shown.

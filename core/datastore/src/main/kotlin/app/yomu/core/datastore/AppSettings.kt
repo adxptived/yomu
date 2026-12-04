@@ -71,6 +71,8 @@ private val Context.yomuStore: DataStore<Preferences> by preferencesDataStore(
 val SettingsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true; isLenient = true }
 
 /** All user settings of the app, backed by Preferences DataStore. Every value is exposed as a [Pref] with a Flow. */
+enum class NavContinueMode { RECENT, BOOKS, MANGA_AND_NOVELS, AUDIO }
+
 class AppSettings(
     private val store: DataStore<Preferences>,
     private val secretCipher: SecretCipher = SecretCipher(ALIAS),
@@ -114,6 +116,8 @@ class AppSettings(
      * 2.5.0: five icons alone keep the bar low and the content on screen gets the space back.
      */
     val navLabels = bool("nav_labels", false)
+    val navContinue = bool("nav_continue", true)
+    val navContinueMode = enum("nav_continue_mode", NavContinueMode.RECENT)
 
     /** Tabs of the navigation bar in the user's order (names of core.ui NavTab); empty: the default order (1.6.0). */
     val navTabOrder = json("nav_tab_order", emptyList(), ListSerializer(String.serializer()))

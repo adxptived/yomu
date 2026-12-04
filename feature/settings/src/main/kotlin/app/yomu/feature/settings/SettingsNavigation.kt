@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.yomu.core.datastore.NavContinueMode
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -119,6 +120,18 @@ internal fun NavigationSection(vm: SettingsViewModel) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "labels") { SwitchPref(vm, s.navLabels, R.string.set_nav_labels, R.string.set_nav_labels_sum) }
+        item(key = "resume") { SwitchPref(vm, s.navContinue, R.string.set_nav_continue, R.string.set_nav_continue_sum) }
+        item(key = "resume-mode") {
+            ChoicePref(
+                vm, s.navContinueMode, R.string.set_nav_continue_mode,
+                listOf(
+                    NavContinueMode.RECENT to stringResource(R.string.set_nav_continue_recent),
+                    NavContinueMode.BOOKS to stringResource(R.string.set_nav_continue_books),
+                    NavContinueMode.MANGA_AND_NOVELS to stringResource(R.string.set_nav_continue_manga),
+                    NavContinueMode.AUDIO to stringResource(R.string.set_nav_continue_audio),
+                ),
+            )
+        }
         item(key = "tabs-h") { PreferenceHeader(stringResource(R.string.set_nav_tabs)) }
         item(key = "tabs-hint") {
             Text(

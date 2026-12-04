@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
 import app.yomu.core.ui.theme.isDarkScheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -40,6 +41,20 @@ fun Modifier.barBackdrop(state: HazeState): Modifier {
         // Even where the GPU cannot blur, the bar stays translucent: a solid strip was the complaint the glass bars
         // were meant to answer.
         fallbackTint = HazeTint(tint.copy(alpha = if (dark) 0.48f else 0.56f))
+        noiseFactor = 0f
+    }
+}
+
+/** Softens the page around the floating bar. The pill's own glass is unchanged. */
+@Composable
+fun Modifier.navEdgeBackdrop(state: HazeState): Modifier {
+    val background = MaterialTheme.colorScheme.background
+    return hazeEffect(state) {
+        backgroundColor = background
+        blurRadius = 22.dp
+        progressive = HazeProgressive.verticalGradient(startIntensity = 0f, endIntensity = 1f)
+        tints = emptyList()
+        fallbackTint = HazeTint(background.copy(alpha = 0.12f))
         noiseFactor = 0f
     }
 }

@@ -61,16 +61,20 @@ object TachiyomiCompat {
         if (userAgent != null) this.userAgent = userAgent
         this.clientCustomizer = clientCustomizer
 
-        val json = Json {
-            ignoreUnknownKeys = true
-            explicitNulls = false
-        }
+        val json = extensionJson()
         Injekt.addSingleton(fullType<Application>(), app)
         Injekt.addSingleton(fullType<Context>(), app)
         Injekt.addSingleton(fullType<Json>(), json)
         Injekt.addSingleton(fullType<ProtoBuf>(), ProtoBuf)
         Injekt.addSingletonFactory(fullType<NetworkHelper>()) { NetworkHelper(app) }
         Injekt.addSingletonFactory(fullType<JavaScriptEngine>()) { JavaScriptEngine(app) }
+    }
+
+    internal fun extensionJson(): Json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        // Some sites send null for optional fields modeled with non-null defaults by extensions.
+        coerceInputValues = true
     }
 
     val network: NetworkHelper get() = Injekt.get()

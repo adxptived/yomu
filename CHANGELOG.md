@@ -4,7 +4,14 @@ All notable changes to Yomu are documented in this file. Each version lists what
 
 ## 2.21.1
 
+### Changed
+
+- The bottom navigation keeps its existing glass surface and adds a soft blur around its lower edge; Continue is available as a separate configurable action with long-press details.
+- Catalog tabs fill the available width on normal screens while preserving readable labels at larger font sizes.
+
 ### Fixed
+
+- Mihon/Tachiyomi extensions tolerate optional description fields returned as explicit JSON nulls.
 
 - A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
 - Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.

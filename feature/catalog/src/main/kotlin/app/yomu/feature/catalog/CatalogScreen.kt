@@ -90,6 +90,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -233,6 +234,28 @@ fun CatalogScreen(
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle, onOpenWebView = onOpenWebView)
 
     val topBarBackdrop = rememberHazeState()
+    val tabContent: @Composable () -> Unit = {
+        HomeTab.entries.forEachIndexed { i, t ->
+            YomuTab(
+                selected = tab == i,
+                onClick = { tab = i },
+                text = {
+                    when (t) {
+                        HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        HomeTab.UPDATES -> BadgedBox(
+                            badge = {
+                                if (newCount > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                                    Text(newCount.coerceAtMost(99).toString())
+                                }
+                            },
+                        ) { Text(stringResource(R.string.catalog_tab_updates), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
+                        HomeTab.HISTORY -> Text(stringResource(R.string.catalog_tab_history), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+            )
+        }
+    }
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
@@ -279,44 +302,19 @@ fun CatalogScreen(
                         }
                     },
                 )
-                // A scrollable row keeps long labels whole; a fixed row clipped them into "Ис…" at large fonts.
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = tab,
-                    containerColor = Color.Transparent,
-                    divider = {},
-                    edgePadding = 0.dp,
-                ) {
-                    HomeTab.entries.forEachIndexed { i, t ->
-                        YomuTab(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            text = {
-                                when (t) {
-                                    HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    HomeTab.UPDATES -> BadgedBox(
-                                        badge = {
-                                            if (newCount > 0) {
-                                                Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                                                    Text(newCount.coerceAtMost(99).toString())
-                                                }
-                                            }
-                                        },
-                                    ) {
-                                        Text(stringResource(R.string.catalog_tab_updates), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    HomeTab.HISTORY -> Text(stringResource(R.string.catalog_tab_history), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                }
-                            },
-                        )
-                    }
+                // Fill the row normally; retain a scrollable fallback for large fonts and narrow windows.
+                if (LocalConfiguration.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp < 420) {
+                    PrimaryScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, divider = {}, edgePadding = 0.dp, tabs = tabContent)
+                } else {
+                    PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, divider = {}, tabs = tabContent)
                 }
             } }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            when (HomeTab.entries[tab]) {
+            app.yomu.core.ui.components.TabCrossfade(tab) { pane ->
+            when (HomeTab.entries[pane]) {
                 HomeTab.SOURCES -> SourcesTab(
                     topInset = padding.calculateTopPadding(),
                     ready = ready,
@@ -405,6 +403,7 @@ fun CatalogScreen(
         }
     }
 
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -505,8 +504,13 @@ private fun SourcesTab(
         onRefresh = { if (!editing) viewModel.refreshSources() },
         modifier = Modifier.fillMaxSize(),
     ) {
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        app.yomu.core.ui.components.OnTabReselect { reduced ->
+            if (reduced) list.scrollToItem(0) else list.animateScrollToItem(0)
+        }
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = list,
             contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
         ) {
             val wideSourceAction = configuration.fontScale >= 1.35f || configuration.screenWidthDp < 340
