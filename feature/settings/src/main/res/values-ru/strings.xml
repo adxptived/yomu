@@ -878,4 +878,11 @@
     <string name="set_group_personalization">Персонализация</string>
     <string name="set_group_online">Онлайн-сервисы</string>
     <string name="set_group_app">Данные и приложение</string>
+    <string name="set_nav_continue">Кнопка «Продолжить»</string>
+    <string name="set_nav_continue_sum">Нажмите, чтобы продолжить. Удерживайте, чтобы открыть карточку.</string>
+    <string name="set_nav_continue_mode">Что продолжать</string>
+    <string name="set_nav_continue_recent">Любой формат</string>
+    <string name="set_nav_continue_books">Книги и документы</string>
+    <string name="set_nav_continue_manga">Манга и веб-новеллы</string>
+    <string name="set_nav_continue_audio">Аудиокниги</string>
 </resources>

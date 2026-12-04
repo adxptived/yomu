@@ -7,8 +7,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -176,8 +174,9 @@ fun ProfileScreen(
     var page by rememberSaveable { mutableStateOf(ProfilePage.JOURNAL) }
     // The page the statistics were opened from (the journal or the history).
     var statsReturn by rememberSaveable { mutableStateOf(ProfilePage.JOURNAL) }
-    // Created when the trackers page is first opened.
-    val trackingViewModel: ProfileTrackingViewModel? = if (page == ProfilePage.TRACKING) koinViewModel() else null
+    // Keep the same ViewModel while the outgoing tracking page is fading away.
+    var trackingOpened by remember { mutableStateOf(false) }
+    val trackingViewModel: ProfileTrackingViewModel? = if (trackingOpened || page == ProfilePage.TRACKING) koinViewModel() else null
     var searching by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -187,6 +186,14 @@ fun ProfileScreen(
     // The scroll position of the journal and of the history survives the statistics and the trackers.
     val journalList = rememberLazyListState()
     val historyList = rememberLazyListState()
+    app.yomu.core.ui.components.OnTabReselect { reduced ->
+        val list = when (page) {
+            ProfilePage.JOURNAL -> journalList
+            ProfilePage.HISTORY -> historyList
+            else -> null
+        }
+        if (reduced) list?.scrollToItem(0) else list?.animateScrollToItem(0)
+    }
     val settings: AppSettings = koinInject()
     val showStats by settings.profileShowStats.flow.collectAsStateWithLifecycle(initialValue = true)
     val showMilestones by settings.profileShowMilestones.flow.collectAsStateWithLifecycle(initialValue = true)
@@ -203,6 +210,7 @@ fun ProfileScreen(
 
     fun open(target: ProfilePage) {
         if (target == ProfilePage.STATS) statsReturn = page
+        if (target == ProfilePage.TRACKING) trackingOpened = true
         page = target
     }
 
@@ -228,7 +236,7 @@ fun ProfileScreen(
                     } else {
                         AnimatedContent(
                             targetState = page,
-                            transitionSpec = { fadeIn(tween(110, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                             label = "journal-title",
                         ) { p -> Text(stringResource(p.title)) }
                     }
@@ -334,11 +342,7 @@ fun ProfileScreen(
                 AnimatedContent(
                     targetState = page,
                     modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                        (slideInHorizontally(tween(200)) { it / 10 * direction } + fadeIn(tween(200))) togetherWith
-                            (slideOutHorizontally(tween(160)) { -it / 10 * direction } + fadeOut(tween(120)))
-                    },
+                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
                     label = "journal-page",
                 ) { p -> content(p) }
             }

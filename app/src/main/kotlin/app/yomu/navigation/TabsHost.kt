@@ -48,6 +48,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.ui.components.LocalSharedElementsEnabled
+import app.yomu.core.ui.components.LocalTabReselect
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -63,6 +64,11 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
 
     /** Tabs composed so far, in the order they were opened (or prepared). */
     internal val composed = mutableStateListOf(initial)
+    private val reselects = androidx.compose.runtime.mutableStateMapOf<TopLevel, Int>()
+
+    fun reselectVersion(tab: TopLevel): Int = reselects[tab] ?: 0
+
+    fun reselect(tab: TopLevel) { reselects[tab] = (reselects[tab] ?: 0) + 1 }
 
     /** Composes [tab] off screen, so that showing it later costs no more than a layout pass. */
     fun prepare(tab: TopLevel) {
@@ -95,11 +101,8 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
     }
 }
 
-/** Length of the switch: the old tab fades out in its first third, the new one fades and grows in (Material fade through). */
-private const val SWITCH_MS = 280
-private const val OUT_PART = 0.35f
-private const val IN_DELAY = 0.15f
-private const val IN_SCALE = 0.965f
+/** Sibling destinations fade in place rather than shifting or zooming the whole page. */
+
 private const val BACK_SETTLE_MS = 160
 private const val BACK_SHIFT = 24
 private const val BACK_PEEK_SCALE = 0.94f
@@ -138,8 +141,11 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
     var backDirection by remember { mutableFloatStateOf(1f) }
     var backCommitted by remember { mutableStateOf(false) }
     val shift = with(LocalDensity.current) { BACK_SHIFT.dp.toPx() }
-    LaunchedEffect(selected) {
-        if (selected == onTop) return@LaunchedEffect
+    LaunchedEffect(selected, reduceMotion) {
+        if (selected == onTop) {
+            if (reduceMotion) progress.snapTo(1f)
+            return@LaunchedEffect
+        }
         val from = onTop
         // A text field of the old tab must not keep the keyboard while its tab is gone.
         focus.clearFocus(force = true)
@@ -156,7 +162,7 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
         leaving = from
         progress.snapTo(0f)
         try {
-            progress.animateTo(1f, tween(SWITCH_MS, easing = LinearEasing))
+            progress.animateTo(1f, tween(app.yomu.core.ui.components.TAB_SWITCH_MS, easing = LinearEasing))
         } finally {
             if (leaving == from) leaving = null
         }
@@ -211,7 +217,9 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
                                 state.select(state.start)
                             }
                         }
-                        saveable.SaveableStateProvider(tab.name) { content(tab) }
+                        saveable.SaveableStateProvider(tab.name) {
+                            CompositionLocalProvider(LocalTabReselect provides state.reselectVersion(tab)) { content(tab) }
+                        }
                     }
                 }
             }
@@ -237,7 +245,7 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
                     scaleX = s
                     scaleY = s
                 } else {
-                    alpha = (1f - progress.value / OUT_PART).coerceIn(0f, 1f)
+                    alpha = 1f - FastOutSlowInEasing.transform(progress.value)
                 }
             }
             topPlaceable?.placeWithLayer(0, 0) {
@@ -250,11 +258,7 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
                     alpha = 1f - back.value
                     return@placeWithLayer
                 }
-                val t = FastOutSlowInEasing.transform(((progress.value - IN_DELAY) / (1f - IN_DELAY)).coerceIn(0f, 1f))
-                alpha = t
-                val s = IN_SCALE + (1f - IN_SCALE) * t
-                scaleX = s
-                scaleY = s
+                alpha = FastOutSlowInEasing.transform(progress.value)
             }
         }
     }

@@ -5,10 +5,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,11 +29,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CollectionsBookmark
@@ -69,6 +76,7 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -81,6 +89,8 @@ import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+class NavResumeAction(val title: String, val onResume: () -> Unit, val onDetails: () -> Unit)
 
 /** One destination of the navigation bar or rail; [badge] puts a small dot on its icon (an update in Settings). */
 @Immutable
@@ -146,34 +156,58 @@ fun FloatingNavBar(
     windowInsets: WindowInsets = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
     onPress: (Int) -> Unit = {},
     backdrop: HazeState? = null,
+    resume: NavResumeAction? = null,
 ) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(windowInsets)
-            .padding(start = Dimens.l, end = Dimens.l, top = Dimens.xs, bottom = Dimens.m),
+    BoxWithConstraints(
+        modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(top = Dimens.xs, bottom = Dimens.m),
         contentAlignment = Alignment.Center,
     ) {
         val glass = backdrop != null
-        Surface(
-            shape = CircleShape,
-            color = if (!glass) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            // The glass has no bevel and no specular line: the tinted blur alone separates it from the page.
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+        val compact = resume != null && maxWidth < 360.dp
+        val margin = if (compact) 4.dp else Dimens.l
+        Row(
+            Modifier.padding(horizontal = margin).widthIn(max = 520.dp).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavBarItems(
-                items = items,
-                selected = selected,
-                showLabels = showLabels,
-                onSelect = onSelect,
-                onPress = onPress,
-                modifier = Modifier.then(
-                    if (backdrop != null) Modifier.barBackdrop(backdrop) else Modifier,
-                ).height(FloatingNavBarDefaults.pillHeight(showLabels)).padding(6.dp),
-            )
+            Surface(
+                shape = CircleShape,
+                color = if (!glass) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            ) {
+                NavBarItems(
+                    items = items,
+                    selected = selected,
+                    showLabels = showLabels,
+                    onSelect = onSelect,
+                    onPress = onPress,
+                    modifier = Modifier.then(if (backdrop != null) Modifier.barBackdrop(backdrop) else Modifier)
+                        .height(FloatingNavBarDefaults.pillHeight(showLabels))
+                        .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
+                )
+            }
+            resume?.let { NavResumeButton(it) }
         }
     }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NavResumeButton(action: NavResumeAction) {
+    val colors = MaterialTheme.colorScheme
+    val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(18.dp))
+            .background(colors.primary)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = action.onResume,
+                onLongClickLabel = stringResource(R.string.nav_open_details),
+                onLongClick = action.onDetails,
+            ).semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onPrimary) }
 }
 
 @Composable
@@ -351,7 +385,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
             // While two items trade places, each one's extra width follows its progress, so the widths always add up.
             val padH = 16.dp.toPx()
             val gap = 8.dp.toPx()
-            val minSlot = 44.dp.toPx()
+            val minSlot = 48.dp.toPx()
             val base = width.toFloat() / n
             val maxCapsule = width - (n - 1) * minSlot
             val labelRoom = FloatArray(n)
@@ -442,7 +476,14 @@ private fun rememberPressReports(count: Int, onPress: (Int) -> Unit): List<Mutab
 
 /** Rail for wide windows, in the same colours as the floating bar. */
 @Composable
-fun YomuNavRail(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, onPress: (Int) -> Unit = {}) {
+fun YomuNavRail(
+    items: List<NavItem>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    onPress: (Int) -> Unit = {},
+    resume: NavResumeAction? = null,
+) {
     val interactions = rememberPressReports(items.size, onPress)
     NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxHeight()) {
         Spacer(Modifier.height(Dimens.m))
@@ -462,6 +503,10 @@ fun YomuNavRail(items: List<NavItem>, selected: Int, onSelect: (Int) -> Unit, mo
                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )
+        }
+        if (resume != null) {
+            Spacer(Modifier.height(Dimens.s))
+            NavResumeButton(resume)
         }
     }
 }

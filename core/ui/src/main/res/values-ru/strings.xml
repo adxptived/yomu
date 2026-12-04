@@ -88,4 +88,6 @@
     <string name="reader_transparent_bars_summary">Размывать страницу под верхней и нижней панелями</string>
     <string name="error_offline_chapter_missing">Офлайн-файл главы отсутствует.</string>
     <string name="error_offline_chapter_damaged">Офлайн-файл главы повреждён.</string>
+    <string name="nav_continue_reading_content_description">Продолжить: %1$s</string>
+    <string name="nav_open_details">Открыть карточку</string>
 </resources>

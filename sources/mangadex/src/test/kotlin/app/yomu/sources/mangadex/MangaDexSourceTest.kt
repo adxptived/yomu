@@ -105,6 +105,14 @@ class MangaDexSourceTest {
     }
 
     @Test
+    fun `null description does not break manga details`() = runBlocking {
+        respond("""{"result":"ok","data":{"id":"m-null","type":"manga","attributes":{"title":{"en":"No Description"},"description":null},"relationships":[]}}""")
+        val item = source.getDetails(SItem("/manga/m-null", "No Description"))
+        assertEquals("No Description", item.title)
+        assertEquals(null, item.description)
+    }
+
+    @Test
     fun `second page uses offset and last page has no next`() = runBlocking {
         respond("""{"result":"ok","limit":20,"offset":40,"total":45,"data":[]}""")
         val page = source.getLatest(3)

@@ -874,4 +874,11 @@
     <string name="set_group_personalization">Personalization</string>
     <string name="set_group_online">Online services</string>
     <string name="set_group_app">Data and app</string>
+    <string name="set_nav_continue">Continue shortcut</string>
+    <string name="set_nav_continue_sum">Tap to resume. Touch and hold to open details.</string>
+    <string name="set_nav_continue_mode">Content to resume</string>
+    <string name="set_nav_continue_recent">Any format</string>
+    <string name="set_nav_continue_books">Books and documents</string>
+    <string name="set_nav_continue_manga">Manga and web novels</string>
+    <string name="set_nav_continue_audio">Audiobooks</string>
 </resources>
