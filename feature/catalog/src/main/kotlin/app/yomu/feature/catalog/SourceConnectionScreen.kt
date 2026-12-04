@@ -9,12 +9,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -99,6 +102,7 @@ fun SourceConnectionScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     var signedIn by rememberSaveable { mutableStateOf(false) }
     // The password is never written to the saved state: a rotation clears it rather than keeping a secret in a Bundle.
     var showPassword by remember { mutableStateOf(false) }
@@ -141,7 +145,8 @@ fun SourceConnectionScreen(
         },
     ) { padding ->
         Column(
-            Modifier.fillMaxSize().padding(padding).hazeSource(topBarBackdrop).verticalScroll(rememberScrollState()).padding(Dimens.l),
+            Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
+                .hazeSource(topBarBackdrop).verticalScroll(rememberScrollState()).padding(Dimens.l),
             verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             when (val step = state.step) {
@@ -202,7 +207,10 @@ fun SourceConnectionScreen(
                     onToggleSignIn = { signedIn = !signedIn; if (!signedIn) viewModel.editAddress(username = "", password = "") },
                     onTogglePassword = { showPassword = !showPassword },
                     onAddress = viewModel::editAddress,
-                    onCheck = viewModel::check,
+                    onCheck = {
+                        focusManager.clearFocus()
+                        viewModel.check()
+                    },
                 )
 
                 is ConnectionStep.Probing -> {
@@ -436,6 +444,7 @@ private fun AddressStep(
         },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
         modifier = Modifier.fillMaxWidth(),
     )
     if (auto || booking) {
@@ -453,6 +462,7 @@ private fun AddressStep(
                 singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
                 trailingIcon = {
                     IconButton(onClick = onTogglePassword) {
                         Icon(

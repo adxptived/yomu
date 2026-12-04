@@ -19,8 +19,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
@@ -40,6 +42,7 @@ import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
+import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.feature.catalog.CatalogHomeViewModel
 import app.yomu.feature.catalog.CatalogScreen
 import app.yomu.feature.settings.AppUpdates
@@ -94,7 +97,7 @@ import java.time.ZoneId
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "ru-w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "ru-w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class UpdateAndSourcesScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -195,17 +198,15 @@ class UpdateAndSourcesScreensTest {
         }
         val updates = track(AppUpdates(context, settings, fetch = { release() }, installer = {}))
         catalog(updates)
-        awaitText("Internet Archive")
+        val bannerTitle = context.getString(app.yomu.feature.settings.R.string.set_update_card_title, "9.9.0")
+        val bannerAction = context.getString(app.yomu.feature.settings.R.string.set_update_banner_action)
+        awaitText(bannerTitle)
         // The banner: version, one action and a cross.
         shot("s1_catalog_update_banner")
 
-        // The same result opens the existing details: notes and "Download and install".
-        // A real check first, so the dialog does not depend on a settings value another live test could rewrite.
-        updates.check()
-        runBlocking { kotlinx.coroutines.withTimeout(60_000) { updates.state.first { it is UpdateState.Available } } }
-        updates.openDetails()
-        // The dialog is its own window: waiting on the state keeps the check independent of window queries.
-        compose.waitUntil(30_000) { updates.dialog.value != null }
+        // The banner action loads release details from the test's update source.
+        compose.onNode(hasText(bannerAction) and hasClickAction()).performClick()
+        compose.awaitCondition { updates.dialog.value?.version == "9.9.0" }
         compose.waitForIdle()
         shotScreen("s1_update_dialog")
         updates.dismissDialog()
@@ -254,6 +255,7 @@ class UpdateAndSourcesScreensTest {
     fun stage2SourceList() {
         runBlocking { settings.catalogSourcesGrid.set(false) }
         catalog()
+        scrollCatalogTo("Internet Archive")
         awaitText("Internet Archive")
         compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertDoesNotExist()
         shot("s2_catalog_sources_list")
@@ -263,6 +265,7 @@ class UpdateAndSourcesScreensTest {
     fun stage2SourceGrid() {
         runBlocking { settings.catalogSourcesGrid.set(true) }
         catalog()
+        scrollCatalogTo("Internet Archive")
         awaitText("Internet Archive")
         compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
         shot("s2_catalog_sources_grid")
@@ -272,9 +275,27 @@ class UpdateAndSourcesScreensTest {
     fun stage2SourceGridInLightTheme() {
         runBlocking { settings.catalogSourcesGrid.set(true) }
         catalog(mode = ThemeMode.LIGHT)
+        scrollCatalogTo("Internet Archive")
         awaitText("Internet Archive")
         compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
         shot("s2_catalog_sources_grid_light")
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
+    fun sourceSortingOpensFromFilters() {
+        val originalSort = runBlocking { settings.sourceSort.get().also { settings.sourceSort.set(SourceSortMode.RECENT) } }
+        try {
+            catalog()
+            scrollCatalogTo("Фильтры")
+            compose.onAllNodesWithText("Недавние").assertCountEquals(0)
+            compose.onAllNodesWithText("Фильтры")[0].performClick()
+            awaitText("Сортировка источников")
+            compose.onAllNodesWithText("По названию")[0].performClick()
+            compose.waitUntil(10_000) { runBlocking { settings.sourceSort.get() == SourceSortMode.NAME } }
+        } finally {
+            runBlocking { settings.sourceSort.set(originalSort) }
+        }
     }
 
     @Test
@@ -289,15 +310,21 @@ class UpdateAndSourcesScreensTest {
             awaitText("Добавить источник")
             shot("s2_catalog_large_text_toolbar")
             // With 180% text the toolbar fills the screen: scroll the vertical list until the first tiles are composed.
-            val vertical = androidx.compose.ui.test.hasScrollAction() and
-                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
-            compose.onAllNodes(vertical)[0].performScrollToNode(hasText("Internet Archive"))
+            scrollCatalogTo("Internet Archive")
             awaitText("Internet Archive")
             compose.onNode(hasContentDescription("Internet Archive, Многоязычный") and hasText("Internet Archive")).assertExists()
             shot("s2_catalog_grid_large_text")
         } finally {
             RuntimeEnvironment.setFontScale(previousScale)
         }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    private fun scrollCatalogTo(title: String) {
+        val vertical = androidx.compose.ui.test.hasScrollAction() and
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)
+        compose.awaitNode(vertical)
+        compose.onAllNodes(vertical)[0].performScrollToNode(hasText(title))
     }
 
     @Test

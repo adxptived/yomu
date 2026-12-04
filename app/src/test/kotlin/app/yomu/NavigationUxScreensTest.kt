@@ -3,11 +3,15 @@ package app.yomu
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -17,6 +21,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performImeAction
+import app.yomu.core.datastore.AppSettings
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.library.ImportOutcome
@@ -34,13 +41,14 @@ import org.junit.runner.RunWith
 import org.koin.core.context.GlobalContext
 import org.koin.core.context.stopKoin
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Settings search (phone and the tablet two-pane layout) and the reader's first-run tap-zone diagram. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], application = IsolatedSettingsApplication::class)
 class NavigationUxScreensTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
@@ -78,6 +86,77 @@ class NavigationUxScreensTest {
         awaitText("Search settings")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(query)
         awaitText("Settings ›")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun sourceAddressCanBeCorrectedAfterValidationFails() {
+        skipOnboarding()
+        compose.onAllNodes(tab("Catalog"))[0].performClick()
+        awaitText("Add a source")
+        compose.onNode(hasText("Add a source") and hasClickAction()).performClick()
+        awaitText("Link (URL)")
+        val invalid = "ftp://example.test/episode.mp3"
+        compose.onNode(hasSetTextAction()).performTextInput(invalid)
+        compose.onNode(hasSetTextAction()).performImeAction()
+        awaitText("The source was not added")
+        compose.onNode(hasText("Change the address") and hasClickAction()).performClick()
+        awaitText(invalid)
+        compose.onNode(hasSetTextAction()).performTextReplacement("https://example.test/episode.mp3")
+        compose.onNode(hasSetTextAction()).performImeAction()
+        awaitText("What was found")
+        awaitText("Audio")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    fun lightCompactLargeTextRoutes() = auditTopLevelRoutes("LIGHT", amoled = false, fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-xhdpi")
+    fun darkCompactRoutes() = auditTopLevelRoutes("DARK", amoled = false, fontScale = 1f)
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun amoledExpandedLargeTextRoutes() = auditTopLevelRoutes("DARK", amoled = true, fontScale = 2f)
+
+    private fun auditTopLevelRoutes(mode: String, amoled: Boolean, fontScale: Float) {
+        val settings = GlobalContext.get().get<AppSettings>()
+        runBlocking {
+            settings.dynamicColor.set(false)
+            settings.themeMode.set(mode)
+            settings.amoled.set(amoled)
+        }
+        RuntimeEnvironment.setFontScale(fontScale)
+        compose.activityRule.scenario.recreate()
+        org.junit.Assert.assertEquals(fontScale, compose.activity.resources.configuration.fontScale)
+        skipOnboarding()
+        val scenario = if (amoled) "amoled_expanded" else "${mode.lowercase()}_compact"
+        compose.onAllNodes(tab("Library"))[0].assertIsDisplayed()
+        shot("ui_audit_${scenario}_library")
+
+        compose.onAllNodes(tab("Catalog"))[0].performClick()
+        awaitText("Internet Archive")
+        compose.onNode(hasText("Add a source") and hasClickAction()).assertIsDisplayed().performClick()
+        awaitText("What do you want to add?")
+        shot("ui_audit_${scenario}_catalog")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Internet Archive")
+
+        searchSettings("font")
+        compose.onAllNodes(hasText("Settings ›", substring = true))[0].performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onAllNodesWithText("Font size")[0].assertIsDisplayed()
+        if (!amoled) {
+            val fontSlider = SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress) and SemanticsMatcher(
+                "font scale range",
+            ) { it.config[SemanticsProperties.ProgressBarRangeInfo].range == 50f..250f }
+            val slider = compose.onNode(fontSlider)
+            val navigation = compose.onAllNodes(tab("Settings"))[0]
+            assertTrue("Font size slider is covered by the bottom navigation",
+                slider.getUnclippedBoundsInRoot().bottom <= navigation.getUnclippedBoundsInRoot().top)
+        }
+        shot("ui_audit_${scenario}_settings")
     }
 
     @Test
@@ -134,6 +213,23 @@ class NavigationUxScreensTest {
     }
 
     @Test
+    fun cancellingPredictiveBackKeepsTheActiveTab() {
+        skipOnboarding()
+        compose.onAllNodes(tab("Settings"))[0].performClick()
+        awaitText("Search settings")
+        compose.activityRule.scenario.onActivity { activity ->
+            val dispatcher = activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(120f, 300f, 0.45f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(tab("Settings") and SemanticsMatcher.expectValue(SemanticsProperties.Selected, true)).assertIsDisplayed()
+        compose.onAllNodesWithText("Search settings")[0].assertIsDisplayed()
+    }
+
+    @Test
     fun editingLookupClearsThePreviousResult() {
         skipOnboarding()
         val model = GlobalContext.get().get<DictionaryViewModel>()
@@ -166,6 +262,8 @@ class NavigationUxScreensTest {
     @Config(qualifiers = "w411dp-h891dp-xxhdpi")
     fun readerTapZonesOnFirstOpen() {
         skipOnboarding()
+        resetScreenState()
+        compose.onAllNodes(tab("Library"))[0].performClick()
         val bmp = Bitmap.createBitmap(300, 450, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPaint(Paint().apply { color = 0xFF7C3AED.toInt() }) }
         val png = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val epub = File(compose.activity.cacheDir, "zones.epub")

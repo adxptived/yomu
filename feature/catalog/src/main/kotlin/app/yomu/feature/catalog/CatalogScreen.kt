@@ -584,7 +584,6 @@ private fun SourcesTab(
                         SourceFilterBar(
                             filter = filter,
                             langs = langs,
-                            sort = sort,
                             listing = listing,
                             searching = query.isNotBlank(),
                             onToggleExcluded = { viewModel.showExcludedSources(!listing.showingExcluded) },

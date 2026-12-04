@@ -1,6 +1,8 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +37,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -52,14 +56,13 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -69,7 +72,6 @@ import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +95,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -120,6 +123,7 @@ import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.components.rememberHaptic
 import dev.chrisbanes.haze.hazeSource
@@ -269,6 +273,7 @@ fun SourceBrowseScreen(
                         onLongItem = onLongItem,
                         onOpenWebView = onOpenWebView,
                         topInset = topInset,
+                        bottomInset = padding.calculateBottomPadding(),
                     )
                 }
             }
@@ -383,7 +388,7 @@ private fun BrowseList(
             modifier = modifier.fillMaxSize(),
         ) {
             if (listMode) {
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = topInset, bottom = Dimens.xl)) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
                     items(count = items.itemCount, key = { i -> items.stableKey(i) }) { i ->
                         // items[i] (not peek) reports the access to Paging so the next page is requested; the index is
                         // checked against the live count because the list can shrink between building and drawing.
@@ -418,7 +423,7 @@ private fun BrowseList(
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(Dimens.gridMin),
                     state = gridState,
-                    contentPadding = PaddingValues(start = Dimens.m, top = topInset + Dimens.m, end = Dimens.m, bottom = Dimens.m),
+                    contentPadding = PaddingValues(start = Dimens.m, top = topInset + Dimens.m, end = Dimens.m, bottom = navBarBottomPadding(Dimens.m)),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                     modifier = Modifier.fillMaxSize(),
@@ -465,6 +470,7 @@ private fun SearchPage(
     onLongItem: (SItem) -> Unit,
     onOpenWebView: (String) -> Unit,
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
+    bottomInset: Dp = 0.dp,
 ) {
     val query by model.query.collectAsStateWithLifecycle()
     val filters by model.filters.collectAsStateWithLifecycle()
@@ -479,6 +485,7 @@ private fun SearchPage(
     val focusManager = LocalFocusManager.current
     var editing by rememberSaveable { mutableStateOf(false) }
     val showPanel = results == null || editing
+    val reduceMotion = LocalReduceMotion.current
     val run: () -> Unit = {
         focusManager.clearFocus()
         editing = false
@@ -517,7 +524,10 @@ private fun SearchPage(
         }
         AnimatedContent(
             targetState = showPanel,
-            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(110)) },
+            transitionSpec = {
+                if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                else fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(110))
+            },
             modifier = Modifier.weight(1f),
             label = "searchPage",
         ) { panel ->
@@ -543,6 +553,7 @@ private fun SearchPage(
                     onSaveTemplate = model::saveFilterTemplate,
                     onApplyTemplate = model::applyFilterTemplate,
                     onDeleteTemplate = model::deleteFilterTemplate,
+                    bottomInset = bottomInset,
                 )
             } else {
                 Column(Modifier.fillMaxSize()) {
@@ -574,7 +585,7 @@ private fun SearchPage(
     }
 }
 
-/** Recent searches and the source's filters, with "Show results" pinned at the bottom. */
+/** Recent searches and the source's filters, with a floating action to show results. */
 @Composable
 private fun SearchPanel(
     history: List<String>,
@@ -593,19 +604,38 @@ private fun SearchPanel(
     onSaveTemplate: (String) -> Unit,
     onApplyTemplate: (String) -> Unit,
     onDeleteTemplate: (String) -> Unit,
+    bottomInset: Dp,
 ) {
     var savingTemplate by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+    val bottomPadding = PaddingValues(bottom = bottomInset)
+    val actionSize = 56.dp
+    Box(Modifier.fillMaxSize().padding(bottomPadding).consumeWindowInsets(bottomPadding).imePadding()) {
+        Column(
+            Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = if (canSubmit) actionSize + Dimens.l * 2 else 0.dp),
+        ) {
             if (history.isNotEmpty()) {
                 PanelHeader(stringResource(R.string.browse_recent))
                 SearchHistoryRow(history, onPick = onPick, onClear = onClearHistory, modifier = Modifier.padding(bottom = Dimens.s))
             }
             if (filters.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().padding(end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                    PanelHeader(stringResource(R.string.filters))
-                    if (activeCount > 0) Badge { Text(activeCount.toString()) }
-                    Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.filters),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        if (activeCount > 0) Badge { Text(activeCount.toString()) }
+                    }
                     // Always on: extensions ask to press it to load their tags, before anything was chosen (1.8.0).
                     TextButton(onClick = onReset) {
                         Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
@@ -618,25 +648,27 @@ private fun SearchPanel(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    AssistChip(
+                        onClick = { savingTemplate = true },
+                        label = { Text(stringResource(R.string.filter_template_save)) },
+                        leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
+                    )
                     templates.forEach { template ->
                         InputChip(
                             selected = false,
                             onClick = { onApplyTemplate(template.name) },
                             label = { Text(template.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
                             trailingIcon = {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    stringResource(R.string.filter_template_delete, template.name),
-                                    Modifier.size(16.dp).clickable { onDeleteTemplate(template.name) },
-                                )
+                                IconButton(onClick = { onDeleteTemplate(template.name) }) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        stringResource(R.string.filter_template_delete, template.name),
+                                        Modifier.size(18.dp),
+                                    )
+                                }
                             },
                         )
                     }
-                    AssistChip(
-                        onClick = { savingTemplate = true },
-                        label = { Text(stringResource(R.string.filter_template_save)) },
-                        leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
-                    )
                 }
                 SourceFiltersContent(
                     filters = filters,
@@ -657,15 +689,14 @@ private fun SearchPanel(
             }
         }
         if (canSubmit) {
-            Surface(color = MaterialTheme.colorScheme.surface) {
-                Column {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    Button(onClick = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-                        Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(Dimens.s))
-                        Text(stringResource(R.string.browse_show_results))
-                    }
-                }
+            FloatingActionButton(
+                onClick = onSearch,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.l).size(actionSize),
+                shape = CircleShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browse_show_results))
             }
         }
     }
