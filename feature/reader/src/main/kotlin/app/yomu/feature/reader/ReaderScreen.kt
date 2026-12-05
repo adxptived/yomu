@@ -552,7 +552,10 @@ fun ReaderScreen(
                 is ReaderEvent.Message -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(resources.getString(e.res)) }
                 is ReaderEvent.Error -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(errorMessage(context, e.error)) }
                 is ReaderEvent.OpenUrl -> Share.openUrl(context, e.url)
-                ReaderEvent.OpenedChapterExternally -> onBack()
+                is ReaderEvent.OpenChapterExternally -> {
+                    if (!Share.openUrl(context, e.url)) return@collect
+                    onBack()
+                }
                 is ReaderEvent.OpenBook -> onOpenLinked?.invoke(e.id)
                 ReaderEvent.Finished -> showFinished = true
                 is ReaderEvent.PageNote -> pageNote = PageNoteTarget(e.locator, e.page)

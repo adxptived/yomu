@@ -196,7 +196,7 @@ sealed interface ReaderEvent {
     data class Message(val res: Int) : ReaderEvent
     data class Error(val error: Throwable) : ReaderEvent
     data class OpenUrl(val url: String) : ReaderEvent
-    data object OpenedChapterExternally : ReaderEvent
+    data class OpenChapterExternally(val chapterId: Long, val url: String) : ReaderEvent
     data class OpenBook(val id: Long) : ReaderEvent
     data object Finished : ReaderEvent
 
@@ -788,8 +788,7 @@ class ReaderViewModel(
         if (!_preview.value && settings.alwaysOpenInBrowser.get()) {
             val url = ch.url.takeIf { it.startsWith("http://") || it.startsWith("https://") }
             if (url != null) {
-                events.send(ReaderEvent.OpenUrl(url))
-                events.send(ReaderEvent.OpenedChapterExternally)
+                events.send(ReaderEvent.OpenChapterExternally(chapterId, url))
                 return
             }
         }
