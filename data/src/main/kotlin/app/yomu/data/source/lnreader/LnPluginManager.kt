@@ -62,7 +62,14 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         try {
             revision.child("index.js").writeDurably(source)
             revision.child("plugin.json").writeDurably(metadata)
-            AtomicFile(directory.child("current")).write(revision.name.encodeToByteArray())
+            val pointer = directory.child("current").toPath()
+            val next = Files.createTempFile(directory.toPath(), ".current-", ".new")
+            try {
+                next.toFile().writeDurably(revision.name.encodeToByteArray())
+                Files.move(next, pointer, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+                Files.deleteIfExists(next)
+            }
         } catch (failure: Exception) {
             revision.deleteRecursively()
             throw failure
@@ -134,7 +141,7 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
 
     private companion object {
         const val REVISION_PREFIX = "revision-"
-        val REVISION_NAME = Regex("${REVISION_PREFIX}[0-9]+")
+        val REVISION_NAME = Regex("${REVISION_PREFIX}[A-Za-z0-9._-]+")
         const val MAX_SOURCE_BYTES = 2L * 1024 * 1024
         const val MAX_METADATA_BYTES = 64L * 1024
     }
