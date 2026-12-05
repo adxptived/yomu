@@ -30,6 +30,8 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
             }.getOrNull()
         }?.toList().orEmpty()
 
+    fun parseRepositoryIndex(raw: String): List<LnPluginManifest> = LnRepositoryParser.parse(raw)
+
     suspend fun install(manifest: LnPluginManifest, source: String): LnPlugin {
         require(ID.matches(manifest.id)) { "Invalid plugin id" }
         require(source.length <= MAX_SOURCE_BYTES) { "Plugin is too large" }
