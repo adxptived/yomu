@@ -1059,7 +1059,7 @@ class ReaderViewModel(
             }
         }
         if (loaded.none { it.id == chapterId }) return false
-        val doc = WindowHtmlDocument(onlineEntry?.title ?: ch.name, loaded)
+        val doc = WindowHtmlDocument(onlineEntry?.title ?: ch.name, loaded, headerRedundancy = textSettings.value.removeHeaderRedundancy)
         val local = doc.indexOfChapterId(chapterId).coerceAtLeast(0)
         val controller = newTextController(doc)
         // The contents of an online title are global: a jump still names the library chapter, not a window section.
