@@ -49,6 +49,8 @@
     <string name="set_reduce_motion_sum">Упрощённые переходы и перелистывание</string>
     <string name="set_paper_press">Бумажный отклик</string>
     <string name="set_paper_press_sum">Сдержанный тактильный отклик вместо ripple</string>
+    <string name="set_always_open_browser">Всегда открывать главы в браузере</string>
+    <string name="set_always_open_browser_sum">Использовать внешний браузер вместо встроенного ридера, если это поддерживается</string>
 
     <string name="set_library">Библиотека</string>
     <string name="set_library_sum">Вид, импорт, папки</string>
@@ -897,4 +899,11 @@
     <string name="set_cloud_connected">Вход выполнен; нажмите для смены аккаунта</string>
     <string name="set_cloud_keystore">Хранилище устройства ещё не разблокировано</string>
     <string name="set_cloud_sign_in_hint">Продолжите вход у провайдера в браузере</string>
+    <string name="set_nav_continue">Кнопка «Продолжить»</string>
+    <string name="set_nav_continue_sum">Нажмите, чтобы продолжить. Удерживайте, чтобы открыть карточку.</string>
+    <string name="set_nav_continue_mode">Что продолжать</string>
+    <string name="set_nav_continue_recent">Любой формат</string>
+    <string name="set_nav_continue_books">Книги и документы</string>
+    <string name="set_nav_continue_manga">Манга и веб-новеллы</string>
+    <string name="set_nav_continue_audio">Аудиокниги</string>
 </resources>

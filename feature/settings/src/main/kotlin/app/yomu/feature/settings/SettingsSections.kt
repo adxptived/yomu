@@ -320,6 +320,7 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
     SwitchPref(vm, s.haptics, R.string.set_haptics)
     SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
     SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
+    SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
     PreferenceHeader(stringResource(R.string.set_discover_preferences))
     ChoicePref(vm, s.discoverBannerStyle, R.string.set_discover_banner_style, listOf("CARD" to "Card", "PANELS" to "Panels", "SPOTLIGHT" to "Spotlight"))
     SwitchPref(vm, s.discoverBannerAutoRotate, R.string.set_discover_auto_rotate)
