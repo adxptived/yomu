@@ -23,6 +23,9 @@ import app.yomu.data.index.FulltextIndexRepository
 import app.yomu.data.library.CoverStore
 import app.yomu.data.library.ImportService
 import app.yomu.data.library.LibraryTabs
+import app.yomu.data.source.lnreader.LnCatalogSource
+import app.yomu.data.source.lnreader.LnPluginManager
+import app.yomu.data.source.lnreader.QuickJsLnEvaluator
 import app.yomu.data.ocr.OcrService
 import app.yomu.data.repository.AnnotationRepositoryImpl
 import app.yomu.data.repository.BookRepositoryImpl
@@ -78,7 +81,9 @@ val dataModule = module {
     single { BookTranslator(androidContext(), get(), get(), get(), get()) }
     single { DictionaryRepository(androidContext(), get(), get(), get(), get()) }
     single { ExtensionManager(androidContext(), get(), get(), get()) }
-    single { SourceManager(androidContext(), get(), get(), get(), get()) }
+    single { LnPluginManager(androidContext()) { source -> runCatching { QuickJsLnEvaluator()(source, "__yomu_validate", emptyList()); true }.getOrDefault(false) } }
+    single { LnCatalogSource(get()) }
+    single { SourceManager(androidContext(), get(), get(), get(), get(), get()) }
     single { SourceHealthTracker() }
     single { LibraryTabs(get()) }
     single { CatalogRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
