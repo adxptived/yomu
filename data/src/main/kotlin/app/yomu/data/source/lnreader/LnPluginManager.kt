@@ -21,6 +21,13 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
     private val root = File(context.applicationContext.filesDir, "lnplugins")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    fun code(pluginId: String): String {
+        require(ID.matches(pluginId)) { "Invalid plugin id" }
+        val dir = File(root, pluginId).canonicalFile
+        require(dir.parentFile == root.canonicalFile) { "Invalid plugin directory" }
+        return File(dir, "index.js").readText()
+    }
+
     fun initialize(): List<LnPlugin> = root.listFiles()?.asSequence()
         ?.filter(File::isDirectory)
         ?.mapNotNull { dir ->
