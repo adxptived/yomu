@@ -12,7 +12,10 @@ data class CloudConsentRequest(
     val segmentCount: Int,
     val characterCount: Int,
     val redactedSample: String,
-)
+    private val alternativeSamples: Map<TranslationPrivacy, String> = emptyMap(),
+) {
+    fun sample(privacy: TranslationPrivacy): String = alternativeSamples[privacy] ?: redactedSample
+}
 
 class CloudConsentRequired(val request: CloudConsentRequest) :
     TranslationException("Cloud translation consent is required", Kind.CONSENT_REQUIRED)

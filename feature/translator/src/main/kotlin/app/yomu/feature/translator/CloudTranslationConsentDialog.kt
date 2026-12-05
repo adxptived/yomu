@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import app.yomu.domain.translation.CloudConsentRequest
-import app.yomu.domain.translation.TextShield
 import app.yomu.domain.translation.TranslationPrivacy
 
 @Composable
@@ -33,10 +32,7 @@ internal fun CloudTranslationConsentDialog(
     var links by remember(request) { mutableStateOf(true) }
     var numbers by remember(request) { mutableStateOf(false) }
     val privacy = TranslationPrivacy(links, numbers)
-    val sample = remember(request, privacy) {
-        if (privacy == TranslationPrivacy()) request.redactedSample
-        else TextShield(emptyList(), privacy = privacy).protect(source).maskedText.take(240)
-    }
+    val sample = remember(request, privacy) { request.sample(privacy) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tr_consent_title)) },
