@@ -782,6 +782,13 @@ class ReaderViewModel(
 
     private suspend fun openOnline(chapterId: Long, mangaPage: Int? = null) {
         val ch = catalog.chapter(chapterId) ?: throw AppError.CorruptedFile("Chapter not found")
+        if (!_preview.value && settings.alwaysOpenInBrowser.get()) {
+            val url = ch.url.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+            if (url != null) {
+                events.send(ReaderEvent.OpenUrl(url))
+                return
+            }
+        }
         val entry = catalog.entry(ch.entryId) ?: throw AppError.CorruptedFile("Entry not found")
         _chapterId.value = chapterId
         onlineEntryId = entry.id
