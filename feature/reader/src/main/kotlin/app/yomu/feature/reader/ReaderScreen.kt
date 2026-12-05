@@ -344,6 +344,11 @@ fun ReaderScreen(
             dismiss(); onOpenDictionary("")
         }
         MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_language_packs)) { dismiss(); onOpenPacks() }
+        if (viewModel.isOnline) {
+            MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_open_browser)) {
+                dismiss(); viewModel.openCurrentChapterInBrowser()
+            }
+        }
         // Notes and annotations
         if (viewModel.bookId > 0) {
             MoreGroup(stringResource(R.string.rmore_notes))

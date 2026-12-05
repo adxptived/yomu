@@ -1337,6 +1337,13 @@ class ReaderViewModel(
         events.trySend(ReaderEvent.OpenUrl(url))
     }
 
+    fun openCurrentChapterInBrowser() {
+        val url = chapters.firstOrNull { it.id == _chapterId.value }?.url
+            ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        if (url != null) events.trySend(ReaderEvent.OpenUrl(url))
+        else events.trySend(ReaderEvent.Message(R.string.reader_browser_unavailable))
+    }
+
     override fun onImage(model: Any) {
         image.value = model
     }
