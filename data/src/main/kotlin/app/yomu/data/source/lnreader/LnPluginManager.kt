@@ -47,6 +47,23 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         return LnPlugin(manifest, dir)
     }
 
+    fun settings(pluginId: String): Map<String, String> {
+        require(ID.matches(pluginId)) { "Invalid plugin id" }
+        val dir = File(root, pluginId).canonicalFile
+        require(dir.parentFile == root.canonicalFile) { "Invalid plugin directory" }
+        val file = File(dir, "settings.json")
+        return if (file.isFile) runCatching { json.decodeFromString<Map<String, String>>(file.readText()) }.getOrDefault(emptyMap()) else emptyMap()
+    }
+
+    fun saveSettings(pluginId: String, values: Map<String, String>) {
+        require(ID.matches(pluginId)) { "Invalid plugin id" }
+        val dir = File(root, pluginId).canonicalFile
+        require(dir.parentFile == root.canonicalFile) { "Invalid plugin directory" }
+        dir.mkdirs()
+        File(dir, "settings.json.new").writeText(json.encodeToString(values))
+        check(File(dir, "settings.json.new").renameTo(File(dir, "settings.json"))) { "Could not publish plugin settings" }
+    }
+
     fun remove(pluginId: String): Boolean {
         require(ID.matches(pluginId)) { "Invalid plugin id" }
         val dir = File(root, pluginId)
