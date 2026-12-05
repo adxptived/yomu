@@ -285,7 +285,6 @@ private fun OnboardingRestore() {
     var restored by remember { mutableStateOf<RestoreResult?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    var kotatsuImported by remember { mutableStateOf<Int?>(null) }
 
     fun apply(uri: Uri, fingerprint: String?) {
         preview = null
@@ -303,18 +302,6 @@ private fun OnboardingRestore() {
             }.onFailure {
                 failed = true
             }
-            busy = false
-        }
-    }
-
-    val kotatsuPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(ScreenErrors) {
-            busy = true
-            runCatching {
-                withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { backup.importKotatsu(it) } ?: error("Cannot read the file") }
-            }.onSuccess { file -> kotatsuImported = file.favorites.size + file.history.size + file.bookmarks.size }
-                .onFailure { failed = true }
             busy = false
         }
     }
@@ -353,10 +340,6 @@ private fun OnboardingRestore() {
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
                 Text(stringResource(SettingsR.string.set_backup_restore))
             }
-            OutlinedButton(onClick = { kotatsuPicker.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = !busy) {
-                Text("Import Kotatsu .bk.zip")
-            }
-            kotatsuImported?.let { Text("Imported $it Kotatsu library entries", style = MaterialTheme.typography.bodySmall) }
         }
         if (failed) {
             Text(
