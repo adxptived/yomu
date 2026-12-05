@@ -33,6 +33,17 @@ jobs:
       - name: Debug APK
         run: ./gradlew assembleDebug
 
+      - name: Verify exported Room schemas
+        run: |
+          schema_dir=core/database/schemas
+          test -f "$schema_dir/app.yomu.core.database.YomuDatabase/21.json"
+          git diff --exit-code -- "$schema_dir"
+          untracked=$(git ls-files --others --exclude-standard -- "$schema_dir")
+          if [ -n "$untracked" ]; then
+            printf 'Commit the generated Room schemas:\n%s\n' "$untracked"
+            exit 1
+          fi
+
       - name: Unit and Robolectric tests (records review screenshots)
         run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel
 
