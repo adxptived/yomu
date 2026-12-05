@@ -35,7 +35,8 @@ object ReaderCss {
         }
         val dark = isDark(s)
         append(":root{--yomu-accent:${hex(accent)};--yomu-blend:${if (dark) "screen" else "multiply"};}\n")
-        append("html,body{background:${hex(s.background)}!important;color:${hex(s.foreground)}!important;}\n")
+        val pageBackground = if (s.backgroundImageUri != null) "transparent" else hex(s.background)
+        append("html,body{background:${pageBackground}!important;color:${hex(s.foreground)}!important;}\n")
         append(".yomu-bio{font-weight:700!important;}\n")
         append("body{font-size:${s.fontSizePercent}%!important;line-height:${s.lineHeight}!important;font-weight:${s.fontWeight};")
         append("-webkit-hyphens:${if (s.hyphenation) "auto" else "manual"};hyphens:${if (s.hyphenation) "auto" else "manual"};")

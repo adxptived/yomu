@@ -211,7 +211,7 @@ class EpubController(
         view.isVerticalScrollBarEnabled = false
         view.isHorizontalScrollBarEnabled = false
         view.overScrollMode = View.OVER_SCROLL_NEVER
-        view.setBackgroundColor(settings.background.toInt())
+        view.setBackgroundColor(if (settings.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else settings.background.toInt())
         view.addJavascriptInterface(Bridge(), "YomuBridge")
         view.webViewClient = Client()
     }
@@ -302,7 +302,7 @@ class EpubController(
         pendingTarget = target
         loading = true
         nonce++
-        view.setBackgroundColor(settings.background.toInt())
+        view.setBackgroundColor(if (settings.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else settings.background.toInt())
         if (wholeBook) {
             view.loadUrl("https://$HOST/$BOOK_PATH?v=$nonce")
         } else {
@@ -315,7 +315,7 @@ class EpubController(
         val structural = value.paged != settings.paged || value.verticalText != settings.verticalText || value.longStrip != settings.longStrip
         val wasWholeBook = wholeBook
         settings = value
-        webView?.setBackgroundColor(value.background.toInt())
+        webView?.setBackgroundColor(if (value.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else value.background.toInt())
         if (!relayout) return
         if (wasWholeBook != wholeBook || (structural && !wholeBook)) {
             open(chapter, EpubTarget.Offset(progress.offset))

@@ -709,15 +709,6 @@ fun ReaderScreen(
                 },
             ),
     ) {
-        if (data is ReaderContent.Text && textSettings.backgroundImageUri != null) {
-            AsyncImage(
-                model = textSettings.backgroundImageUri,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize().blur((textSettings.backgroundImageBlur * 32f).dp),
-            )
-            Box(Modifier.matchParentSize().background(Color(readerText.background).copy(alpha = 0.72f)))
-        }
         val stateColor = if (imageCanvas) Color(0xFFE3E3E3) else Color(readerText.foreground)
         when (val s = content) {
             UiState.Loading -> Box(Modifier.fillMaxSize()) {
@@ -754,6 +745,15 @@ fun ReaderScreen(
                 }
             }
             is UiState.Data -> Box(Modifier.matchParentSize().then(pageBackdrop)) {
+                if (data is ReaderContent.Text && textSettings.backgroundImageUri != null) {
+                    AsyncImage(
+                        model = textSettings.backgroundImageUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().blur((textSettings.backgroundImageBlur * 32f).dp),
+                    )
+                    Box(Modifier.matchParentSize().background(Color(readerText.background).copy(alpha = 0.72f)))
+                }
                 when (val c = s.value) {
                     is ReaderContent.Text -> key(c.controller) {
                         EpubReaderView(c.controller, onAttached = { viewModel.onWebViewAttached(c.controller) })
