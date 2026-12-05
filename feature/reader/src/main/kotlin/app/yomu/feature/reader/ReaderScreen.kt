@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -700,6 +703,15 @@ fun ReaderScreen(
                 },
             ),
     ) {
+        if (data is ReaderContent.Text && textSettings.backgroundImageUri != null) {
+            AsyncImage(
+                model = textSettings.backgroundImageUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize().blur((textSettings.backgroundImageBlur * 32f).dp),
+            )
+            Box(Modifier.matchParentSize().background(Color(readerText.background).copy(alpha = 0.72f)))
+        }
         val stateColor = if (imageCanvas) Color(0xFFE3E3E3) else Color(readerText.foreground)
         when (val s = content) {
             UiState.Loading -> Box(Modifier.fillMaxSize()) {
