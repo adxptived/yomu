@@ -22,7 +22,8 @@ class KotatsuBackupCodec {
             require(++entries <= MAX_ENTRIES) { "Too many archive entries" }
             val path = entry.name.replace('\\', '/')
             require(path.split('/').none { it == ".." } && !path.startsWith('/')) { "Unsafe backup entry" }
-            val wanted = !entry.isDirectory && (path == "backup.json" || path == "data.json")
+            val filename = path.substringAfterLast('/')
+            val wanted = !entry.isDirectory && filename in setOf("backup.json", "data.json", "kotatsu.json")
             if (wanted) {
                 require(payload == null) { "Duplicate backup metadata" }
                 payload = zip.readNBytes(remaining + 1)

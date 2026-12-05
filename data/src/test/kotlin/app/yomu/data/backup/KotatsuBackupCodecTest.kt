@@ -4,6 +4,8 @@ import app.yomu.domain.backup.KotatsuBackupEntry
 import app.yomu.domain.backup.KotatsuBackupFile
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,6 +17,17 @@ class KotatsuBackupCodecTest {
         val restored = KotatsuBackupCodec().read(ByteArrayInputStream(bytes))
         assertEquals("Book", restored.favorites.single().title)
         assertEquals(listOf("Reading"), restored.categories)
+    }
+
+    @Test fun readsNestedMetadata() {
+        val bytes = ByteArrayOutputStream().also { output ->
+            ZipOutputStream(output).use { zip ->
+                zip.putNextEntry(ZipEntry("export/backup.json"))
+                zip.write("""{"favorites":[{"url":"https://example.org/book","title":"Book"}]}""".encodeToByteArray())
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        assertEquals("Book", KotatsuBackupCodec().read(ByteArrayInputStream(bytes)).favorites.single().title)
     }
 
     @Test fun reportMarksIncompatibleEntries() {
