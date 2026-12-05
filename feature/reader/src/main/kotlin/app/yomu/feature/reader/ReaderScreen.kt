@@ -233,6 +233,7 @@ fun ReaderScreen(
     val verticalChapterNavigator by viewModel.verticalChapterNavigator.collectAsStateWithLifecycle()
     val pdfSettings by viewModel.pdfSettings.collectAsStateWithLifecycle()
     val perBook by viewModel.perBook.collectAsStateWithLifecycle()
+    val chapterPull by viewModel.chapterPull.collectAsStateWithLifecycle()
     val wordTapSetting by viewModel.wordTapSetting.collectAsStateWithLifecycle()
     val actions by viewModel.selectionActions.collectAsStateWithLifecycle()
     val selectionCustomActions by viewModel.customActions.collectAsStateWithLifecycle()
@@ -970,6 +971,9 @@ fun ReaderScreen(
         // ---------------------------------------------------------------- bottom area
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+            chapterPull?.let { forward ->
+                ChapterPullPill(forward, Modifier.align(Alignment.CenterHorizontally))
+            }
             if (preview) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
                     Text(stringResource(R.string.reader_chapter_preview), Modifier.padding(start = 12.dp))

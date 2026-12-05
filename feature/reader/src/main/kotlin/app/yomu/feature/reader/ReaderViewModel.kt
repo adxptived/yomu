@@ -272,6 +272,8 @@ class ReaderViewModel(
 
     /** True once the WebView has laid the text out and jumped to the saved position; before that the page is hidden. */
     private val _textReady = MutableStateFlow(false)
+    private val _chapterPull = MutableStateFlow<Boolean?>(null)
+    val chapterPull: StateFlow<Boolean?> = _chapterPull
     val textReady: StateFlow<Boolean> = _textReady
 
     val chromeVisible = MutableStateFlow(false)
@@ -1370,6 +1372,10 @@ class ReaderViewModel(
 
     override fun onEdgeReached(forward: Boolean) {
         val c = (current() as? ReaderContent.Text)?.controller ?: return
+        if (!c.pagedBook && !textSettings.value.longStrip && !c.wholeBook) {
+            _chapterPull.value = forward
+            viewModelScope.launch { delay(450); _chapterPull.value = null }
+        }
         // A whole-book document has one edge: the end of the book. Chapters inside it are ordinary page turns.
         if (c.wholeBook) {
             if (forward) finishBook()

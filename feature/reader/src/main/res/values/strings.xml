@@ -83,6 +83,7 @@
     <string name="reader_autoscroll_speed">Speed %1$d</string>
     <string name="reader_prev_chapter">Previous chapter</string>
     <string name="reader_next_chapter">Next chapter</string>
+    <string name="reader_previous_chapter">Previous chapter</string>
     <string name="reader_open_linked">Open the linked edition</string>
     <string name="reader_tts_sample">This is how the reader will sound.</string>
     <string name="tts_sample">Sample the voice</string>

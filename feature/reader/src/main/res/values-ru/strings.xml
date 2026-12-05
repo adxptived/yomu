@@ -82,6 +82,7 @@
     <string name="reader_autoscroll_speed">Скорость %1$d</string>
     <string name="reader_prev_chapter">Предыдущая глава</string>
     <string name="reader_next_chapter">Следующая глава</string>
+    <string name="reader_previous_chapter">Предыдущая глава</string>
     <string name="reader_open_linked">Открыть связанное издание</string>
     <string name="reader_tts_sample">Так будет звучать чтение.</string>
     <string name="tts_sample">Послушать голос</string>
