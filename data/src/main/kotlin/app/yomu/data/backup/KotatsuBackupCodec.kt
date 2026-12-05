@@ -57,6 +57,20 @@ class KotatsuBackupCodec {
     fun mergeCategories(existing: Set<String>, incoming: List<String>): List<String> =
         (existing + incoming).filter(String::isNotBlank).distinct()
 
+    /** Merges library state without overwriting local progress/bookmarks/categories. */
+    fun merge(existing: KotatsuBackupFile, incoming: KotatsuBackupFile): KotatsuBackupFile {
+        fun entries(old: List<app.yomu.domain.backup.KotatsuBackupEntry>, added: List<app.yomu.domain.backup.KotatsuBackupEntry>) =
+            (old + added.filter { candidate -> old.none { it.url == candidate.url && candidate.url.isNotBlank() } })
+                .filter { it.url.isNotBlank() }
+        return existing.copy(
+            version = maxOf(existing.version, incoming.version),
+            favorites = entries(existing.favorites, incoming.favorites),
+            history = entries(existing.history, incoming.history),
+            bookmarks = entries(existing.bookmarks, incoming.bookmarks),
+            categories = mergeCategories(existing.categories.toSet(), incoming.categories),
+        )
+    }
+
     fun report(file: KotatsuBackupFile, compatibleUrls: Set<String>): KotatsuBackupReport {
         val skipped = (file.favorites + file.history + file.bookmarks)
             .filter { it.url !in compatibleUrls }

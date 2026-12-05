@@ -30,6 +30,22 @@ class KotatsuBackupCodecTest {
         assertEquals("Book", KotatsuBackupCodec().read(ByteArrayInputStream(bytes)).favorites.single().title)
     }
 
+    @Test fun mergeKeepsLocalEntriesAndAddsNewUrls() {
+        val codec = KotatsuBackupCodec()
+        val merged = codec.merge(
+            KotatsuBackupFile(
+                favorites = listOf(KotatsuBackupEntry(url = "same", title = "Local")),
+                categories = listOf("Reading"),
+            ),
+            KotatsuBackupFile(
+                favorites = listOf(KotatsuBackupEntry(url = "same", title = "Incoming"), KotatsuBackupEntry(url = "new", title = "New")),
+                categories = listOf("Reading", "Done"),
+            ),
+        )
+        assertEquals(listOf("Local", "New"), merged.favorites.map { it.title })
+        assertEquals(listOf("Reading", "Done"), merged.categories)
+    }
+
     @Test fun reportMarksIncompatibleEntries() {
         val file = KotatsuBackupFile(favorites = listOf(KotatsuBackupEntry(url = "ok", title = "OK"), KotatsuBackupEntry(url = "bad", title = "Bad")))
         val report = KotatsuBackupCodec().report(file, setOf("ok"))
