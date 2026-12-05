@@ -312,6 +312,11 @@
     <string name="rs_group_navigation_summary">Paged or continuous, animation, chapter buttons</string>
     <string name="rs_group_theme">Theme</string>
     <string name="rs_group_theme_summary">Paper and text colours</string>
+    <string name="rs_background_image">Reader background image</string>
+    <string name="rs_background_image_selected">Custom image selected</string>
+    <string name="rs_background_image_none">Choose an image from this device</string>
+    <string name="rs_background_image_clear">Clear background image</string>
+    <string name="rs_background_image_blur">Background blur</string>
     <string name="rs_group_night">Night theme</string>
     <string name="rs_group_night_summary">Dark colours in the evening</string>
     <string name="rs_group_screen">Screen</string>

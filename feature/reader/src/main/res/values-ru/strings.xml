@@ -308,6 +308,11 @@
     <string name="rs_group_navigation_summary">Постранично или прокрутка, анимация, кнопки глав</string>
     <string name="rs_group_theme">Тема</string>
     <string name="rs_group_theme_summary">Цвет бумаги и текста</string>
+    <string name="rs_background_image">Фоновая картинка ридера</string>
+    <string name="rs_background_image_selected">Выбрана пользовательская картинка</string>
+    <string name="rs_background_image_none">Выбрать картинку с устройства</string>
+    <string name="rs_background_image_clear">Убрать фоновую картинку</string>
+    <string name="rs_background_image_blur">Размытие фона</string>
     <string name="rs_group_night">Ночная тема</string>
     <string name="rs_group_night_summary">Тёмные цвета вечером</string>
     <string name="rs_group_screen">Экран</string>

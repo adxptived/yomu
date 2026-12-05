@@ -2538,6 +2538,17 @@ class ReaderViewModel(
         _canUndo.value = true
     }
 
+    fun setBackgroundImage(uri: Uri) = viewModelScope.launch(ScreenErrors) {
+        val dir = File(context.filesDir, "reader-bg").apply { mkdirs() }
+        val target = File(dir, "background-image")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        } ?: return@launch
+        updateText { it.copy(backgroundImageUri = target.toURI().toString()) }
+    }
+
+    fun clearBackgroundImage() = updateText { it.copy(backgroundImageUri = null, backgroundImageBlur = 0f) }
+
     fun updateText(transform: (TextReaderSettings) -> TextReaderSettings) = viewModelScope.launch(ScreenErrors) {
         val before = textSettings.value
         val after = transform(before)

@@ -1,5 +1,7 @@
 package app.yomu.feature.reader
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -657,6 +659,9 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
 /** Paper and ink: the reading theme, the custom colours and the night theme with its schedule. */
 @Composable
 private fun ThemeSection(text: TextReaderSettings, vm: ReaderViewModel, query: String) {
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::setBackgroundImage)
+    }
     CollapsibleSection(
         title = stringResource(R.string.rs_group_theme),
         query = query,
@@ -665,6 +670,22 @@ private fun ThemeSection(text: TextReaderSettings, vm: ReaderViewModel, query: S
         initiallyExpanded = true,
     ) {
         ThemePicker(text, { t -> vm.updateText { it.copy(theme = t) } }, title = "")
+        PreferenceItem(
+            title = stringResource(R.string.rs_background_image),
+            summary = text.backgroundImageUri?.let { stringResource(R.string.rs_background_image_selected) } ?: stringResource(R.string.rs_background_image_none),
+            icon = Icons.AutoMirrored.Outlined.InsertDriveFile,
+            onClick = { backgroundPicker.launch(arrayOf("image/*")) },
+        )
+        if (text.backgroundImageUri != null) {
+            TextButton(onClick = vm::clearBackgroundImage, modifier = Modifier.padding(horizontal = Dimens.l)) {
+                Text(stringResource(R.string.rs_background_image_clear))
+            }
+            PreferenceSlider(
+                title = stringResource(R.string.rs_background_image_blur), value = text.backgroundImageBlur, range = 0f..1f,
+                onValueChange = { blur -> vm.updateText { it.copy(backgroundImageBlur = blur) } },
+                valueLabel = { "${(it * 100).toInt()}%" }, steps = 9,
+            )
+        }
         if (text.theme == ReaderTheme.CUSTOM) CustomColors(text, vm)
     }
     CollapsibleSection(
