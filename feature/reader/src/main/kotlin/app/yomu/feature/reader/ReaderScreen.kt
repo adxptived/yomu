@@ -974,6 +974,8 @@ fun ReaderScreen(
                     onExpand = { ttsCollapsed = false },
                     onCollapse = { ttsCollapsed = true },
                     onSettings = { sheet = ReaderSheet.TTS },
+                    speed = common.ttsSpeed,
+                    onSpeed = { speed -> viewModel.updateCommon { it.copy(ttsSpeed = speed) } },
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
             }

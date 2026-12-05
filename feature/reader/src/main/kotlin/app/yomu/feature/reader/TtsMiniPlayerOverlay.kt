@@ -1,11 +1,14 @@
 package app.yomu.feature.reader
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
@@ -42,6 +45,8 @@ internal fun TtsMiniPlayerOverlay(
     onExpand: () -> Unit,
     onCollapse: () -> Unit,
     onSettings: () -> Unit,
+    speed: Float,
+    onSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (collapsed) {
@@ -68,6 +73,15 @@ internal fun TtsMiniPlayerOverlay(
                 }
                 IconButton(onClick = onSettings) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
                 IconButton(onClick = onCollapse) { Icon(Icons.Default.UnfoldLess, stringResource(R.string.tts_collapse)) }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
+                    FilterChip(selected = speed == value, onClick = { onSpeed(value) }, label = { Text("${value}x") })
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onPrevious, enabled = progress.first > 1) {
