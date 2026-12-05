@@ -624,8 +624,47 @@ class DatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migrates20To21KeepingGlossaryCatalogAndRepos() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val file = context.getDatabasePath("migration-test-20.db").apply { parentFile?.mkdirs(); delete() }
+        createFromSchema(file, 20)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL("INSERT INTO glossary_entries (term, normalized, aliasesJson, kind, note, createdAt, updatedAt) VALUES ('Elena', 'elena', '[]', 'CHARACTER', 'queen', 1, 2)")
+            sql.execSQL("INSERT INTO catalog_items (sourceId, url, title, genres, status, type, favorite, addedAt, lastUpdateAt, initialized) VALUES (1, '/title', 'Title', '', 0, 'NOVEL', 1, 1, 1, 1)")
+            sql.execSQL("INSERT INTO extension_repos (url, name, addedAt, signingKey) VALUES ('https://example.org/index.min.json', 'Repo', 1, 'pinned')")
+        }
+        val room = Room.databaseBuilder(context, YomuDatabase::class.java, file.path)
+            .addMigrations(*YomuDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(CURRENT_VERSION, db.version)
+            db.query("SELECT term, note, translation FROM glossary_entries").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Elena", cursor.getString(0))
+                assertEquals("queen", cursor.getString(1))
+                assertTrue(cursor.isNull(2))
+            }
+            db.query("SELECT title, savedChapterCount FROM catalog_items").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Title", cursor.getString(0))
+                assertEquals(0, cursor.getInt(1))
+            }
+            db.query("SELECT signingKey, kind FROM extension_repos").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("pinned", cursor.getString(0))
+                assertEquals("MIHON", cursor.getString(1))
+            }
+        } finally {
+            room.close()
+            file.delete()
+        }
+    }
+
     private companion object {
-        const val CURRENT_VERSION = 20
+        const val CURRENT_VERSION = 21
     }
 }
 

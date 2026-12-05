@@ -166,6 +166,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val shown = tabs.ifEmpty { NavTab.entries }.map(TopLevel::of)
+    val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = true)
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
@@ -235,7 +236,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             // The mini player floats above the navigation bar; the screens leave room for it in their lists.
             val density = LocalDensity.current
             var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
-            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main)
+            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide)
             playing?.let { np ->
                 MiniPlayer(
                     audio, np,
@@ -288,6 +289,7 @@ private fun Shell(
     nav: NavHostController,
     reduceMotion: Boolean,
     main: MainViewModel,
+    tabSlide: Boolean,
 ) {
     NavShell(
         type = adaptive,
@@ -314,14 +316,14 @@ private fun Shell(
                 // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.
                 LocalNavBarInset provides if (barVisible) barInset else 0.dp,
             ) {
-                YomuNavHost(nav, reduceMotion, tabsState, main)
+                YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide)
             }
         }
     }
 }
 
 @Composable
-private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel) {
+private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tabSlide: Boolean) {
     val back: () -> Unit = { nav.popBackStack() }
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
     NavHost(
@@ -350,7 +352,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
         screen<HomeRoute> {
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
             var settingsPane by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE.name) }
-            TabsHost(tabs, reduceMotion) { tab ->
+            TabsHost(tabs, reduceMotion, slideTransition = tabSlide, tabOrder = shown) { tab ->
                 CompositionLocalProvider(LocalNavBarInset provides LocalTabBarInset.current) {
                     when (tab) {
                         TopLevel.LIBRARY -> LibraryTab(nav, tabs)
@@ -392,6 +394,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                             onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
                             onAddSource = { nav.navigate(SourceConnectionRoute()) },
                             onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
+                            onOpenDiscoverTitle = { id -> nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id)) },
                         )
                         TopLevel.DICTIONARY -> DictionaryScreen(
                             viewModel = koinViewModel(),

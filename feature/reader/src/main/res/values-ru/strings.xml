@@ -552,4 +552,24 @@
     <string name="rs_manga_paged_hint">Постранично: работают масштаб, пары страниц и анимация; промежутки ленты — нет</string>
     <string name="reader_redownload_chapter">Скачать заново</string>
     <string name="reader_chapter_download_queued">Глава добавлена в очередь загрузок</string>
+    <string name="rs_bionic">Бионическое чтение</string>
+    <string name="rs_bionic_summary">Выделять начало каждого слова</string>
+    <string name="tts_rules">Правила озвучки</string>
+    <string name="tts_rules_pronunciation">Произношение</string>
+    <string name="tts_rules_skip">Пропускать</string>
+    <string name="tts_rules_empty">В этой группе ещё нет правил.</string>
+    <string name="tts_rules_remove">Удалить</string>
+    <string name="tts_rules_add">Добавить правило</string>
+    <string name="tts_rules_pattern">Искать текст</string>
+    <string name="tts_rules_invalid">Пустой или неверный шаблон</string>
+    <string name="tts_rules_regex_hint">Записывайте регулярное выражение между /косыми чертами/.</string>
+    <string name="tts_rules_replacement">Читать как</string>
+    <string name="tts_rules_whole_word">Целое слово</string>
+    <string name="tts_rules_case_sensitive">Учитывать регистр</string>
+    <string name="tts_rules_enabled">Включено</string>
+    <string name="tts_rules_test">Тест</string>
+    <string name="tts_collapse">Свернуть плеер</string>
+    <string name="tts_sentence_progress">%1$d / %2$d</string>
+    <string name="tts_previous_sentence">Предыдущее предложение</string>
+    <string name="tts_next_sentence">Следующее предложение</string>
 </resources>

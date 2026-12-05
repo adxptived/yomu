@@ -780,6 +780,7 @@ internal class SyncMerger(private val db: YomuDatabase) {
         aliasesJson = aliasesJson,
         kind = kind,
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -793,6 +794,7 @@ internal class SyncMerger(private val db: YomuDatabase) {
         aliasesJson = aliasesJson,
         kind = kind,
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

@@ -247,11 +247,12 @@ data class GlossaryEntryEntity(
     val normalized: String,
     /** JSON array of the display aliases; their normalised forms are derived in the domain layer. */
     val aliasesJson: String,
-    /** Name of a domain GlossaryKind: CHARACTER, TERM or PLACE. */
+    /** Name of a domain GlossaryKind. */
     val kind: String,
     val note: String?,
     val createdAt: Long,
     val updatedAt: Long,
+    val translation: String? = null,
 )
 
 /**
@@ -327,6 +328,8 @@ data class CatalogItemEntity(
     val updateIntervalHours: Int? = null,
     /** The user left this title out of automatic checks entirely. Added in schema 15. */
     @ColumnInfo(defaultValue = "0") val updateExcluded: Boolean = false,
+    /** Chapter count at the last progress write; zero for legacy progress. */
+    @ColumnInfo(defaultValue = "0") val savedChapterCount: Int = 0,
 )
 
 @Entity(
@@ -406,6 +409,8 @@ data class ExtensionRepoEntity(
     val signingKey: String? = null,
     val website: String? = null,
     val badge: String? = null,
+    /** MIHON or LNREADER. */
+    @ColumnInfo(defaultValue = "'MIHON'") val kind: String = "MIHON",
 )
 
 @Entity(tableName = "ocr_cache")

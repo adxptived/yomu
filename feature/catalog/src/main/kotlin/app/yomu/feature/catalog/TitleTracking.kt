@@ -528,6 +528,8 @@ internal fun MatchReason.label(): Int = when (this) {
     MatchReason.SAME_YEAR -> R.string.track_match_year
     MatchReason.SAME_TYPE -> R.string.track_match_type
     MatchReason.SAME_COUNTRY -> R.string.track_match_country
+    MatchReason.COUNTRY_CONFLICT -> R.string.track_match_type_conflict
+    MatchReason.GENRE_CONFLICT -> R.string.track_match_type_conflict
     MatchReason.SHARED_TAGS -> R.string.track_match_tags
     MatchReason.TYPE_CONFLICT -> R.string.track_match_type_conflict
     MatchReason.YEAR_GAP -> R.string.track_match_year_gap

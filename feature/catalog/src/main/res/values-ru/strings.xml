@@ -749,4 +749,11 @@
     <string name="connection_error_no_episodes">В этой ленте нет аудиоэпизодов. Укажите RSS или Atom с аудиофайлами.</string>
     <string name="upcoming_today">Сегодня · %1$s</string>
     <string name="upcoming_tomorrow">Завтра · %1$s</string>
+    <string name="catalog_tab_discover">Обзор</string>
+    <string name="discover_trending">В тренде</string>
+    <string name="discover_popular">Популярное</string>
+    <string name="discover_new">Новинки</string>
+    <string name="discover_surprise">Удиви меня</string>
+    <string name="discover_error">Обзор временно недоступен.</string>
+    <string name="discover_empty">Нет тайтлов с такими фильтрами.</string>
 </resources>

@@ -248,6 +248,7 @@ class EpubController(
         put("wordTap", wordTap.name)
         put("lang", document.language ?: "")
         put("reduceMotion", reduceMotion)
+        put("bionic", settings.bionicReading)
         put("pageAnimation", settings.pageAnimation.name)
         put("animationSpeed", animationSpeed.coerceIn(0.25f, 3f))
         put("chapterButtons", settings.chapterButtons)

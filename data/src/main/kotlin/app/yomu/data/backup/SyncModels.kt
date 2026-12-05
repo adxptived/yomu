@@ -67,6 +67,7 @@ data class SyncGlossaryEntry(
     /** Raw kind name; an unknown future kind is preserved instead of being folded into TERM. */
     val kind: String = "TERM",
     val note: String? = null,
+    val translation: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
 )

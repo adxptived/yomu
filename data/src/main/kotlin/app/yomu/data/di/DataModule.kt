@@ -73,8 +73,9 @@ val dataModule = module {
     single { app.yomu.data.library.ScanReportStore(get()) }
     single { app.yomu.data.work.UpdateRunStore(get()) }
     single { MlKitEngine(androidContext()) }
-    single { TranslationService(get(), get(), get(), get(), get()) }
-    single { BookTranslator(androidContext(), get(), get(), get()) }
+    single { app.yomu.data.translation.TranslationConsentStore(androidContext()) }
+    single { TranslationService(get(), get(), get(), get(), get(), get()) }
+    single { BookTranslator(androidContext(), get(), get(), get(), get()) }
     single { DictionaryRepository(androidContext(), get(), get(), get(), get()) }
     single { ExtensionManager(androidContext(), get(), get(), get()) }
     single { SourceManager(androidContext(), get(), get(), get(), get()) }
@@ -86,7 +87,10 @@ val dataModule = module {
     single { DownloadOverview(get(), get(), get(), get(), get()) }
     single<Mutex>(named("backupPublication")) { Mutex() }
     single { BackupManager(androidContext(), get(), get(), get(named("backupPublication"))) }
-    single { SyncManager(androidContext(), get(), get(), get(), get(), get(named("backupPublication"))) }
+    single {
+        app.yomu.data.backup.AppFolderOAuth(get(), { get<NetworkClients>().client }, getOrNull() ?: app.yomu.data.backup.AppFolderOAuthConfig())
+    }
+    single { SyncManager(androidContext(), get(), get(), get(), get(), get(named("backupPublication")), get()) }
     single {
         val sources = get<SourceManager>()
         MihonImporter(get(), installedSource = { id -> sources.get(id)?.name }, contentOf = { id -> sources.get(id)?.content })

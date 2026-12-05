@@ -11,7 +11,7 @@ import java.util.Locale
 
 /** What a glossary entry describes. Unknown names from older exports fall back to [TERM]. */
 enum class GlossaryKind {
-    CHARACTER, TERM, PLACE;
+    CHARACTER, TERM, PLACE, HONORIFIC;
 
     companion object {
         fun from(name: String?): GlossaryKind = entries.firstOrNull { it.name == name?.trim()?.uppercase(Locale.ROOT) } ?: TERM
@@ -31,6 +31,7 @@ data class GlossaryEntry(
     val aliases: List<String> = emptyList(),
     val kind: GlossaryKind = GlossaryKind.TERM,
     val note: String? = null,
+    val translation: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
 )
@@ -45,6 +46,7 @@ data class GlossaryEntryData(
     val aliases: List<String> = emptyList(),
     val kind: String = "TERM",
     val note: String? = null,
+    val translation: String? = null,
     val createdAt: Long = 0,
     val updatedAt: Long = 0,
 )
@@ -156,6 +158,7 @@ object GlossaryIndex {
         aliases = aliases,
         kind = kind.name,
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -168,6 +171,7 @@ object GlossaryIndex {
         aliases = aliases.filter { it.isNotBlank() },
         kind = GlossaryKind.from(kind),
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

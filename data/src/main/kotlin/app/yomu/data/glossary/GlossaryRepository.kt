@@ -25,6 +25,14 @@ class GlossaryRepository(private val db: YomuDatabase) {
 
     suspend fun get(id: Long): GlossaryEntry? = db.glossary().get(id)?.toDomain()
 
+    suspend fun shieldRules(bookId: Long): List<app.yomu.domain.translation.ShieldTerm> = db.glossary().forBook(bookId)
+        .sortedWith(compareByDescending<GlossaryEntryEntity> { it.updatedAt }.thenBy { it.id })
+        .map { it.toDomain() }
+        .flatMap { entry ->
+            val target = entry.translation?.takeIf(String::isNotBlank) ?: return@flatMap emptyList()
+            (listOf(entry.term) + entry.aliases).map { app.yomu.domain.translation.ShieldTerm(it, target, entry.kind) }
+        }
+
     /** Books that have at least one note, for the "filter by book" control. */
     suspend fun booksWithEntries(): List<Pair<Long, String>> {
         val titles = db.books().all().associate { it.id to it.title }
@@ -78,6 +86,7 @@ class GlossaryRepository(private val db: YomuDatabase) {
             .getOrDefault(emptyList()).filter { it.isNotBlank() },
         kind = GlossaryKind.from(kind),
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )
@@ -91,6 +100,7 @@ class GlossaryRepository(private val db: YomuDatabase) {
         aliasesJson = json.encodeToString(ListSerializer(String.serializer()), aliases.filter { it.isNotBlank() }),
         kind = kind.name,
         note = note,
+        translation = translation,
         createdAt = createdAt,
         updatedAt = updatedAt,
     )

@@ -99,6 +99,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -401,6 +402,8 @@ class ReaderViewModel(
     val sleepRemainingMs = MutableStateFlow<Long?>(null)
     private var sleepJob: Job? = null
     private var ttsSentences: List<Triple<Int, Int, Int>> = emptyList()
+    private val _ttsProgress = MutableStateFlow(0 to 0)
+    val ttsProgress = _ttsProgress.asStateFlow()
     private var ttsChapter = 0
 
     val autoScroll = MutableStateFlow(false)
@@ -470,6 +473,13 @@ class ReaderViewModel(
                     lastPage = -1
                 }
             }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            val serializer = ListSerializer(app.yomu.domain.reader.TtsRule.serializer())
+            fun rules(raw: String) = runCatching { SettingsJson.decodeFromString(serializer, raw) }.getOrDefault(emptyList())
+            combine(settings.ttsPronunciationRulesJson.flow, settings.ttsSkipRulesJson.flow) { pronunciation, skip ->
+                rules(skip).map { it.copy(isSkip = true) } + rules(pronunciation).map { it.copy(isSkip = false) }
+            }.collect(tts::setRules)
         }
         tts.onSentence = { i -> onTtsSentence(i) }
         tts.onQueueFinished = { onTtsQueueFinished() }
@@ -2867,6 +2877,7 @@ class ReaderViewModel(
         val list = runCatching { c.sentences(offset) }.getOrDefault(emptyList())
         ttsChapter = c.chapter
         ttsSentences = list.map { Triple(c.chapter, it.start, it.end) }
+        _ttsProgress.value = 0 to list.size
         if (list.isEmpty()) {
             onTtsQueueFinished()
             return
@@ -2881,6 +2892,7 @@ class ReaderViewModel(
             val ranges = sentenceRanges(text)
             ttsChapter = page
             ttsSentences = ranges.map { Triple(page, it.first, it.last + 1) }
+            _ttsProgress.value = 0 to ranges.size
             if (ranges.isEmpty()) {
                 onTtsQueueFinished()
                 return@launch
@@ -2892,6 +2904,7 @@ class ReaderViewModel(
     private fun onTtsSentence(i: Int) {
         _position.value.chapterTitle?.let { title -> TtsBus.update { it.copy(subtitle = title) } }
         val (ch, s, e) = ttsSentences.getOrNull(i) ?: return
+        _ttsProgress.value = i + 1 to ttsSentences.size
         when (val c = current()) {
             is ReaderContent.Text -> if (c.controller.chapter == ch) c.controller.mark("tts", s, e, scroll = true)
             is ReaderContent.Pdf -> c.controller.ttsMark = Triple(ch, s, e)
@@ -2937,6 +2950,8 @@ class ReaderViewModel(
 
     fun pauseTts() = tts.pause()
     fun resumeTts() = tts.resume()
+    fun previousTtsSentence() = tts.seekSentence(-1)
+    fun nextTtsSentence() = tts.seekSentence(1)
 
     fun stopTts() {
         _ttsActive.value = false

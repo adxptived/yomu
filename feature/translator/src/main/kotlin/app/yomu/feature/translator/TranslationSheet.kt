@@ -71,6 +71,9 @@ fun TranslationSheet(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(text) { if (text != state.source) viewModel.start(text, sourceLang) }
+    state.consent?.let { request ->
+        CloudTranslationConsentDialog(request, state.source, { viewModel.approveCloud(request, it) }, viewModel::declineCloud)
+    }
     YomuSheet(onDismiss = { viewModel.speaker.stop(); onDismiss() }) {
         Column(Modifier.padding(horizontal = Dimens.l).verticalScroll(rememberScrollState())) {
             Row(verticalAlignment = Alignment.CenterVertically) {

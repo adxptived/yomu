@@ -170,7 +170,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.R as CoreR
 
-private enum class HomeTab { SOURCES, LIBRARY, UPDATES, HISTORY }
+private enum class HomeTab { SOURCES, LIBRARY, UPDATES, HISTORY, DISCOVER }
 
 /** Catalog home: sources, the online library (favourites), updates feed and reading history. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -194,6 +194,7 @@ fun CatalogScreen(
     /** A widget or a notification asked for the updates feed: the catalog opens on that tab once. */
     openUpdatesTab: Boolean = false,
     onUpdatesTabOpened: () -> Unit = {},
+    onOpenDiscoverTitle: (Long) -> Unit = {},
 ) {
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val sourceListing by viewModel.sourceListing.collectAsStateWithLifecycle()
@@ -292,6 +293,7 @@ fun CatalogScreen(
                             onClick = { tab = i },
                             text = {
                                 when (t) {
+                                    HomeTab.DISCOVER -> Text(stringResource(R.string.catalog_tab_discover), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     HomeTab.UPDATES -> BadgedBox(
@@ -317,6 +319,7 @@ fun CatalogScreen(
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             when (HomeTab.entries[tab]) {
+                HomeTab.DISCOVER -> DiscoverTab(padding.calculateTopPadding(), { tab = HomeTab.UPDATES.ordinal }, onOpenDiscoverTitle)
                 HomeTab.SOURCES -> SourcesTab(
                     topInset = padding.calculateTopPadding(),
                     ready = ready,

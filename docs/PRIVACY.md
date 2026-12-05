@@ -16,14 +16,15 @@ Only by your action or a schedule you enabled:
 |---|---|
 | Browsing the catalog, search, downloading books and chapters | the chosen source (an OPDS catalog, Project Gutenberg, Standard Ebooks, Feedbooks, ManyBooks, Gutendex, Open Library/Internet Archive, MangaDex, extensions you installed) |
 | The chapter-update check (if enabled) | the sources of the titles in your library |
-| Online translation | the service you chose: Google Translate, DeepL, LibreTranslate or an LLM server you specified — only the translated text is sent |
+| Discover (when opened) | AniList's public catalog — requests contain the chosen sort order, not your reading history or tracker account |
+| Online translation | the approved Google Translate, DeepL, LibreTranslate or compatible chat endpoint receives the text to translate and the requested languages. Links and email addresses are masked by default; long numbers can also be masked. Cached results do not send another request. |
 | Online dictionary (if enabled) | dictionaryapi.dev or Wiktionary — only the searched word is sent |
 | Downloading language packs and OCR models | Google servers (ML Kit) |
 | Extensions from a repository | the repository address you added |
 | Web search and custom selection-panel buttons | the site/app you chose |
 | Tracking (if you signed into Shikimori, AniList, MyAnimeList, Kitsu or MangaUpdates and bound a title) | that service — sign-in through its browser page, then title search by name, status, chapters read, score and dates of bound titles |
 | Sync over WebDAV (if chosen) | the server you specified — the `yomu-sync.json` file: progress, statuses and tabs of books (by file hash), highlights, notes, bookmarks, words, optionally the online library and deletion marks; if book file sync is separately enabled, also the book files themselves and the `yomu-books.json` index. The app does not encrypt this data for the server; use HTTPS |
-| Sync through GitHub (if chosen) | api.github.com — the `yomu-sync.json` (same content as for WebDAV), the `yomu-books.json`, `yomu-folders.json` and `yomu-tracking.json` indexes and the book files and image folders themselves (`books/yomu-book-<hash>.bin`, up to 100 MB each) — the full sync — in the repository you specified; "Create a private repository" creates one on your account. Keep the repository private: the app does not encrypt this data |
+| Sync through GitHub (if chosen) | api.github.com — the `yomu-sync.json` (same content as for WebDAV), the `yomu-books.json`, `yomu-folders.json` and `yomu-tracking.json` indexes and the book files and image folders themselves (`books/yomu-book-<hash>.bin`, up to 100 MB each) — the full sync — in the repository you specified; device-flow OAuth or the legacy PAT fallback is used. Keep the repository private: the app does not encrypt this data |
 | Checking and downloading Yomu updates (on "Check for updates" or daily if auto-check is on; off by default) | api.github.com and github.com — only the release list is requested, no data about you or your library is sent |
 
 API keys (DeepL, LibreTranslate, LLM), OPDS and WebDAV logins, the GitHub sync token and tracker sign-in tokens are stored only on the device, encrypted with a key that stays in the Android Keystore, and sent only to the corresponding service. A save that cannot be encrypted fails and keeps the previous value instead of storing it in plain text. Tracker tokens and the GitHub token never go into backups or the sync file.

@@ -16,9 +16,45 @@ data class TrackQuery(
     val tags: Set<String> = emptySet(),
     /** A verified cross-id of this exact work on the service, when one is known. */
     val knownRemoteId: Long? = null,
+    val sourceName: String? = null,
 )
 
 enum class TrackQueryType { MANGA, NOVEL, ANIME, UNKNOWN }
+
+data class SourceProfile(
+    val country: String? = null,
+    val boysLove: Boolean = false,
+    val girlsLove: Boolean = false,
+    val hasTags: Boolean = false,
+) {
+    companion object {
+        private val kana = Regex("[\\p{IsHiragana}\\p{IsKatakana}]")
+        private val hangul = Regex("\\p{IsHangul}")
+        private val countries = mapOf("jp" to "JP", "japan" to "JP", "japanese" to "JP", "kr" to "KR", "korea" to "KR", "korean" to "KR", "manhwa" to "KR", "cn" to "CN", "china" to "CN", "chinese" to "CN", "manhua" to "CN")
+
+        fun from(title: String, tags: Collection<String>, country: String? = null, sourceName: String? = null): SourceProfile {
+            val normalizedTags = tags.map(TrackMatcher::normalize).filter { it.isNotEmpty() }.toSet()
+            val languageHints = normalizedTags + TrackMatcher.normalize(sourceName.orEmpty()).split(' ')
+            val inferred = languageHints.mapNotNull(countries::get).distinct().singleOrNull() ?: when {
+                kana.containsMatchIn(title) -> "JP"
+                hangul.containsMatchIn(title) -> "KR"
+                else -> null
+            }
+            return SourceProfile(
+                country?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: inferred,
+                normalizedTags.any { it in setOf("bl", "boys love", "boys  love", "yaoi", "shounen ai") },
+                normalizedTags.any { it in setOf("gl", "girls love", "girls  love", "yuri", "shoujo ai") },
+                normalizedTags.isNotEmpty(),
+            )
+        }
+    }
+}
+
+fun searchVariants(title: String): List<String> = listOf(
+    title.trim(),
+    title.replace(Regex("\\[[^]]*]|\\([^)]*\\)"), " ").replace(Regex("\\s+"), " ").trim(),
+    TrackMatcher.normalize(title.substringBefore(':').substringBefore('—').substringBefore(" - ")),
+).filter(String::isNotBlank).distinct()
 
 /** Why a candidate was ranked where it is; the first one is what the list explains to the reader. */
 enum class MatchReason {
@@ -30,6 +66,8 @@ enum class MatchReason {
     SAME_YEAR,
     SAME_TYPE,
     SAME_COUNTRY,
+    COUNTRY_CONFLICT,
+    GENRE_CONFLICT,
     SHARED_TAGS,
     TYPE_CONFLICT,
     YEAR_GAP,
@@ -118,9 +156,20 @@ object TrackMatcher {
                 else -> { score -= 12 * minOf(gap, 4); reasons += MatchReason.YEAR_GAP }
             }
         }
-        if (query.country != null && result.country != null && query.country.equals(result.country, ignoreCase = true)) {
-            score += 4
-            reasons += MatchReason.SAME_COUNTRY
+        val source = SourceProfile.from(query.title, query.tags, query.country, query.sourceName)
+        val target = SourceProfile.from(result.title, result.tags, result.country)
+        if (source.country != null && target.country != null) {
+            if (source.country == target.country) {
+                score += 4
+                reasons += MatchReason.SAME_COUNTRY
+            } else {
+                score -= 26
+                reasons += MatchReason.COUNTRY_CONFLICT
+            }
+        }
+        if (source.hasTags && target.hasTags && (source.boysLove != target.boysLove || source.girlsLove != target.girlsLove)) {
+            score -= 22
+            reasons += MatchReason.GENRE_CONFLICT
         }
         if (query.tags.isNotEmpty() && result.tags.isNotEmpty()) {
             val sharedTags = query.tags.map(::normalize).toSet().intersect(result.tags.map(::normalize).toSet())

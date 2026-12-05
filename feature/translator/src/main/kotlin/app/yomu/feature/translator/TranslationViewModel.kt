@@ -6,7 +6,10 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.translation.TranslationService
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
 import app.yomu.domain.translation.TranslationException
+import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.translation.TranslationResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -27,6 +30,7 @@ data class TranslationUi(
     val engines: List<EngineOption> = emptyList(),
     val result: UiState<TranslationResult> = UiState.Empty,
     val translationError: TranslationException.Kind? = null,
+    val consent: CloudConsentRequest? = null,
     val downloading: Boolean = false,
     val modelDownloadError: Throwable? = null,
 )
@@ -79,6 +83,18 @@ class TranslationViewModel(
 
     fun retry() = translate()
 
+    fun approveCloud(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        if (_state.value.consent != request) return
+        viewModelScope.launch(ScreenErrors) {
+            service.approve(request, privacy)
+            if (_state.value.consent == request) translate()
+        }
+    }
+
+    fun declineCloud() {
+        _state.update { it.copy(consent = null) }
+    }
+
     fun downloadModels() {
         val s = _state.value
         if (s.downloading) return
@@ -112,7 +128,7 @@ class TranslationViewModel(
         if (s.source.isBlank()) return
         job?.cancel()
         job = viewModelScope.launch(ScreenErrors) {
-            _state.update { it.copy(result = UiState.Loading, translationError = null, modelDownloadError = null) }
+            _state.update { it.copy(result = UiState.Loading, translationError = null, modelDownloadError = null, consent = null) }
             val to = s.to.ifBlank { service.targetLanguage() }
             runCatching { service.translate(s.source, s.from, to, s.engineId) }
                 .onSuccess { r -> _state.update { it.copy(result = UiState.Data(r), to = to) } }
@@ -122,6 +138,7 @@ class TranslationViewModel(
                         it.copy(
                             result = UiState.Error(app.yomu.core.common.AppError.from(e)),
                             translationError = (e as? TranslationException)?.kind,
+                            consent = (e as? CloudConsentRequired)?.request,
                         )
                     }
                 }

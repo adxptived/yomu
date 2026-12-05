@@ -514,6 +514,11 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             summary = stringResource(R.string.rs_hyphenation_summary),
         )
         PreferenceSwitch(
+            stringResource(R.string.rs_bionic), s.bionicReading,
+            { v -> vm.updateText { it.copy(bionicReading = v) } },
+            summary = stringResource(R.string.rs_bionic_summary),
+        )
+        PreferenceSwitch(
             stringResource(R.string.rs_publisher), s.publisherStyles,
             { v -> vm.updateText { it.copy(publisherStyles = v) } },
             summary = stringResource(R.string.rs_publisher_summary),

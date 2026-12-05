@@ -34,6 +34,8 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -120,7 +122,14 @@ private const val BACK_CARD_SHRINK = 0.1f
  * ViewModel store and saved state of its own, as it had as a destination.
  */
 @Composable
-fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modifier, content: @Composable (TopLevel) -> Unit) {
+fun TabsHost(
+    state: TabsState,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier,
+    slideTransition: Boolean = false,
+    tabOrder: List<TopLevel> = TopLevel.entries,
+    content: @Composable (TopLevel) -> Unit,
+) {
     val parentLifecycle = LocalLifecycleOwner.current
     val stores = viewModel { TabStores() }
     val saveable = rememberSaveableStateHolder()
@@ -138,8 +147,18 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
     var backDirection by remember { mutableFloatStateOf(1f) }
     var backCommitted by remember { mutableStateOf(false) }
     val shift = with(LocalDensity.current) { BACK_SHIFT.dp.toPx() }
-    LaunchedEffect(selected) {
-        if (selected == onTop) return@LaunchedEffect
+    val slideShift = with(LocalDensity.current) { 28.dp.toPx() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    LaunchedEffect(selected, reduceMotion) {
+        if (selected == onTop) {
+            if (reduceMotion) {
+                leaving = null
+                peek = null
+                progress.snapTo(1f)
+                back.snapTo(0f)
+            }
+            return@LaunchedEffect
+        }
         val from = onTop
         // A text field of the old tab must not keep the keyboard while its tab is gone.
         focus.clearFocus(force = true)
@@ -231,6 +250,10 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
         }
         layout(constraints.maxWidth, constraints.maxHeight) {
             val peeking = peek != null && leaving == null
+            val slide = slideTransition && !reduceMotion && leaving != null
+            val fromIndex = below?.let(tabOrder::indexOf) ?: -1
+            val toIndex = tabOrder.indexOf(top)
+            val direction = if ((toIndex > fromIndex) != rtl) 1f else -1f
             belowPlaceable?.placeWithLayer(0, 0) {
                 if (peeking) {
                     val s = BACK_PEEK_SCALE + (1f - BACK_PEEK_SCALE) * back.value
@@ -238,6 +261,7 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
                     scaleY = s
                 } else {
                     alpha = (1f - progress.value / OUT_PART).coerceIn(0f, 1f)
+                    if (slide) translationX = -direction * slideShift * progress.value
                 }
             }
             topPlaceable?.placeWithLayer(0, 0) {
@@ -252,6 +276,7 @@ fun TabsHost(state: TabsState, reduceMotion: Boolean, modifier: Modifier = Modif
                 }
                 val t = FastOutSlowInEasing.transform(((progress.value - IN_DELAY) / (1f - IN_DELAY)).coerceIn(0f, 1f))
                 alpha = t
+                if (slide) translationX = direction * slideShift * (1f - t)
                 val s = IN_SCALE + (1f - IN_SCALE) * t
                 scaleX = s
                 scaleY = s

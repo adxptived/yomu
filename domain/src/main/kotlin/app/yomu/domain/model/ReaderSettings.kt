@@ -1,5 +1,6 @@
 package app.yomu.domain.model
 
+import app.yomu.domain.reader.HeaderRedundancy
 import kotlinx.serialization.Serializable
 
 enum class ReaderTheme(val bg: Long, val fg: Long) {
@@ -63,6 +64,11 @@ data class TextReaderSettings(
     /** Local hours of the schedule; [nightFromHour] is inclusive, [nightToHour] exclusive. */
     val nightFromHour: Int = 21,
     val nightToHour: Int = 7,
+    val bionicReading: Boolean = false,
+    val overscrollChapterPull: Boolean = true,
+    val removeHeaderRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
+    val backgroundImageUri: String? = null,
+    val backgroundImageBlur: Float = 0f,
 ) {
     val background: Long get() = if (theme == ReaderTheme.CUSTOM) customBackground else theme.bg
     val foreground: Long get() = if (theme == ReaderTheme.CUSTOM) customText else theme.fg
@@ -219,6 +225,7 @@ data class BookReaderSettings(
     val text: TextReaderSettings? = null,
     val manga: MangaSettings? = null,
     val pdf: PdfSettings? = null,
+    val retainHonorifics: Boolean = false,
 )
 
 /** Actions of the selection toolbar. Order and visibility are configurable. */

@@ -690,6 +690,9 @@ interface CatalogDao {
     @Query("UPDATE chapters SET lastPageRead = :page, lastReadAt = :at, read = (read OR :finished), isNew = 0 WHERE id = :id")
     suspend fun saveProgress(id: Long, page: Int, at: Long, finished: Boolean)
 
+    @Query("UPDATE catalog_items SET savedChapterCount = :count WHERE id = :itemId AND savedChapterCount != :count")
+    suspend fun snapshotChapterCount(itemId: Long, count: Int)
+
     /** Migration: read state, bookmark and page written together, so undo can restore all three as one value. */
     @Query("UPDATE chapters SET read = :read, bookmarked = :bookmarked, lastPageRead = :page WHERE id = :id")
     suspend fun setChapterState(id: Long, read: Boolean, bookmarked: Boolean, page: Int)

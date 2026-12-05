@@ -49,6 +49,7 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
     val current = state ?: return
     val busy by vm.busy.collectAsStateWithLifecycle()
     val s = vm.settings
+    val cloud = org.koin.compose.koinInject<app.yomu.data.backup.AppFolderOAuth>()
 
     AlertDialog(
         onDismissRequest = vm::closeSyncWizard,
@@ -73,7 +74,7 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                                 SyncManager.FOLDER to stringResource(R.string.set_sync_target_folder),
                                 SyncManager.WEBDAV to stringResource(R.string.set_sync_target_webdav),
                                 SyncManager.GITHUB to stringResource(R.string.set_sync_target_github),
-                            ),
+                            ) + cloud.available().map { it.name to it.label },
                             current.backend ?: SyncManager.FOLDER,
                             vm::wizardSetBackend,
                         )
@@ -90,9 +91,11 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                                 SecretPrefRow(vm, s.webdavPassword, R.string.set_webdav_password, summaryWhenEmpty = R.string.set_webdav_password_sum, onChanged = onCredentialChanged)
                             }
                             SyncManager.GITHUB -> {
-                                SecretPrefRow(vm, s.githubToken, R.string.set_github_token, summaryWhenEmpty = R.string.set_github_token_sum, onChanged = onCredentialChanged)
+                                GitHubCredentialRow(vm, onCredentialChanged)
                                 TextPref(vm, s.githubRepo, R.string.set_github_repo, summaryWhenEmpty = R.string.set_github_repo_hint, onChanged = onCredentialChanged)
                             }
+                            SyncManager.DROPBOX -> AppFolderCredentialRow(cloud, app.yomu.data.backup.AppFolderProvider.DROPBOX)
+                            SyncManager.ONEDRIVE -> AppFolderCredentialRow(cloud, app.yomu.data.backup.AppFolderProvider.ONEDRIVE)
                             else -> {
                                 val folder by s.syncFolder.state()
                                 val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -159,6 +162,8 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                         val backend = when (current.backend) {
                             SyncManager.WEBDAV -> stringResource(R.string.set_sync_target_webdav)
                             SyncManager.GITHUB -> stringResource(R.string.set_sync_target_github)
+                            SyncManager.DROPBOX -> "Dropbox"
+                            SyncManager.ONEDRIVE -> "OneDrive"
                             else -> stringResource(R.string.set_sync_target_folder)
                         }
                         val interval = if (current.scheduleHours == 0) stringResource(R.string.set_off)

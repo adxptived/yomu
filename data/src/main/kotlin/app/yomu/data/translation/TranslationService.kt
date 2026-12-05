@@ -5,15 +5,21 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.NetworkMonitor
 import app.yomu.domain.text.TextTools
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
 import app.yomu.domain.translation.TranslationEngine
+import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.TranslationMode
 import app.yomu.domain.translation.TranslationResult
+import app.yomu.domain.translation.TextShield
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.security.MessageDigest
 import java.util.Locale
 
@@ -24,12 +30,22 @@ class TranslationService(
     private val monitor: NetworkMonitor,
     client: () -> OkHttpClient,
     val mlKit: MlKitEngine,
+    private val consentStore: TranslationConsentStore,
 ) {
+    private fun guarded(provider: String, client: () -> OkHttpClient): () -> OkHttpClient = {
+        client().newBuilder().followRedirects(false).followSslRedirects(false).addNetworkInterceptor { chain ->
+            val url = chain.request().url
+            val endpoint = url.newBuilder().query(null).fragment(null).build().toString()
+            if (!consentStore.allowsEndpoint(provider, endpoint)) throw IOException("Cloud translation endpoint is not approved")
+            chain.proceed(chain.request())
+        }.build()
+    }
+
     val online: List<TranslationEngine> = listOf(
-        GoogleFreeEngine(client),
-        DeepLEngine(client, settings),
-        LibreEngine(client, settings),
-        LlmEngine(client, settings),
+        GoogleFreeEngine(guarded("google", client)),
+        DeepLEngine(guarded("deepl", client), settings),
+        LibreEngine(guarded("libre", client), settings),
+        LlmEngine(guarded("llm", client), settings),
     )
     val engines: List<TranslationEngine> get() = listOf<TranslationEngine>(mlKit) + online
 
@@ -40,10 +56,35 @@ class TranslationService(
 
     suspend fun targetLanguage(): String = settings.targetLang.get().ifBlank { Locale.getDefault().language.ifBlank { "en" } }
 
-    suspend fun detect(text: String): String? = mlKit.detectLanguage(text) ?: if (monitor.isOnline) online.first().detectLanguage(text) else null
+    suspend fun detect(text: String): String? = mlKit.detectLanguage(text)
+
+    private suspend fun endpoints(engineId: String): List<String> {
+        val raw = when (engineId) {
+            "google" -> "https://translate.googleapis.com/translate_a/single"
+            "deepl" -> if (settings.deeplKey.get().trim().endsWith(":fx")) {
+                "https://api-free.deepl.com/v2/translate"
+            } else "https://api.deepl.com/v2/translate"
+            "libre" -> settings.libreUrl.get().trim().trimEnd('/') + "/translate"
+            "llm" -> settings.llmUrl.get().trim().trimEnd('/') + "/chat/completions"
+            else -> return emptyList()
+        }
+        val url = raw.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+            ?: throw TranslationException("Invalid cloud translation endpoint", TranslationException.Kind.NOT_CONFIGURED)
+        return listOf(url.newBuilder().query(null).fragment(null).build().toString())
+    }
+
+    suspend fun approve(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        val current = endpoints(request.providerId)
+        if (current.isNotEmpty() && request.endpoints == current) consentStore.approve(request.providerId, current, privacy)
+    }
+
+    fun revoke(providerId: String) = consentStore.revoke(providerId)
+
+    private fun shieldFor(shield: TextShield?, privacy: TranslationPrivacy): TextShield =
+        shield?.withPrivacy(privacy) ?: TextShield(emptyList(), privacy = privacy)
 
     /** Translates [text]. When [engineId] is given that engine is used directly, otherwise the configured mode decides. */
-    suspend fun translate(text: String, from: String? = null, to: String? = null, engineId: String? = null): TranslationResult {
+    suspend fun translate(text: String, from: String? = null, to: String? = null, engineId: String? = null, shield: TextShield? = null): TranslationResult {
         val clean = text.trim()
         val target = to ?: targetLanguage()
         val source = from ?: settings.sourceLang.get().ifBlank { null }
@@ -61,16 +102,40 @@ class TranslationService(
         val useCache = settings.translationCache.get()
         var lastError: Throwable? = null
         for (engine in chain) {
-            val key = cacheKey(engine.id, source, target, clean)
-            if (useCache) db.translationCache().get(key)?.let { return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true) }
+            if (useCache && shield == null) {
+                db.translationCache().get(cacheKey(engine.id, source, target, clean))?.let {
+                    return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true)
+                }
+            }
+            val endpoints = if (engine.isOffline) emptyList() else endpoints(engine.id)
+            val approved = if (engine.isOffline) null else consentStore.privacy(engine.id, endpoints)
+            val activeShield = if (engine.isOffline) shield else shieldFor(shield, approved ?: TranslationPrivacy())
+            val shielded = activeShield?.protect(clean)
+            val input = shielded?.maskedText ?: clean
+            val fingerprint = activeShield?.fingerprint()?.let { it + endpoints.joinToString("|") }
+            val key = cacheKey(engine.id, source, target, input, fingerprint)
+            if (useCache) db.translationCache().get(key)?.let {
+                val restored = if (activeShield != null && shielded != null) activeShield.restore(it.result, shielded) else it.result
+                return TranslationResult(clean, restored, source, target, engine.id, fromCache = true)
+            }
+            if (!engine.isOffline && approved == null) {
+                if (!engine.isConfigured()) {
+                    if (lastError == null) lastError = TranslationException("Translation engine is not configured", TranslationException.Kind.NOT_CONFIGURED)
+                    continue
+                }
+                throw CloudConsentRequired(CloudConsentRequest(
+                    engine.id, engine.displayName, endpoints, source, target, chunk(input).size, clean.length, input.take(240),
+                ))
+            }
             if (!engine.isOffline && !monitor.isOnline) {
                 if (lastError == null) lastError = TranslationException("No network", TranslationException.Kind.NO_NETWORK)
                 continue
             }
             try {
-                val translated = translateChunked(engine, clean, source, target)
-                if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, clean.take(2000), translated, System.currentTimeMillis()))
-                return TranslationResult(clean, translated, source, target, engine.id)
+                val translated = translateChunked(engine, input, source, target)
+                if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, input.take(2000), translated, System.currentTimeMillis()))
+                val restored = if (activeShield != null && shielded != null) activeShield.restore(translated, shielded) else translated
+                return TranslationResult(clean, restored, source, target, engine.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: TranslationException) {
@@ -132,8 +197,9 @@ class TranslationService(
         const val CHUNK = 3500
         const val MIN_INTERVAL_MS = 250L
 
-        fun cacheKey(engine: String, from: String?, to: String, text: String): String {
-            val md = MessageDigest.getInstance("SHA-1").digest("$engine|${from ?: "auto"}|$to|$text".toByteArray())
+        fun cacheKey(engine: String, from: String?, to: String, text: String, shieldFingerprint: String? = null): String {
+            val prefix = if (shieldFingerprint == null) engine else "shield:$shieldFingerprint:$engine"
+            val md = MessageDigest.getInstance("SHA-1").digest("$prefix|${from ?: "auto"}|$to|$text".toByteArray())
             return md.joinToString("") { "%02x".format(it) }
         }
     }

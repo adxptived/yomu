@@ -57,6 +57,8 @@ val appModule = module {
     single { app.yomu.core.common.AppScope() }
     single { AppLockController(get()) }
     single { AutoSync(androidContext(), get()) }
+    single { app.yomu.data.backup.GitHubOAuthConfig(BuildConfig.GITHUB_CLIENT_ID) }
+    single { app.yomu.data.backup.AppFolderOAuthConfig(BuildConfig.DROPBOX_CLIENT_ID, BuildConfig.ONEDRIVE_CLIENT_ID) }
     // OAuth client ids of the tracking services, set at build time (docs/TRACKING.md); the user can enter their own.
     single {
         app.yomu.data.tracking.TrackerKeys(

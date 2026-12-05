@@ -15,6 +15,8 @@ data class StatsBucket(val start: LocalDate, val ms: Long, val isMonth: Boolean)
 
 data class TitleTime(val key: String, val ms: Long, val sessions: Int, val lastAt: Long)
 
+data class GenreTime(val name: String, val libraryTitles: Int, val readingMs: Long)
+
 data class StatsSummary(
     val period: StatsPeriod,
     val from: LocalDate,

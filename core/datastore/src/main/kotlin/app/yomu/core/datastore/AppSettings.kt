@@ -166,6 +166,19 @@ class AppSettings(
         json("selection_actions", defaultSelectionActions(), ListSerializer(SelectionActionConfig.serializer()))
     val customActions = json("custom_actions", emptyList(), ListSerializer(CustomAction.serializer()))
     val wordTap = enum("word_tap", WordTapGesture.DOUBLE_TAP)
+    val ttsPronunciationRulesJson = string("tts_pronunciation_rules_json", "[]")
+    val ttsSkipRulesJson = string("tts_skip_rules_json", "[]")
+    val ttsLanguageVoicesJson = string("tts_language_voices_json", "{}")
+    val paperPressIndicationEnabled = bool("paper_press_indication_enabled", true)
+    val navCompanionModeButton = bool("nav_companion_mode_button", false)
+    val tabSlideTransition = bool("tab_slide_transition", true)
+    val discoverBannerStyle = string("discover_banner_style", "CARD")
+    val discoverBannerAutoRotate = bool("discover_banner_auto_rotate", false)
+    val discoverHiddenCarousels = bool("discover_hidden_carousels", false)
+    val alwaysOpenInBrowser = bool("always_open_in_browser", false)
+    val autoTrackMode = string("auto_track_mode", "ASK")
+    val lnReaderConcurrency = int("ln_reader_concurrency", 2)
+    val lnReaderDelayMs = long("ln_reader_delay_ms", 250)
 
     /** Open a Word document in the printed-page layout instead of the reflowable reader. */
     val docxPageLayout = bool("docx_page_layout", false)
@@ -372,6 +385,8 @@ class AppSettings(
 
     /** GitHub personal access token with access to [githubRepo] (contents: read and write). */
     val githubToken = secret("github_token")
+    val dropboxRefreshToken = secret("dropbox_refresh_token")
+    val onedriveRefreshToken = secret("onedrive_refresh_token")
 
     /** owner/name of the (private) repository that holds the sync files. */
     val githubRepo = string("github_repo", "")
@@ -507,7 +522,7 @@ class AppSettings(
     val crashSeenAt = long("crash_seen_at", 0)
 
     /** Keys that are never exported to a backup or sync file. */
-    private val privateKeys = setOf("pin_hash", "deepl_key", "libre_key", "llm_key", "webdav_password", "github_token")
+    private val privateKeys = setOf("pin_hash", "deepl_key", "libre_key", "llm_key", "webdav_password", "github_token", "dropbox_refresh_token", "onedrive_refresh_token")
 
     /** State of this installation, not a preference: never exported, and a backup never overwrites it. */
     private val deviceKeys =

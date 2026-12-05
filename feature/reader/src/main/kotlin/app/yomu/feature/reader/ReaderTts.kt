@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import app.yomu.domain.reader.TtsRule
+import app.yomu.domain.reader.TtsRules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -23,6 +25,7 @@ class ReaderTts(context: Context) {
     private var queue: List<String> = emptyList()
     private var index = 0
     private var voiceSample = false
+    private var ttsRules: List<TtsRule> = emptyList()
     private var pendingStart: (() -> Unit)? = null
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -157,6 +160,10 @@ class ReaderTts(context: Context) {
         engine { speakFrom(0) }
     }
 
+    fun setRules(rules: List<TtsRule>) {
+        ttsRules = rules
+    }
+
     /** Speaks [sentences] starting at [from]. */
     fun play(sentences: List<String>, from: Int = 0) {
         voiceSample = false
@@ -192,7 +199,9 @@ class ReaderTts(context: Context) {
         pending = 0
         var rejected = false
         for (i in start until queue.size) {
-            chunks(queue[i], limit).forEachIndexed { part, text ->
+            val prepared = TtsRules.apply(queue[i], ttsRules)
+            if (prepared.skipped || prepared.text.isBlank()) continue
+            chunks(prepared.text, limit).forEachIndexed { part, text ->
                 if (e.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utteranceId(gen, i, part)) == TextToSpeech.SUCCESS) {
                     pending++
                 } else {
@@ -201,10 +210,20 @@ class ReaderTts(context: Context) {
             }
         }
         // Nothing was accepted: no callback will come, so the reader must be told right here.
-        if (pending == 0 && rejected) {
+        if (pending == 0) {
             _playing.value = false
-            onError?.invoke()
+            if (rejected) onError?.invoke()
+            else if (voiceSample) stop()
+            else main.post { if (generation == gen) onQueueFinished?.invoke() }
         }
+    }
+
+    fun seekSentence(delta: Int) {
+        if (voiceSample || queue.isEmpty()) return
+        val next = (index + delta).coerceIn(queue.indices)
+        if (next == index) return
+        index = next
+        if (_playing.value) restartCurrent() else onSentence?.invoke(next)
     }
 
     fun pause() {

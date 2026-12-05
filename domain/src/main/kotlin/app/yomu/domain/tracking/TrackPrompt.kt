@@ -5,6 +5,8 @@ package app.yomu.domain.tracking
  * hides it for a week, "never" for this title until the user clears it, so the card never nags on every visit.
  * Records are stored as `"<itemId>:<time|forever>"` strings in the settings.
  */
+enum class AutoTrackMode { ASK, EXACT, CLOSEST }
+
 object TrackPrompt {
     /** How long "Later" keeps the hint away. */
     const val SNOOZE_MS = 7L * 24 * 60 * 60 * 1000

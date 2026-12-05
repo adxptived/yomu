@@ -242,6 +242,7 @@ fun ReaderScreen(
     val hasNext by viewModel.hasNextChapter.collectAsStateWithLifecycle()
     val ttsActive by viewModel.ttsActive.collectAsStateWithLifecycle()
     val ttsPlaying by viewModel.tts.playing.collectAsStateWithLifecycle()
+    val ttsProgress by viewModel.ttsProgress.collectAsStateWithLifecycle()
     val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
     val bilingual by viewModel.bilingualProgress.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
@@ -268,6 +269,7 @@ fun ReaderScreen(
         }
 
     var sheet by rememberSaveable { mutableStateOf(ReaderSheet.NONE) }
+    var ttsCollapsed by rememberSaveable { mutableStateOf(false) }
     var noteFor by remember { mutableStateOf<ReaderSelection?>(null) }
     var pageNote by remember { mutableStateOf<PageNoteTarget?>(null) }
     var lookup by remember { mutableStateOf<LookupRequest?>(null) }
@@ -960,13 +962,20 @@ fun ReaderScreen(
                 }
             }
             if (ttsActive && sheet != ReaderSheet.TTS) {
-                MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
-                    IconButton(onClick = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() }) {
-                        Icon(if (ttsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (ttsPlaying) R.string.tts_pause else R.string.tts_play))
-                    }
-                    IconButton(onClick = { sheet = ReaderSheet.TTS }) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
-                    IconButton(onClick = viewModel::stopTts) { Icon(Icons.Default.Stop, stringResource(R.string.tts_stop)) }
-                }
+                TtsMiniPlayerOverlay(
+                    playing = ttsPlaying,
+                    collapsed = ttsCollapsed,
+                    chapterTitle = position.chapterTitle ?: title,
+                    progress = ttsProgress,
+                    onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                    onPrevious = viewModel::previousTtsSentence,
+                    onNext = viewModel::nextTtsSentence,
+                    onStop = viewModel::stopTts,
+                    onExpand = { ttsCollapsed = false },
+                    onCollapse = { ttsCollapsed = true },
+                    onSettings = { sheet = ReaderSheet.TTS },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
             if (autoScroll) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {

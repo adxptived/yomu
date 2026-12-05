@@ -45,11 +45,12 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     val whatsNew by viewModel.whatsNew.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val hideCovers by viewModel.hideCovers.collectAsStateWithLifecycle()
+    val paperPress by viewModel.settings.paperPressIndicationEnabled.flow.collectAsStateWithLifecycle(initialValue = true)
     // Android's own "Remove animations" (animator duration scale 0) is respected next to the app setting.
     val systemReduceMotion = rememberSystemReduceMotion()
     val s = state ?: return
     val reduceMotion = s.reduceMotion || systemReduceMotion
-    YomuTheme(s.theme) {
+    YomuTheme(s.theme.copy(paperPressEnabled = paperPress), reduceMotionOverride = reduceMotion) {
         val view = LocalView.current
         val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
         SideEffect {
