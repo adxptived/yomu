@@ -25,6 +25,7 @@ internal fun InstalledLnPluginsCard(plugins: List<LnPlugin>, onRemove: (String) 
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("LN (JS)", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+            Text("JavaScript plugins run in an isolated host and can access configured network bridges.", style = androidx.compose.material3.MaterialTheme.typography.bodySmall, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
             if (plugins.isEmpty()) Text("No JavaScript plugins installed")
             plugins.forEach { plugin ->
                 Row(Modifier.fillMaxWidth()) {
