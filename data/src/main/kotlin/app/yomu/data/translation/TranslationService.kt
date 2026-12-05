@@ -123,12 +123,12 @@ class TranslationService(
                     if (lastError == null) lastError = TranslationException("Translation engine is not configured", TranslationException.Kind.NOT_CONFIGURED)
                     continue
                 }
-                val privacyOptions = listOf(
-                    TranslationPrivacy(redactLinks = true, redactNumbers = false),
-                    TranslationPrivacy(redactLinks = true, redactNumbers = true),
-                    TranslationPrivacy(redactLinks = false, redactNumbers = false),
+                val defaultPrivacy = TranslationPrivacy()
+                val alternativeSamples = listOf(
+                    defaultPrivacy.copy(redactNumbers = true),
+                    defaultPrivacy.copy(redactLinks = false),
                     TranslationPrivacy(redactLinks = false, redactNumbers = true),
-                ).associateWith { choice -> TextShield(emptyList(), privacy = choice).protect(clean).maskedText.take(240) }
+                ).associateWith { choice -> shieldFor(shield, choice).protect(clean).maskedText.take(240) }
                 throw CloudConsentRequired(CloudConsentRequest(
                     engine.id,
                     engine.displayName,
@@ -137,8 +137,8 @@ class TranslationService(
                     target,
                     chunk(input).size,
                     clean.length,
-                    privacyOptions.getValue(TranslationPrivacy()),
-                    privacyOptions,
+                    shieldFor(shield, defaultPrivacy).protect(clean).maskedText.take(240),
+                    alternativeSamples,
                 ))
             }
             if (!engine.isOffline && !monitor.isOnline) {
