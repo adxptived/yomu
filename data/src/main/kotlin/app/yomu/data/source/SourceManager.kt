@@ -100,7 +100,6 @@ class SourceManager(
     private val settings: AppSettings,
     private val extensions: ExtensionManager,
     youtube: YouTubeClient,
-    lnSource: CatalogSource? = null,
 ) {
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Timber.e(e, "Source list update failed") })
@@ -122,7 +121,6 @@ class SourceManager(
         // Online novels (2.0.0): Mihon extensions are manga only.
         add(RanobeLibSource())
         add(NovelBinSource())
-        lnSource?.let(::add)
     }
     private val opds = MutableStateFlow<List<OpdsSource>>(emptyList())
     private val scanComplete = MutableStateFlow(false)
