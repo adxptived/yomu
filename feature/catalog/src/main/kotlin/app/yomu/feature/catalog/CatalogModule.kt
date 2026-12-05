@@ -23,7 +23,7 @@ val catalogModule = module {
             get(),
         )
     }
-    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get()) }
+    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get(), getOrNull()) }
     viewModel { SourceConnectionViewModel(androidContext(), get(), get(), get(), get(), get()) }
     viewModel { UpcomingViewModel(androidContext(), get(), get()) }
 }

@@ -152,6 +152,7 @@ fun ExtensionsScreen(
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val hiddenExtensions by viewModel.hiddenExtensions.collectAsStateWithLifecycle()
     val sourceInfos by viewModel.sourceInfos.collectAsStateWithLifecycle()
+    val lnInstalled by viewModel.lnInstalled.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(if (addStoreUrl != null) 2 else 0) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -287,6 +288,9 @@ fun ExtensionsScreen(
                     }
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp))) {
+                    item(key = "ln-js") {
+                        InstalledLnPluginsCard(lnInstalled, viewModel::removeLnPlugin)
+                    }
                     // Adding a repository right in the tab: paste a link, see the name, size and key, add — no dialog.
                     item(key = "add") {
                         AddStoreCard(
