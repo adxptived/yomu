@@ -34,6 +34,7 @@ import app.yomu.domain.model.ContentType
 import app.yomu.domain.reader.ImageSize
 import app.yomu.source.CatalogSource
 import app.yomu.source.ConnectionKind
+import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
 import app.yomu.source.Page
 import app.yomu.source.ProbeResult
@@ -213,6 +214,9 @@ class CatalogRepository(
     val tabs = app.yomu.data.library.LibraryTabs(db)
 
     fun source(id: Long): CatalogSource = sources.get(id) ?: throw SourceException("Source $id is not installed")
+
+    fun sourceBaseUrl(id: Long): String? =
+        sources.get(id)?.let { (it as? CatalogSource)?.homeUrl ?: (it as? HttpSource)?.baseUrl }
 
     /** Stores (or refreshes) a catalog item seen in a listing and returns its local id. */
     suspend fun upsert(sourceId: Long, item: SItem): Long {

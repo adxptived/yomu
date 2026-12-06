@@ -932,4 +932,13 @@
     <string name="set_tts_voice_primary">Primary voice for this language</string>
     <string name="set_tts_voices_loading">Loading voices…</string>
     <string name="set_tts_voices_none">No voices are available for this language. Install a text-to-speech voice in the device settings.</string>
+    <string name="set_bionic_reading">Bionic reading</string>
+    <string name="set_bionic_reading_sum">Highlight the start of each word while reading</string>
+    <string name="set_overscroll_pull">Pull to change chapter</string>
+    <string name="set_overscroll_pull_sum">Pull past the start or end of a chapter to open the neighbour</string>
+    <string name="set_header_redundancy">Remove repeated headers</string>
+    <string name="set_header_redundancy_off">Off</string>
+    <string name="set_header_redundancy_number">Chapter number</string>
+    <string name="set_header_redundancy_name">Chapter title</string>
+    <string name="set_header_redundancy_both">Number and title</string>
 </resources>

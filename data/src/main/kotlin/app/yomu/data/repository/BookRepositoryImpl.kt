@@ -297,6 +297,11 @@ class BookRepositoryImpl(
             File(context.filesDir, "converted/${b.id}.epub").delete()
             File(context.filesDir, "audio_history/${b.id}.json").delete()
             File(context.cacheDir, "pages/book_${b.id}").deleteRecursively()
+            File(context.cacheDir, "book-html/${b.id}.html").delete()
+            File(context.cacheDir, "book-html/${b.id}.stamp").delete()
+            File(context.filesDir, "reader-bg").listFiles()
+                ?.filter { it.name.startsWith("book_${b.id}_") }
+                ?.forEach { it.delete() }
             val uri = Uri.parse(b.uri)
             if (!b.isLinked && uri.scheme == "file") {
                 File(uri.path!!).let { if (it.isDirectory) it.deleteRecursively() else it.delete() }

@@ -756,4 +756,9 @@
     <string name="discover_surprise">Удиви меня</string>
     <string name="discover_error">Обзор временно недоступен.</string>
     <string name="discover_empty">Нет тайтлов с такими фильтрами.</string>
+    <string name="title_open_browser">Открыть в браузере</string>
+    <string name="webview_link_actions">Действия со ссылкой</string>
+    <string name="webview_copy_link">Копировать ссылку</string>
+    <string name="webview_link_copied">Ссылка скопирована</string>
+    <string name="webview_share_link">Поделиться ссылкой</string>
 </resources>

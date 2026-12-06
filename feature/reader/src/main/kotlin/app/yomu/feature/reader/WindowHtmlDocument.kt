@@ -1,9 +1,10 @@
 package app.yomu.feature.reader
 
 import app.yomu.domain.model.TocItem
-import app.yomu.domain.reader.ChapterHeaderCleaner
 import app.yomu.domain.reader.HeaderRedundancy
+import app.yomu.feature.reader.epub.ChapterHtmlHeaderCleaner
 import app.yomu.feature.reader.epub.TextDocument
+import org.jsoup.Jsoup
 
 /**
  * A bounded document of the online chapters held in the reader window.
@@ -17,15 +18,21 @@ class WindowHtmlDocument(
     override val title: String,
     val chapters: List<Chapter>,
     override val language: String? = null,
-    val headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
+    var headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
 ) : TextDocument {
-    data class Chapter(val id: Long, val title: String, val html: String) {
+    data class Chapter(
+        val id: Long,
+        val title: String,
+        val html: String,
+        val number: String? = null,
+    ) {
         val weight: Long get() = html.length.toLong().coerceAtLeast(1)
     }
 
     override val rtl: Boolean = false
     override val chapterCount: Int get() = chapters.size
     override val toc: List<TocItem> get() = chapters.mapIndexed { index, chapter -> TocItem(chapter.title, index) }
+    override val appliesHeaderCleaning: Boolean get() = true
 
     /** The global chapter id of a section, or null when the section does not exist. */
     fun chapterId(index: Int): Long? = chapters.getOrNull(index)?.id
@@ -43,6 +50,8 @@ class WindowHtmlDocument(
 
     override fun chapterTitle(index: Int): String? = chapters.getOrNull(index)?.title
 
+    override fun chapterNumber(index: Int): String? = chapters.getOrNull(index)?.number
+
     override fun weight(index: Int): Long = chapters.getOrNull(index)?.weight ?: 1
 
     override suspend fun chapterHtml(index: Int): String {
@@ -53,11 +62,13 @@ class WindowHtmlDocument(
             "<html><head><title>${chapter.title}</title></head><body>${chapter.html}</body></html>"
         }
         if (headerRedundancy == HeaderRedundancy.OFF) return html
-        val paragraph = Regex("<p\\b[^>]*>(.*?)</p>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        val match = paragraph.find(html) ?: return html
-        val text = match.groupValues[1].replace(Regex("<[^>]+>"), "").trim()
-        val cleaned = ChapterHeaderCleaner.clean(text, chapter.title.substringBefore(' ').takeIf { it != chapter.title }, chapter.title, headerRedundancy)
-        return if (cleaned != text) html.replaceRange(match.range, match.value.replace(text, cleaned)) else html
+        val parsed = Jsoup.parse(html)
+        parsed.outputSettings().prettyPrint(false)
+        return if (ChapterHtmlHeaderCleaner.clean(parsed, chapter.number, chapter.title, headerRedundancy)) {
+            parsed.outerHtml()
+        } else {
+            html
+        }
     }
 
     override fun resource(path: String): ByteArray? = null

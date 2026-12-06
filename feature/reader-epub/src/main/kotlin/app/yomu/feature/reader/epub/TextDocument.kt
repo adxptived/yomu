@@ -26,6 +26,8 @@ interface TextDocument : Closeable {
     fun chapterPath(index: Int): String
     fun chapterIndexOf(path: String): Int
     fun chapterTitle(index: Int): String?
+    fun chapterNumber(index: Int): String? = null
+    val appliesHeaderCleaning: Boolean get() = false
 
     /** Relative weight of a chapter (used to compute the progression in the whole book). */
     fun weight(index: Int): Long

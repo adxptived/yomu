@@ -79,8 +79,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -112,11 +116,13 @@ import app.yomu.domain.model.TextAlignment
 import app.yomu.domain.model.TextPreset
 import app.yomu.domain.model.TextReaderSettings
 import app.yomu.domain.model.WordTapGesture
+import app.yomu.domain.reader.HeaderRedundancy
 import app.yomu.domain.reader.NavigatorSide
 import app.yomu.feature.reader.manga.MangaControlSettings
 import app.yomu.feature.reader.manga.MangaPageSettings
 import app.yomu.feature.reader.manga.TapZonesDiagram
 import app.yomu.feature.reader.manga.zoneLabel
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
 
@@ -295,8 +301,12 @@ private fun ReaderPreview(s: TextReaderSettings, snippet: String? = null) {
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(s.foreground).copy(alpha = 0.6f),
             )
+            val rawPreview = snippet?.takeIf { it.isNotBlank() } ?: stringResource(R.string.rs_preview_text)
+            val previewAnnotated = remember(rawPreview, s.bionicReading, s.fontWeight) {
+                if (s.bionicReading) formatBionicPreview(rawPreview, s.fontWeight) else AnnotatedString(rawPreview)
+            }
             Text(
-                snippet?.takeIf { it.isNotBlank() } ?: stringResource(R.string.rs_preview_text),
+                previewAnnotated,
                 style = androidx.compose.ui.text.TextStyle(
                     color = Color(s.foreground),
                     fontFamily = previewFamily(s.fontFamily),
@@ -315,6 +325,28 @@ private fun ReaderPreview(s: TextReaderSettings, snippet: String? = null) {
                 modifier = Modifier.padding(top = Dimens.xs),
             )
         }
+    }
+}
+
+private val BIONIC_WORD_REGEX = Regex("\\p{L}[\\p{L}\\p{M}]*")
+private val BIONIC_GRAPHEME_REGEX = Regex("\\p{L}\\p{M}*")
+
+internal fun formatBionicPreview(text: String, bodyWeight: Int): AnnotatedString {
+    val boldWeight = FontWeight((bodyWeight + 300).coerceIn(700, 900))
+    return buildAnnotatedString {
+        var cursor = 0
+        for (match in BIONIC_WORD_REGEX.findAll(text)) {
+            val graphemes = BIONIC_GRAPHEME_REGEX.findAll(match.value).toList()
+            if (graphemes.size < 2) continue
+            if (cursor < match.range.first) append(text.substring(cursor, match.range.first))
+            val boldCount = ceil(graphemes.size * 0.45f).toInt().coerceIn(1, graphemes.size)
+            val prefixEnd = graphemes[boldCount - 1].range.last + 1
+            withStyle(SpanStyle(fontWeight = boldWeight)) {
+                append(match.value.substring(0, prefixEnd))
+            }
+            cursor = match.range.first + prefixEnd
+        }
+        if (cursor < text.length) append(text.substring(cursor))
     }
 }
 
@@ -520,6 +552,17 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(bionicReading = v) } },
             summary = stringResource(R.string.rs_bionic_summary),
         )
+        PreferenceChoice(
+            stringResource(R.string.rs_header_redundancy),
+            listOf(
+                HeaderRedundancy.OFF to stringResource(R.string.rs_header_redundancy_off),
+                HeaderRedundancy.NUMBER to stringResource(R.string.rs_header_redundancy_number),
+                HeaderRedundancy.NAME to stringResource(R.string.rs_header_redundancy_name),
+                HeaderRedundancy.BOTH to stringResource(R.string.rs_header_redundancy_both),
+            ),
+            s.removeHeaderRedundancy,
+            { v -> vm.updateText { it.copy(removeHeaderRedundancy = v) } },
+        )
         PreferenceSwitch(
             stringResource(R.string.rs_publisher), s.publisherStyles,
             { v -> vm.updateText { it.copy(publisherStyles = v) } },
@@ -603,6 +646,11 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             stringResource(R.string.rs_chapter_buttons), s.chapterButtons,
             { v -> vm.updateText { it.copy(chapterButtons = v) } },
             summary = stringResource(R.string.rs_chapter_buttons_summary),
+        )
+        PreferenceSwitch(
+            stringResource(R.string.rs_overscroll_pull), s.overscrollChapterPull,
+            { v -> vm.updateText { it.copy(overscrollChapterPull = v) } },
+            summary = stringResource(R.string.rs_overscroll_pull_summary),
         )
         TextButton(onClick = { vm.resetTextLayout() }, modifier = Modifier.padding(start = Dimens.s, top = Dimens.s)) {
             Icon(Icons.Default.RestartAlt, null, Modifier.size(18.dp))

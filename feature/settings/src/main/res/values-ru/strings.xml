@@ -940,4 +940,13 @@
     <string name="set_tts_voice_primary">Основной голос для этого языка</string>
     <string name="set_tts_voices_loading">Загрузка голосов…</string>
     <string name="set_tts_voices_none">Для этого языка нет доступных голосов. Установите голос синтеза речи в настройках устройства.</string>
+    <string name="set_bionic_reading">Бионическое чтение</string>
+    <string name="set_bionic_reading_sum">Выделять начало каждого слова при чтении</string>
+    <string name="set_overscroll_pull">Тянуть для смены главы</string>
+    <string name="set_overscroll_pull_sum">Потяните в начале или конце главы, чтобы открыть соседнюю</string>
+    <string name="set_header_redundancy">Убирать повторные заголовки</string>
+    <string name="set_header_redundancy_off">Выключено</string>
+    <string name="set_header_redundancy_number">Номер главы</string>
+    <string name="set_header_redundancy_name">Название главы</string>
+    <string name="set_header_redundancy_both">Номер и название</string>
 </resources>

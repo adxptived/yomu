@@ -8,12 +8,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -25,8 +28,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -34,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -44,11 +51,14 @@ import app.yomu.core.common.Share
 import app.yomu.core.network.NetworkClients
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RequireWebView
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.aboveNavBar
+import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.source.SourceNetwork
+import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import app.yomu.core.ui.R as CoreR
 
@@ -69,6 +79,9 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
     var canGoBack by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var longPressedLink by remember { mutableStateOf<String?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     // Not a Compose state: assigning the WebView must not recompose the screen.
     val webViewRef = remember { java.util.concurrent.atomic.AtomicReference<WebView?>(null) }
 
@@ -76,6 +89,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
 
     val topBarBackdrop = rememberHazeState()
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { Column {
                 TopAppBar(
@@ -160,6 +174,19 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                                 if (!t.isNullOrBlank()) title = t
                             }
                         }
+                        setOnLongClickListener { view ->
+                            val hit = (view as? WebView)?.hitTestResult
+                            val link = hit?.extra?.trim()
+                            val isAnchor = hit?.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                hit?.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                                hit?.type == WebView.HitTestResult.ANCHOR_TYPE
+                            if (isAnchor && link != null && (link.startsWith("http://") || link.startsWith("https://"))) {
+                                longPressedLink = link
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         loadUrl(url, mapOf("User-Agent" to SourceNetwork.userAgent))
                         webViewRef.set(this)
                     }
@@ -170,6 +197,64 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         view.destroy()
                     }
                 },
+            )
+        }
+        longPressedLink?.let { link ->
+            WebViewLinkActionsSheet(
+                url = link,
+                onOpenBrowser = { longPressedLink = null; Share.openUrl(context, link) },
+                onCopy = {
+                    longPressedLink = null
+                    copyText(context, link)
+                    scope.launch { snackbar.showSnackbar(context.getString(R.string.webview_link_copied)) }
+                },
+                onShare = { longPressedLink = null; Share.shareText(context, link) },
+                onDismiss = { longPressedLink = null },
+            )
+        }
+    }
+}
+
+@Composable
+fun WebViewLinkActionsSheet(
+    url: String,
+    onOpenBrowser: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    YomuSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            Text(
+                stringResource(R.string.webview_link_actions),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = Dimens.l),
+            )
+            Text(
+                url,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.webview_open_browser)) },
+                leadingContent = { Icon(Icons.Filled.OpenInBrowser, null) },
+                modifier = Modifier.clickable(onClick = onOpenBrowser),
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.webview_copy_link)) },
+                leadingContent = { Icon(Icons.Filled.ContentCopy, null) },
+                modifier = Modifier.clickable(onClick = onCopy),
+            )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.webview_share_link)) },
+                leadingContent = { Icon(Icons.Filled.Share, null) },
+                modifier = Modifier.clickable(onClick = onShare),
             )
         }
     }

@@ -585,4 +585,14 @@
     <string name="tts_voice_primary">Основной голос для этого языка</string>
     <string name="tts_install_voices">Установить голосовые пакеты</string>
     <string name="tts_install_voices_summary">Открыть системные настройки загрузки голосов синтеза речи</string>
+    <string name="rs_header_redundancy">Убирать повторные заголовки</string>
+    <string name="rs_header_redundancy_summary">Скрывать номер или название главы, если источник дублирует их в тексте</string>
+    <string name="rs_header_redundancy_off">Выключено</string>
+    <string name="rs_header_redundancy_number">Номер главы</string>
+    <string name="rs_header_redundancy_name">Название главы</string>
+    <string name="rs_header_redundancy_both">Номер и название</string>
+    <string name="rs_overscroll_pull">Тянуть для смены главы</string>
+    <string name="rs_overscroll_pull_summary">Потяните в начале или конце главы, чтобы открыть соседнюю</string>
+    <string name="reader_release_next_chapter">Отпустите для следующей главы</string>
+    <string name="reader_release_previous_chapter">Отпустите для предыдущей главы</string>
 </resources>

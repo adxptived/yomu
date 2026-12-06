@@ -119,6 +119,8 @@ interface EpubListener {
     fun onFootnote(html: String) {}
     fun onHighlightTap(id: Long, x: Float, y: Float) {}
     fun onEdgeReached(forward: Boolean) {}
+    fun onChapterPull(forward: Boolean?, progress: Float) {}
+    fun onChapterPullCommit(forward: Boolean) {}
 }
 
 /** Where to position the chapter after it is loaded. */
@@ -171,6 +173,8 @@ class EpubController(
     var footerSpace = false
     var prevLabel = "‹"
     var nextLabel = "›"
+    var hasPrevChapter: Boolean? = null
+    var hasNextChapter: Boolean? = null
     private var pendingTarget: EpubTarget? = null
 
     /** The chapter the WebView actually shows: [chapter] may already point at the next one while it loads. */
@@ -249,13 +253,14 @@ class EpubController(
         put("lang", document.language ?: "")
         put("reduceMotion", reduceMotion)
         put("bionic", settings.bionicReading)
+        put("overscrollPull", settings.overscrollChapterPull)
         put("pageAnimation", settings.pageAnimation.name)
         put("animationSpeed", animationSpeed.coerceIn(0.25f, 3f))
         put("chapterButtons", settings.chapterButtons)
         put("chapter", index)
         put("chapterCount", document.chapterCount)
-        put("hasPrev", chapter > 0)
-        put("hasNext", chapter < document.chapterCount - 1)
+        put("hasPrev", index > 0 || (hasPrevChapter == true))
+        put("hasNext", index < document.chapterCount - 1 || (hasNextChapter == true))
         put("prevLabel", prevLabel)
         put("nextLabel", nextLabel)
         // Every chapter is already a section of the loaded document: offsets are translated per section and pages are
@@ -312,7 +317,10 @@ class EpubController(
     }
 
     fun updateSettings(value: TextReaderSettings, relayout: Boolean = true) {
-        val structural = value.paged != settings.paged || value.verticalText != settings.verticalText || value.longStrip != settings.longStrip
+        val structural = value.paged != settings.paged ||
+            value.verticalText != settings.verticalText ||
+            value.longStrip != settings.longStrip ||
+            value.removeHeaderRedundancy != settings.removeHeaderRedundancy
         val wasWholeBook = wholeBook
         settings = value
         webView?.setBackgroundColor(if (value.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else value.background.toInt())
@@ -517,6 +525,9 @@ class EpubController(
         if (html != null && html.attr("lang").isBlank() && html.attr("xml:lang").isBlank()) document.language?.let { html.attr("lang", it) }
         val head = doc.head()
         val index = document.chapterIndexOf(path)
+        if (index >= 0 && !document.appliesHeaderCleaning && settings.removeHeaderRedundancy != app.yomu.domain.reader.HeaderRedundancy.OFF) {
+            ChapterHtmlHeaderCleaner.clean(doc, document.chapterNumber(index), document.chapterTitle(index), settings.removeHeaderRedundancy)
+        }
         val fixed = index >= 0 && document.isFixedLayout(index)
         val viewport = head.select("meta[name]").firstOrNull { it.attr("name").equals("viewport", true) }?.attr("content").orEmpty()
         if (fixed) html?.attr("data-yomu-fixed", "true")
@@ -744,6 +755,23 @@ class EpubController(
 
         @JavascriptInterface
         fun onEdge(direction: String) = ui { listener?.onEdgeReached(direction == "next") }
+
+        @JavascriptInterface
+        fun onPull(direction: String, progress: Float) = ui {
+            val forward = when (direction) {
+                "next" -> true
+                "prev" -> false
+                else -> null
+            }
+            listener?.onChapterPull(forward, progress.coerceIn(0f, 1f))
+        }
+
+        @JavascriptInterface
+        fun onPullCommit(direction: String) = ui {
+            if (direction == "next" || direction == "prev") {
+                listener?.onChapterPullCommit(direction == "next")
+            }
+        }
 
         /** A strip neighbour that cannot be inlined (fixed layout, image-only): open it as its own page. */
         @JavascriptInterface

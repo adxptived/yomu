@@ -1,6 +1,9 @@
 package app.yomu.feature.reader
 
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +35,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -556,8 +564,7 @@ fun ReaderScreen(
                 is ReaderEvent.Error -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(errorMessage(context, e.error)) }
                 is ReaderEvent.OpenUrl -> Share.openUrl(context, e.url)
                 is ReaderEvent.OpenChapterExternally -> {
-                    if (!Share.openUrl(context, e.url)) return@collect
-                    onBack()
+                    if (!Share.openUrl(context, e.url)) viewModel.openOnlineEmbedded(e.chapterId) else onBack()
                 }
                 is ReaderEvent.OpenBook -> onOpenLinked?.invoke(e.id)
                 ReaderEvent.Finished -> showFinished = true
@@ -753,12 +760,48 @@ fun ReaderScreen(
             }
             is UiState.Data -> Box(Modifier.matchParentSize().then(pageBackdrop)) {
                 if (data is ReaderContent.Text && textSettings.backgroundImageUri != null) {
-                    AsyncImage(
-                        model = textSettings.backgroundImageUri,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.matchParentSize().blur((textSettings.backgroundImageBlur * 32f).dp),
-                    )
+                    val uri = textSettings.backgroundImageUri
+                    val blur = textSettings.backgroundImageBlur
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        AsyncImage(
+                            model = uri,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize().blur((blur * 32f).dp),
+                        )
+                    } else {
+                        val blurred by produceState<ImageBitmap?>(null, uri, blur) {
+                            value = if (blur <= 0.01f || uri == null) {
+                                null
+                            } else {
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val path = Uri.parse(uri).path ?: return@runCatching null
+                                        val raw = BitmapFactory.decodeFile(path) ?: return@runCatching null
+                                        val radius = (blur * 24f).toInt().coerceAtLeast(1)
+                                        val result = ReaderBackgroundStorage.blurBitmap(raw, radius)
+                                        raw.recycle()
+                                        result.asImageBitmap()
+                                    }.getOrNull()
+                                }
+                            }
+                        }
+                        if (blurred != null) {
+                            Image(
+                                bitmap = blurred!!,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        } else {
+                            AsyncImage(
+                                model = uri,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
+                    }
                     Box(Modifier.matchParentSize().background(Color(readerText.background).copy(alpha = 0.72f)))
                 }
                 when (val c = s.value) {
@@ -975,11 +1018,21 @@ fun ReaderScreen(
             )
         }
 
+        LaunchedEffect(chapterPull?.ready) {
+            if (chapterPull?.ready == true) haptic.perform()
+        }
+        chapterPull?.takeIf { !it.forward }?.let { pull ->
+            ChapterPullPill(
+                pull,
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp),
+            )
+        }
+
         // ---------------------------------------------------------------- bottom area
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
-            chapterPull?.let { forward ->
-                ChapterPullPill(forward, Modifier.align(Alignment.CenterHorizontally))
+            chapterPull?.takeIf { it.forward }?.let { pull ->
+                ChapterPullPill(pull, Modifier.align(Alignment.CenterHorizontally))
             }
             if (preview) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {

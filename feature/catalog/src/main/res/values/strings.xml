@@ -736,4 +736,9 @@
     <string name="discover_surprise">Surprise me</string>
     <string name="discover_error">Discover is temporarily unavailable.</string>
     <string name="discover_empty">No titles match these filters.</string>
+    <string name="title_open_browser">Open in browser</string>
+    <string name="webview_link_actions">Link actions</string>
+    <string name="webview_copy_link">Copy link</string>
+    <string name="webview_link_copied">Link copied</string>
+    <string name="webview_share_link">Share link</string>
 </resources>

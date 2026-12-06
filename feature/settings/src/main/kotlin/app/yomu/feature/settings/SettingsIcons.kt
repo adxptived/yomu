@@ -156,7 +156,10 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_margins -> Icons.Outlined.Margin
     R.string.set_paged -> Icons.Outlined.AutoStories
     R.string.set_chapter_buttons -> Icons.AutoMirrored.Outlined.MenuBook
+    R.string.set_overscroll_pull -> Icons.Outlined.TouchApp
     R.string.set_hyphenation -> Icons.AutoMirrored.Outlined.WrapText
+    R.string.set_bionic_reading -> Icons.Outlined.TextFields
+    R.string.set_header_redundancy -> Icons.Outlined.Layers
     R.string.set_publisher_styles -> Icons.Outlined.Style
     R.string.set_highlight_words -> Icons.Outlined.Highlight
     R.string.set_word_tap -> Icons.Outlined.Gesture

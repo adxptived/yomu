@@ -6,7 +6,7 @@
   'use strict';
   var B = window.YomuBridge || { onReady: function () {}, onProgress: function () {}, onTap: function () {}, onSelection: function () {},
     onSelectionCleared: function () {}, onWord: function () {}, onLink: function () {}, onImage: function () {}, onFootnote: function () {},
-    onEdge: function () {}, onChapterEdge: function () {}, onStripRange: function () {}, onLayout: function () {}, onHighlightTap: function () {},
+    onEdge: function () {}, onPull: function () {}, onPullCommit: function () {}, onChapterEdge: function () {}, onStripRange: function () {}, onLayout: function () {}, onHighlightTap: function () {},
     footnote: function () { return ''; }, log: function () {} };
   var cfg = window.__yomuConfig || {};
   var SKIP = 'data-yomu-skip';
@@ -1112,47 +1112,99 @@
     var probe = document.createRange(); probe.setStart(node, i); probe.setEnd(node, Math.min(text.length, i + 1));
     var pr = probe.getBoundingClientRect();
     if (x < pr.left - 12 || x > pr.right + 12 || y < pr.top - 8 || y > pr.bottom + 8) return null;
-    var s = i, e = i + 1, found = false;
+    var base = nodes().map.get(node); if (!base) return null;
+    var globalIdx = base.start + i;
+    var bb = blockBounds(globalIdx);
+    var blockText = textBetween(bb.start, bb.end);
+    if (!blockText.length) return null;
+    var rel = Math.max(0, Math.min(blockText.length - 1, globalIdx - bb.start));
+    var s = rel, e = rel + 1, found = false;
     if (window.Intl && Intl.Segmenter) {
       try {
         var seg = new Intl.Segmenter(cfg.lang || undefined, { granularity: 'word' });
-        var it = seg.segment(text)[Symbol.iterator](), step;
+        var it = seg.segment(blockText)[Symbol.iterator](), step;
         while (!(step = it.next()).done) {
           var g = step.value;
-          if (g.index <= i && i < g.index + g.segment.length) { if (!g.isWordLike) return null; s = g.index; e = g.index + g.segment.length; found = true; break; }
+          if (g.index <= rel && rel < g.index + g.segment.length) {
+            if (!g.isWordLike) return null;
+            s = g.index; e = g.index + g.segment.length; found = true; break;
+          }
         }
       } catch (err) { found = false; }
     }
     if (!found) {
       var W = /[\p{L}\p{M}\p{N}'’\-]/u;
-      if (!W.test(text[i])) return null;
-      while (s > 0 && W.test(text[s - 1])) s--;
-      while (e < text.length && W.test(text[e])) e++;
+      if (!W.test(blockText[rel])) return null;
+      while (s > 0 && W.test(blockText[s - 1])) s--;
+      while (e < blockText.length && W.test(blockText[e])) e++;
     }
-    var base = nodes().map.get(node); if (!base) return null;
-    var start = base.start + s, end = base.start + e;
+    var start = bb.start + s, end = bb.start + e;
     var loc = toLocal(start);
-    var wr = document.createRange(); wr.setStart(node, s); wr.setEnd(node, e);
+    var wr = rangeFor(start, end);
     var rc = wr.getBoundingClientRect();
     return {
-      word: text.substring(s, e), chapter: loc.chapter, start: loc.offset, end: loc.offset + (e - s),
+      word: blockText.substring(s, e), chapter: loc.chapter, start: loc.offset, end: loc.offset + (e - s),
       tail: textBetween(start, Math.min(nodes().total, start + 24)),
       sentence: sentenceAround(start, end), left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom,
     };
   }
 
   // ---------------------------------------------------------------- touch, taps, links
-  var touch = null, tapTimer = null, lastTapAt = 0;
+  var touch = null, tapTimer = null, lastTapAt = 0, pullState = null;
+  function clearPull() { if (pullState) { pullState = null; B.onPull('', 0); } }
   // Forgets the first tap of a possible double tap: a page turn or another action happened instead.
   function dropPendingTap() { if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; } lastTapAt = 0; }
-  function onTouchStart(e) { if (e.touches.length !== 1) { touch = null; return; } var t = e.touches[0]; touch = { x: t.clientX, y: t.clientY, at: Date.now() }; }
+  function onTouchStart(e) {
+    if (e.touches.length !== 1) { touch = null; clearPull(); return; }
+    var t = e.touches[0];
+    touch = { x: t.clientX, y: t.clientY, at: Date.now() };
+    pullState = null;
+  }
+  function onTouchMove(e) {
+    if (!touch || e.touches.length !== 1) return;
+    if (!cfg.overscrollPull || cfg.book || cfg.strip || cfg.vertical) return;
+    var sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    var t = e.touches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    var dir = null, dist = 0;
+    if (cfg.paged) {
+      if (Math.abs(dx) > Math.abs(dy) * 1.15 && Math.abs(dx) > 12) {
+        var p = currentPage(), count = pageCount();
+        var dragForward = cfg.rtl ? (dx > 0) : (dx < 0);
+        if (dragForward && p >= count - 1 && cfg.hasNext) { dir = 'next'; dist = Math.abs(dx); }
+        else if (!dragForward && p <= 0 && cfg.hasPrev) { dir = 'prev'; dist = Math.abs(dx); }
+      }
+    } else if (se) {
+      var atTop = se.scrollTop <= 1;
+      var atBottom = se.scrollTop + pageH >= se.scrollHeight - 2;
+      if (Math.abs(dy) > Math.abs(dx) * 1.15 && Math.abs(dy) > 12) {
+        if (dy > 0 && atTop && cfg.hasPrev) { dir = 'prev'; dist = dy; }
+        else if (dy < 0 && atBottom && cfg.hasNext) { dir = 'next'; dist = -dy; }
+      }
+    }
+    if (dir && dist > 16) {
+      var progress = Math.min(1, Math.max(0, (dist - 16) / 110));
+      pullState = { dir: dir, progress: progress };
+      B.onPull(dir, progress);
+    } else if (pullState) {
+      clearPull();
+    }
+  }
   function onTouchEnd(e) {
     if (!touch) return;
+    var activePull = pullState;
+    clearPull();
     var t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y, dt = Date.now() - touch.at;
     touch = null;
     var sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
+    if (activePull && activePull.progress >= 1) {
+      dropPendingTap();
+      B.onPullCommit(activePull.dir);
+      return;
+    }
     if (cfg.paged && !cfg.vertical && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 800) {
+      if (activePull) return;
       dropPendingTap();
       var forward = dx < 0;
       if (cfg.rtl) forward = !forward;
@@ -1332,11 +1384,16 @@
     setConfig: function (c, css) {
       var keep = ready ? firstVisibleOffset() : null;
       var local = ready && isSectioned() ? toLocal(keep) : null;
+      var prevSel = ready ? selectionInfo() : null;
       var previousBionic = cfg.bionic;
       cfg = Object.assign(cfg, c || {});
-      if (previousBionic !== cfg.bionic) setBionic(!!cfg.bionic);
+      if (previousBionic !== cfg.bionic) {
+        setBionic(!!cfg.bionic);
+        if (prevSel && prevSel.text) select(prevSel.start, prevSel.end);
+      }
       if (css != null) { var u = document.getElementById('yomu-user'); if (u) u.textContent = css; }
       applyLayout(); invalidatePages();
+      drawAll();
       if (local != null) setTimeout(function () { goToOffset(local.offset, false, local.chapter); }, 60);
       else if (keep != null) setTimeout(function () { goToGlobal(keep, false); }, 60);
       // A new font, margin or column count changes the page map: the page chip and the chapter ticks follow it.
@@ -1435,7 +1492,9 @@
     }
     document.addEventListener('selectionchange', onSelectionChange);
     document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: true });
     document.addEventListener('touchend', onTouchEnd, { passive: true });
+    document.addEventListener('touchcancel', clearPull, { passive: true });
     document.addEventListener('click', onClick, true);
     window.addEventListener('scroll', function () { if (!cfg.paged || cfg.vertical) reportLater(); stripManage(); }, { passive: true });
     window.addEventListener('resize', debounce(function () {

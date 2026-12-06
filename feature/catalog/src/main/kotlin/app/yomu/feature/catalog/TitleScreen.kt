@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FlipToBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
@@ -477,6 +478,11 @@ private fun TitleContent(
                                         text = { Text(stringResource(CoreR.string.open_webview)) },
                                         leadingIcon = { Icon(Icons.Filled.Public, null) },
                                         onClick = { showMenu = false; onOpenWebView(url) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.title_open_browser)) },
+                                        leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
+                                        onClick = { showMenu = false; Share.openUrl(context, url) },
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(CoreR.string.share)) },

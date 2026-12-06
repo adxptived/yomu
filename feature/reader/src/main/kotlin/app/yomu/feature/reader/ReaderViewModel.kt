@@ -70,6 +70,8 @@ import app.yomu.domain.model.TapZoneLayout
 import app.yomu.domain.model.TextPreset
 import app.yomu.domain.model.TextReaderSettings
 import app.yomu.domain.model.TocItem
+import app.yomu.domain.reader.ChapterHeaderCleaner
+import app.yomu.domain.reader.HeaderRedundancy
 import app.yomu.domain.reader.PageCapabilitiesOf
 import app.yomu.domain.reader.PageContext
 import app.yomu.domain.reader.PageEngine
@@ -109,6 +111,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -123,6 +126,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import timber.log.Timber
 import java.io.File
+import java.net.URI
 
 /** What the reader opens: a library book, or an online chapter of a catalog entry. */
 data class ReaderArgs(val bookId: Long = -1, val locatorJson: String? = null, val chapterId: Long = -1, val positionReference: String? = null, val preview: Boolean = false)
@@ -281,8 +285,8 @@ class ReaderViewModel(
 
     /** True once the WebView has laid the text out and jumped to the saved position; before that the page is hidden. */
     private val _textReady = MutableStateFlow(false)
-    private val _chapterPull = MutableStateFlow<Boolean?>(null)
-    val chapterPull: StateFlow<Boolean?> = _chapterPull
+    private val _chapterPull = MutableStateFlow<ChapterPullState?>(null)
+    val chapterPull: StateFlow<ChapterPullState?> = _chapterPull
     val textReady: StateFlow<Boolean> = _textReady
 
     val chromeVisible = MutableStateFlow(false)
@@ -598,6 +602,16 @@ class ReaderViewModel(
                 initialized = true
             }
         }
+        viewModelScope.launch(ScreenErrors) {
+            effectiveText.map { it.removeHeaderRedundancy }.distinctUntilChanged().drop(1).collect { mode ->
+                val content = current() as? ReaderContent.Text ?: return@collect
+                val controller = content.controller
+                (controller.document as? WindowHtmlDocument)?.headerRedundancy = mode
+                if (controller.wholeBook) {
+                    rebuildWholeBookForHeaderRedundancy(controller, mode)
+                }
+            }
+        }
     }
 
     fun current(): ReaderContent? = (_content.value as? UiState.Data)?.value
@@ -734,7 +748,7 @@ class ReaderViewModel(
                     } else {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                BookHtml.prepare(context, b.id, sourceKey, doc) { p -> _preparing.value = p }
+                                BookHtml.prepare(context, b.id, sourceKey, doc, text.removeHeaderRedundancy) { p -> _preparing.value = p }
                             }
                         }.onFailure { Timber.w(it, "Whole-book document failed") }.getOrNull()
                     }
@@ -806,6 +820,10 @@ class ReaderViewModel(
         c.updateAnimationSpeed(common.value.animationSpeed)
         c.prevLabel = context.getString(R.string.reader_prev_chapter)
         c.nextLabel = context.getString(R.string.reader_next_chapter)
+        if (isOnline) {
+            c.hasPrevChapter = hasPrevChapter.value
+            c.hasNextChapter = hasNextChapter.value
+        }
         viewModelScope.launch(ScreenErrors) {
             c.wordTap = settings.wordTap.get()
             c.reduceMotion = settings.reduceMotion.get()
@@ -837,16 +855,36 @@ class ReaderViewModel(
         (current() as? ReaderContent.Manga)?.controller?.showTapZones()
     }
 
-    private suspend fun openOnline(chapterId: Long, mangaPage: Int? = null) {
+    private suspend fun rebuildWholeBookForHeaderRedundancy(controller: EpubController, mode: HeaderRedundancy) {
+        val b = book ?: return
+        val uri = BookFiles.readingUri(context, b)
+        val sourceKey = BookHtml.sourceKey(context, uri)
+        val savedChapter = controller.chapter
+        val savedOffset = controller.progress.offset
+        val rebuilt = runCatching {
+            withContext(Dispatchers.IO) { BookHtml.prepare(context, b.id, sourceKey, controller.document, mode) }
+        }.onFailure { Timber.w(it, "Whole-book rebuild after header mode change failed") }.getOrNull()
+        val next = newTextController(controller.document, rebuilt)
+        initialTarget = savedChapter to EpubTarget.Offset(savedOffset)
+        _content.value = UiState.Data(ReaderContent.Text(next))
+    }
+
+    fun openOnlineEmbedded(chapterId: Long) = viewModelScope.launch(ScreenErrors) {
+        runCatching { openOnline(chapterId, allowExternal = false) }.onFailure { e ->
+            _content.value = UiState.Error(AppError.from(e))
+        }
+    }
+
+    private suspend fun openOnline(chapterId: Long, mangaPage: Int? = null, allowExternal: Boolean = true) {
         val ch = catalog.chapter(chapterId) ?: throw AppError.CorruptedFile("Chapter not found")
-        if (!_preview.value && settings.alwaysOpenInBrowser.get()) {
-            val url = ch.url.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            if (url != null) {
-                events.send(ReaderEvent.OpenChapterExternally(chapterId, url))
+        val entry = catalog.entry(ch.entryId) ?: throw AppError.CorruptedFile("Entry not found")
+        if (allowExternal && !_preview.value && settings.alwaysOpenInBrowser.get()) {
+            val resolved = resolveChapterUrl(ch.url, entry.url, catalog.sourceBaseUrl(entry.sourceId))
+            if (resolved != null) {
+                events.send(ReaderEvent.OpenChapterExternally(chapterId, resolved))
                 return
             }
         }
-        val entry = catalog.entry(ch.entryId) ?: throw AppError.CorruptedFile("Entry not found")
         _chapterId.value = chapterId
         onlineEntryId = entry.id
         onlineEntry = entry
@@ -890,6 +928,12 @@ class ReaderViewModel(
         // when the numbering can be trusted (see ChapterNavigation).
         hasPrevChapter.value = ChapterNavigation.resolve(chapters, ch.id, ChapterIntent.PREVIOUS, chapterNavigationPolicy) != null
         hasNextChapter.value = ChapterNavigation.resolve(chapters, ch.id, ChapterIntent.NEXT, chapterNavigationPolicy) != null
+        (current() as? ReaderContent.Text)?.controller?.let { c ->
+            val changed = c.hasPrevChapter != hasPrevChapter.value || c.hasNextChapter != hasNextChapter.value
+            c.hasPrevChapter = hasPrevChapter.value
+            c.hasNextChapter = hasNextChapter.value
+            if (changed) c.refreshConfig()
+        }
     }
 
     /**
@@ -1114,7 +1158,12 @@ class ReaderViewModel(
                 val attempt = runCatching { catalog.novelContent(id) }
                 val html = attempt.getOrNull()
                 if (html != null) {
-                    loaded += WindowHtmlDocument.Chapter(id, info.name, html)
+                    loaded += WindowHtmlDocument.Chapter(
+                        id = id,
+                        title = info.name,
+                        html = html,
+                        number = ChapterHeaderCleaner.formatChapterNumber(info.number),
+                    )
                 } else if (id == chapterId) {
                     throw attempt.exceptionOrNull() ?: AppError.CorruptedFile("The chapter has no text")
                 } else {
@@ -1130,6 +1179,8 @@ class ReaderViewModel(
         _toc.value = chapters.mapIndexed { i, chapter -> TocItem(chapter.name, i) }
         initialTarget = local to (offset?.let { EpubTarget.Offset(it) })
         applyChapterHeader(ch)
+        controller.hasPrevChapter = hasPrevChapter.value
+        controller.hasNextChapter = hasNextChapter.value
         loadedTextWindow = loaded.map { it.id }
         lastTextLocal = local
         lastTextGlobal = chapterId
@@ -1425,12 +1476,50 @@ class ReaderViewModel(
         )
     }
 
+    private fun adjacentChapterTitle(forward: Boolean): String? {
+        if (isOnline) {
+            return ChapterNavigation.resolve(
+                chapters,
+                _chapterId.value,
+                if (forward) ChapterIntent.NEXT else ChapterIntent.PREVIOUS,
+                chapterNavigationPolicy,
+            )?.name
+        }
+        val c = (current() as? ReaderContent.Text)?.controller ?: return null
+        val target = c.chapter + if (forward) 1 else -1
+        if (target !in 0 until c.document.chapterCount) return null
+        return c.document.chapterTitle(target) ?: _toc.value.firstOrNull { it.chapter == target }?.title
+    }
+
+    override fun onChapterPull(forward: Boolean?, progress: Float) {
+        if (forward == null || !textSettings.value.overscrollChapterPull) {
+            _chapterPull.value = null
+            return
+        }
+        val clamped = progress.coerceIn(0f, 1f)
+        _chapterPull.value = ChapterPullState(
+            forward = forward,
+            progress = clamped,
+            targetTitle = adjacentChapterTitle(forward),
+            ready = clamped >= 1f,
+        )
+    }
+
+    override fun onChapterPullCommit(forward: Boolean) {
+        _chapterPull.value = null
+        if (!textSettings.value.overscrollChapterPull) return
+        val c = (current() as? ReaderContent.Text)?.controller ?: return
+        if (forward) {
+            if (c.chapter < c.document.chapterCount - 1) c.nextChapter()
+            else if (isOnline && hasNextChapter.value) openAdjacentChapter(true)
+        } else {
+            if (c.chapter > 0) c.prevChapter(toEnd = true)
+            else if (isOnline && hasPrevChapter.value) openAdjacentChapter(false)
+        }
+    }
+
     override fun onEdgeReached(forward: Boolean) {
         val c = (current() as? ReaderContent.Text)?.controller ?: return
-        if (!c.pagedBook && !textSettings.value.longStrip && !c.wholeBook) {
-            _chapterPull.value = forward
-            viewModelScope.launch { delay(450); _chapterPull.value = null }
-        }
         // A whole-book document has one edge: the end of the book. Chapters inside it are ordinary page turns.
         if (c.wholeBook) {
             if (forward) finishBook()
@@ -2625,15 +2714,32 @@ class ReaderViewModel(
     }
 
     fun setBackgroundImage(uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        val dir = File(context.filesDir, "reader-bg").apply { mkdirs() }
-        val target = File(dir, "background-image")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        } ?: return@launch
-        updateText { it.copy(backgroundImageUri = target.toURI().toString()) }
+        val scope = ReaderBackgroundStorage.scopeKey(bookId, onlineEntryId, perBook.value)
+        val previous = textSettings.value.backgroundImageUri
+        val imported = ReaderBackgroundStorage.importImage(context, uri, scope)
+        updateText { it.copy(backgroundImageUri = imported) }
+        val keptByOtherScope = if (perBook.value) {
+            settings.textSettings.get().backgroundImageUri == previous
+        } else {
+            bookOverride.value.text?.backgroundImageUri == previous
+        }
+        if (!keptByOtherScope && previous != imported) {
+            ReaderBackgroundStorage.deleteManagedFile(context, previous)
+        }
     }
 
-    fun clearBackgroundImage() = updateText { it.copy(backgroundImageUri = null, backgroundImageBlur = 0f) }
+    fun clearBackgroundImage() = viewModelScope.launch(ScreenErrors) {
+        val previous = textSettings.value.backgroundImageUri
+        updateText { it.copy(backgroundImageUri = null, backgroundImageBlur = 0f) }
+        val keptByOtherScope = if (perBook.value) {
+            settings.textSettings.get().backgroundImageUri == previous
+        } else {
+            bookOverride.value.text?.backgroundImageUri == previous
+        }
+        if (!keptByOtherScope) {
+            ReaderBackgroundStorage.deleteManagedFile(context, previous)
+        }
+    }
 
     fun updateText(transform: (TextReaderSettings) -> TextReaderSettings) = viewModelScope.launch(ScreenErrors) {
         val before = textSettings.value
@@ -3380,3 +3486,32 @@ private const val PDF_EXPORT_WIDTH = 1600
 
 /** Reading time credited after the last activity when a session is closed for being idle. */
 private const val IDLE_TAIL_MS = 60_000L
+
+/** Resolves a chapter's absolute http(s) URL, supporting relative paths against entry/source base URLs. */
+internal fun resolveChapterUrl(chapterUrl: String, entryUrl: String?, sourceBaseUrl: String?): String? {
+    val trimmed = chapterUrl.trim()
+    if (trimmed.isEmpty()) return null
+    val lower = trimmed.lowercase()
+    if (lower.startsWith("http://") || lower.startsWith("https://")) return trimmed
+    if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(trimmed)) return null
+
+    val candidates = listOfNotNull(
+        entryUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+        sourceBaseUrl?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") },
+    )
+    for (base in candidates) {
+        val resolved = runCatching {
+            val baseUri = URI(if (trimmed.startsWith("/")) base else if (base.endsWith("/")) base else "$base/")
+            baseUri.resolve(trimmed).toString()
+        }.getOrNull()
+        if (resolved != null && (resolved.startsWith("http://") || resolved.startsWith("https://"))) {
+            return resolved
+        }
+    }
+    if (trimmed.startsWith("/") && sourceBaseUrl != null &&
+        (sourceBaseUrl.startsWith("http://") || sourceBaseUrl.startsWith("https://"))
+    ) {
+        return sourceBaseUrl.trimEnd('/') + trimmed
+    }
+    return null
+}

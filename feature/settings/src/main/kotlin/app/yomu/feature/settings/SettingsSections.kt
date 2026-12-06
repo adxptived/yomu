@@ -104,6 +104,7 @@ import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.domain.reader.HeaderRedundancy
 import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.TextInputDialog
@@ -783,8 +784,22 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
     )
     PreferenceSwitch(stringResource(R.string.set_paged), t.paged, { v -> vm.update(s.textSettings) { it.copy(paged = v) } }, stringResource(R.string.set_paged_sum), icon = settingIcon(R.string.set_paged))
     PreferenceSwitch(stringResource(R.string.set_chapter_buttons), t.chapterButtons, { v -> vm.update(s.textSettings) { it.copy(chapterButtons = v) } }, stringResource(R.string.set_chapter_buttons_sum), icon = settingIcon(R.string.set_chapter_buttons))
+    PreferenceSwitch(stringResource(R.string.set_overscroll_pull), t.overscrollChapterPull, { v -> vm.update(s.textSettings) { it.copy(overscrollChapterPull = v) } }, stringResource(R.string.set_overscroll_pull_sum), icon = settingIcon(R.string.set_overscroll_pull))
     SwitchPref(vm, s.docxPageLayout, R.string.set_docx_pages, R.string.set_docx_pages_sum)
     PreferenceSwitch(stringResource(R.string.set_hyphenation), t.hyphenation, { v -> vm.update(s.textSettings) { it.copy(hyphenation = v) } }, stringResource(R.string.set_hyphenation_sum), icon = settingIcon(R.string.set_hyphenation))
+    PreferenceSwitch(stringResource(R.string.set_bionic_reading), t.bionicReading, { v -> vm.update(s.textSettings) { it.copy(bionicReading = v) } }, stringResource(R.string.set_bionic_reading_sum), icon = settingIcon(R.string.set_bionic_reading))
+    PreferenceChoice(
+        title = stringResource(R.string.set_header_redundancy),
+        options = listOf(
+            HeaderRedundancy.OFF to stringResource(R.string.set_header_redundancy_off),
+            HeaderRedundancy.NUMBER to stringResource(R.string.set_header_redundancy_number),
+            HeaderRedundancy.NAME to stringResource(R.string.set_header_redundancy_name),
+            HeaderRedundancy.BOTH to stringResource(R.string.set_header_redundancy_both),
+        ),
+        selected = t.removeHeaderRedundancy,
+        onSelect = { v -> vm.update(s.textSettings) { it.copy(removeHeaderRedundancy = v) } },
+        icon = settingIcon(R.string.set_header_redundancy),
+    )
     PreferenceSwitch(stringResource(R.string.set_publisher_styles), t.publisherStyles, { v -> vm.update(s.textSettings) { it.copy(publisherStyles = v) } }, stringResource(R.string.set_publisher_styles_sum), icon = settingIcon(R.string.set_publisher_styles))
     PreferenceSwitch(stringResource(R.string.set_highlight_words), t.highlightSavedWords, { v -> vm.update(s.textSettings) { it.copy(highlightSavedWords = v) } }, stringResource(R.string.set_highlight_words_sum), icon = settingIcon(R.string.set_highlight_words))
 

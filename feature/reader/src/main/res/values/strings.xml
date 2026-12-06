@@ -584,4 +584,14 @@
     <string name="tts_voice_primary">Primary voice for this language</string>
     <string name="tts_install_voices">Install voice data</string>
     <string name="tts_install_voices_summary">Open system text-to-speech voice downloads</string>
+    <string name="rs_header_redundancy">Remove repeated headers</string>
+    <string name="rs_header_redundancy_summary">Strip chapter numbers or titles duplicated in chapter text</string>
+    <string name="rs_header_redundancy_off">Off</string>
+    <string name="rs_header_redundancy_number">Chapter number</string>
+    <string name="rs_header_redundancy_name">Chapter title</string>
+    <string name="rs_header_redundancy_both">Number and title</string>
+    <string name="rs_overscroll_pull">Pull to change chapter</string>
+    <string name="rs_overscroll_pull_summary">Pull past the start or end of a chapter to open the neighbour</string>
+    <string name="reader_release_next_chapter">Release for next chapter</string>
+    <string name="reader_release_previous_chapter">Release for previous chapter</string>
 </resources>

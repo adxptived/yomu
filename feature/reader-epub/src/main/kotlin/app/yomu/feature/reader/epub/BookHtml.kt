@@ -3,6 +3,7 @@ package app.yomu.feature.reader.epub
 import android.content.Context
 import android.net.Uri
 import app.yomu.data.book.EpubPaths
+import app.yomu.domain.reader.HeaderRedundancy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
@@ -58,6 +59,7 @@ object BookHtml {
         bookId: Long,
         sourceKey: String,
         doc: TextDocument,
+        headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
         onProgress: (Float) -> Unit = {},
     ): File? = withContext(Dispatchers.IO) {
         if (bookId <= 0 || doc.chapterCount <= 1 || doc.chapterCount > MAX_CHAPTERS) return@withContext null
@@ -66,10 +68,10 @@ object BookHtml {
 
         val file = cacheFile(context, bookId)
         val stamp = stampFile(context, bookId)
-        val wanted = "$VERSION|$sourceKey"
+        val wanted = "$VERSION|$sourceKey|${headerRedundancy.name}"
         if (file.isFile && stamp.isFile && runCatching { stamp.readText() }.getOrNull() == wanted) return@withContext file
 
-        val built = runCatching { build(doc, onProgress) }.onFailure { Timber.w(it, "Cannot build the book document") }.getOrNull()
+        val built = runCatching { build(doc, headerRedundancy, onProgress) }.onFailure { Timber.w(it, "Cannot build the book document") }.getOrNull()
         if (built == null) {
             file.delete()
             stamp.delete()
@@ -87,7 +89,11 @@ object BookHtml {
         file
     }
 
-    internal suspend fun build(doc: TextDocument, onProgress: (Float) -> Unit = {}): String? {
+    internal suspend fun build(
+        doc: TextDocument,
+        headerRedundancy: HeaderRedundancy = HeaderRedundancy.OFF,
+        onProgress: (Float) -> Unit = {},
+    ): String? {
         val sections = StringBuilder(1 shl 18)
         val styles = LinkedHashSet<String>()
         val sheets = LinkedHashSet<String>()
@@ -96,6 +102,9 @@ object BookHtml {
             val parsed = Jsoup.parse(doc.chapterHtml(i), "https://book.yomu/$path")
             parsed.outputSettings().prettyPrint(false)
             sanitizeChapter(parsed)
+            if (!doc.appliesHeaderCleaning && headerRedundancy != HeaderRedundancy.OFF) {
+                ChapterHtmlHeaderCleaner.clean(parsed, doc.chapterNumber(i), doc.chapterTitle(i), headerRedundancy)
+            }
             absolutize(parsed, path)
             val body = parsed.body()
             // Every chapter's CSS becomes a rule of its own section: a class of one chapter must not restyle another.
