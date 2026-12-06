@@ -59,7 +59,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.common.QuietErrors
@@ -418,15 +422,28 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
         items(controller.pageCount, key = { it }) { index ->
             var pageCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
             var paragraphs by remember(index) { mutableStateOf<List<String>?>(null) }
+            var rawPageText by remember(index) { mutableStateOf<String?>(null) }
             var showPage by remember(index) { mutableStateOf(false) }
             var textError by remember(index) { mutableStateOf(false) }
+            val tts = controller.ttsMark
+            val activeSentence = remember(tts, rawPageText, index) {
+                val raw = rawPageText ?: return@remember null
+                if (tts == null || tts.first != index || raw.isEmpty()) return@remember null
+                val start = tts.second.coerceIn(0, raw.length)
+                val end = tts.third.coerceIn(start, raw.length)
+                raw.substring(start, end).trim().takeIf { it.isNotEmpty() }
+            }
+            val highlightBg = MaterialTheme.colorScheme.primaryContainer
+            val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
             LaunchedEffect(index) {
                 try {
                     // Geometric reflow from the page's text lines; a scanned page (no text layer)
                     // falls back to the plain-text reconstruction.
+                    val extracted = controller.pdf.text(index).orEmpty()
+                    rawPageText = extracted
                     val pageLines = controller.pdf.lines(index)
                     paragraphs = if (pageLines.isEmpty()) {
-                        PdfReflowText.paragraphs(controller.pdf.text(index).orEmpty())
+                        PdfReflowText.paragraphs(extracted)
                     } else {
                         val (width, _) = controller.pdf.pageSize(index)
                         PdfReflow.paragraphs(pageLines, width.toFloat())
@@ -451,7 +468,7 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
                 Text("— ${index + 1} —", color = fg.copy(alpha = 0.5f), style = MaterialTheme.typography.labelSmall, modifier = Modifier.align(Alignment.CenterHorizontally))
                 paragraphs?.forEach { p ->
                     Text(
-                        p,
+                        highlightReflowParagraph(p, activeSentence, highlightBg, highlightFg),
                         color = fg,
                         fontFamily = family,
                         fontSize = (16 * s.fontSizePercent / 100f).sp,
@@ -472,6 +489,35 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
                 }
             }
         }
+    }
+}
+
+/** Highlights the active TTS sentence inside a PDF reflow paragraph when present. */
+internal fun highlightReflowParagraph(
+    paragraph: String,
+    activeSentence: String?,
+    highlightBg: Color,
+    highlightFg: Color,
+): AnnotatedString {
+    if (activeSentence.isNullOrBlank()) return AnnotatedString(paragraph)
+    val direct = paragraph.indexOf(activeSentence, ignoreCase = true)
+    val range: IntRange? = if (direct >= 0) {
+        direct until (direct + activeSentence.length)
+    } else {
+        val compact = Regex("\\s+").replace(activeSentence.trim(), " ")
+        val words = compact.split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) null else {
+            val pattern = words.joinToString("\\s+") { Regex.escape(it) }
+            Regex(pattern, RegexOption.IGNORE_CASE).find(paragraph)?.range
+        }
+    }
+    if (range == null) return AnnotatedString(paragraph)
+    return buildAnnotatedString {
+        append(paragraph.substring(0, range.first))
+        withStyle(SpanStyle(background = highlightBg, color = highlightFg)) {
+            append(paragraph.substring(range.first, range.last + 1))
+        }
+        append(paragraph.substring(range.last + 1))
     }
 }
 

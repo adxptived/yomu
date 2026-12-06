@@ -581,4 +581,7 @@
     <string name="tts_next_sentence">Next sentence</string>
     <string name="rs_retain_honorifics">Keep Japanese honorifics</string>
     <string name="rs_retain_honorifics_summary">Keep -san, -kun, -chan, -sama and -sensei during translation in this book</string>
+    <string name="tts_voice_primary">Primary voice for this language</string>
+    <string name="tts_install_voices">Install voice data</string>
+    <string name="tts_install_voices_summary">Open system text-to-speech voice downloads</string>
 </resources>

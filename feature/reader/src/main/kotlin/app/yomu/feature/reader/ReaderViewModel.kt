@@ -75,6 +75,7 @@ import app.yomu.domain.reader.PageContext
 import app.yomu.domain.reader.PageEngine
 import app.yomu.domain.reader.ReaderPoint
 import app.yomu.domain.reader.ReaderWindow
+import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.domain.text.TextTools
 import app.yomu.feature.reader.epub.BookHtml
 import app.yomu.feature.reader.epub.ChapterText
@@ -365,6 +366,9 @@ class ReaderViewModel(
     val retainHonorifics: StateFlow<Boolean> = bookOverride
         .map { it.retainHonorifics }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val ttsLanguageVoices: StateFlow<Map<String, List<String>>> = settings.ttsLanguageVoicesJson.flow
+        .map(TtsVoiceSlots::decode)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
     val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
@@ -572,6 +576,26 @@ class ReaderViewModel(
                 (current() as? ReaderContent.Text)?.controller?.let { t ->
                     if (t.footerSpace != c.footer) { t.footerSpace = c.footer; t.refreshConfig() }
                 }
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            var initialized = false
+            combine(settings.ttsPronunciationRulesJson.flow, settings.ttsSkipRulesJson.flow) { pron, skip ->
+                decodeTtsRules(pron) + decodeTtsRules(skip)
+            }.collect { rules ->
+                tts.setRules(rules)
+                if (initialized && tts.playing.value) tts.restartCurrent()
+                initialized = true
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            var initialized = false
+            settings.ttsLanguageVoicesJson.flow.collect { raw ->
+                val prev = tts.resolveEffectiveVoice()
+                tts.languageVoices = TtsVoiceSlots.decode(raw)
+                val next = tts.resolveEffectiveVoice()
+                if (initialized && tts.playing.value && prev != next) tts.restartCurrent()
+                initialized = true
             }
         }
     }
@@ -2919,6 +2943,7 @@ class ReaderViewModel(
 
     // ================================================================== TTS
     fun startTts() {
+        tts.language = currentTtsLanguage()
         when (val c = current()) {
             is ReaderContent.Text -> {
                 _ttsActive.value = true
@@ -2965,15 +2990,28 @@ class ReaderViewModel(
     private fun speakPdfPage(page: Int) {
         val c = (current() as? ReaderContent.Pdf)?.controller ?: return
         viewModelScope.launch(ScreenErrors) {
-            val text = runCatching { c.pdf.text(page) }.getOrDefault("")
-            val ranges = sentenceRanges(text)
-            ttsChapter = page
-            ttsSentences = ranges.map { Triple(page, it.first, it.last + 1) }
-            _ttsProgress.value = 0 to ranges.size
-            if (ranges.isEmpty()) {
-                onTtsQueueFinished()
+            var target = -1
+            var text = ""
+            var ranges = emptyList<IntRange>()
+            for (p in page until c.pageCount) {
+                val candidate = runCatching { c.pdf.text(p) }.getOrDefault("")
+                val found = sentenceRanges(candidate)
+                if (found.isNotEmpty()) {
+                    target = p
+                    text = candidate
+                    ranges = found
+                    break
+                }
+            }
+            if (target < 0) {
+                events.trySend(ReaderEvent.Message(R.string.reader_no_text))
+                stopTts()
                 return@launch
             }
+            ttsChapter = target
+            if (target != c.page) c.goTo(target)
+            ttsSentences = ranges.map { Triple(target, it.first, it.last + 1) }
+            _ttsProgress.value = 0 to ranges.size
             tts.play(ranges.map { text.substring(it.first, it.last + 1) })
         }
     }
@@ -3066,9 +3104,39 @@ class ReaderViewModel(
     /** Voices of the current language; starts the engine, so the picker works before the first playback. */
     suspend fun ttsVoices() = tts.prepareVoices()
 
+    /** All installed TTS voices across languages for multi-language slot configuration. */
+    suspend fun allTtsVoices() = tts.prepareAllVoices()
+
+    fun currentTtsLanguage(): String =
+        (current() as? ReaderContent.Text)?.controller?.document?.language
+            ?: book?.language
+            ?: java.util.Locale.getDefault().language
+
+    fun selectLanguageVoice(language: String, voiceName: String?) = viewModelScope.launch(ScreenErrors) {
+        settings.ttsLanguageVoicesJson.update { raw ->
+            TtsVoiceSlots.encode(TtsVoiceSlots.selectVoice(TtsVoiceSlots.decode(raw), language, voiceName))
+        }
+        if (TtsVoiceSlots.normalizeLanguage(language) == TtsVoiceSlots.normalizeLanguage(currentTtsLanguage())) {
+            updateCommon { it.copy(ttsVoice = voiceName) }
+        }
+    }
+
+    fun toggleLanguageFallbackVoice(language: String, voiceName: String) = viewModelScope.launch(ScreenErrors) {
+        settings.ttsLanguageVoicesJson.update { raw ->
+            TtsVoiceSlots.encode(TtsVoiceSlots.toggleVoice(TtsVoiceSlots.decode(raw), language, voiceName))
+        }
+    }
+
+    /** Speaks the selected passage via [ReaderTts] so pronunciation/skip rules and voice slots apply. */
+    fun speakSelection(text: String) {
+        tts.language = currentTtsLanguage()
+        tts.speakSample(text)
+    }
+
     /** N02: a short sample with the current voice, speed and pitch; it never advances the reading queue. */
     fun previewTts() {
         if (_ttsActive.value) return
+        tts.language = currentTtsLanguage()
         tts.speakSample(context.getString(R.string.reader_tts_sample))
     }
 

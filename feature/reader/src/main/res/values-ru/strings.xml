@@ -582,4 +582,7 @@
     <string name="tts_next_sentence">Следующее предложение</string>
     <string name="rs_retain_honorifics">Сохранять японские суффиксы</string>
     <string name="rs_retain_honorifics_summary">Оставлять -сан, -кун, -тян, -сама и -сэнсэй при переводе в этой книге</string>
+    <string name="tts_voice_primary">Основной голос для этого языка</string>
+    <string name="tts_install_voices">Установить голосовые пакеты</string>
+    <string name="tts_install_voices_summary">Открыть системные настройки загрузки голосов синтеза речи</string>
 </resources>

@@ -1,5 +1,8 @@
 package app.yomu.feature.reader
 
+import android.content.Context
+import android.content.Intent
+import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -62,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -88,6 +94,7 @@ import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.SearchHit
+import app.yomu.domain.reader.TtsVoiceSlots
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -267,6 +274,10 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
     val playing by vm.tts.playing.collectAsStateWithLifecycle()
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
     val remaining by vm.sleepRemainingMs.collectAsStateWithLifecycle()
+    val languageVoices by vm.ttsLanguageVoices.collectAsStateWithLifecycle()
+    val activeLang = remember(vm.currentTtsLanguage()) { TtsVoiceSlots.normalizeLanguage(vm.currentTtsLanguage()) }
+    val slotVoices = languageVoices[activeLang].orEmpty()
+    val context = LocalContext.current
     var voicesOpen by remember { mutableStateOf(false) }
     var rulesOpen by remember { mutableStateOf(false) }
     if (rulesOpen) {
@@ -312,11 +323,20 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
             valueLabel = { String.format(Locale.getDefault(), "%.1f", it) },
             steps = 14,
         )
+        val voiceSummary = slotVoices.firstOrNull()?.let { primary ->
+            if (slotVoices.size > 1) "$activeLang: $primary (+${slotVoices.size - 1})" else "$activeLang: $primary"
+        } ?: common.ttsVoice ?: stringResource(R.string.tts_voice_default)
         PreferenceItem(
             title = stringResource(R.string.tts_voice),
-            summary = common.ttsVoice ?: stringResource(R.string.tts_voice_default),
+            summary = voiceSummary,
             icon = Icons.Outlined.RecordVoiceOver,
             onClick = { voicesOpen = true },
+        )
+        PreferenceItem(
+            title = stringResource(R.string.tts_install_voices),
+            summary = stringResource(R.string.tts_install_voices_summary),
+            icon = Icons.Default.Download,
+            onClick = { openTtsVoiceInstall(context) },
         )
         PreferenceItem(
             title = stringResource(R.string.tts_sample),
@@ -350,27 +370,115 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
         Spacer(Modifier.height(24.dp))
     }
     if (voicesOpen) {
-        // The engine starts here: before the first playback it has not listed its voices yet.
-        var voices by remember { mutableStateOf<List<Voice>>(emptyList()) }
-        var loading by remember { mutableStateOf(true) }
-        LaunchedEffect(Unit) {
-            voices = vm.ttsVoices()
-            loading = false
-        }
-        val options: List<Pair<String?, String>> = listOf<Pair<String?, String>>(null to stringResource(R.string.tts_voice_default)) +
-            voices.map { it.name to voiceLabel(it) }
-        ChoiceDialog(
-            title = stringResource(R.string.tts_voice),
-            options = options,
-            selected = common.ttsVoice,
-            onSelect = { v -> vm.updateCommon { it.copy(ttsVoice = v) }; voicesOpen = false },
+        TtsLanguageVoicesDialog(
+            activeLanguage = activeLang,
+            slots = languageVoices,
+            loadVoices = vm::allTtsVoices,
+            onSelectPrimary = vm::selectLanguageVoice,
+            onToggleFallback = vm::toggleLanguageFallbackVoice,
+            onInstallData = { openTtsVoiceInstall(context) },
             onDismiss = { voicesOpen = false },
-            message = when {
-                loading -> stringResource(R.string.tts_voices_loading)
-                voices.isEmpty() -> stringResource(R.string.tts_voices_none)
-                else -> null
-            },
         )
+    }
+}
+
+@Composable
+private fun TtsLanguageVoicesDialog(
+    activeLanguage: String,
+    slots: Map<String, List<String>>,
+    loadVoices: suspend () -> List<Voice>,
+    onSelectPrimary: (String, String?) -> Unit,
+    onToggleFallback: (String, String) -> Unit,
+    onInstallData: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var allVoices by remember { mutableStateOf<List<Voice>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var selectedLang by remember(activeLanguage) { mutableStateOf(activeLanguage) }
+    LaunchedEffect(Unit) {
+        allVoices = loadVoices()
+        loading = false
+    }
+    val languages = remember(activeLanguage, allVoices) {
+        buildList {
+            add(activeLanguage)
+            allVoices.map { TtsVoiceSlots.normalizeLanguage(it.locale.language) }
+                .filter { it != TtsVoiceSlots.DEFAULT_LANGUAGE && it !in this }
+                .sorted()
+                .forEach(::add)
+        }
+    }
+    val voicesForLang = remember(selectedLang, allVoices) {
+        allVoices.filter {
+            selectedLang == TtsVoiceSlots.DEFAULT_LANGUAGE ||
+                TtsVoiceSlots.normalizeLanguage(it.locale.language) == selectedLang
+        }
+    }
+    val configured = slots[selectedLang].orEmpty()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tts_voice)) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    languages.forEach { code ->
+                        val label = Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).ifBlank { code }
+                        FilterChip(
+                            selected = selectedLang == code,
+                            onClick = { selectedLang = code },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                when {
+                    loading -> Text(stringResource(R.string.tts_voices_loading), style = MaterialTheme.typography.bodyMedium)
+                    voicesForLang.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.tts_voices_none), style = MaterialTheme.typography.bodyMedium)
+                        TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) }
+                    }
+                    else -> {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.tts_voice_default)) },
+                            trailingContent = {
+                                if (configured.isEmpty()) Text("✓", color = MaterialTheme.colorScheme.primary)
+                            },
+                            modifier = Modifier.clickable { onSelectPrimary(selectedLang, null) },
+                        )
+                        voicesForLang.forEach { voice ->
+                            val isPrimary = configured.firstOrNull() == voice.name
+                            val inSlot = voice.name in configured
+                            ListItem(
+                                headlineContent = { Text(voiceLabel(voice), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = if (isPrimary) {
+                                    { Text(stringResource(R.string.tts_voice_primary), color = MaterialTheme.colorScheme.primary) }
+                                } else null,
+                                trailingContent = {
+                                    Checkbox(
+                                        checked = inSlot,
+                                        onCheckedChange = { onToggleFallback(selectedLang, voice.name) },
+                                    )
+                                },
+                                modifier = Modifier.clickable { onSelectPrimary(selectedLang, voice.name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
+    )
+}
+
+private fun openTtsVoiceInstall(context: Context) {
+    val installIntent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(installIntent) }.isFailure) {
+        val settingsIntent = Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(settingsIntent) }
     }
 }
 

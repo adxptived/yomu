@@ -103,6 +103,8 @@ import app.yomu.core.ui.components.LauncherIcon
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.animateMotionFloat
@@ -827,6 +829,45 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
     ) { v ->
         vm.update(s.commonReader) { it.copy(ttsPitch = v) }
     }
+    val context = LocalContext.current
+    val pronRaw by s.ttsPronunciationRulesJson.state()
+    val skipRaw by s.ttsSkipRulesJson.state()
+    val voicesRaw by s.ttsLanguageVoicesJson.state()
+    val totalRules = remember(pronRaw, skipRaw) {
+        decodeSettingsTtsRules(pronRaw).size + decodeSettingsTtsRules(skipRaw).size
+    }
+    val voiceSlots = remember(voicesRaw) { TtsVoiceSlots.decode(voicesRaw) }
+    var ttsRulesOpen by rememberSaveable { mutableStateOf(false) }
+    var ttsVoicesOpen by rememberSaveable { mutableStateOf(false) }
+
+    PreferenceItem(
+        title = stringResource(R.string.set_tts_rules),
+        summary = if (totalRules == 0) {
+            stringResource(R.string.set_tts_rules_sum)
+        } else {
+            pluralStringResource(R.plurals.set_tts_rules_count, totalRules, totalRules)
+        },
+        icon = settingIcon(R.string.set_tts_rules),
+        onClick = { ttsRulesOpen = true },
+    )
+    PreferenceItem(
+        title = stringResource(R.string.set_tts_voices),
+        summary = if (voiceSlots.isEmpty()) {
+            stringResource(R.string.set_tts_voices_sum_default)
+        } else {
+            pluralStringResource(R.plurals.set_tts_voices_count, voiceSlots.size, voiceSlots.size)
+        },
+        icon = settingIcon(R.string.set_tts_voices),
+        onClick = { ttsVoicesOpen = true },
+    )
+    PreferenceItem(
+        title = stringResource(R.string.set_tts_install),
+        summary = stringResource(R.string.set_tts_install_sum),
+        icon = settingIcon(R.string.set_tts_install),
+        onClick = { openSystemTtsVoiceInstall(context) },
+    )
+    if (ttsRulesOpen) SettingsTtsRulesDialog(s, onDismiss = { ttsRulesOpen = false })
+    if (ttsVoicesOpen) SettingsTtsVoicesDialog(s, onDismiss = { ttsVoicesOpen = false })
 }
 
 @Composable

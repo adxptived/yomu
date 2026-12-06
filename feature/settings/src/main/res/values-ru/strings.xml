@@ -906,4 +906,38 @@
     <string name="set_nav_continue_books">Книги и документы</string>
     <string name="set_nav_continue_manga">Манга и веб-новеллы</string>
     <string name="set_nav_continue_audio">Аудиокниги</string>
+    <string name="set_tts_rules">Правила произношения и пропуска</string>
+    <string name="set_tts_rules_sum">Правила не настроены</string>
+    <plurals name="set_tts_rules_count">
+        <item quantity="one">Настроено %1$d правило</item>
+        <item quantity="few">Настроено %1$d правила</item>
+        <item quantity="many">Настроено %1$d правил</item>
+        <item quantity="other">Настроено %1$d правила</item>
+    </plurals>
+    <string name="set_tts_voices">Голоса по языкам</string>
+    <string name="set_tts_voices_sum_default">Системный голос для всех языков</string>
+    <plurals name="set_tts_voices_count">
+        <item quantity="one">Настроен %1$d язык</item>
+        <item quantity="few">Настроено %1$d языка</item>
+        <item quantity="many">Настроено %1$d языков</item>
+        <item quantity="other">Настроено %1$d языка</item>
+    </plurals>
+    <string name="set_tts_install">Установить голосовые пакеты</string>
+    <string name="set_tts_install_sum">Загрузить офлайн-голоса в системных настройках</string>
+    <string name="set_tts_rules_pronunciation">Произношение</string>
+    <string name="set_tts_rules_skip">Пропуск</string>
+    <string name="set_tts_rules_empty">Правил пока нет.</string>
+    <string name="set_tts_rules_add">Добавить правило</string>
+    <string name="set_tts_rules_remove">Удалить</string>
+    <string name="set_tts_rules_pattern">Шаблон или /regex/</string>
+    <string name="set_tts_rules_invalid">Пустой или неверный шаблон</string>
+    <string name="set_tts_rules_regex_hint">Записывайте регулярное выражение между /косыми чертами/.</string>
+    <string name="set_tts_rules_replacement">Читать как</string>
+    <string name="set_tts_rules_whole_word">Целое слово</string>
+    <string name="set_tts_rules_case_sensitive">Учитывать регистр</string>
+    <string name="set_tts_rules_enabled">Включено</string>
+    <string name="set_tts_voice_default">Системный по умолчанию</string>
+    <string name="set_tts_voice_primary">Основной голос для этого языка</string>
+    <string name="set_tts_voices_loading">Загрузка голосов…</string>
+    <string name="set_tts_voices_none">Для этого языка нет доступных голосов. Установите голос синтеза речи в настройках устройства.</string>
 </resources>

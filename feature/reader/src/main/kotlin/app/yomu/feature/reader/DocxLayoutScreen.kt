@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +70,7 @@ import app.yomu.data.book.docx.DocxLayout
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CommonReaderSettings
+import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.domain.repository.StatsRepository
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -78,14 +80,17 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
 import timber.log.Timber
 import java.io.File
 import java.io.FileInputStream
 import java.net.URLDecoder
+import java.text.BreakIterator
 import app.yomu.core.ui.R as CoreR
 
 /**
@@ -98,13 +103,21 @@ class DocxLayoutViewModel(
     private val context: Context,
     private val books: BookRepositoryImpl,
     private val stats: StatsRepository,
-    settings: AppSettings,
+    val settings: AppSettings,
 ) : ViewModel() {
     val commonReader = settings.commonReader.flow
     private val _state = MutableStateFlow<UiState<File>>(UiState.Loading)
     val state: StateFlow<UiState<File>> = _state.asStateFlow()
     private val _title = MutableStateFlow("")
     val title: StateFlow<String> = _title.asStateFlow()
+
+    val tts = ReaderTts(context)
+    private val _ttsActive = MutableStateFlow(false)
+    val ttsActive: StateFlow<Boolean> = _ttsActive.asStateFlow()
+    private val _ttsProgress = MutableStateFlow(0 to 0)
+    val ttsProgress: StateFlow<Pair<Int, Int>> = _ttsProgress.asStateFlow()
+    private var ttsSentences: List<String> = emptyList()
+    private var bookLang: String? = null
 
     /** Current page (1-based) and the number of pages laid out so far. */
     private val _page = MutableStateFlow(0)
@@ -120,7 +133,88 @@ class DocxLayoutViewModel(
     private var sessionPages = 0
 
     init {
+        tts.onSentence = { i -> _ttsProgress.value = (i + 1) to ttsSentences.size }
+        tts.onQueueFinished = { stopTts() }
+        tts.onError = { stopTts() }
+        viewModelScope.launch(ScreenErrors) {
+            var previous: CommonReaderSettings? = null
+            settings.commonReader.flow.collect { c ->
+                tts.speed = c.ttsSpeed
+                tts.pitch = c.ttsPitch
+                tts.voiceName = c.ttsVoice
+                val changed = previous?.let { it.ttsSpeed != c.ttsSpeed || it.ttsPitch != c.ttsPitch || it.ttsVoice != c.ttsVoice } == true
+                if (changed && tts.playing.value) tts.restartCurrent()
+                previous = c
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            var initialized = false
+            combine(settings.ttsPronunciationRulesJson.flow, settings.ttsSkipRulesJson.flow) { pron, skip ->
+                decodeTtsRules(pron) + decodeTtsRules(skip)
+            }.collect { rules ->
+                tts.setRules(rules)
+                if (initialized && tts.playing.value) tts.restartCurrent()
+                initialized = true
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            var initialized = false
+            settings.ttsLanguageVoicesJson.flow.collect { raw ->
+                val prev = tts.resolveEffectiveVoice()
+                tts.languageVoices = TtsVoiceSlots.decode(raw)
+                val next = tts.resolveEffectiveVoice()
+                if (initialized && tts.playing.value && prev != next) tts.restartCurrent()
+                initialized = true
+            }
+        }
         load()
+    }
+
+    fun startTts() {
+        val dir = (_state.value as? UiState.Data)?.value ?: return
+        viewModelScope.launch(ScreenErrors) {
+            val sentences = withContext(Dispatchers.IO) {
+                val html = File(dir, INDEX)
+                if (!html.isFile) emptyList() else extractSentences(Jsoup.parse(html, "UTF-8").body().text())
+            }
+            if (sentences.isEmpty()) return@launch
+            ttsSentences = sentences
+            tts.language = bookLang
+            _ttsActive.value = true
+            _ttsProgress.value = 0 to sentences.size
+            tts.play(sentences)
+        }
+    }
+
+    fun pauseTts() = tts.pause()
+    fun resumeTts() = tts.resume()
+    fun previousTtsSentence() = tts.seekSentence(-1)
+    fun nextTtsSentence() = tts.seekSentence(1)
+    fun setTtsSpeed(speed: Float) = viewModelScope.launch(ScreenErrors) { settings.commonReader.update { it.copy(ttsSpeed = speed) } }
+
+    fun stopTts() {
+        _ttsActive.value = false
+        tts.stop()
+    }
+
+    override fun onCleared() {
+        tts.shutdown()
+        super.onCleared()
+    }
+
+    private fun extractSentences(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val it = BreakIterator.getSentenceInstance()
+        it.setText(text)
+        var start = it.first()
+        var end = it.next()
+        while (end != BreakIterator.DONE) {
+            val s = text.substring(start, end).trim()
+            if (s.any(Char::isLetterOrDigit)) out += s
+            start = end
+            end = it.next()
+        }
+        return out
     }
 
     /** Page to show when the WebView is (re)created: the current one, or the one saved last time. */
@@ -150,6 +244,7 @@ class DocxLayoutViewModel(
     private suspend fun prepare(): File = withContext(Dispatchers.IO) {
         val book = books.getBook(bookId) ?: throw AppError.FileMissing(null)
         _title.value = book.title
+        bookLang = book.language
         if (book.format != BookFormat.DOCX) throw AppError.UnsupportedFormat(book.format.name)
         val uri = Uri.parse(book.uri)
         val root = File(context.cacheDir, "docx-layout")
@@ -245,6 +340,11 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     val page by viewModel.page.collectAsStateWithLifecycle()
     val pages by viewModel.pages.collectAsStateWithLifecycle()
     val laidOut by viewModel.laidOut.collectAsStateWithLifecycle()
+    val ttsActive by viewModel.ttsActive.collectAsStateWithLifecycle()
+    val ttsPlaying by viewModel.tts.playing.collectAsStateWithLifecycle()
+    val ttsProgress by viewModel.ttsProgress.collectAsStateWithLifecycle()
+    var ttsCollapsed by rememberSaveable { mutableStateOf(false) }
+    var ttsRulesOpen by rememberSaveable { mutableStateOf(false) }
     val common by viewModel.commonReader.collectAsStateWithLifecycle(initialValue = CommonReaderSettings())
     val layoutBackdrop = rememberHazeState()
     val backdrop = layoutBackdrop.takeIf { common.transparentBars && state is UiState.Data }
@@ -284,6 +384,11 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                         }
                         if (state is UiState.Data && pages > 0) {
                             IconButton(onClick = { goTo = true }) { Icon(Icons.Outlined.FindInPage, stringResource(R.string.reader_go_to_page)) }
+                        }
+                        if (state is UiState.Data) {
+                            IconButton(onClick = { if (ttsActive) viewModel.stopTts() else viewModel.startTts() }) {
+                                Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts))
+                            }
                         }
                     },
                 )
@@ -364,9 +469,35 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                             backdrop = backdrop,
                         )
                     }
+                    if (ttsActive) {
+                        TtsMiniPlayerOverlay(
+                            playing = ttsPlaying,
+                            collapsed = ttsCollapsed,
+                            chapterTitle = title,
+                            progress = ttsProgress,
+                            onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                            onPrevious = viewModel::previousTtsSentence,
+                            onNext = viewModel::nextTtsSentence,
+                            onStop = viewModel::stopTts,
+                            onExpand = { ttsCollapsed = false },
+                            onCollapse = { ttsCollapsed = true },
+                            onSettings = { ttsRulesOpen = true },
+                            speed = common.ttsSpeed,
+                            onSpeed = viewModel::setTtsSpeed,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(68.dp)),
+                        )
+                    }
                 }
             }
         }
+    }
+    if (ttsRulesOpen) {
+        TtsRulesDialog(
+            settings = viewModel.settings,
+            allowSample = !ttsActive,
+            onSample = { viewModel.tts.speakSample(it) },
+            onDismiss = { ttsRulesOpen = false },
+        )
     }
 
     if (goTo && pages > 0) {

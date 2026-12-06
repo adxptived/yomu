@@ -164,6 +164,9 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_custom_search_url -> Icons.Outlined.Link
     R.string.set_tts_speed -> Icons.Outlined.Speed
     R.string.set_tts_pitch -> Icons.Outlined.GraphicEq
+    R.string.set_tts_rules -> Icons.Outlined.EditNote
+    R.string.set_tts_voices -> Icons.Outlined.Language
+    R.string.set_tts_install -> Icons.Outlined.DownloadForOffline
     // Manga and PDF
     R.string.set_pdf_night -> Icons.Outlined.Bedtime
     R.string.set_pdf_autocrop -> Icons.Outlined.Crop

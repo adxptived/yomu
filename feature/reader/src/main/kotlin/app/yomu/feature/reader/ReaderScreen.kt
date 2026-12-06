@@ -630,7 +630,7 @@ fun ReaderScreen(
                 Share.openUrl(context, webSearchUrl(sel.text.trim()))
                 viewModel.clearSelection()
             }
-            SelectionAction.SPEAK -> speaker.speak(sel.text, bookLang)
+            SelectionAction.SPEAK -> viewModel.speakSelection(sel.text)
             SelectionAction.SELECT_SENTENCE -> viewModel.expandSelection(paragraph = false)
             SelectionAction.SELECT_PARAGRAPH -> viewModel.expandSelection(paragraph = true)
             SelectionAction.BOOKMARK -> { viewModel.toggleBookmark(); viewModel.clearSelection() }

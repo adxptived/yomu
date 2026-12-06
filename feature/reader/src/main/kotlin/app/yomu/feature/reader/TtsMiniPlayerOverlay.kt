@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 
 /** Floating transport for an active reading queue, with a compact alternative that leaves the page visible. */
 @Composable
-internal fun TtsMiniPlayerOverlay(
+fun TtsMiniPlayerOverlay(
     playing: Boolean,
     collapsed: Boolean,
     chapterTitle: String,

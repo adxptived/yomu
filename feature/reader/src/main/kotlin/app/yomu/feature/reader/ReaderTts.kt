@@ -7,6 +7,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import app.yomu.domain.reader.TtsRule
 import app.yomu.domain.reader.TtsRules
+import app.yomu.domain.reader.TtsVoiceSlots
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -52,7 +53,12 @@ class ReaderTts(context: Context) {
     var speed = 1f
     var pitch = 1f
     var voiceName: String? = null
+    var languageVoices: Map<String, List<String>> = emptyMap()
     var language: String? = null
+        set(value) {
+            field = value
+            if (ready) _voices.value = queryVoices()
+        }
 
     private fun createEngine() {
         if (tts != null) return
@@ -130,24 +136,39 @@ class ReaderTts(context: Context) {
         override fun onStop(utteranceId: String?, interrupted: Boolean) = Unit
     }
 
+    private suspend fun ensureEngineReady(): Boolean {
+        if (tts != null && ready) return true
+        return suspendCancellableCoroutine { cont ->
+            initWaiters += { success -> if (cont.isActive) cont.resume(success) }
+            createEngine()
+        }
+    }
+
     /**
      * Starts the engine for the voice picker: a book screen shows the list before anything is played. The voices
      * arrive through [voices] (and the returned list), also when they were not available yet.
      */
-    suspend fun prepareVoices(): List<Voice> {
-        if (tts != null && ready) return queryVoices()
-        val ok = suspendCancellableCoroutine<Boolean> { cont ->
-            initWaiters += { success -> if (cont.isActive) cont.resume(success) }
-            createEngine()
-        }
-        return if (ok) queryVoices() else emptyList()
+    suspend fun prepareVoices(): List<Voice> = if (ensureEngineReady()) queryVoices() else emptyList()
+
+    /** Starts the engine if needed and returns all installed voices across all languages. */
+    suspend fun prepareAllVoices(): List<Voice> {
+        if (!ensureEngineReady()) return emptyList()
+        return runCatching {
+            tts?.voices.orEmpty().sortedWith(compareBy({ it.locale.language }, { it.name }))
+        }.getOrDefault(emptyList())
     }
 
-    private fun queryVoices(): List<Voice> = runCatching {
-        val lang = language
-        tts?.voices.orEmpty().filter { lang == null || it.locale.language == Locale.forLanguageTag(lang).language }
+    fun voicesForLanguage(lang: String?): List<Voice> = runCatching {
+        val normalized = lang?.let { Locale.forLanguageTag(it).language }?.takeIf(String::isNotBlank)
+        tts?.voices.orEmpty()
+            .filter { normalized == null || it.locale.language == normalized }
             .sortedBy { it.name }
     }.getOrDefault(emptyList())
+
+    fun resolveEffectiveVoice(available: Collection<Voice> = tts?.voices.orEmpty()): String? =
+        TtsVoiceSlots.resolveVoice(languageVoices, language, available.mapTo(HashSet()) { it.name }, voiceName)
+
+    private fun queryVoices(): List<Voice> = voicesForLanguage(language)
 
     /** Speaks a short sample with the current speed, pitch and voice, without reader navigation callbacks. */
     fun speakSample(text: String) {
@@ -188,7 +209,8 @@ class ReaderTts(context: Context) {
             val loc = Locale.forLanguageTag(l)
             if (e.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) e.language = loc
         }
-        voiceName?.let { v -> e.voices?.firstOrNull { it.name == v }?.let { e.voice = it } }
+        val chosenVoice = resolveEffectiveVoice(e.voices.orEmpty())
+        chosenVoice?.let { v -> e.voices?.firstOrNull { it.name == v }?.let { e.voice = it } }
         if (queue.isEmpty()) {
             _playing.value = false
             main.post { onQueueFinished?.invoke() }

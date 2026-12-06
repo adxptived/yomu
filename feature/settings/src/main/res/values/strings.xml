@@ -902,4 +902,34 @@
     <string name="set_nav_continue_books">Books and documents</string>
     <string name="set_nav_continue_manga">Manga and web novels</string>
     <string name="set_nav_continue_audio">Audiobooks</string>
+    <string name="set_tts_rules">Pronunciation and skip rules</string>
+    <string name="set_tts_rules_sum">No rules configured</string>
+    <plurals name="set_tts_rules_count">
+        <item quantity="one">%1$d rule configured</item>
+        <item quantity="other">%1$d rules configured</item>
+    </plurals>
+    <string name="set_tts_voices">Voices by language</string>
+    <string name="set_tts_voices_sum_default">System default for all languages</string>
+    <plurals name="set_tts_voices_count">
+        <item quantity="one">%1$d language configured</item>
+        <item quantity="other">%1$d languages configured</item>
+    </plurals>
+    <string name="set_tts_install">Install voice data</string>
+    <string name="set_tts_install_sum">Download offline voices in device settings</string>
+    <string name="set_tts_rules_pronunciation">Pronunciation</string>
+    <string name="set_tts_rules_skip">Skip</string>
+    <string name="set_tts_rules_empty">No rules yet.</string>
+    <string name="set_tts_rules_add">Add rule</string>
+    <string name="set_tts_rules_remove">Remove</string>
+    <string name="set_tts_rules_pattern">Pattern or /regex/</string>
+    <string name="set_tts_rules_invalid">Invalid or empty pattern</string>
+    <string name="set_tts_rules_regex_hint">Wrap a regular expression in /slashes/.</string>
+    <string name="set_tts_rules_replacement">Read as</string>
+    <string name="set_tts_rules_whole_word">Whole word</string>
+    <string name="set_tts_rules_case_sensitive">Match case</string>
+    <string name="set_tts_rules_enabled">Enabled</string>
+    <string name="set_tts_voice_default">System default</string>
+    <string name="set_tts_voice_primary">Primary voice for this language</string>
+    <string name="set_tts_voices_loading">Loading voices…</string>
+    <string name="set_tts_voices_none">No voices are available for this language. Install a text-to-speech voice in the device settings.</string>
 </resources>
