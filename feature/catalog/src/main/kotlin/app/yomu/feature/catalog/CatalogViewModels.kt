@@ -1433,6 +1433,7 @@ class TitleViewModel(
                 else -> TrackQueryType.UNKNOWN
             },
             tags = e.genres.toSet(),
+            sourceName = sourceName.value,
         )
     }
 

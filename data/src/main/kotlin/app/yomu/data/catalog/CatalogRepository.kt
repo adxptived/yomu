@@ -301,21 +301,28 @@ class CatalogRepository(
         val carry = local.values.filter { it.url !in remoteUrls && it.number >= 0 && (it.read || it.bookmarked || it.lastReadAt != null) }
             .associateBy { it.number to it.scanlator.orEmpty() }
         val inserts = mutableListOf<ChapterEntity>()
-        val carriedInsert = mutableListOf<Boolean>()
+        val carriedFrom = mutableListOf<Long?>()
         val updates = mutableListOf<ChapterEntity>()
-        val seen = HashSet<String>()
-        remote.forEachIndexed { i, c ->
-            if (!seen.add(c.url)) return@forEachIndexed // duplicate entry in the source list
+        val savedCount = dao.get(entryId)?.savedChapterCount ?: 0
+        val unique = remote.distinctBy { it.url }
+        val positions = if (savedCount > 0 && carry.isNotEmpty()) {
+            ChapterOrder.positions(unique.mapIndexed { i, chapter ->
+                ChapterInfo(id = i.toLong(), entryId = entryId, url = chapter.url, name = chapter.name,
+                    number = chapter.number, scanlator = chapter.scanlator, uploadDate = chapter.dateUpload, sourceOrder = i)
+            })
+        } else emptyMap()
+        unique.forEachIndexed { i, c ->
             val old = local[c.url]
             if (old == null) {
-                val prev = if (c.number >= 0) carry[c.number to c.scanlator.orEmpty()] else null
+                val withinSnapshot = ChapterOrder.canCarryProgress(savedCount, positions[i.toLong()] ?: 1)
+                val prev = if (c.number >= 0 && withinSnapshot) carry[c.number to c.scanlator.orEmpty()] else null
                 inserts += ChapterEntity(
                     itemId = entryId, url = c.url, name = c.name, number = c.number, scanlator = c.scanlator, uploadDate = c.dateUpload,
                     read = prev?.read ?: false, bookmarked = prev?.bookmarked ?: false, lastPageRead = prev?.lastPageRead ?: 0,
                     downloaded = false, localPath = null, isNew = markNew && !firstFetch && prev == null, sourceOrder = i, fetchedAt = now,
                     lastReadAt = prev?.lastReadAt, memo = c.memo,
                 )
-                carriedInsert += prev != null
+                carriedFrom += prev?.id
             } else if (old.name != c.name || old.sourceOrder != i || old.scanlator != c.scanlator || old.memo != c.memo ||
                 old.uploadDate != c.dateUpload || old.number != c.number
             ) {
@@ -325,11 +332,11 @@ class CatalogRepository(
         val ids = if (inserts.isNotEmpty()) dao.insertChapters(inserts) else emptyList()
         if (updates.isNotEmpty()) dao.updateChapters(updates)
         val removed = local.keys - remoteUrls
-        val carried = carry.values.mapTo(HashSet()) { it.id }
+        val carried = ids.indices.filter { ids[it] > 0 }.mapNotNullTo(HashSet()) { carriedFrom[it] }
         // Downloaded chapters stay (their files are still readable); bookmarks stay unless they moved to the new entry.
         val removable = removed.mapNotNull { local[it] }.filter { !it.downloaded && (!it.bookmarked || it.id in carried) }.map { it.id }
         if (removable.isNotEmpty()) dao.deleteChapters(removable)
-        val fresh = inserts.indices.filter { !carriedInsert[it] }.mapNotNull { ids.getOrNull(it)?.takeIf { id -> id > 0 } }
+        val fresh = inserts.indices.filter { carriedFrom[it] == null }.mapNotNull { ids.getOrNull(it)?.takeIf { id -> id > 0 } }
         if (fresh.isNotEmpty() && !firstFetch) dao.get(entryId)?.let { dao.update(it.copy(lastUpdateAt = now)) }
         if (firstFetch) emptyList() else fresh
     }
@@ -363,22 +370,24 @@ class CatalogRepository(
         // Incognito: no automatic persistent progress and no automatic read mark — the position lives in the open
         // session only. An explicit "mark read" by the user is a different call and is still honoured.
         if (settings.incognito.get()) return
-        dao.saveProgress(chapterId, page, System.currentTimeMillis(), finished)
-        if (finished) {
-            // One chapter, not one release: when the numbering is reliable, other groups' releases of this chapter
-            // are the same chapter and are marked read with it. A restarted volume makes equal numbers different
-            // chapters, and then nothing else is touched.
-            val itemId = dao.chapter(chapterId)?.itemId
-            if (itemId != null) {
-                val reading = ChapterOrder.reading(dao.chapters(itemId).map { it.toDomain() })
+        val itemId = db.withTransaction {
+            val id = dao.chapter(chapterId)?.itemId ?: return@withTransaction null
+            dao.saveProgress(chapterId, page, System.currentTimeMillis(), finished)
+            val reading = ChapterOrder.reading(dao.chapters(id).map { it.toDomain() })
+            dao.snapshotChapterCount(id, ChapterOrder.slots(reading).size)
+            if (finished) {
+                // When numbering is reliable, other releases of the same chapter are marked read with it.
                 val alternatives = ChapterNavigation.alternativeReleases(reading, chapterId)
                 if (alternatives.isNotEmpty()) dao.setRead(alternatives, true)
-                val key = itemId.toString()
-                if (key !in settings.trackPromptCompletedTitles.get()) {
-                    settings.trackPromptCompletedTitles.update { it + key }
-                }
-                chaptersReadListeners.forEach { it(itemId) }
             }
+            id
+        } ?: return
+        if (finished) {
+            val key = itemId.toString()
+            if (key !in settings.trackPromptCompletedTitles.get()) {
+                settings.trackPromptCompletedTitles.update { it + key }
+            }
+            chaptersReadListeners.forEach { it(itemId) }
         }
     }
 

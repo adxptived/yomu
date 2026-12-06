@@ -23,4 +23,11 @@
     <string name="packs_download">Download</string>
     <string name="packs_delete_title">Delete %1$s?</string>
     <string name="packs_delete_text">The pack will be removed from the device. You can download it again later.</string>
+    <string name="tr_consent_title">Allow cloud translation?</string>
+    <string name="tr_consent_details">%1$s → %2$s · %3$d segments · %4$d characters</string>
+    <string name="tr_consent_sample">Sample to be sent: %1$s</string>
+    <string name="tr_consent_links">Hide links and email addresses</string>
+    <string name="tr_consent_numbers">Hide long numbers</string>
+    <string name="tr_consent_approve">Allow and translate</string>
+    <string name="tr_consent_decline">Do not send</string>
 </resources>

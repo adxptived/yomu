@@ -729,4 +729,11 @@
     <string name="connection_error_no_episodes">This feed contains no playable audio episodes. Use an RSS or Atom feed with audio files.</string>
     <string name="upcoming_today">Today · %1$s</string>
     <string name="upcoming_tomorrow">Tomorrow · %1$s</string>
+    <string name="catalog_tab_discover">Discover</string>
+    <string name="discover_trending">Trending</string>
+    <string name="discover_popular">Popular</string>
+    <string name="discover_new">New</string>
+    <string name="discover_surprise">Surprise me</string>
+    <string name="discover_error">Discover is temporarily unavailable.</string>
+    <string name="discover_empty">No titles match these filters.</string>
 </resources>

@@ -84,6 +84,9 @@ class MetadataRepository(
         }
     }
 
+    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder): List<TrackSearchResult> =
+        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscover(order)
+
     fun observeLink(entryId: Long): Flow<ExternalMetadata?> = settings.metadataLinks.flow.map { it[entryId] }
 
     /**

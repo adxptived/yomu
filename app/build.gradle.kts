@@ -28,6 +28,9 @@ android {
         buildConfigField("String", "MAL_CLIENT_ID", "\"${trackerKey("YOMU_MAL_CLIENT_ID")}\"")
         buildConfigField("String", "SHIKIMORI_CLIENT_ID", "\"${trackerKey("YOMU_SHIKIMORI_CLIENT_ID")}\"")
         buildConfigField("String", "SHIKIMORI_CLIENT_SECRET", "\"${trackerKey("YOMU_SHIKIMORI_CLIENT_SECRET")}\"")
+        buildConfigField("String", "GITHUB_CLIENT_ID", "\"${trackerKey("YOMU_GITHUB_CLIENT_ID")}\"")
+        buildConfigField("String", "DROPBOX_CLIENT_ID", "\"${trackerKey("YOMU_DROPBOX_CLIENT_ID")}\"")
+        buildConfigField("String", "ONEDRIVE_CLIENT_ID", "\"${trackerKey("YOMU_ONEDRIVE_CLIENT_ID")}\"")
     }
     androidResources {
         generateLocaleConfig = true

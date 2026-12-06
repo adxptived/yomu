@@ -266,6 +266,7 @@ private fun kindLabel(kind: GlossaryKind) = when (kind) {
     GlossaryKind.CHARACTER -> R.string.gloss_kind_character
     GlossaryKind.TERM -> R.string.gloss_kind_term
     GlossaryKind.PLACE -> R.string.gloss_kind_place
+    GlossaryKind.HONORIFIC -> R.string.gloss_kind_honorific
 }
 
 @Composable
@@ -274,6 +275,7 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
     var aliases by rememberSaveable { mutableStateOf(initial?.aliases?.joinToString(", ").orEmpty()) }
     var kind by rememberSaveable { mutableStateOf(initial?.kind ?: GlossaryKind.TERM) }
     var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
+    var translation by rememberSaveable { mutableStateOf(initial?.translation.orEmpty()) }
     var bookId by rememberSaveable { mutableStateOf(initial?.bookId) }
     var bookMenu by remember { mutableStateOf(false) }
     val bookTitle = books.firstOrNull { it.first == bookId }?.second
@@ -284,6 +286,10 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
             Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs)) {
                 OutlinedTextField(term, { term = it }, label = { Text(stringResource(R.string.gloss_term)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(aliases, { aliases = it }, label = { Text(stringResource(R.string.gloss_aliases)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    translation, { translation = it }, label = { Text(stringResource(R.string.gloss_translation)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
                 Text(stringResource(R.string.gloss_kind), style = MaterialTheme.typography.labelMedium)
                 FilterChipsRow(GlossaryKind.entries.map { k -> ChipItem(stringResource(kindLabel(k)), kind == k, { kind = k }) })
                 Box {
@@ -317,6 +323,7 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
                         aliases = aliases.split(',').map { it.trim() }.filter { it.isNotEmpty() },
                         kind = kind,
                         note = note.trim().ifBlank { null },
+                        translation = translation.trim().ifBlank { null },
                         bookId = bookId,
                         createdAt = if (initial == null) now else initial.createdAt,
                         updatedAt = now,

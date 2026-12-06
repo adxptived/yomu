@@ -11,6 +11,10 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import app.yomu.core.common.AppError
 import app.yomu.core.common.Files
+import app.yomu.core.datastore.SettingsJson
+import app.yomu.data.glossary.GlossaryRepository
+import app.yomu.domain.model.BookReaderSettings
+import app.yomu.domain.translation.TextShield
 import app.yomu.data.R
 import app.yomu.data.book.Containers
 import app.yomu.data.book.EpubBuilder
@@ -42,6 +46,7 @@ class BookTranslator(
     private val books: BookRepositoryImpl,
     private val translator: TranslationService,
     private val importer: ImportService,
+    private val glossary: GlossaryRepository? = null,
 ) {
     /** A document of the book's reading order, for choosing what to translate. */
     data class Chapter(val index: Int, val title: String)
@@ -68,6 +73,11 @@ class BookTranslator(
         progress: suspend (Float) -> Unit,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val book = books.getBook(bookId) ?: throw AppError.CorruptedFile("Book $bookId not found")
+        val rules = glossary?.shieldRules(bookId).orEmpty()
+        val retainHonorifics = book.readerSettingsJson?.let { raw ->
+            runCatching { SettingsJson.decodeFromString<BookReaderSettings>(raw).retainHonorifics }.getOrDefault(false)
+        } ?: false
+        val shield = rules.takeIf { it.isNotEmpty() }?.let { TextShield(it, retainHonorifics) }
         val uri = BookFiles.readingUri(context, book)
         val format = BookFiles.readingFormat(book)
         val outDir = File(context.filesDir, "books").also { it.mkdirs() }
@@ -85,7 +95,7 @@ class BookTranslator(
                         val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
                         val data = if (entry in documents) {
                             val doc = EpubParser.parseXml(bytes)
-                            translateDocument(doc, target, bilingual, engineId)
+                            translateDocument(doc, target, bilingual, engineId, shield)
                             done++
                             progress(done.toFloat() / total)
                             doc.outerHtml().toByteArray()
@@ -118,18 +128,20 @@ class BookTranslator(
     }
 
     /** Translates the text blocks of one (X)HTML document in place (also used by the editor for chosen chapters). */
-    suspend fun translateDocument(doc: Document, target: String, bilingual: Boolean, engineId: String?) {
+    suspend fun translateDocument(doc: Document, target: String, bilingual: Boolean, engineId: String?, shield: TextShield? = null) {
         val blocks = doc.getAllElements().filter { it.isTranslatableBlock() }
         for (block in blocks) {
             val text = block.text().trim()
             if (text.length < 2 || text.none { it.isLetter() }) continue
             currentCoroutineContext().ensureActive()
             val translated = try {
-                translator.translate(text, null, target, engineId).translated
+                translator.translate(text, null, target, engineId, shield).translated
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: TranslationException) {
-                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED) {
+                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
+                    error.kind == TranslationException.Kind.CONSENT_REQUIRED
+                ) {
                     throw error
                 }
                 continue

@@ -319,6 +319,12 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
     )
     SwitchPref(vm, s.haptics, R.string.set_haptics)
     SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
+    SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
+    SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
+    PreferenceHeader(stringResource(R.string.set_discover_preferences))
+    ChoicePref(vm, s.discoverBannerStyle, R.string.set_discover_banner_style, listOf("CARD" to "Card", "PANELS" to "Panels", "SPOTLIGHT" to "Spotlight"))
+    SwitchPref(vm, s.discoverBannerAutoRotate, R.string.set_discover_auto_rotate)
+    SwitchPref(vm, s.discoverHiddenCarousels, R.string.set_discover_hide_carousels)
 
     LocalLauncherIcons.current?.let { launcher ->
         val current by launcher.current.collectAsStateWithLifecycle()
@@ -906,6 +912,7 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
         }
     }
     Text(stringResource(R.string.set_online_privacy), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs))
+    TranslationConsentSettings()
     SwitchPref(vm, s.translationCache, R.string.set_translation_cache)
     SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi)
     PreferenceItem(stringResource(R.string.set_language_packs), stringResource(R.string.set_language_packs_sum), onClick = links.onOpenLanguagePacks, icon = settingIcon(R.string.set_language_packs))
@@ -953,6 +960,21 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
         ) {
             Checkbox(checked = key in modes, onCheckedChange = null, modifier = Modifier.padding(Dimens.s))
             Text(stringResource(label))
+        }
+    }
+}
+
+@Composable
+private fun TranslationConsentSettings() {
+    val consent = org.koin.compose.koinInject<app.yomu.data.translation.TranslationConsentStore>()
+    val providers = remember { mutableStateOf(consent.approvedProviders()) }
+    if (providers.value.isNotEmpty()) {
+        PreferenceHeader(stringResource(R.string.set_translation_privacy))
+        providers.value.sorted().forEach { provider ->
+            PreferenceItem(provider, stringResource(R.string.set_translation_revoke), onClick = {
+                consent.revoke(provider)
+                providers.value = consent.approvedProviders()
+            })
         }
     }
 }

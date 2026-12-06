@@ -99,6 +99,10 @@ object ChapterOrder {
         return keys
     }
 
+    /** A regenerated URL may inherit saved progress, but never beyond the last release known at the progress write. */
+    fun canCarryProgress(savedChapterCount: Int, releasePosition: Int): Boolean =
+        releasePosition > 0 && (savedChapterCount <= 0 || releasePosition <= savedChapterCount)
+
     /** Same chapter: both numbered with the same number. */
     fun sameChapter(a: ChapterInfo, b: ChapterInfo): Boolean = a.number >= 0f && a.number == b.number
 

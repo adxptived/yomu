@@ -439,4 +439,5 @@
         <item quantity="other">%1$d изменения ждут отправки: нет сети или сервис не ответил</item>
     </plurals>
     <string name="onboarding_open_catalog">Найти книгу в каталоге</string>
+    <string name="cloud_login_retry">Начните вход заново из Yomu.</string>
 </resources>

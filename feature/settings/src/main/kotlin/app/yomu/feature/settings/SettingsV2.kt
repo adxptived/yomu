@@ -112,9 +112,13 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     val timeFormat by s.timeFormat.state()
     val webdav = backend == SyncManager.WEBDAV
     val github = backend == SyncManager.GITHUB
+    val cloud = koinInject<app.yomu.data.backup.AppFolderOAuth>()
+    val cloudProvider = app.yomu.data.backup.AppFolderProvider.entries.firstOrNull { it.name == backend }
+    val cloudToken = if (cloudProvider == null) "" else cloud.secret(cloudProvider).state().value
     val configured = when {
         webdav -> url.isNotBlank()
         github -> githubToken.isNotBlank() && githubRepo.isNotBlank()
+        cloudProvider != null -> cloudProvider in cloud.available() && cloudToken.isNotBlank()
         else -> folder.isNotBlank()
     }
     var createRepo by remember { mutableStateOf(false) }
@@ -160,16 +164,18 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
             SyncManager.FOLDER to stringResource(R.string.set_sync_target_folder),
             SyncManager.WEBDAV to stringResource(R.string.set_sync_target_webdav),
             SyncManager.GITHUB to stringResource(R.string.set_sync_target_github),
-        ),
+        ) + cloud.available().map { it.name to it.label },
         after = { vm.rescheduleSync() },
     )
     if (webdav) {
         TextPref(vm, s.webdavUrl, R.string.set_webdav_url, summaryWhenEmpty = R.string.set_webdav_url_hint, icon = Icons.Outlined.CloudSync)
         TextPref(vm, s.webdavUser, R.string.set_webdav_user, icon = Icons.Outlined.Person)
         SecretPrefRow(vm, s.webdavPassword, R.string.set_webdav_password, summaryWhenEmpty = R.string.set_webdav_password_sum, icon = Icons.Outlined.Password)
+    } else if (cloudProvider != null) {
+        AppFolderCredentialRow(cloud, cloudProvider)
     } else if (github) {
         Hint(stringResource(R.string.set_github_hint))
-        SecretPrefRow(vm, s.githubToken, R.string.set_github_token, summaryWhenEmpty = R.string.set_github_token_sum, icon = Icons.Outlined.Key)
+        GitHubCredentialRow(vm)
         TextPref(vm, s.githubRepo, R.string.set_github_repo, summaryWhenEmpty = R.string.set_github_repo_hint, icon = Icons.Outlined.CloudSync)
         PreferenceItem(
             stringResource(R.string.set_github_create),

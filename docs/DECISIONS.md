@@ -4,6 +4,9 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 
 ## Stack and architecture
 
+- **Schema 21 adds translation glossary values, progress-count snapshots and repository kinds through explicit Room migration 20→21** — legacy rows retain safe defaults and no destructive fallback is used.
+- **Translation shielding is pure domain logic** — links, email and optional long numbers are masked before online translation, glossary markers are restored after translation, and the rule fingerprint participates in cache identity.
+
 - **Koin 4 instead of Hilt** — no kapt/ksp DI generation, faster builds of a multi-module project; ViewModels with parameters via `parametersOf`. No Hilt R8 rules needed.
 - **A custom EPUB engine (WebView + CSS columns + a JS bridge) instead of Readium** — Readium Kotlin pulls heavy dependencies and a complicated navigator license; a custom engine is easier to integrate with the floating selection panel, tap-dictionary and paragraph translation. The project license stays Apache-2.0.
 - **FB2, TXT, HTML, DOCX, MOBI/AZW3 are converted to EPUB at import** — one text engine instead of five; the original file is kept, the converted copy lives in `files/converted/`.

@@ -84,7 +84,31 @@ class AniListTracker(
             }
         """.trimIndent()
         val data = query(q, buildJsonObject { put("query", query) }, authorized = loggedIn())
-        return data["Page"]["media"].list().mapNotNull { m ->
+        return parseSearchPage(data)
+    }
+
+    /** Public catalog query: never sends a tracker account or reading-history data. */
+    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder): List<TrackSearchResult> {
+        val sort = when (order) {
+            app.yomu.domain.catalog.DiscoverOrder.TRENDING -> "TRENDING_DESC"
+            app.yomu.domain.catalog.DiscoverOrder.POPULAR -> "POPULARITY_DESC"
+            app.yomu.domain.catalog.DiscoverOrder.NEW -> "START_DATE_DESC"
+        }
+        val q = """
+            query Discover {
+              Page(perPage: 30) {
+                media(type: MANGA, sort: $sort, isAdult: false, status_not: NOT_YET_RELEASED) {
+                  id title { userPreferred romaji english native } coverImage { large } format status chapters
+                  description(asHtml: false) startDate { year } countryOfOrigin genres siteUrl
+                }
+              }
+            }
+        """.trimIndent()
+        return parseSearchPage(query(q, authorized = false))
+    }
+
+    private fun parseSearchPage(data: JsonElement?): List<TrackSearchResult> =
+        data["Page"]["media"].list().mapNotNull { m ->
             val id = m["id"].long() ?: return@mapNotNull null
             val title = m["title"]
             val main = title["userPreferred"].str() ?: title["romaji"].str() ?: return@mapNotNull null
@@ -103,7 +127,6 @@ class AniListTracker(
                 description = m["description"].str()?.replace(Regex("<[^>]+>"), "")?.trim(),
             )
         }
-    }
 
     override suspend fun find(remoteId: Long): TrackEntry? {
         val q = """

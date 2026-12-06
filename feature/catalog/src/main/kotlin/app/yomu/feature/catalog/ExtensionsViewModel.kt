@@ -18,6 +18,8 @@ import app.yomu.data.source.ExtensionUpdate
 import app.yomu.data.source.InstalledExtension
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
+import app.yomu.data.source.lnreader.LnPlugin
+import app.yomu.data.source.lnreader.LnPluginManager
 import app.yomu.data.source.StoreInfo
 import app.yomu.data.source.StoreState
 import kotlinx.coroutines.CancellationException
@@ -51,7 +53,14 @@ class ExtensionsViewModel(
     private val extensions: ExtensionManager,
     private val settings: AppSettings,
     private val sources: SourceManager,
+    private val lnPlugins: LnPluginManager? = null,
 ) : ViewModel() {
+    val lnInstalled: StateFlow<List<LnPlugin>> = MutableStateFlow(lnPlugins?.initialize().orEmpty())
+
+    fun removeLnPlugin(id: String) {
+        lnPlugins?.remove(id)
+        (lnInstalled as MutableStateFlow).value = lnPlugins?.initialize().orEmpty()
+    }
     /** Extensions whose sources are all hidden from the catalog and the global search. */
     val hiddenExtensions: StateFlow<Set<String>> = settings.hiddenExtensions.stateIn(viewModelScope)
 

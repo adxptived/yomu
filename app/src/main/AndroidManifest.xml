@@ -131,6 +131,8 @@
                 <data android:host="anilist-auth" />
                 <data android:host="myanimelist-auth" />
                 <data android:host="shikimori-auth" />
+                <data android:host="dropbox-auth" />
+                <data android:host="onedrive-auth" />
             </intent-filter>
         </activity>
 

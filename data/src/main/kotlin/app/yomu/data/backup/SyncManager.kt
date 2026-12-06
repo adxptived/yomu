@@ -32,6 +32,7 @@ class SyncManager(
     private val client: () -> OkHttpClient,
     private val importer: ImportService,
     private val mutex: Mutex = Mutex(),
+    private val cloud: AppFolderOAuth? = null,
 ) {
 
     /** What taking another device's book version did: the merged records and whether the document was left alone. */
@@ -52,6 +53,8 @@ class SyncManager(
             settings.githubToken.get().takeIf { it.isNotBlank() } ?: error("The GitHub token is not set"),
             settings.githubRepo.get().takeIf { it.isNotBlank() } ?: error("The GitHub repository is not set"),
         )
+        DROPBOX -> cloud?.backend(AppFolderProvider.DROPBOX) ?: error("Dropbox is not configured")
+        ONEDRIVE -> cloud?.backend(AppFolderProvider.ONEDRIVE) ?: error("OneDrive is not configured")
         else -> FolderSyncBackend(context, settings.syncFolder.get().takeIf { it.isNotBlank() }?.let(Uri::parse) ?: error("Sync folder is not selected"))
     }
 
@@ -310,16 +313,20 @@ class SyncManager(
         const val FOLDER = "FOLDER"
         const val WEBDAV = "WEBDAV"
         const val GITHUB = "GITHUB"
+        const val DROPBOX = "DROPBOX"
+        const val ONEDRIVE = "ONEDRIVE"
 
         /** Whether the selected target is set up (the folder, the WebDAV address or the GitHub token and repository). */
         suspend fun isConfigured(settings: AppSettings): Boolean = when (settings.syncBackend.get()) {
             WEBDAV -> settings.webdavUrl.get().isNotBlank()
             GITHUB -> settings.githubToken.get().isNotBlank() && settings.githubRepo.get().isNotBlank()
+            DROPBOX -> settings.dropboxRefreshToken.get().isNotBlank()
+            ONEDRIVE -> settings.onedriveRefreshToken.get().isNotBlank()
             else -> settings.syncFolder.get().isNotBlank()
         }
 
         /** Network targets wait for a connection; a shared folder does not. */
-        fun needsNetwork(backend: String): Boolean = backend == WEBDAV || backend == GITHUB
+        fun needsNetwork(backend: String): Boolean = backend == WEBDAV || backend == GITHUB || backend == DROPBOX || backend == ONEDRIVE
 
         internal data class SyncDocument(val state: SyncState, val folderSnapshot: FolderMetadataSnapshot? = null)
 

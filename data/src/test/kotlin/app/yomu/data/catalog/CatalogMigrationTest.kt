@@ -160,6 +160,34 @@ class CatalogMigrationTest {
     }
 
     @Test
+    fun `refresh carries progress to replacement URLs inside the saved chapter count only`() = runBlocking {
+        val title = targetItem()
+        val itemId = catalog.upsert(2, title)
+        val dao = db.catalog()
+        dao.insertChapters((2..7).map { chapter(itemId, "old/$it", "Chapter $it", it.toFloat()) })
+        val local = dao.chapters(itemId).associateBy { it.number }
+        catalog.saveProgress(local.getValue(6f).id, page = 4, finished = true)
+        catalog.saveProgress(local.getValue(7f).id, page = 9, finished = false)
+        assertEquals(6, dao.get(itemId)!!.savedChapterCount)
+
+        // All URLs change, and the source reuses the final number for a chapter beyond the saved list.
+        coEvery { source.getDetailsAndChapters(any()) } returns (title to (7 downTo 1).map {
+            SChapter("new/$it", "Chapter $it", it.toFloat(), scanlator = "A")
+        })
+        val fresh = catalog.refreshNew(itemId)
+        val updated = dao.chapters(itemId).associateBy { it.url }
+        val restored = updated.getValue("new/6")
+        assertTrue(restored.read)
+        assertEquals(4, restored.lastPageRead)
+        assertFalse(restored.id in fresh)
+        val appended = updated.getValue("new/7")
+        assertFalse(appended.read)
+        assertEquals(0, appended.lastPageRead)
+        assertEquals(null, appended.lastReadAt)
+        assertTrue(appended.id in fresh)
+    }
+
+    @Test
     fun `applying the same plan twice is a no-op`() = runBlocking(Dispatchers.IO) {
         stubTarget()
         val plan = catalog.planMigration(oldEntry(), 2, targetItem())

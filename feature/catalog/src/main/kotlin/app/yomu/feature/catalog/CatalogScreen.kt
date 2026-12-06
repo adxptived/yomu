@@ -171,7 +171,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.R as CoreR
 
-private enum class HomeTab { SOURCES, LIBRARY, UPDATES, HISTORY }
+private enum class HomeTab { SOURCES, LIBRARY, UPDATES, HISTORY, DISCOVER }
 
 /** Catalog home: sources, the online library (favourites), updates feed and reading history. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,6 +195,7 @@ fun CatalogScreen(
     /** A widget or a notification asked for the updates feed: the catalog opens on that tab once. */
     openUpdatesTab: Boolean = false,
     onUpdatesTabOpened: () -> Unit = {},
+    onOpenDiscoverTitle: (Long) -> Unit = {},
 ) {
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val sourceListing by viewModel.sourceListing.collectAsStateWithLifecycle()
@@ -302,19 +303,46 @@ fun CatalogScreen(
                         }
                     },
                 )
-                // Fill the row normally; retain a scrollable fallback for large fonts and narrow windows.
-                if (LocalConfiguration.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp < 420) {
-                    PrimaryScrollableTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, divider = {}, edgePadding = 0.dp, tabs = tabContent)
-                } else {
-                    PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, divider = {}, tabs = tabContent)
+                // A scrollable row keeps long labels whole; a fixed row clipped them into "Ис…" at large fonts.
+                PrimaryScrollableTabRow(
+                    selectedTabIndex = tab,
+                    containerColor = Color.Transparent,
+                    divider = {},
+                    edgePadding = 0.dp,
+                ) {
+                    HomeTab.entries.forEachIndexed { i, t ->
+                        YomuTab(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            text = {
+                                when (t) {
+                                    HomeTab.DISCOVER -> Text(stringResource(R.string.catalog_tab_discover), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    HomeTab.UPDATES -> BadgedBox(
+                                        badge = {
+                                            if (newCount > 0) {
+                                                Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
+                                                    Text(newCount.coerceAtMost(99).toString())
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(R.string.catalog_tab_updates), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    HomeTab.HISTORY -> Text(stringResource(R.string.catalog_tab_history), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                }
+                            },
+                        )
+                    }
                 }
             } }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            app.yomu.core.ui.components.TabCrossfade(tab) { pane ->
-            when (HomeTab.entries[pane]) {
+            when (HomeTab.entries[tab]) {
+                HomeTab.DISCOVER -> DiscoverTab(padding.calculateTopPadding(), { tab = HomeTab.UPDATES.ordinal }, onOpenDiscoverTitle)
                 HomeTab.SOURCES -> SourcesTab(
                     topInset = padding.calculateTopPadding(),
                     ready = ready,

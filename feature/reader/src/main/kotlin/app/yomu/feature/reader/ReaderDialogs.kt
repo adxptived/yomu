@@ -268,8 +268,14 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
     val timer by vm.sleepTimer.collectAsStateWithLifecycle()
     val remaining by vm.sleepRemainingMs.collectAsStateWithLifecycle()
     var voicesOpen by remember { mutableStateOf(false) }
+    var rulesOpen by remember { mutableStateOf(false) }
+    if (rulesOpen) {
+        TtsRulesSheet(vm, onDismiss = { rulesOpen = false })
+        return
+    }
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.reader_tts))
+        TextButton(onClick = { rulesOpen = true }) { Text(stringResource(R.string.tts_rules)) }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),

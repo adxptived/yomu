@@ -109,6 +109,17 @@ class BackupManager(
     private val publication: Mutex = Mutex(),
 ) {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val kotatsu = KotatsuBackupCodec()
+
+    /** Reads a Kotatsu .bk.zip through the same bounded import entry point used by backup UI. */
+    suspend fun importKotatsu(input: InputStream): app.yomu.domain.backup.KotatsuBackupFile = withContext(Dispatchers.IO) {
+        kotatsu.read(input)
+    }
+
+    /** Writes only compatible library state; credentials and application settings are never exported. */
+    suspend fun exportKotatsu(file: app.yomu.domain.backup.KotatsuBackupFile, output: OutputStream) = withContext(Dispatchers.IO) {
+        kotatsu.write(file, output)
+    }
 
     suspend fun create(out: OutputStream, includeFiles: Boolean) = withContext(Dispatchers.IO) {
         val (tables, folderPositions) = db.withTransaction {

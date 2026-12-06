@@ -23,4 +23,11 @@
     <string name="packs_download">Скачать</string>
     <string name="packs_delete_title">Удалить «%1$s»?</string>
     <string name="packs_delete_text">Пакет будет удалён с устройства. Его можно скачать снова.</string>
+    <string name="tr_consent_title">Разрешить облачный перевод?</string>
+    <string name="tr_consent_details">%1$s → %2$s · %3$d сегм. · %4$d симв.</string>
+    <string name="tr_consent_sample">Пример отправляемого текста: %1$s</string>
+    <string name="tr_consent_links">Скрывать ссылки и адреса почты</string>
+    <string name="tr_consent_numbers">Скрывать длинные числа</string>
+    <string name="tr_consent_approve">Разрешить и перевести</string>
+    <string name="tr_consent_decline">Не отправлять</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.yomu.core.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -10,6 +11,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
@@ -19,6 +21,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.PaperPressIndication
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
@@ -50,6 +54,7 @@ data class ThemeConfig(
     val accent: Accent = Accent.YOMU,
     /** ARGB colour of [Accent.CUSTOM]. */
     val customColor: Long = DEFAULT_CUSTOM_COLOR,
+    val paperPressEnabled: Boolean = true,
 )
 
 const val DEFAULT_CUSTOM_COLOR: Long = 0xFF8F7FD6
@@ -206,7 +211,12 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
 }
 
 @Composable
-fun YomuTheme(config: ThemeConfig = ThemeConfig(), forceDark: Boolean? = null, content: @Composable () -> Unit) {
+fun YomuTheme(
+    config: ThemeConfig = ThemeConfig(),
+    forceDark: Boolean? = null,
+    reduceMotionOverride: Boolean? = null,
+    content: @Composable () -> Unit,
+) {
     val dark = forceDark ?: isDark(config.mode)
     val context = LocalContext.current
     val scheme = remember(config, dark) {
@@ -216,7 +226,13 @@ fun YomuTheme(config: ThemeConfig = ThemeConfig(), forceDark: Boolean? = null, c
             else -> schemeFor(config.accent, dark, config.amoled, config.customColor)
         }
     }
-    MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes, content = content)
+    val reduceMotion = reduceMotionOverride ?: LocalReduceMotion.current
+    val indication = remember(scheme, config.paperPressEnabled, reduceMotion) {
+        if (config.paperPressEnabled) PaperPressIndication(scheme.primary, reduceMotion) else null
+    }
+    MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
+        CompositionLocalProvider(LocalIndication provides (indication ?: LocalIndication.current), content = content)
+    }
 }
 
 /** True when the current scheme is dark (by its background). */

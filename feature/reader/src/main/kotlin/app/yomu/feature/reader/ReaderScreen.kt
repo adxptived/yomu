@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.ContentScale
+import coil3.compose.AsyncImage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -230,6 +233,7 @@ fun ReaderScreen(
     val verticalChapterNavigator by viewModel.verticalChapterNavigator.collectAsStateWithLifecycle()
     val pdfSettings by viewModel.pdfSettings.collectAsStateWithLifecycle()
     val perBook by viewModel.perBook.collectAsStateWithLifecycle()
+    val chapterPull by viewModel.chapterPull.collectAsStateWithLifecycle()
     val wordTapSetting by viewModel.wordTapSetting.collectAsStateWithLifecycle()
     val actions by viewModel.selectionActions.collectAsStateWithLifecycle()
     val selectionCustomActions by viewModel.customActions.collectAsStateWithLifecycle()
@@ -242,6 +246,7 @@ fun ReaderScreen(
     val hasNext by viewModel.hasNextChapter.collectAsStateWithLifecycle()
     val ttsActive by viewModel.ttsActive.collectAsStateWithLifecycle()
     val ttsPlaying by viewModel.tts.playing.collectAsStateWithLifecycle()
+    val ttsProgress by viewModel.ttsProgress.collectAsStateWithLifecycle()
     val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
     val bilingual by viewModel.bilingualProgress.collectAsStateWithLifecycle()
     val ocrRunning by viewModel.ocrRunning.collectAsStateWithLifecycle()
@@ -268,6 +273,7 @@ fun ReaderScreen(
         }
 
     var sheet by rememberSaveable { mutableStateOf(ReaderSheet.NONE) }
+    var ttsCollapsed by rememberSaveable { mutableStateOf(false) }
     var noteFor by remember { mutableStateOf<ReaderSelection?>(null) }
     var pageNote by remember { mutableStateOf<PageNoteTarget?>(null) }
     var lookup by remember { mutableStateOf<LookupRequest?>(null) }
@@ -339,6 +345,11 @@ fun ReaderScreen(
             dismiss(); onOpenDictionary("")
         }
         MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_language_packs)) { dismiss(); onOpenPacks() }
+        if (viewModel.isOnline) {
+            MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_open_browser)) {
+                dismiss(); viewModel.openCurrentChapterInBrowser()
+            }
+        }
         // Notes and annotations
         if (viewModel.bookId > 0) {
             MoreGroup(stringResource(R.string.rmore_notes))
@@ -541,6 +552,10 @@ fun ReaderScreen(
                 is ReaderEvent.Message -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(resources.getString(e.res)) }
                 is ReaderEvent.Error -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(errorMessage(context, e.error)) }
                 is ReaderEvent.OpenUrl -> Share.openUrl(context, e.url)
+                is ReaderEvent.OpenChapterExternally -> {
+                    if (!Share.openUrl(context, e.url)) return@collect
+                    onBack()
+                }
                 is ReaderEvent.OpenBook -> onOpenLinked?.invoke(e.id)
                 ReaderEvent.Finished -> showFinished = true
                 is ReaderEvent.PageNote -> pageNote = PageNoteTarget(e.locator, e.page)
@@ -734,6 +749,15 @@ fun ReaderScreen(
                 }
             }
             is UiState.Data -> Box(Modifier.matchParentSize().then(pageBackdrop)) {
+                if (data is ReaderContent.Text && textSettings.backgroundImageUri != null) {
+                    AsyncImage(
+                        model = textSettings.backgroundImageUri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize().blur((textSettings.backgroundImageBlur * 32f).dp),
+                    )
+                    Box(Modifier.matchParentSize().background(Color(readerText.background).copy(alpha = 0.72f)))
+                }
                 when (val c = s.value) {
                     is ReaderContent.Text -> key(c.controller) {
                         EpubReaderView(c.controller, onAttached = { viewModel.onWebViewAttached(c.controller) })
@@ -951,6 +975,9 @@ fun ReaderScreen(
         // ---------------------------------------------------------------- bottom area
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+            chapterPull?.let { forward ->
+                ChapterPullPill(forward, Modifier.align(Alignment.CenterHorizontally))
+            }
             if (preview) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
                     Text(stringResource(R.string.reader_chapter_preview), Modifier.padding(start = 12.dp))
@@ -960,13 +987,22 @@ fun ReaderScreen(
                 }
             }
             if (ttsActive && sheet != ReaderSheet.TTS) {
-                MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
-                    IconButton(onClick = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() }) {
-                        Icon(if (ttsPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (ttsPlaying) R.string.tts_pause else R.string.tts_play))
-                    }
-                    IconButton(onClick = { sheet = ReaderSheet.TTS }) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
-                    IconButton(onClick = viewModel::stopTts) { Icon(Icons.Default.Stop, stringResource(R.string.tts_stop)) }
-                }
+                TtsMiniPlayerOverlay(
+                    playing = ttsPlaying,
+                    collapsed = ttsCollapsed,
+                    chapterTitle = position.chapterTitle ?: title,
+                    progress = ttsProgress,
+                    onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                    onPrevious = viewModel::previousTtsSentence,
+                    onNext = viewModel::nextTtsSentence,
+                    onStop = viewModel::stopTts,
+                    onExpand = { ttsCollapsed = false },
+                    onCollapse = { ttsCollapsed = true },
+                    onSettings = { sheet = ReaderSheet.TTS },
+                    speed = common.ttsSpeed,
+                    onSpeed = { speed -> viewModel.updateCommon { it.copy(ttsSpeed = speed) } },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
             if (autoScroll) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {

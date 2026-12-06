@@ -45,6 +45,10 @@
     <string name="set_haptics">Vibration feedback</string>
     <string name="set_reduce_motion">Reduce motion</string>
     <string name="set_reduce_motion_sum">Fewer animations and page-turn effects</string>
+    <string name="set_paper_press">Paper press response</string>
+    <string name="set_paper_press_sum">A restrained tactile press instead of a ripple</string>
+    <string name="set_always_open_browser">Always open chapters in browser</string>
+    <string name="set_always_open_browser_sum">Use the external browser instead of the built-in reader when supported</string>
 
     <string name="set_library">Library</string>
     <string name="set_library_sum">Layout, import, folders</string>
@@ -874,6 +878,23 @@
     <string name="set_group_personalization">Personalization</string>
     <string name="set_group_online">Online services</string>
     <string name="set_group_app">Data and app</string>
+    <string name="set_translation_privacy">Cloud translation privacy</string>
+    <string name="set_translation_revoke">Revoke permission to send text</string>
+    <string name="set_github_sign_in">Sign in to GitHub</string>
+    <string name="set_github_sign_in_hint">Authorize this device in your browser</string>
+    <string name="set_github_signed_in">GitHub credentials saved</string>
+    <string name="set_github_device_failed">GitHub did not complete sign-in. Close this dialog and try again.</string>
+    <string name="set_github_device_code">Enter this code: %1$s</string>
+    <string name="set_github_open_device_page">Open GitHub</string>
+    <string name="set_discover_preferences">Discover preferences</string>
+    <string name="set_discover_banner_style">Banner style</string>
+    <string name="set_discover_auto_rotate">Rotate the banner automatically</string>
+    <string name="set_discover_hide_carousels">Hide Discover carousels</string>
+    <string name="set_cloud_sign_in">Sign in to %1$s</string>
+    <string name="set_cloud_unavailable">This build does not configure this provider</string>
+    <string name="set_cloud_connected">Signed in; tap to change account</string>
+    <string name="set_cloud_keystore">Device storage is not unlocked yet</string>
+    <string name="set_cloud_sign_in_hint">Continue to the provider in your browser</string>
     <string name="set_nav_continue">Continue shortcut</string>
     <string name="set_nav_continue_sum">Tap to resume. Touch and hold to open details.</string>
     <string name="set_nav_continue_mode">Content to resume</string>

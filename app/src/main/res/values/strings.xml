@@ -423,4 +423,5 @@
     <string name="onboarding_open_catalog">Find a book in the catalog</string>
     <string name="onboarding_yomu_accent">Yomu accent</string>
     <string name="onboarding_classic_accent">Classic accent</string>
+    <string name="cloud_login_retry">Start sign-in again from Yomu.</string>
 </resources>

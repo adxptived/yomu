@@ -98,6 +98,48 @@
     return cache;
   }
   function invalidate() { cache = null; pageStarts = null; }
+  var bionicOriginals = new Map();
+  function setBionic(enabled, root) {
+    if (!enabled) {
+      bionicOriginals.forEach(function (original, wrapper) {
+        if (wrapper.isConnected) wrapper.replaceWith(original);
+      });
+      bionicOriginals.clear();
+      invalidate();
+      return;
+    }
+    bionicOriginals.forEach(function (_, wrapper) {
+      if (!wrapper.isConnected) bionicOriginals.delete(wrapper);
+    });
+    // Keep exact original text nodes so disabling the mode also restores the original tree.
+    var walker = document.createTreeWalker(root || document.body, NodeFilter.SHOW_TEXT, null);
+    var textNodes = [], node;
+    while ((node = walker.nextNode())) {
+      if (skipped(node) || !node.parentElement || node.parentElement.closest('[data-yomu-bionic],code,pre,rt')) continue;
+      if (/\p{L}/u.test(node.nodeValue)) textNodes.push(node);
+    }
+    textNodes.forEach(function (text) {
+      var value = text.nodeValue, words = /\p{L}[\p{L}\p{M}]*/gu, match, cursor = 0;
+      var wrapper = document.createElement('span');
+      wrapper.setAttribute('data-yomu-bionic', '1');
+      while ((match = words.exec(value))) {
+        var graphemes = match[0].match(/\p{L}\p{M}*/gu);
+        if (graphemes.length < 2) continue;
+        var prefix = graphemes.slice(0, Math.ceil(graphemes.length * .45)).join('');
+        if (cursor < match.index) wrapper.appendChild(document.createTextNode(value.slice(cursor, match.index)));
+        var strong = document.createElement('span');
+        strong.className = 'yomu-bio';
+        strong.textContent = prefix;
+        wrapper.appendChild(strong);
+        cursor = match.index + prefix.length;
+      }
+      if (!cursor) return;
+      wrapper.appendChild(document.createTextNode(value.slice(cursor)));
+      bionicOriginals.set(wrapper, text);
+      text.replaceWith(wrapper);
+    });
+    invalidate();
+  }
   // A layout change (font, margins, columns, screen, a late picture) does not touch the text: the node map stays valid.
   function invalidatePages() { pageStarts = null; }
   function posToOffset(c, o) {
@@ -806,6 +848,7 @@
     var all = document.querySelectorAll('section[data-yomu-chapter]');
     var last = all.length ? all[all.length - 1] : null;
     if (last) document.body.insertBefore(sec, last.nextSibling); else document.body.appendChild(sec);
+    if (cfg.bionic) setBionic(true, sec);
     invalidate();
     drawAll();
     notifyRange();
@@ -816,6 +859,7 @@
     var before = se.scrollHeight, top = se.scrollTop;
     var first = document.querySelector('section[data-yomu-chapter]');
     document.body.insertBefore(sec, first || document.body.firstChild);
+    if (cfg.bionic) setBionic(true, sec);
     invalidate();
     // The content above pushes everything down: keep the reader looking at the same line.
     se.scrollTop = top + (se.scrollHeight - before);
@@ -1288,7 +1332,9 @@
     setConfig: function (c, css) {
       var keep = ready ? firstVisibleOffset() : null;
       var local = ready && isSectioned() ? toLocal(keep) : null;
+      var previousBionic = cfg.bionic;
       cfg = Object.assign(cfg, c || {});
+      if (previousBionic !== cfg.bionic) setBionic(!!cfg.bionic);
       if (css != null) { var u = document.getElementById('yomu-user'); if (u) u.textContent = css; }
       applyLayout(); invalidatePages();
       if (local != null) setTimeout(function () { goToOffset(local.offset, false, local.chapter); }, 60);
@@ -1339,6 +1385,7 @@
 
   function start() {
     applyLayout();
+    if (cfg.bionic) setBionic(true);
     var go = function () {
       invalidate();
       var t = cfg.target || {};

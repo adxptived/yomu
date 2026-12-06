@@ -107,6 +107,8 @@
     <string name="gloss_kind_character">Character</string>
     <string name="gloss_kind_term">Term</string>
     <string name="gloss_kind_place">Place</string>
+    <string name="gloss_kind_honorific">Honorific suffix</string>
+    <string name="gloss_translation">Term translation</string>
     <string name="gloss_book">Book</string>
     <string name="gloss_no_book">No specific book</string>
     <string name="gloss_note">Note</string>

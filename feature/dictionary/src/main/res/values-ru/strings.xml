@@ -109,6 +109,8 @@
     <string name="gloss_kind_character">Персонаж</string>
     <string name="gloss_kind_term">Термин</string>
     <string name="gloss_kind_place">Место</string>
+    <string name="gloss_kind_honorific">Почтительный суффикс</string>
+    <string name="gloss_translation">Перевод термина</string>
     <string name="gloss_book">Книга</string>
     <string name="gloss_no_book">Без определённой книги</string>
     <string name="gloss_note">Заметка</string>
