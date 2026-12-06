@@ -109,6 +109,9 @@ private const val BACK_SETTLE_MS = 160
 private const val BACK_SHIFT = 24
 private const val BACK_PEEK_SCALE = 0.94f
 private const val BACK_CARD_SHRINK = 0.1f
+private const val OUT_PART = 0.35f
+private const val IN_DELAY = 0.15f
+private const val IN_SCALE = 0.965f
 
 /**
  * The top-level tabs inside one destination (1.9.0).

@@ -235,28 +235,6 @@ fun CatalogScreen(
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle, onOpenWebView = onOpenWebView)
 
     val topBarBackdrop = rememberHazeState()
-    val tabContent: @Composable () -> Unit = {
-        HomeTab.entries.forEachIndexed { i, t ->
-            YomuTab(
-                selected = tab == i,
-                onClick = { tab = i },
-                text = {
-                    when (t) {
-                        HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                        HomeTab.UPDATES -> BadgedBox(
-                            badge = {
-                                if (newCount > 0) Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                                    Text(newCount.coerceAtMost(99).toString())
-                                }
-                            },
-                        ) { Text(stringResource(R.string.catalog_tab_updates), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                        HomeTab.HISTORY -> Text(stringResource(R.string.catalog_tab_history), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                },
-            )
-        }
-    }
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
@@ -429,8 +407,6 @@ fun CatalogScreen(
                 }
             }
         }
-    }
-
     }
 }
 

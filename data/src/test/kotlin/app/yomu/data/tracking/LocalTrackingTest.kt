@@ -143,14 +143,14 @@ class LocalTrackingTest {
         val book = addBook()
         val row = manager.bindBook(book, service, result)
         fake.saved.clear()
-        fake.expired = true
+        fake.refuseToken = true
         assertFalse(manager.edit(row) { it.copy(lastChapterRead = 9f) })
         assertFalse(fake.loggedIn())
         assertTrue(db.tracks().byId(row.id)!!.pending)
         assertEquals(0, manager.pushPending())
         assertTrue(fake.saved.isEmpty())
 
-        fake.expired = false
+        fake.refuseToken = false
         store.saveAccount(service, "new-token", null, 0, 42, "reader")
         assertEquals(0, manager.pushPending())
         assertEquals(row.remoteId, fake.saved.single().remoteId)
@@ -162,10 +162,10 @@ class LocalTrackingTest {
         store.saveAccount(service, "old-token", null, 0, 42, "reader")
         val row = manager.bindBook(addBook(), service, result)
         fake.saved.clear()
-        fake.expired = true
+        fake.refuseToken = true
         assertFalse(manager.edit(row) { it.copy(lastChapterRead = 9f) })
 
-        fake.expired = false
+        fake.refuseToken = false
         store.saveAccount(service, "other-token", null, 0, 73, "other-reader")
         assertEquals(0, manager.pushPending())
         manager.refreshBook(row.bookId!!)
