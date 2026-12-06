@@ -25,13 +25,27 @@ class GlossaryRepository(private val db: YomuDatabase) {
 
     suspend fun get(id: Long): GlossaryEntry? = db.glossary().get(id)?.toDomain()
 
-    suspend fun shieldRules(bookId: Long): List<app.yomu.domain.translation.ShieldTerm> = db.glossary().forBook(bookId)
-        .sortedWith(compareByDescending<GlossaryEntryEntity> { it.updatedAt }.thenBy { it.id })
-        .map { it.toDomain() }
-        .flatMap { entry ->
-            val target = entry.translation?.takeIf(String::isNotBlank) ?: return@flatMap emptyList()
-            (listOf(entry.term) + entry.aliases).map { app.yomu.domain.translation.ShieldTerm(it, target, entry.kind) }
+    /** Protection rules sorted newest-first with book-specific entries overriding global ones. */
+    suspend fun shieldRules(bookId: Long? = null): List<app.yomu.domain.translation.ShieldTerm> {
+        val rows = if (bookId == null) db.glossary().globalOnly() else db.glossary().forBookAndGlobal(bookId)
+        val ordered = rows.sortedWith(
+            compareByDescending<GlossaryEntryEntity> { it.bookId != null }
+                .thenByDescending { it.updatedAt }
+                .thenBy { it.id },
+        )
+        val seen = HashSet<String>()
+        val terms = ArrayList<app.yomu.domain.translation.ShieldTerm>()
+        ordered.map { it.toDomain() }.forEach { entry ->
+            val target = entry.translation?.takeIf(String::isNotBlank) ?: return@forEach
+            (listOf(entry.term) + entry.aliases).forEach { surface ->
+                val normalized = GlossaryIndex.normalize(surface)
+                if (normalized.isNotEmpty() && seen.add(normalized)) {
+                    terms += app.yomu.domain.translation.ShieldTerm(surface, target, entry.kind)
+                }
+            }
         }
+        return terms
+    }
 
     /** Books that have at least one note, for the "filter by book" control. */
     suspend fun booksWithEntries(): List<Pair<Long, String>> {
@@ -56,20 +70,48 @@ class GlossaryRepository(private val db: YomuDatabase) {
 
     suspend fun exportJson(): String = GlossaryIndex.export(all())
 
+    /** Exports entries as CSV or TSV; when [bookId] is non-null only that book's entries are included. */
+    suspend fun exportDelimited(bookId: Long? = null, separator: Char = ','): String {
+        val source = if (bookId == null) all() else db.glossary().forBook(bookId).map { it.toDomain() }
+        return GlossaryIndex.exportDelimited(source.sortedBy { it.term.lowercase() }, separator)
+    }
+
     /**
      * Imports notes from an export string. Merge keeps local rows and their ids; replace clears the notes first.
      * Both paths deduplicate through [GlossaryIndex.merge].
      */
-    suspend fun import(text: String, replace: Boolean = false): GlossaryIndex.MergeResult {
-        val incoming = GlossaryIndex.import(text)
-        val result = GlossaryIndex.merge(all(), incoming, replace)
+    suspend fun import(text: String, replace: Boolean = false): GlossaryIndex.MergeResult =
+        applyImport(GlossaryIndex.import(text), replace, scopedBookId = null)
+
+    /** Imports JSON, CSV, or TSV notes, scoping entries without a book id to [bookId] when provided. */
+    suspend fun importAny(text: String, bookId: Long? = null, replace: Boolean = false): GlossaryIndex.MergeResult {
+        val parsed = GlossaryIndex.importAny(text).map { entry ->
+            if (bookId != null && entry.bookId == null) entry.copy(bookId = bookId) else entry
+        }
+        return applyImport(parsed, replace, scopedBookId = bookId)
+    }
+
+    private suspend fun applyImport(
+        incoming: List<GlossaryEntry>,
+        replace: Boolean,
+        scopedBookId: Long?,
+    ): GlossaryIndex.MergeResult {
+        val existingBase = if (scopedBookId == null) all() else db.glossary().forBook(scopedBookId).map { it.toDomain() }
+        val result = GlossaryIndex.merge(existingBase, incoming, replace)
         db.withTransaction {
-            if (replace) db.glossary().clear()
+            if (replace) {
+                if (scopedBookId == null) {
+                    db.glossary().clear()
+                } else {
+                    db.glossary().forBook(scopedBookId).forEach { db.glossary().delete(it.id) }
+                }
+            }
+            val currentRows = db.glossary().all().map { it to it.toDomain() }
             result.entries.forEach { entry ->
                 // Match on identity, never on the incoming id: a foreign id may collide with a different local note.
-                val existing = if (replace) null else db.glossary().all().firstOrNull { row ->
-                    GlossaryIndex.sameIdentity(row.toDomain(), entry)
-                }
+                val existing = if (replace) null else currentRows.firstOrNull { (_, domain) ->
+                    GlossaryIndex.sameIdentity(domain, entry)
+                }?.first
                 if (existing != null) db.glossary().update(entry.copy(id = existing.id).toEntity())
                 else db.glossary().insert(entry.copy(id = 0).toEntity())
             }

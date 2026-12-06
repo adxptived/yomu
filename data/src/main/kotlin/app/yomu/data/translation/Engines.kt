@@ -173,7 +173,7 @@ internal class ModelDownloads {
 class ModelDownloadWifiRequired : IOException("Wi-Fi is required to download the offline language pack")
 
 /** Free Google endpoint used by many open source readers (no key, rate limited). */
-class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseUrl: String = "https://translate.googleapis.com") : TranslationEngine {
+class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseUrl: String = DEFAULT_URL) : TranslationEngine {
     override val id = "google"
     override val displayName = "Google Translate"
     override val isOffline = false
@@ -182,7 +182,7 @@ class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseU
 
     private suspend fun request(text: String, from: String?, to: String): Pair<String, String?> {
         val body = FormBody.Builder().add("q", text).build()
-        val url = "$baseUrl/translate_a/single?client=gtx&sl=${from ?: "auto"}&tl=$to&dt=t&ie=UTF-8&oe=UTF-8"
+        val url = "${baseUrl.trimEnd('/')}/translate_a/single?client=gtx&sl=${from ?: "auto"}&tl=$to&dt=t&ie=UTF-8&oe=UTF-8"
         val json = Parser.parseToJsonElement(client().call(Request.Builder().url(url).post(body).build())).jsonArray
         val translated = json[0].jsonArray.joinToString("") { seg -> seg.jsonArray.getOrNull(0)?.jsonPrimitive?.contentOrNull.orEmpty() }
         val detected = json.getOrNull(2)?.let { (it as? JsonPrimitive)?.contentOrNull }
@@ -191,9 +191,18 @@ class GoogleFreeEngine(private val client: () -> OkHttpClient, private val baseU
 
     override suspend fun detectLanguage(text: String): String? = runCatching { request(text.take(300), null, "en").second }.getOrNull()
     override suspend fun supportedLanguages(): List<String> = CommonLanguages
+
+    companion object {
+        const val DEFAULT_URL = "https://translate.googleapis.com"
+    }
 }
 
-class DeepLEngine(private val client: () -> OkHttpClient, private val settings: AppSettings) : TranslationEngine {
+class DeepLEngine(
+    private val client: () -> OkHttpClient,
+    private val settings: AppSettings,
+    private val freeBaseUrl: String = FREE_URL,
+    private val proBaseUrl: String = PRO_URL,
+) : TranslationEngine {
     override val id = "deepl"
     override val displayName = "DeepL"
     override val isOffline = false
@@ -210,7 +219,7 @@ class DeepLEngine(private val client: () -> OkHttpClient, private val settings: 
     override suspend fun translate(text: String, from: String?, to: String): String {
         val key = settings.deeplKey.get().trim()
         if (key.isEmpty()) throw TranslationException("DeepL API key is not set", TranslationException.Kind.NOT_CONFIGURED)
-        val host = if (key.endsWith(":fx")) "https://api-free.deepl.com" else "https://api.deepl.com"
+        val host = (if (key.endsWith(":fx")) freeBaseUrl else proBaseUrl).trimEnd('/')
         val form = FormBody.Builder().add("text", text).add("target_lang", target(to)).apply { from?.let { add("source_lang", it.uppercase()) } }.build()
         val req = Request.Builder().url("$host/v2/translate").header("Authorization", "DeepL-Auth-Key $key").post(form).build()
         val json = Parser.parseToJsonElement(client().call(req)).jsonObject
@@ -219,6 +228,11 @@ class DeepLEngine(private val client: () -> OkHttpClient, private val settings: 
 
     override suspend fun detectLanguage(text: String): String? = null
     override suspend fun supportedLanguages(): List<String> = CommonLanguages
+
+    companion object {
+        const val FREE_URL = "https://api-free.deepl.com"
+        const val PRO_URL = "https://api.deepl.com"
+    }
 }
 
 class LibreEngine(private val client: () -> OkHttpClient, private val settings: AppSettings) : TranslationEngine {
@@ -285,4 +299,9 @@ class LlmEngine(private val client: () -> OkHttpClient, private val settings: Ap
 
     override suspend fun detectLanguage(text: String): String? = null
     override suspend fun supportedLanguages(): List<String> = CommonLanguages
+
+    companion object {
+        const val FREE_URL = "https://api-free.deepl.com"
+        const val PRO_URL = "https://api.deepl.com"
+    }
 }

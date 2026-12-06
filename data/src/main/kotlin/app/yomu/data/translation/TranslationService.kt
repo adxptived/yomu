@@ -31,6 +31,9 @@ class TranslationService(
     client: () -> OkHttpClient,
     val mlKit: MlKitEngine,
     private val consentStore: TranslationConsentStore,
+    private val googleBaseUrl: String = GoogleFreeEngine.DEFAULT_URL,
+    private val deeplFreeBaseUrl: String = DeepLEngine.FREE_URL,
+    private val deeplProBaseUrl: String = DeepLEngine.PRO_URL,
 ) {
     private fun guarded(provider: String, client: () -> OkHttpClient): () -> OkHttpClient = {
         client().newBuilder().followRedirects(false).followSslRedirects(false).addNetworkInterceptor { chain ->
@@ -42,8 +45,8 @@ class TranslationService(
     }
 
     val online: List<TranslationEngine> = listOf(
-        GoogleFreeEngine(guarded("google", client)),
-        DeepLEngine(guarded("deepl", client), settings),
+        GoogleFreeEngine(guarded("google", client), googleBaseUrl),
+        DeepLEngine(guarded("deepl", client), settings, deeplFreeBaseUrl, deeplProBaseUrl),
         LibreEngine(guarded("libre", client), settings),
         LlmEngine(guarded("llm", client), settings),
     )
@@ -60,17 +63,24 @@ class TranslationService(
 
     private suspend fun endpoints(engineId: String): List<String> {
         val raw = when (engineId) {
-            "google" -> "https://translate.googleapis.com/translate_a/single"
+            "google" -> "${googleBaseUrl.trimEnd('/')}/translate_a/single"
             "deepl" -> if (settings.deeplKey.get().trim().endsWith(":fx")) {
-                "https://api-free.deepl.com/v2/translate"
-            } else "https://api.deepl.com/v2/translate"
+                "${deeplFreeBaseUrl.trimEnd('/')}/v2/translate"
+            } else "${deeplProBaseUrl.trimEnd('/')}/v2/translate"
             "libre" -> settings.libreUrl.get().trim().trimEnd('/') + "/translate"
             "llm" -> settings.llmUrl.get().trim().trimEnd('/') + "/chat/completions"
             else -> return emptyList()
         }
-        val url = raw.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
-            ?: throw TranslationException("Invalid cloud translation endpoint", TranslationException.Kind.NOT_CONFIGURED)
+        val url = raw.toHttpUrlOrNull()?.takeIf {
+            it.username.isEmpty() && it.password.isEmpty() && isAllowedEndpointUrl(it)
+        } ?: throw TranslationException("Invalid cloud translation endpoint", TranslationException.Kind.NOT_CONFIGURED)
         return listOf(url.newBuilder().query(null).fragment(null).build().toString())
+    }
+
+    private fun isAllowedEndpointUrl(url: okhttp3.HttpUrl): Boolean {
+        if (url.isHttps) return true
+        val host = url.host.lowercase(Locale.ROOT)
+        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host.startsWith("127.") || host.endsWith(".local")
     }
 
     suspend fun approve(request: CloudConsentRequest, privacy: TranslationPrivacy) {
@@ -83,26 +93,80 @@ class TranslationService(
     private fun shieldFor(shield: TextShield?, privacy: TranslationPrivacy): TextShield =
         shield?.withPrivacy(privacy) ?: TextShield(emptyList(), privacy = privacy)
 
+    /** Verifies cloud consent before launching long background translations without hitting remote endpoints. */
+    suspend fun preflightConsent(
+        text: String,
+        from: String? = null,
+        to: String? = null,
+        engineId: String? = null,
+        shield: TextShield? = null,
+    ) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val target = to ?: targetLanguage()
+        val source = from ?: settings.sourceLang.get().ifBlank { null }
+        val chain = resolveChain(engineId)
+        for (engine in chain) {
+            if (engine.isOffline) return
+            val endpoints = endpoints(engine.id)
+            if (consentStore.privacy(engine.id, endpoints) != null) return
+            if (!engine.isConfigured()) continue
+            throw buildConsentRequired(engine, endpoints, clean, source, target, shield)
+        }
+    }
+
+    private suspend fun resolveChain(engineId: String?): List<TranslationEngine> = if (engineId != null) {
+        listOf(engine(engineId))
+    } else {
+        val onlineEngine = engine(settings.onlineEngine.get())
+        when (settings.translationMode.get()) {
+            TranslationMode.OFFLINE_ONLY -> listOf(mlKit)
+            TranslationMode.ONLINE_ONLY -> listOf(onlineEngine)
+            TranslationMode.OFFLINE_FIRST -> listOf(mlKit, onlineEngine)
+        }
+    }
+
+    private fun buildConsentRequired(
+        engine: TranslationEngine,
+        endpoints: List<String>,
+        clean: String,
+        source: String?,
+        target: String,
+        shield: TextShield?,
+    ): CloudConsentRequired {
+        val defaultPrivacy = TranslationPrivacy()
+        val sampleInput = shieldFor(shield, defaultPrivacy).protect(clean).maskedText
+        val alternativeSamples = listOf(
+            defaultPrivacy.copy(redactNumbers = true),
+            defaultPrivacy.copy(redactLinks = false),
+            TranslationPrivacy(redactLinks = false, redactNumbers = true),
+        ).associateWith { choice -> shieldFor(shield, choice).protect(clean).maskedText.take(240) }
+        return CloudConsentRequired(
+            CloudConsentRequest(
+                engine.id,
+                engine.displayName,
+                endpoints,
+                source,
+                target,
+                chunk(sampleInput).size,
+                clean.length,
+                sampleInput.take(240),
+                alternativeSamples,
+            ),
+        )
+    }
+
     /** Translates [text]. When [engineId] is given that engine is used directly, otherwise the configured mode decides. */
     suspend fun translate(text: String, from: String? = null, to: String? = null, engineId: String? = null, shield: TextShield? = null): TranslationResult {
         val clean = text.trim()
         val target = to ?: targetLanguage()
         val source = from ?: settings.sourceLang.get().ifBlank { null }
         if (clean.isEmpty()) return TranslationResult(text, text, source, target, "none")
-        val chain: List<TranslationEngine> = if (engineId != null) {
-            listOf(engine(engineId))
-        } else {
-            val onlineEngine = engine(settings.onlineEngine.get())
-            when (settings.translationMode.get()) {
-                TranslationMode.OFFLINE_ONLY -> listOf(mlKit)
-                TranslationMode.ONLINE_ONLY -> listOf(onlineEngine)
-                TranslationMode.OFFLINE_FIRST -> listOf(mlKit, onlineEngine)
-            }
-        }
+        val chain: List<TranslationEngine> = resolveChain(engineId)
         val useCache = settings.translationCache.get()
         var lastError: Throwable? = null
         for (engine in chain) {
-            if (useCache && shield == null) {
+            if (useCache && engine.isOffline && shield == null) {
                 db.translationCache().get(cacheKey(engine.id, source, target, clean))?.let {
                     return TranslationResult(clean, it.result, source, target, engine.id, fromCache = true)
                 }
@@ -123,23 +187,7 @@ class TranslationService(
                     if (lastError == null) lastError = TranslationException("Translation engine is not configured", TranslationException.Kind.NOT_CONFIGURED)
                     continue
                 }
-                val defaultPrivacy = TranslationPrivacy()
-                val alternativeSamples = listOf(
-                    defaultPrivacy.copy(redactNumbers = true),
-                    defaultPrivacy.copy(redactLinks = false),
-                    TranslationPrivacy(redactLinks = false, redactNumbers = true),
-                ).associateWith { choice -> shieldFor(shield, choice).protect(clean).maskedText.take(240) }
-                throw CloudConsentRequired(CloudConsentRequest(
-                    engine.id,
-                    engine.displayName,
-                    endpoints,
-                    source,
-                    target,
-                    chunk(input).size,
-                    clean.length,
-                    shieldFor(shield, defaultPrivacy).protect(clean).maskedText.take(240),
-                    alternativeSamples,
-                ))
+                throw buildConsentRequired(engine, endpoints, clean, source, target, shield)
             }
             if (!engine.isOffline && !monitor.isOnline) {
                 if (lastError == null) lastError = TranslationException("No network", TranslationException.Kind.NO_NETWORK)

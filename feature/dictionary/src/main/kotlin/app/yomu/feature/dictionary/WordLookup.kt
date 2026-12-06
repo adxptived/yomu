@@ -49,17 +49,27 @@ import app.yomu.core.common.AppError
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.dictionary.DictionaryRepository
+import app.yomu.data.glossary.GlossaryRepository
+import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.data.translation.TranslationService
+import app.yomu.domain.model.BookReaderSettings
 import app.yomu.domain.model.DictEntry
 import app.yomu.domain.model.Locator
 import app.yomu.domain.model.LookupResult
 import app.yomu.domain.model.Word
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
+import app.yomu.domain.translation.TextShield
+import app.yomu.domain.translation.TranslationPrivacy
+import app.yomu.feature.translator.CloudTranslationConsentDialog
 import app.yomu.feature.translator.Speaker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,6 +91,7 @@ data class WordLookupUi(
     val result: UiState<LookupResult> = UiState.Loading,
     val translation: String? = null,
     val savedId: Long? = null,
+    val pendingConsent: CloudConsentRequest? = null,
 )
 
 /** Quick lookup used by the reader: offline dictionaries first, then online, plus a short machine translation. */
@@ -90,10 +101,21 @@ class WordLookupViewModel(
     private val translation: TranslationService,
     private val settings: AppSettings,
     val speaker: Speaker,
+    private val glossary: GlossaryRepository,
+    private val books: BookRepositoryImpl,
 ) : ViewModel() {
     private val _state = MutableStateFlow(WordLookupUi())
     val state: StateFlow<WordLookupUi> = _state
     private var job: Job? = null
+
+    private suspend fun shieldFor(bookId: Long?): TextShield {
+        val rules = glossary.shieldRules(bookId)
+        val book = bookId?.let { books.getBook(it) }
+        val retainHonorifics = book?.readerSettingsJson?.let { raw ->
+            runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), raw).retainHonorifics }.getOrDefault(false)
+        } ?: false
+        return TextShield(rules, retainHonorifics)
+    }
 
     fun lookup(request: LookupRequest) {
         job?.cancel()
@@ -101,7 +123,21 @@ class WordLookupViewModel(
         job = viewModelScope.launch(ScreenErrors) {
             // Incognito: no online call for every tapped word, and no dictionary history.
             val online = !settings.incognito.get()
-            val tr = if (online) async { runCatching { translation.translate(request.word, request.lang, null).translated }.getOrNull() } else null
+            val tr = if (online) {
+                async {
+                    try {
+                        val shield = shieldFor(request.bookId)
+                        translation.translate(request.word, request.lang, null, shield = shield).translated
+                    } catch (required: CloudConsentRequired) {
+                        _state.update { it.copy(pendingConsent = required.request) }
+                        null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            } else null
             val saved = words.find(request.word, request.lang)
             _state.update { it.copy(savedId = saved?.id) }
             val r = runCatching { dict.lookup(request.word, request.lang, allowOnline = online, record = online) }
@@ -144,6 +180,27 @@ class WordLookupViewModel(
         val req = _state.value.request ?: return
         speaker.speak(req.word, req.lang)
     }
+
+    fun approveConsent(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        val current = _state.value
+        val req = current.request ?: return
+        if (current.pendingConsent != request) return
+        viewModelScope.launch(ScreenErrors) {
+            translation.approve(request, privacy)
+            _state.update { it.copy(pendingConsent = null) }
+            val translated = runCatching {
+                val shield = shieldFor(req.bookId)
+                translation.translate(req.word, req.lang, null, shield = shield).translated
+            }.getOrNull()
+            _state.update { s ->
+                s.copy(translation = translated?.takeIf { !it.equals(req.word, ignoreCase = true) } ?: s.translation)
+            }
+        }
+    }
+
+    fun dismissConsent() {
+        _state.update { it.copy(pendingConsent = null) }
+    }
 }
 
 private class NearAnchor(private val anchor: Rect?, private val margin: Int) : PopupPositionProvider {
@@ -169,6 +226,13 @@ fun WordPopup(
     val req = state.request ?: return
     val haptic = rememberHaptic()
     val provider = remember(anchor) { NearAnchor(anchor, 24) }
+    state.pendingConsent?.let { consent ->
+        CloudTranslationConsentDialog(
+            request = consent,
+            onApprove = { viewModel.approveConsent(consent, it) },
+            onDismiss = viewModel::dismissConsent,
+        )
+    }
     Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
         Surface(
             shape = MaterialTheme.shapes.large,

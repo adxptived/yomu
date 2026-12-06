@@ -64,6 +64,48 @@ class BookTranslator(
      * Creates the translated copy. [only] limits the translation to these indexes of the reading order (the other
      * documents are copied unchanged); null translates everything.
      */
+    /** Builds the active [TextShield] for [bookId] combining book-specific rules, global rules and honorific retention. */
+    suspend fun shieldForBook(bookId: Long?): TextShield {
+        val book = bookId?.let { books.getBook(it) }
+        return shieldFor(bookId, book?.readerSettingsJson)
+    }
+
+    private suspend fun shieldFor(bookId: Long?, readerSettingsJson: String?): TextShield {
+        val rules = glossary?.shieldRules(bookId).orEmpty()
+        val retainHonorifics = readerSettingsJson?.let { raw ->
+            runCatching { SettingsJson.decodeFromString<BookReaderSettings>(raw).retainHonorifics }.getOrDefault(false)
+        } ?: false
+        return TextShield(rules, retainHonorifics)
+    }
+
+    /** Verifies remote consent before starting a background book or chapter translation. */
+    suspend fun preflightConsent(
+        bookId: Long,
+        target: String,
+        engineId: String? = null,
+        only: Set<Int>? = null,
+        sampleText: String? = null,
+    ) = withContext(Dispatchers.IO) {
+        val book = books.getBook(bookId) ?: return@withContext
+        val shield = shieldFor(bookId, book.readerSettingsJson)
+        var sample = sampleText?.trim()?.takeIf { it.isNotEmpty() }
+        if (sample == null) {
+            Containers.open(context, BookFiles.readingUri(context, book), BookFiles.readingFormat(book)).use { container ->
+                val pkg = EpubParser.parse(container)
+                val documents = pkg.spine.filterIndexed { i, _ -> only == null || i in only }.map { it.path }.toSet()
+                for (entry in container.entries) {
+                    if (entry !in documents) continue
+                    val doc = EpubParser.parseXml(container.read(entry) ?: continue)
+                    sample = doc.getAllElements().firstOrNull { element ->
+                        element.isTranslatableBlock() && element.text().trim().let { t -> t.length >= 2 && t.any(Char::isLetter) }
+                    }?.text()?.trim()
+                    if (sample != null) break
+                }
+            }
+        }
+        translator.preflightConsent(sample ?: book.title, book.language, target, engineId, shield)
+    }
+
     suspend fun translate(
         bookId: Long,
         target: String,
@@ -73,11 +115,7 @@ class BookTranslator(
         progress: suspend (Float) -> Unit,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val book = books.getBook(bookId) ?: throw AppError.CorruptedFile("Book $bookId not found")
-        val rules = glossary?.shieldRules(bookId).orEmpty()
-        val retainHonorifics = book.readerSettingsJson?.let { raw ->
-            runCatching { SettingsJson.decodeFromString<BookReaderSettings>(raw).retainHonorifics }.getOrDefault(false)
-        } ?: false
-        val shield = rules.takeIf { it.isNotEmpty() }?.let { TextShield(it, retainHonorifics) }
+        val shield = shieldFor(bookId, book.readerSettingsJson)
         val uri = BookFiles.readingUri(context, book)
         val format = BookFiles.readingFormat(book)
         val outDir = File(context.filesDir, "books").also { it.mkdirs() }
@@ -95,7 +133,7 @@ class BookTranslator(
                         val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
                         val data = if (entry in documents) {
                             val doc = EpubParser.parseXml(bytes)
-                            translateDocument(doc, target, bilingual, engineId)
+                            translateDocument(doc, target, bilingual, engineId, shield)
                             done++
                             progress(done.toFloat() / total)
                             doc.outerHtml().toByteArray()
@@ -135,11 +173,18 @@ class BookTranslator(
             if (text.length < 2 || text.none { it.isLetter() }) continue
             currentCoroutineContext().ensureActive()
             val translated = try {
-                translator.translate(text, null, target, engineId).translated
+                if (shield == null) {
+                    translator.translate(text, null, target, engineId).translated
+                } else {
+                    translator.translate(text, null, target, engineId, shield).translated
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: TranslationException) {
-                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED) {
+                if (error.kind == TranslationException.Kind.MODEL_MISSING ||
+                    error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
+                    error.kind == TranslationException.Kind.CONSENT_REQUIRED
+                ) {
                     throw error
                 }
                 continue

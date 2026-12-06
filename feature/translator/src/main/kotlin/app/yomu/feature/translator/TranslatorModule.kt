@@ -6,6 +6,6 @@ import org.koin.dsl.module
 
 val translatorModule = module {
     single { Speaker(androidContext()) }
-    viewModel { TranslationViewModel(get(), get(), get()) }
+    viewModel { TranslationViewModel(get(), get(), get(), get()) }
     viewModel { LanguagePacksViewModel(get(), get()) }
 }

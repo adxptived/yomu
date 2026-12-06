@@ -6,6 +6,7 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.domain.glossary.GlossaryEntry
+import app.yomu.domain.glossary.GlossaryKind
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -72,5 +73,29 @@ class GlossaryBackupTest {
         val preview = BackupManager.previewZip(out.toByteArray().inputStream())
         assertEquals(1, preview.categories[BackupCategory.GLOSSARY])
         assertTrue(preview.categories.isNotEmpty())
+    }
+
+    @Test
+    fun `translation field and honorific kind round trip across backup and restore`() = runBlocking {
+        val root = File(app.cacheDir, "glossary-honorific-${UUID.randomUUID()}")
+        val source = context(File(root, "a"))
+        val dest = context(File(root, "b"))
+        val a = YomuDatabase.build(source, true)
+        val b = YomuDatabase.build(dest, true)
+        try {
+            GlossaryRepository(a).save(
+                GlossaryEntry(term = "-sama", kind = GlossaryKind.HONORIFIC, translation = "-сама", note = "honorific"),
+            )
+            val bytes = ByteArrayOutputStream().also { BackupManager(source, a, AppSettings(source)).create(it, false) }.toByteArray()
+            BackupManager(dest, b, AppSettings(dest)).restore(
+                bytes.inputStream(),
+                BackupOptions(merge = false, categories = setOf(BackupCategory.GLOSSARY)),
+            )
+            val restored = GlossaryRepository(b).all().single()
+            assertEquals(GlossaryKind.HONORIFIC, restored.kind)
+            assertEquals("-сама", restored.translation)
+        } finally {
+            a.close(); b.close(); root.deleteRecursively()
+        }
     }
 }

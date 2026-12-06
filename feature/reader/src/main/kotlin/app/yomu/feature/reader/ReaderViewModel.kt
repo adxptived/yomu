@@ -25,6 +25,7 @@ import app.yomu.data.book.pdf.PdfAnnotationStore
 import app.yomu.data.book.pdf.PdfAnnotationWorker
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.download.DownloadRepository
+import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.data.index.FulltextIndexRepository
 import app.yomu.data.library.BookFiles
 import app.yomu.data.ocr.OcrService
@@ -34,6 +35,10 @@ import app.yomu.data.repository.StatsRepositoryImpl
 import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.data.translation.TranslationService
 import app.yomu.domain.audio.LinkedEditions
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
+import app.yomu.domain.translation.TextShield
+import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.catalog.ChapterIntent
 import app.yomu.domain.catalog.ChapterNavigation
 import app.yomu.domain.catalog.ChapterNavigationPolicy
@@ -89,6 +94,7 @@ import app.yomu.feature.reader.manga.SessionPageSource
 import app.yomu.feature.reader.pdf.PdfController
 import app.yomu.feature.reader.pdf.PdfListener
 import app.yomu.feature.reader.pdf.PdfSelection
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -229,6 +235,7 @@ class ReaderViewModel(
     private val downloads: DownloadRepository,
     private val pdfAnnotations: PdfAnnotationStore,
     private val fulltextIndex: FulltextIndexRepository,
+    private val glossary: GlossaryRepository,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel(), EpubListener, PdfListener, MangaListener {
 
@@ -355,6 +362,36 @@ class ReaderViewModel(
             null -> false
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val retainHonorifics: StateFlow<Boolean> = bookOverride
+        .map { it.retainHonorifics }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
+    val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
+    private var retryAfterConsent: (() -> Unit)? = null
+
+    fun setRetainHonorifics(enabled: Boolean) = viewModelScope.launch(ScreenErrors) {
+        saveOverride(bookOverride.value.copy(retainHonorifics = enabled))
+    }
+
+    fun approveConsent(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        if (_pendingConsent.value != request) return
+        val retry = retryAfterConsent
+        viewModelScope.launch(ScreenErrors) {
+            translation.approve(request, privacy)
+            _pendingConsent.value = null
+            retryAfterConsent = null
+            retry?.invoke()
+        }
+    }
+
+    fun dismissConsent() {
+        _pendingConsent.value = null
+        retryAfterConsent = null
+    }
+
+    private suspend fun activeShield(): TextShield =
+        TextShield(glossary.shieldRules(args.bookId.takeIf { it > 0 }), bookOverride.value.retainHonorifics)
 
     val highlights: StateFlow<List<Highlight>> = (if (args.bookId > 0) annotations.observeHighlights(args.bookId) else flowOf(emptyList()))
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -2478,7 +2515,18 @@ class ReaderViewModel(
     fun saveSelectionAsWord() {
         val s = selection.value ?: return
         viewModelScope.launch(ScreenErrors) {
-            val tr = runCatching { translation.translate(s.text, null, null).translated }.getOrNull()
+            val shield = activeShield()
+            val tr = try {
+                translation.translate(s.text, null, null, shield = shield).translated
+            } catch (required: CloudConsentRequired) {
+                retryAfterConsent = { saveSelectionAsWord() }
+                _pendingConsent.value = required.request
+                return@launch
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             words.save(
                 app.yomu.domain.model.Word(
                     term = s.text.trim().take(120),
@@ -2747,7 +2795,11 @@ class ReaderViewModel(
 
     private suspend fun saveOverride(o: BookReaderSettings) {
         bookOverride.value = o
-        val json = if (o.text == null && o.manga == null && o.pdf == null) null else SettingsJson.encodeToString(BookReaderSettings.serializer(), o)
+        val json = if (o.text == null && o.manga == null && o.pdf == null && !o.retainHonorifics) {
+            null
+        } else {
+            SettingsJson.encodeToString(BookReaderSettings.serializer(), o)
+        }
         if (isOnline) {
             catalog.chapter(_chapterId.value)?.let { catalog.setReaderSettings(it.entryId, json) }
         } else if (args.bookId > 0) {
@@ -3071,13 +3123,25 @@ class ReaderViewModel(
             delay(200)
             val blocks = runCatching { c.blocks(c.progress.offset) }.getOrDefault(emptyList()).filter { !it.translated && it.text.isNotBlank() }
             if (blocks.isEmpty()) return@launch
+            val shield = activeShield()
             bilingualProgress.value = 0f
             var failed = false
-            blocks.forEachIndexed { i, b ->
+            for ((i, b) in blocks.withIndex()) {
                 if (!isActive) return@launch
-                val r = runCatching { translation.translate(b.text, book?.language, null) }
-                r.onSuccess { c.insertTranslation(b.i, it.translated) }.onFailure { if (!failed) { failed = true; events.send(ReaderEvent.Error(it)) } }
-                if (failed) return@forEachIndexed
+                val r = runCatching { translation.translate(b.text, book?.language, null, shield = shield) }
+                val consent = r.exceptionOrNull() as? CloudConsentRequired
+                if (consent != null) {
+                    bilingualProgress.value = null
+                    updateText { it.copy(bilingual = false) }
+                    retryAfterConsent = { if (!textSettings.value.bilingual) toggleBilingual() else startBilingual() }
+                    _pendingConsent.value = consent.request
+                    return@launch
+                }
+                r.onSuccess { c.insertTranslation(b.i, it.translated) }.onFailure {
+                    if (it is CancellationException) throw it
+                    if (!failed) { failed = true; events.send(ReaderEvent.Error(it)) }
+                }
+                if (failed) break
                 bilingualProgress.value = (i + 1f) / blocks.size
             }
             c.commitTranslations()
@@ -3152,9 +3216,24 @@ class ReaderViewModel(
                         return@runCatching
                     }
                     val lang = settings.ocrLanguage.get()
-                    val translated = blocks.map { b ->
-                        val t = runCatching { translation.translate(b.text, lang, null).translated }.getOrDefault(b.text)
-                        OverlayBlock(b.left / w, b.top / h, b.right / w, b.bottom / h, b.text, t)
+                    val shield = activeShield()
+                    val translated = try {
+                        blocks.map { b ->
+                            val t = try {
+                                translation.translate(b.text, lang, null, shield = shield).translated
+                            } catch (required: CloudConsentRequired) {
+                                throw required
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                b.text
+                            }
+                            OverlayBlock(b.left / w, b.top / h, b.right / w, b.bottom / h, b.text, t)
+                        }
+                    } catch (required: CloudConsentRequired) {
+                        retryAfterConsent = { translateMangaPage(page, chapterId) }
+                        _pendingConsent.value = required.request
+                        return@runCatching
                     }
                     c.overlays[flat] = translated
                     c.overlayVisible = true

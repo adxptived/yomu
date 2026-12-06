@@ -153,4 +153,18 @@
         <item quantity="one">%1$d word is due</item>
         <item quantity="other">%1$d words are due</item>
     </plurals>
+    <string name="gloss_kind_all">All</string>
+    <string name="gloss_retain_honorifics">Keep Japanese honorifics</string>
+    <string name="gloss_retain_honorifics_summary">Keep -san, -kun, -chan, -sama and -sensei for this book</string>
+    <string name="gloss_export_json">Export JSON</string>
+    <string name="gloss_export_csv">Export CSV</string>
+    <string name="gloss_export_tsv">Export TSV</string>
+    <string name="gloss_import_merge">Import (merge)</string>
+    <string name="gloss_import_replace">Import (replace)</string>
+    <string name="gloss_exported">Glossary exported</string>
+    <string name="gloss_import_empty">No glossary entries found in file</string>
+    <plurals name="gloss_imported">
+        <item quantity="one">%1$d glossary entry imported</item>
+        <item quantity="other">%1$d glossary entries imported</item>
+    </plurals>
 </resources>

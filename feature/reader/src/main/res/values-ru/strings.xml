@@ -580,4 +580,6 @@
     <string name="tts_sentence_progress">%1$d / %2$d</string>
     <string name="tts_previous_sentence">Предыдущее предложение</string>
     <string name="tts_next_sentence">Следующее предложение</string>
+    <string name="rs_retain_honorifics">Сохранять японские суффиксы</string>
+    <string name="rs_retain_honorifics_summary">Оставлять -сан, -кун, -тян, -сама и -сэнсэй при переводе в этой книге</string>
 </resources>

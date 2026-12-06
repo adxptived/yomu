@@ -37,6 +37,9 @@ import app.yomu.domain.task.RecoveryJournalSnapshot
 import app.yomu.domain.task.TaskRegistry
 import app.yomu.domain.task.TaskState
 import app.yomu.domain.task.publishPlan
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
+import app.yomu.domain.translation.TranslationPrivacy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -155,6 +158,10 @@ class EditorViewModel(
     private var mangaWs: MangaWorkspace? = null
     private var version = 0L
     private var kind = EditorKind.TEXT
+
+    private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
+    val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
+    private var retryAfterConsent: (() -> Unit)? = null
 
     private val taskRegistry = TaskRegistry()
     val tasks: StateFlow<Map<String, LongTask>> = taskRegistry.tasks
@@ -828,8 +835,17 @@ class EditorViewModel(
         return ImageOps.rotate(src, page.rotation).also { if (it !== src) src.recycle() }
     }
 
-    private suspend fun translateText(text: String, lang: String): String =
-        runCatchingCancellable { translation.translate(text, lang, settings.targetLang.get().ifBlank { null }).translated }.getOrDefault(text)
+    private suspend fun translateText(text: String, lang: String): String = try {
+        val shield = bookTranslator.shieldForBook(bookId)
+        translation.translate(text, lang, settings.targetLang.get().ifBlank { null }, shield = shield).translated
+    } catch (required: CloudConsentRequired) {
+        _pendingConsent.value = required.request
+        text
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        text
+    }
 
     /**
      * Recognizes the text of a page and machine-translates it, in the OCR language of the settings. [region] (fractions of
@@ -1188,20 +1204,51 @@ class EditorViewModel(
 
     suspend fun defaultTargetLanguage(): String = settings.targetLang.get().ifBlank { java.util.Locale.getDefault().language }
 
+    fun approveConsent(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        if (_pendingConsent.value != request) return
+        val retry = retryAfterConsent
+        viewModelScope.launch(ScreenErrors) {
+            translation.approve(request, privacy)
+            _pendingConsent.value = null
+            retryAfterConsent = null
+            retry?.invoke()
+        }
+    }
+
+    fun dismissConsent() {
+        _pendingConsent.value = null
+        retryAfterConsent = null
+    }
+
     fun translate(target: String, bilingual: Boolean) {
-        BookTranslationWorker.start(context, bookId, target.trim(), bilingual, null)
-        message(R.string.editor_translation_started)
+        val cleanTarget = target.trim()
+        viewModelScope.launch(ScreenErrors) {
+            runCatchingCancellable { bookTranslator.preflightConsent(bookId, cleanTarget, null) }
+                .onSuccess {
+                    BookTranslationWorker.start(context, bookId, cleanTarget, bilingual, null)
+                    message(R.string.editor_translation_started)
+                }.onFailure { err ->
+                    if (err is CloudConsentRequired) {
+                        retryAfterConsent = { translate(target, bilingual) }
+                        _pendingConsent.value = err.request
+                    } else {
+                        _events.send(EditorEvent.Error(err))
+                    }
+                }
+        }
     }
 
     /** Translates the chosen chapters of the draft in place, as one undoable step (2.0.0). */
-    fun translateChapters(paths: List<String>, target: String, bilingual: Boolean) = viewModelScope.launch(ScreenErrors) {
+    fun translateChapters(paths: List<String>, target: String, bilingual: Boolean): kotlinx.coroutines.Job = viewModelScope.launch(ScreenErrors) {
         if (paths.isEmpty()) return@launch
         _status.update { it.copy(busy = true, progress = 0f) }
+        val cleanTarget = target.trim()
         val result = runCatchingCancellable {
+            val shield = bookTranslator.shieldForBook(bookId)
             val out = LinkedHashMap<String, String>()
             paths.forEachIndexed { i, path ->
                 val doc = withContext(Dispatchers.IO) { EpubParser.parseXml(ws.readText(path).toByteArray()) }
-                bookTranslator.translateDocument(doc, target.trim(), bilingual, null)
+                bookTranslator.translateDocument(doc, cleanTarget, bilingual, null, shield)
                 out[path] = doc.outerHtml()
                 _status.update { it.copy(progress = (i + 1f) / paths.size) }
             }
@@ -1213,8 +1260,13 @@ class EditorViewModel(
                 texts.forEach { (path, text) -> ws.writeText(path, text) }
             }
         }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-            _events.send(EditorEvent.Error(it))
+            if (it is CancellationException) throw it
+            if (it is CloudConsentRequired) {
+                retryAfterConsent = { translateChapters(paths, target, bilingual) }
+                _pendingConsent.value = it.request
+            } else {
+                _events.send(EditorEvent.Error(it))
+            }
         }
     }
 }

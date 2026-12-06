@@ -579,4 +579,6 @@
     <string name="tts_sentence_progress">%1$d / %2$d</string>
     <string name="tts_previous_sentence">Previous sentence</string>
     <string name="tts_next_sentence">Next sentence</string>
+    <string name="rs_retain_honorifics">Keep Japanese honorifics</string>
+    <string name="rs_retain_honorifics_summary">Keep -san, -kun, -chan, -sama and -sensei during translation in this book</string>
 </resources>

@@ -5,9 +5,11 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.data.translation.TranslationService
 import app.yomu.domain.translation.CloudConsentRequest
 import app.yomu.domain.translation.CloudConsentRequired
+import app.yomu.domain.translation.TextShield
 import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.translation.TranslationResult
@@ -27,6 +29,8 @@ data class TranslationUi(
     val to: String = "",
     /** null = automatic engine chain from the settings. */
     val engineId: String? = null,
+    val bookId: Long? = null,
+    val retainHonorifics: Boolean = false,
     val engines: List<EngineOption> = emptyList(),
     val result: UiState<TranslationResult> = UiState.Empty,
     val translationError: TranslationException.Kind? = null,
@@ -40,6 +44,7 @@ class TranslationViewModel(
     private val service: TranslationService,
     private val settings: AppSettings,
     val speaker: Speaker,
+    private val glossary: GlossaryRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(TranslationUi())
     val state: StateFlow<TranslationUi> = _state
@@ -52,8 +57,8 @@ class TranslationViewModel(
         }
     }
 
-    fun start(text: String, from: String? = null) {
-        _state.update { it.copy(source = text.trim(), from = from) }
+    fun start(text: String, from: String? = null, bookId: Long? = null, retainHonorifics: Boolean = false) {
+        _state.update { it.copy(source = text.trim(), from = from, bookId = bookId, retainHonorifics = retainHonorifics) }
         translate()
     }
 
@@ -130,7 +135,8 @@ class TranslationViewModel(
         job = viewModelScope.launch(ScreenErrors) {
             _state.update { it.copy(result = UiState.Loading, translationError = null, consent = null, modelDownloadError = null) }
             val to = s.to.ifBlank { service.targetLanguage() }
-            runCatching { service.translate(s.source, s.from, to, s.engineId) }
+            val shield = TextShield(glossary.shieldRules(s.bookId), s.retainHonorifics)
+            runCatching { service.translate(s.source, s.from, to, s.engineId, shield) }
                 .onSuccess { r -> _state.update { it.copy(result = UiState.Data(r), to = to) } }
                 .onFailure { e ->
                     if (e is CancellationException) throw e

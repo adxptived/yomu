@@ -85,7 +85,9 @@ object GlossaryIndex {
     fun matches(entry: GlossaryEntry, query: String): Boolean {
         val q = normalize(query)
         if (q.isEmpty()) return true
-        return keys(entry).any { it.contains(q) } || entry.note?.contains(query, ignoreCase = true) == true
+        return keys(entry).any { it.contains(q) } ||
+            entry.translation?.contains(query, ignoreCase = true) == true ||
+            entry.note?.contains(query, ignoreCase = true) == true
     }
 
     data class MergeResult(
@@ -132,6 +134,7 @@ object GlossaryIndex {
                     result[index] = existing.copy(
                         aliases = (existing.aliases + entry.aliases).distinct(),
                         note = existing.note ?: entry.note,
+                        translation = existing.translation ?: entry.translation,
                     )
                     skipped++
                 }
@@ -148,6 +151,126 @@ object GlossaryIndex {
         return array.mapNotNull { element ->
             runCatching { json.decodeFromJsonElement(GlossaryEntryData.serializer(), element) }.getOrNull()?.toDomain()
         }
+    }
+
+    /** Exports glossary entries as CSV (`','`) or TSV (`'\t'`) using RFC-4180 quoting. */
+    fun exportDelimited(entries: List<GlossaryEntry>, separator: Char = ','): String = buildString {
+        val sep = separator.toString()
+        append(listOf("term", "translation", "kind", "aliases", "note").joinToString(sep))
+        entries.forEach { entry ->
+            append('\n')
+            val cells = listOf(
+                entry.term,
+                entry.translation.orEmpty(),
+                entry.kind.name,
+                entry.aliases.joinToString("; "),
+                entry.note.orEmpty(),
+            )
+            append(cells.joinToString(sep) { escapeDelimited(it, separator) })
+        }
+    }
+
+    /** Imports CSV or TSV glossary entries, detecting delimiter and optional header row. */
+    fun importDelimited(text: String): List<GlossaryEntry> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val separator = detectSeparator(trimmed)
+        val rows = parseDelimited(trimmed, separator).filter { row -> row.any { it.isNotBlank() } }
+        if (rows.isEmpty()) return emptyList()
+        val firstLower = rows.first().map { it.trim().lowercase(Locale.ROOT) }
+        val hasHeader = "term" in firstLower
+        val columns = if (hasHeader) {
+            firstLower.withIndex().associate { (i, name) -> name to i }
+        } else {
+            mapOf("term" to 0, "translation" to 1, "kind" to 2, "aliases" to 3, "note" to 4)
+        }
+        val dataRows = if (hasHeader) rows.drop(1) else rows
+        val termIdx = columns["term"] ?: 0
+        return dataRows.mapNotNull { cells ->
+            val term = cells.getOrNull(termIdx)?.trim().orEmpty()
+            if (term.isEmpty()) return@mapNotNull null
+            val translation = columns["translation"]?.let { cells.getOrNull(it) }?.trim()?.ifEmpty { null }
+            val kindRaw = columns["kind"]?.let { cells.getOrNull(it) }?.trim().orEmpty()
+            val aliasesRaw = columns["aliases"]?.let { cells.getOrNull(it) }?.trim().orEmpty()
+            val note = columns["note"]?.let { cells.getOrNull(it) }?.trim()?.ifEmpty { null }
+            GlossaryEntry(
+                term = term,
+                translation = translation,
+                kind = if (kindRaw.isEmpty()) GlossaryKind.TERM else GlossaryKind.from(kindRaw),
+                aliases = aliasesRaw.split(';', '|').map { it.trim() }.filter { it.isNotEmpty() },
+                note = note,
+            )
+        }
+    }
+
+    /** Imports JSON, CSV, or TSV glossary text based on content structure. */
+    fun importAny(text: String): List<GlossaryEntry> {
+        val lead = text.trimStart()
+        return if (lead.startsWith("[") || lead.startsWith("{")) import(text) else importDelimited(text)
+    }
+
+    private fun escapeDelimited(value: String, separator: Char): String {
+        val needsQuote = value.any { it == separator || it == '"' || it == '\n' || it == '\r' }
+        if (!needsQuote) return value
+        return "\"" + value.replace("\"", "\"\"") + "\""
+    }
+
+    private fun detectSeparator(text: String): Char {
+        var inQuotes = false
+        for (ch in text) {
+            when {
+                ch == '"' -> inQuotes = !inQuotes
+                !inQuotes && ch == '\t' -> return '\t'
+                !inQuotes && ch == ',' -> return ','
+                !inQuotes && (ch == '\n' || ch == '\r') -> break
+            }
+        }
+        return ','
+    }
+
+    private fun parseDelimited(text: String, separator: Char): List<List<String>> {
+        val rows = ArrayList<List<String>>()
+        val currentRow = ArrayList<String>()
+        val cell = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < text.length) {
+            val ch = text[i]
+            if (inQuotes) {
+                if (ch == '"') {
+                    if (i + 1 < text.length && text[i + 1] == '"') {
+                        cell.append('"')
+                        i++
+                    } else {
+                        inQuotes = false
+                    }
+                } else {
+                    cell.append(ch)
+                }
+            } else {
+                when (ch) {
+                    '"' -> inQuotes = true
+                    separator -> {
+                        currentRow += cell.toString()
+                        cell.setLength(0)
+                    }
+                    '\r', '\n' -> {
+                        if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++
+                        currentRow += cell.toString()
+                        cell.setLength(0)
+                        rows += currentRow.toList()
+                        currentRow.clear()
+                    }
+                    else -> cell.append(ch)
+                }
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || currentRow.isNotEmpty()) {
+            currentRow += cell.toString()
+            rows += currentRow.toList()
+        }
+        return rows
     }
 
     private fun GlossaryEntry.toData() = GlossaryEntryData(

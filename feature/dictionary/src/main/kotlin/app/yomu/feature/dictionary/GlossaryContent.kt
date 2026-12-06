@@ -1,5 +1,7 @@
 package app.yomu.feature.dictionary
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +17,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,16 +31,22 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
@@ -55,12 +66,16 @@ import app.yomu.domain.index.IndexState
 import app.yomu.domain.index.TextSearchKind
 import app.yomu.domain.model.Locator
 
+import kotlinx.coroutines.launch
+
 /** Glossary notes and the opt-in index panel, hosted by the Dictionary destination. */
 @Composable
 fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, String) -> Unit) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val bookFilter by viewModel.bookFilter.collectAsStateWithLifecycle()
+    val kindFilter by viewModel.kindFilter.collectAsStateWithLifecycle()
+    val retainHonorifics by viewModel.retainHonorifics.collectAsStateWithLifecycle()
     val books by viewModel.books.collectAsStateWithLifecycle()
     val booksWithEntries by viewModel.booksWithEntries.collectAsStateWithLifecycle()
     val plan by viewModel.plan.collectAsStateWithLifecycle()
@@ -69,10 +84,39 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val hits by viewModel.hitsList.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val exportedText = stringResource(R.string.gloss_exported)
+    val importEmptyText = stringResource(R.string.gloss_import_empty)
+
+    val exporters = GlossaryExportFormat.entries.associateWith { format ->
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(format.mime)) { uri ->
+            uri?.let { viewModel.exportTo(format, it) }
+        }
+    }
+    var importReplace by remember { mutableStateOf(false) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.importFrom(it, replace = importReplace) }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.eventFlow.collect { event ->
+            val msg = when (event) {
+                GlossaryEvent.Exported -> exportedText
+                GlossaryEvent.ImportEmpty -> importEmptyText
+                is GlossaryEvent.Imported -> context.resources.getQuantityString(R.plurals.gloss_imported, event.count, event.count)
+                is GlossaryEvent.Failed -> errorMessage(context, event.error)
+            }
+            scope.launch { snackbar.showSnackbar(msg) }
+        }
+    }
+
     var editing by remember { mutableStateOf<GlossaryEntry?>(null) }
     var adding by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<GlossaryEntry?>(null) }
     var bookMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(88.dp))) {
@@ -100,6 +144,73 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         }
                     }
                     IconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, stringResource(R.string.gloss_add)) }
+                    Box {
+                        IconButton(onClick = { moreMenu = true }) {
+                            Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
+                        }
+                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gloss_export_json)) },
+                                onClick = {
+                                    moreMenu = false
+                                    exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gloss_export_csv)) },
+                                onClick = {
+                                    moreMenu = false
+                                    exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gloss_export_tsv)) },
+                                onClick = {
+                                    moreMenu = false
+                                    exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gloss_import_merge)) },
+                                onClick = {
+                                    moreMenu = false
+                                    importReplace = false
+                                    importer.launch(arrayOf("*/*"))
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.gloss_import_replace)) },
+                                onClick = {
+                                    moreMenu = false
+                                    importReplace = true
+                                    importer.launch(arrayOf("*/*"))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                val kindChips = listOf(ChipItem(stringResource(R.string.gloss_kind_all), kindFilter == null, onClick = {
+                    viewModel.kindFilter.value = null
+                })) + GlossaryKind.entries.map { k ->
+                    ChipItem(stringResource(kindLabel(k)), kindFilter == k, onClick = {
+                        viewModel.kindFilter.value = if (kindFilter == k) null else k
+                    })
+                }
+                FilterChipsRow(kindChips, modifier = Modifier.padding(bottom = Dimens.xs))
+            }
+            if (bookFilter != null) {
+                item {
+                    ListItem(
+                        headlineContent = { Text(stringResource(R.string.gloss_retain_honorifics)) },
+                        supportingContent = { Text(stringResource(R.string.gloss_retain_honorifics_summary)) },
+                        trailingContent = {
+                            Switch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
+                        },
+                        modifier = Modifier.clickable { viewModel.setRetainHonorifics(!retainHonorifics) },
+                    )
                 }
             }
             item {
@@ -134,6 +245,9 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                     headlineContent = { Text(entry.term, maxLines = 1) },
                     supportingContent = {
                         Column {
+                            entry.translation?.takeIf(String::isNotBlank)?.let { translated ->
+                                Text("→ $translated", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                            }
                             if (entry.aliases.isNotEmpty()) {
                                 Text(entry.aliases.joinToString(", "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -155,6 +269,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                 )
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.m)))
     }
 
     if (adding || editing != null) {

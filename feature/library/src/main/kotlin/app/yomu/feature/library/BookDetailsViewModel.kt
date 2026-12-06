@@ -11,6 +11,7 @@ import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
+import app.yomu.core.datastore.SettingsJson
 import app.yomu.data.repository.AnnotationRepositoryImpl
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.StatsRepositoryImpl
@@ -19,6 +20,7 @@ import app.yomu.data.translation.BookTranslationWorker
 import app.yomu.data.translation.BookTranslator
 import app.yomu.data.translation.TranslationService
 import app.yomu.domain.model.Book
+import app.yomu.domain.model.BookReaderSettings
 import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackMatcher
@@ -26,13 +28,18 @@ import app.yomu.domain.tracking.TrackQuery
 import app.yomu.domain.tracking.TrackQueryType
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
+import app.yomu.domain.translation.CloudConsentRequest
+import app.yomu.domain.translation.CloudConsentRequired
+import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.feature.catalog.TrackSearchState
 import app.yomu.feature.catalog.TrackingViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -68,6 +75,14 @@ class BookDetailsViewModel(
 ) : ViewModel(), TrackingViewModel {
     /** null while loading; a deleted book emits [Missing]. */
     val book: StateFlow<Book?> = books.observeBook(bookId).map { it ?: MISSING }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val retainHonorifics: StateFlow<Boolean> = book.map { current ->
+        current?.readerSettingsJson?.let { raw ->
+            runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), raw).retainHonorifics }.getOrDefault(false)
+        } ?: false
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
+    val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
+    private var retryAfterConsent: (() -> Unit)? = null
     val collections = books.observeCollections().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val savedPosition = books.observeBook(bookId).mapLatest { book ->
         book?.let { books.getProgress(it.id) }
@@ -189,9 +204,51 @@ class BookDetailsViewModel(
 
     suspend fun defaultTarget(): String = translation.targetLanguage()
 
+    /** Updates per-book honorific retention used when translating this book and its glossary notes. */
+    fun setRetainHonorifics(enabled: Boolean) = viewModelScope.launch(ScreenErrors) {
+        val current = books.getBook(bookId)?.readerSettingsJson?.let { raw ->
+            runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), raw) }.getOrNull()
+        } ?: BookReaderSettings()
+        val updated = current.copy(retainHonorifics = enabled)
+        val json = if (updated.text == null && updated.manga == null && updated.pdf == null && !updated.retainHonorifics) {
+            null
+        } else {
+            SettingsJson.encodeToString(BookReaderSettings.serializer(), updated)
+        }
+        books.saveReaderSettings(bookId, json)
+    }
+
+    fun approveConsent(request: CloudConsentRequest, privacy: TranslationPrivacy) {
+        if (_pendingConsent.value != request) return
+        val retry = retryAfterConsent
+        viewModelScope.launch(ScreenErrors) {
+            translation.approve(request, privacy)
+            _pendingConsent.value = null
+            retryAfterConsent = null
+            retry?.invoke()
+        }
+    }
+
+    fun dismissConsent() {
+        _pendingConsent.value = null
+        retryAfterConsent = null
+    }
+
     /** [chapters] (indexes of the reading order) limits the translation to them; null translates the whole book. */
     fun translateBook(target: String, bilingual: Boolean, chapters: Set<Int>? = null) {
-        BookTranslationWorker.start(context, bookId, target, bilingual, null, chapters)
+        viewModelScope.launch(ScreenErrors) {
+            try {
+                bookTranslator.preflightConsent(bookId, target, null, chapters)
+                BookTranslationWorker.start(context, bookId, target, bilingual, null, chapters)
+            } catch (required: CloudConsentRequired) {
+                retryAfterConsent = { translateBook(target, bilingual, chapters) }
+                _pendingConsent.value = required.request
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                Toast.makeText(context, error.message ?: context.packageName, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** The book's chapters for choosing what to translate (empty when the file cannot be read). */

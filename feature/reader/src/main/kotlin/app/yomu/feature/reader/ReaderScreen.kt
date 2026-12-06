@@ -173,6 +173,7 @@ import app.yomu.feature.dictionary.WordPopup
 import app.yomu.feature.reader.epub.EpubReaderView
 import app.yomu.feature.reader.manga.MangaReaderView
 import app.yomu.feature.reader.pdf.PdfReaderView
+import app.yomu.feature.translator.CloudTranslationConsentDialog
 import app.yomu.feature.translator.Speaker
 import app.yomu.feature.translator.TranslationSheet
 import app.yomu.feature.translator.TranslationViewModel
@@ -233,6 +234,8 @@ fun ReaderScreen(
     val verticalChapterNavigator by viewModel.verticalChapterNavigator.collectAsStateWithLifecycle()
     val pdfSettings by viewModel.pdfSettings.collectAsStateWithLifecycle()
     val perBook by viewModel.perBook.collectAsStateWithLifecycle()
+    val retainHonorifics by viewModel.retainHonorifics.collectAsStateWithLifecycle()
+    val pendingConsent by viewModel.pendingConsent.collectAsStateWithLifecycle()
     val chapterPull by viewModel.chapterPull.collectAsStateWithLifecycle()
     val wordTapSetting by viewModel.wordTapSetting.collectAsStateWithLifecycle()
     val actions by viewModel.selectionActions.collectAsStateWithLifecycle()
@@ -1234,9 +1237,19 @@ fun ReaderScreen(
             viewModel = trVm,
             text = text,
             sourceLang = bookLang,
+            bookId = viewModel.bookId.takeIf { it > 0 },
+            retainHonorifics = retainHonorifics,
             onDismiss = { viewModel.translateText.value = null },
             onSaveWord = { term, translated, lang -> viewModel.saveWord(term, translated, lang) },
             onOpenPacks = onOpenPacks,
+        )
+    }
+
+    pendingConsent?.let { request ->
+        CloudTranslationConsentDialog(
+            request = request,
+            onApprove = { viewModel.approveConsent(request, it) },
+            onDismiss = viewModel::dismissConsent,
         )
     }
 

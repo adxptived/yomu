@@ -540,6 +540,12 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(highlightSavedWords = v) } },
             summary = stringResource(R.string.rs_saved_words_summary),
         )
+        val retainHonorifics by vm.retainHonorifics.collectAsStateWithLifecycle()
+        PreferenceSwitch(
+            stringResource(R.string.rs_retain_honorifics), retainHonorifics,
+            vm::setRetainHonorifics,
+            summary = stringResource(R.string.rs_retain_honorifics_summary),
+        )
     }
 
     CollapsibleSection(

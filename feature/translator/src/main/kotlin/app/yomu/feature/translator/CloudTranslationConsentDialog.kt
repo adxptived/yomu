@@ -23,9 +23,8 @@ import app.yomu.domain.translation.CloudConsentRequest
 import app.yomu.domain.translation.TranslationPrivacy
 
 @Composable
-internal fun CloudTranslationConsentDialog(
+fun CloudTranslationConsentDialog(
     request: CloudConsentRequest,
-    source: String,
     onApprove: (TranslationPrivacy) -> Unit,
     onDismiss: () -> Unit,
 ) {

@@ -49,6 +49,7 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.feature.translator.CloudTranslationConsentDialog
 import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
 
@@ -62,6 +63,15 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     val context = LocalContext.current
     val resources = LocalResources.current
     var confirmExit by remember { mutableStateOf(false) }
+    val pendingConsent by viewModel.pendingConsent.collectAsStateWithLifecycle()
+
+    pendingConsent?.let { request ->
+        CloudTranslationConsentDialog(
+            request = request,
+            onApprove = { viewModel.approveConsent(request, it) },
+            onDismiss = viewModel::dismissConsent,
+        )
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { e ->

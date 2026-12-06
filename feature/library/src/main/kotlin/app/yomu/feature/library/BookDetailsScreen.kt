@@ -117,6 +117,7 @@ import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.translation.CommonLanguages
 import app.yomu.feature.catalog.TrackingButton
 import app.yomu.feature.catalog.TrackingSheet
+import app.yomu.feature.translator.CloudTranslationConsentDialog
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
@@ -521,6 +522,14 @@ private fun BookDetailsContent(
     if (translateDialog) {
         TranslateBookDialog(viewModel, onDismiss = { translateDialog = false })
     }
+    val pendingConsent by viewModel.pendingConsent.collectAsStateWithLifecycle()
+    pendingConsent?.let { request ->
+        CloudTranslationConsentDialog(
+            request = request,
+            onApprove = { viewModel.approveConsent(request, it) },
+            onDismiss = viewModel::dismissConsent,
+        )
+    }
 }
 
 @Composable
@@ -577,9 +586,14 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
                         FilterChip(selected = target == l, onClick = { target = l }, label = { Text(Locale.forLanguageTag(l).getDisplayLanguage().ifBlank { l }) })
                     }
                 }
+                val retainHonorifics by viewModel.retainHonorifics.collectAsStateWithLifecycle()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.details_bilingual), modifier = Modifier.weight(1f))
                     Switch(checked = bilingual, onCheckedChange = { bilingual = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.details_retain_honorifics), modifier = Modifier.weight(1f))
+                    Switch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
                 }
                 val list = chapters
                 if (list != null && list.size > 1) {

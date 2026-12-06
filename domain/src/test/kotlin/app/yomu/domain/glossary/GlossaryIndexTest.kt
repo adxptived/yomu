@@ -82,9 +82,54 @@ class GlossaryIndexTest {
 
     @Test
     fun `matching searches aliases and notes`() {
-        val entry = GlossaryEntry(term = "Elena", aliases = listOf("Lena"), note = "The queen")
+        val entry = GlossaryEntry(term = "Elena", aliases = listOf("Lena"), note = "The queen", translation = "Елена")
         assertTrue(GlossaryIndex.matches(entry, "léna"))
         assertTrue(GlossaryIndex.matches(entry, "queen"))
+        assertTrue(GlossaryIndex.matches(entry, "еле"))
         assertFalse(GlossaryIndex.matches(entry, "king"))
+    }
+
+    @Test
+    fun `merge timestamp tie preserves missing translation from incoming entry`() {
+        val local = listOf(GlossaryEntry(id = 4, bookId = 2, term = "Kuro", note = "hero", translation = null, updatedAt = 100))
+        val incoming = listOf(GlossaryEntry(id = 99, bookId = 2, term = "Kuro", note = "ignored", translation = "Куро", updatedAt = 100))
+        val merged = GlossaryIndex.merge(local, incoming).entries.single()
+        assertEquals(4L, merged.id)
+        assertEquals("hero", merged.note)
+        assertEquals("Куро", merged.translation)
+    }
+
+    @Test
+    fun `csv and tsv export and import round trip quotes commas newlines and honorifics`() {
+        val entries = listOf(
+            GlossaryEntry(
+                term = "Lord \"A\", Jr.",
+                translation = "Лорд, «А»",
+                kind = GlossaryKind.CHARACTER,
+                aliases = listOf("A", "Lord A"),
+                note = "Line 1\nLine 2",
+            ),
+            GlossaryEntry(
+                term = "-san",
+                translation = "-сан",
+                kind = GlossaryKind.HONORIFIC,
+            ),
+        )
+        val csv = GlossaryIndex.exportDelimited(entries, ',')
+        val fromCsv = GlossaryIndex.importAny(csv)
+        assertEquals(2, fromCsv.size)
+        assertEquals("Lord \"A\", Jr.", fromCsv[0].term)
+        assertEquals("Лорд, «А»", fromCsv[0].translation)
+        assertEquals(GlossaryKind.CHARACTER, fromCsv[0].kind)
+        assertEquals(listOf("A", "Lord A"), fromCsv[0].aliases)
+        assertEquals("Line 1\nLine 2", fromCsv[0].note)
+        assertEquals(GlossaryKind.HONORIFIC, fromCsv[1].kind)
+        assertEquals("-сан", fromCsv[1].translation)
+
+        val tsv = GlossaryIndex.exportDelimited(entries, '\t')
+        val fromTsv = GlossaryIndex.importAny(tsv)
+        assertEquals(2, fromTsv.size)
+        assertEquals(GlossaryKind.HONORIFIC, fromTsv[1].kind)
+        assertEquals("Line 1\nLine 2", fromTsv[0].note)
     }
 }

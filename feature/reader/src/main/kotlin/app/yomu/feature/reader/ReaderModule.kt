@@ -10,7 +10,7 @@ val readerModule = module {
     // Koin get() (used by the app smoke tests) has no CreationExtras, so fall back to an empty handle there.
     viewModel { (args: ReaderArgs) ->
         ReaderViewModel(
-            args, androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
+            args, androidContext(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(),
             getOrNull<SavedStateHandle>() ?: SavedStateHandle(),
         )
     }

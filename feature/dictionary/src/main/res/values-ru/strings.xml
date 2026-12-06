@@ -157,4 +157,20 @@
         <item quantity="many">К повторению %1$d слов</item>
         <item quantity="other">К повторению %1$d слова</item>
     </plurals>
+    <string name="gloss_kind_all">Все</string>
+    <string name="gloss_retain_honorifics">Сохранять японские суффиксы</string>
+    <string name="gloss_retain_honorifics_summary">Оставлять -сан, -кун, -тян, -сама и -сэнсэй в этой книге</string>
+    <string name="gloss_export_json">Экспорт JSON</string>
+    <string name="gloss_export_csv">Экспорт CSV</string>
+    <string name="gloss_export_tsv">Экспорт TSV</string>
+    <string name="gloss_import_merge">Импорт (объединить)</string>
+    <string name="gloss_import_replace">Импорт (заменить)</string>
+    <string name="gloss_exported">Глоссарий экспортирован</string>
+    <string name="gloss_import_empty">В файле не найдено записей глоссария</string>
+    <plurals name="gloss_imported">
+        <item quantity="one">Импортирована %1$d запись глоссария</item>
+        <item quantity="few">Импортировано %1$d записи глоссария</item>
+        <item quantity="many">Импортировано %1$d записей глоссария</item>
+        <item quantity="other">Импортировано %1$d записи глоссария</item>
+    </plurals>
 </resources>

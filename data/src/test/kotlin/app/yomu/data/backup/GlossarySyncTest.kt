@@ -5,6 +5,7 @@ import app.yomu.core.database.BookEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.data.glossary.GlossaryRepository
 import app.yomu.domain.glossary.GlossaryEntry
+import app.yomu.domain.glossary.GlossaryKind
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
@@ -168,5 +169,24 @@ class GlossarySyncTest {
         assertEquals(1, root["futureCategory"]?.jsonObject?.get("a")?.jsonPrimitive?.intOrNull)
         assertEquals(1, a.entries().size)
         assertEquals("Future", a.entries().single().term)
+    }
+
+    @Test
+    fun `translation field and honorific kind survive sync merge`() = runBlocking {
+        val bookA = a.addBook("glossary-6")
+        b.addBook("glossary-6")
+        a.save(
+            GlossaryEntry(
+                bookId = bookA,
+                term = "-sensei",
+                kind = GlossaryKind.HONORIFIC,
+                translation = "-сэнсэй",
+                updatedAt = 100,
+            ),
+        )
+        a.sync(); b.sync()
+        val synced = b.entries().single()
+        assertEquals(GlossaryKind.HONORIFIC, synced.kind)
+        assertEquals("-сэнсэй", synced.translation)
     }
 }

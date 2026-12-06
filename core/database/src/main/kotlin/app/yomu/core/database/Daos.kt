@@ -1072,6 +1072,12 @@ interface GlossaryDao {
     @Query("SELECT * FROM glossary_entries WHERE bookId = :bookId")
     suspend fun forBook(bookId: Long): List<GlossaryEntryEntity>
 
+    @Query("SELECT * FROM glossary_entries WHERE bookId = :bookId OR bookId IS NULL")
+    suspend fun forBookAndGlobal(bookId: Long): List<GlossaryEntryEntity>
+
+    @Query("SELECT * FROM glossary_entries WHERE bookId IS NULL")
+    suspend fun globalOnly(): List<GlossaryEntryEntity>
+
     @Insert
     suspend fun insert(entry: GlossaryEntryEntity): Long
 
