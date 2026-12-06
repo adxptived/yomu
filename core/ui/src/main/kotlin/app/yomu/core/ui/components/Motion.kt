@@ -9,11 +9,14 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +51,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** The "Reduce motion" setting: decorative animations are skipped when it is on (provided by the app root). */
 val LocalReduceMotion = staticCompositionLocalOf { false }
@@ -208,4 +213,19 @@ fun PopIcon(
     }
     val tint by animateColorAsState(if (on) onTint else offTint, motionSpec(tween(250)), label = "pop-tint")
     Icon(if (on) onIcon else offIcon, contentDescription, modifier.scale(scale.value), tint = tint)
+}
+
+/** Morphs corner radius between resting and active states; instant when motion is reduced. */
+@Composable
+fun rememberMorphingShape(
+    active: Boolean,
+    restingCorner: Dp = 14.dp,
+    activeCorner: Dp = 24.dp,
+): Shape {
+    val radius by animateDpAsState(
+        targetValue = if (active) activeCorner else restingCorner,
+        animationSpec = motionSpec(tween(180)),
+        label = "morph-corner",
+    )
+    return RoundedCornerShape(radius)
 }

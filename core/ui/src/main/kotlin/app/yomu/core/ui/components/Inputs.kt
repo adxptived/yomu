@@ -317,13 +317,13 @@ fun PreferenceSlider(
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val haptic = rememberHaptic()
-        Slider(
+        ExpressiveSlider(
             value = local,
             onValueChange = { v -> local = v; if (steps > 0 && v != value) haptic.tick() },
             onValueChangeFinished = { onValueChange(local) },
             valueRange = range,
+            valueLabel = valueLabel,
             steps = steps,
-            modifier = Modifier.semantics { stateDescription = valueLabel(local) },
         )
     }
 }

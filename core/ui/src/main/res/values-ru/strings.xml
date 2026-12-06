@@ -90,4 +90,5 @@
     <string name="error_offline_chapter_damaged">Офлайн-файл главы повреждён.</string>
     <string name="nav_continue_reading_content_description">Продолжить: %1$s</string>
     <string name="nav_open_details">Открыть карточку</string>
+    <string name="nav_continue_action">Продолжить чтение</string>
 </resources>

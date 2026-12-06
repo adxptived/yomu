@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -314,6 +315,7 @@ fun copyText(context: android.content.Context, text: String, label: String = "Yo
 
 @Composable
 fun shimmerBrush(base: Color = MaterialTheme.colorScheme.surfaceVariant): Brush {
+    if (LocalReduceMotion.current) return SolidColor(base.copy(alpha = 0.72f))
     val t = rememberInfiniteTransition(label = "shimmer")
     val x by t.animateFloat(0f, 1000f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "x")
     return Brush.linearGradient(

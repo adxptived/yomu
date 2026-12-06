@@ -55,22 +55,31 @@ fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title
 // Hues from cyan through blue, violet and pink to orange: no greens, in line with the lavender palette.
 private fun placeholderHue(title: String): Float = (200f + title.hashCode().mod(180)) % 360f
 
+@Composable
+fun AnimatedCoverPlaceholder(title: String, modifier: Modifier = Modifier) {
+    val hue = placeholderHue(title)
+    val c1 = coverPlaceholderColor(title)
+    val c2 = Color.hsl((hue + 25f) % 360f, 0.46f, 0.30f)
+    Box(
+        modifier
+            .background(Brush.linearGradient(listOf(c1, c2)))
+            .background(shimmerBrush(c1.copy(alpha = 0.25f))),
+    )
+}
+
 /**
  * Cover with a generated placeholder behind the image: a colour derived from the title and the title itself, or its
  * initials on thumbnails too narrow for whole words (no "Smok/e" breaks in lists and history).
  */
 @Composable
 fun CoverImage(model: Any?, title: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
-    val hue = placeholderHue(title)
-    val c1 = coverPlaceholderColor(title)
-    val c2 = Color.hsl((hue + 25f) % 360f, 0.46f, 0.30f)
     BoxWithConstraints(
         modifier
             .aspectRatio(2f / 3f)
-            .clip(MaterialTheme.shapes.small)
-            .background(Brush.linearGradient(listOf(c1, c2))),
+            .clip(MaterialTheme.shapes.small),
         contentAlignment = Alignment.Center,
     ) {
+        AnimatedCoverPlaceholder(title, Modifier.fillMaxSize())
         if (maxWidth < 80.dp) {
             Text(
                 text = coverInitials(title),

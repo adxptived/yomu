@@ -90,4 +90,5 @@
     <string name="error_offline_chapter_damaged">The offline chapter file is damaged.</string>
     <string name="nav_continue_reading_content_description">Continue: %1$s</string>
     <string name="nav_open_details">Open details</string>
+    <string name="nav_continue_action">Continue reading</string>
 </resources>

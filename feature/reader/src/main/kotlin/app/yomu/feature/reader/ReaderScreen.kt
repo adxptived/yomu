@@ -1001,6 +1001,14 @@ fun ReaderScreen(
             )
         }
 
+        if (data != null) {
+            BookmarkRibbon(
+                bookmarked = bookmarkedHere,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp),
+            )
+        }
+
         // ---------------------------------------------------------------- top bar
         bars.AnimatedVisibility(
             visible = { it },
@@ -1498,26 +1506,39 @@ private fun ReaderBottomBar(
             val percent = (shown * 100).toInt().coerceIn(0, 100)
             val progressLabel = stringResource(R.string.reader_progress_percent, percent)
             val scopeLabel = if (isOnlineManga) stringResource(R.string.reader_chapter_progress, percent) else progressLabel
-            // Where am I: page of the book (tap to jump to a page) and how much is left.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPrevChapter, enabled = canPrev) {
-                    Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter))
-                }
-                if (position.bookPages > 0) {
-                    PageChip(position.bookPage, position.bookPages, position.approximate, onGoToPage, spread = spread)
-                } else {
-                    Text(stringResource(R.string.reader_page_of, position.page + 1, position.pages.coerceAtLeast(1)), style = MaterialTheme.typography.labelLarge)
-                }
-                Spacer(Modifier.width(8.dp))
-                val minutesLeft = (position.charsLeftInBook / cpm.coerceAtLeast(1f)).toInt()
-                val left = if (isText && minutesLeft in 1..6000) {
-                    stringResource(R.string.reader_left_book, formatMinutes(minutesLeft))
-                } else null
-                Text(listOfNotNull(left, scopeLabel).joinToString(" · "), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End, modifier = Modifier.weight(1f))
-                IconButton(onClick = onNextChapter, enabled = canNext) {
-                    Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter))
+            // Where am I: detached progress pill (tap page chip to jump) and how much is left.
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+                tonalElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPrevChapter, enabled = canPrev) {
+                        Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter))
+                    }
+                    if (position.bookPages > 0) {
+                        PageChip(position.bookPage, position.bookPages, position.approximate, onGoToPage, spread = spread)
+                    } else {
+                        Text(stringResource(R.string.reader_page_of, position.page + 1, position.pages.coerceAtLeast(1)), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    val minutesLeft = (position.charsLeftInBook / cpm.coerceAtLeast(1f)).toInt()
+                    val left = if (isText && minutesLeft in 1..6000) {
+                        stringResource(R.string.reader_left_book, formatMinutes(minutesLeft))
+                    } else null
+                    Text(
+                        listOfNotNull(left, scopeLabel).joinToString(" · "),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onNextChapter, enabled = canNext) {
+                        Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter))
+                    }
                 }
             }
             Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {

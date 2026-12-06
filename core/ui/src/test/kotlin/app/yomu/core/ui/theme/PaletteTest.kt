@@ -35,13 +35,26 @@ class PaletteTest {
             check("onSecondaryContainer/secondaryContainer", s.onSecondaryContainer, s.secondaryContainer)
             check("onTertiaryContainer/tertiaryContainer", s.onTertiaryContainer, s.tertiaryContainer)
             check("onSurface/surface", s.onSurface, s.surface)
+            check("onSurface/surfaceContainerLowest", s.onSurface, s.surfaceContainerLowest)
             check("onSurfaceVariant/surface", s.onSurfaceVariant, s.surface)
             check("onSurface/surfaceContainerHigh", s.onSurface, s.surfaceContainerHigh)
             check("onSurfaceVariant/surfaceContainerHigh", s.onSurfaceVariant, s.surfaceContainerHigh)
+            check("onError/error", s.onError, s.error)
             check("primary/surface", s.primary, s.surface, 3.0)
             check("primary/surfaceContainerHigh", s.primary, s.surfaceContainerHigh, 3.0)
+            check("outline/surface", s.outline, s.surface, 2.5)
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    @Test
+    fun `amoled schemes keep pure black surfaces across every accent`() {
+        for (accent in Accent.entries) {
+            val s = schemeFor(accent, dark = true, amoled = true)
+            assertEquals(Color.Black, s.background, "$accent amoled background")
+            assertEquals(Color.Black, s.surface, "$accent amoled surface")
+            assertEquals(Color.Black, s.surfaceContainerLowest, "$accent amoled surfaceContainerLowest")
+        }
     }
 
     @Test

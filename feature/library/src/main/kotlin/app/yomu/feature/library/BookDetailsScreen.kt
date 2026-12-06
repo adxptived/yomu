@@ -48,8 +48,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,13 +96,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ChapterPickerDialog
+import app.yomu.core.ui.components.ConnectedActionButtons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.CoverTheme
+import app.yomu.core.ui.components.ExpressiveMenu
+import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
-import app.yomu.core.ui.components.coverTint
 import app.yomu.core.ui.components.barBackdrop
+import app.yomu.core.ui.components.connectedLeadingShape
+import app.yomu.core.ui.components.connectedTrailingShape
+import app.yomu.core.ui.components.coverTint
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -203,49 +207,67 @@ private fun BookDetailsContent(
                         IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, stringResource(R.string.details_edit_metadata)) }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more)) }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.details_change_cover)) }, leadingIcon = { Icon(Icons.Default.Image, null) },
-                                    onClick = { menu = false; pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(app.yomu.core.ui.R.string.share)) }, leadingIcon = { Icon(Icons.Default.Share, null) },
-                                    onClick = {
-                                        menu = false
-                                        scope.launch(ScreenErrors) {
-                                            viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
-                                        }
-                                    },
-                                )
-                                if (onOpenPageLayout != null && current.format == app.yomu.domain.model.BookFormat.DOCX) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.details_page_layout)) },
-                                        leadingIcon = { Icon(Icons.Default.Description, null) },
-                                        onClick = { menu = false; onOpenPageLayout(current) },
+                            ExpressiveMenu(
+                                expanded = menu,
+                                onDismissRequest = { menu = false },
+                                items = buildList {
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.details_change_cover),
+                                            icon = Icons.Default.Image,
+                                        ) {
+                                            pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
                                     )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.details_open_editor)) }, leadingIcon = { Icon(Icons.Default.EditNote, null) },
-                                    onClick = { menu = false; onOpenEditor(current) },
-                                )
-                                if (current.format.isText) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.details_translate_book)) }, leadingIcon = { Icon(Icons.Default.Translate, null) },
-                                        onClick = { menu = false; translateDialog = true },
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(app.yomu.core.ui.R.string.share),
+                                            icon = Icons.Default.Share,
+                                        ) {
+                                            scope.launch(ScreenErrors) {
+                                                viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
+                                            }
+                                        },
                                     )
-                                }
-                                if (!current.format.isComic) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.details_read_as_manga)) },
-                                        leadingIcon = { Checkbox(checked = current.isManga, onCheckedChange = null) },
-                                        onClick = { menu = false; viewModel.setManga(!current.isManga) },
+                                    if (onOpenPageLayout != null && current.format == app.yomu.domain.model.BookFormat.DOCX) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(R.string.details_page_layout),
+                                                icon = Icons.Default.Description,
+                                            ) { onOpenPageLayout(current) },
+                                        )
+                                    }
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.details_open_editor),
+                                            icon = Icons.Default.EditNote,
+                                        ) { onOpenEditor(current) },
                                     )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(app.yomu.core.ui.R.string.delete)) }, leadingIcon = { Icon(Icons.Default.Delete, null) },
-                                    onClick = { menu = false; deleteDialog = true },
-                                )
-                            }
+                                    if (current.format.isText) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(R.string.details_translate_book),
+                                                icon = Icons.Default.Translate,
+                                            ) { translateDialog = true },
+                                        )
+                                    }
+                                    if (!current.format.isComic) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(R.string.details_read_as_manga),
+                                                icon = if (current.isManga) Icons.Default.Check else null,
+                                            ) { viewModel.setManga(!current.isManga) },
+                                        )
+                                    }
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(app.yomu.core.ui.R.string.delete),
+                                            icon = Icons.Default.Delete,
+                                            destructive = true,
+                                        ) { deleteDialog = true },
+                                    )
+                                },
+                            )
                         }
                     }
                 },
@@ -283,12 +305,20 @@ private fun BookDetailsContent(
                     val coverWidth = if (poster) (maxWidth * 0.46f).coerceAtMost(176.dp) else 96.dp
                     val minTextWidth = 160.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
                     val showCover: @Composable () -> Unit = {
-                        CoverImage(
-                            cover, current.title,
-                            Modifier.width(coverWidth).clearAndSetSemantics {}
-                                .then(if (inPane) Modifier else Modifier.sharedCover("book-${current.id}"))
-                                .then(if (poster) Modifier.clip(MaterialTheme.shapes.extraLarge) else Modifier),
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            val haloColor = tint ?: MaterialTheme.colorScheme.primary
+                            Box(
+                                Modifier
+                                    .size(coverWidth + 44.dp)
+                                    .background(Brush.radialGradient(listOf(haloColor.copy(alpha = 0.28f), Color.Transparent))),
+                            )
+                            CoverImage(
+                                cover, current.title,
+                                Modifier.width(coverWidth).clearAndSetSemantics {}
+                                    .then(if (inPane) Modifier else Modifier.sharedCover("book-${current.id}"))
+                                    .then(if (poster) Modifier.clip(MaterialTheme.shapes.extraLarge) else Modifier),
+                            )
+                        }
                     }
                     if (poster || maxWidth < coverWidth + Dimens.l + minTextWidth) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
@@ -317,18 +347,42 @@ private fun BookDetailsContent(
                         Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                Button(onClick = { onRead(current) }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(if (current.format.isAudio) Icons.Default.Headphones else Icons.AutoMirrored.Filled.MenuBook, null)
-                    Text(
-                        stringResource(
-                            when {
-                                current.format.isAudio -> if (current.progress > 0f) R.string.details_continue_listening else R.string.details_listen
-                                current.progress > 0f -> R.string.details_continue
-                                else -> R.string.details_read
-                            },
-                        ),
-                        Modifier.padding(start = Dimens.s),
-                    )
+                ConnectedActionButtons(Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { onRead(current) },
+                        shape = connectedLeadingShape,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Icon(if (current.format.isAudio) Icons.Default.Headphones else Icons.AutoMirrored.Filled.MenuBook, null)
+                        Text(
+                            stringResource(
+                                when {
+                                    current.format.isAudio -> if (current.progress > 0f) R.string.details_continue_listening else R.string.details_listen
+                                    current.progress > 0f -> R.string.details_continue
+                                    else -> R.string.details_read
+                                },
+                            ),
+                            Modifier.padding(start = Dimens.s),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (current.format.isAudio) {
+                                scope.launch(ScreenErrors) {
+                                    viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
+                                }
+                            } else {
+                                onOpenEditor(current)
+                            }
+                        },
+                        shape = connectedTrailingShape,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(
+                            if (current.format.isAudio) Icons.Default.Share else Icons.Default.EditNote,
+                            stringResource(if (current.format.isAudio) app.yomu.core.ui.R.string.share else R.string.details_open_editor),
+                        )
+                    }
                 }
                 // An audio book's length and track count come from its own manifest; an unknown length says so
                 // instead of showing a zero.
@@ -397,17 +451,16 @@ private fun BookDetailsContent(
                                     label = { Text(stringResource(current.status.label())) },
                                     trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
                                 )
-                                DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
-                                    ReadingStatus.entries.forEach { s ->
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(s.label())) },
-                                            leadingIcon = {
-                                                if (current.status == s) Icon(Icons.Filled.Check, null) else Spacer(Modifier.width(24.dp))
-                                            },
-                                            onClick = { statusMenu = false; viewModel.setStatus(s) },
-                                        )
-                                    }
-                                }
+                                ExpressiveMenu(
+                                    expanded = statusMenu,
+                                    onDismissRequest = { statusMenu = false },
+                                    items = ReadingStatus.entries.map { s ->
+                                        ExpressiveMenuItem(
+                                            label = stringResource(s.label()),
+                                            icon = if (current.status == s) Icons.Filled.Check else null,
+                                        ) { viewModel.setStatus(s) }
+                                    },
+                                )
                             }
                             Box(Modifier.align(Alignment.CenterVertically)) {
                                 TrackingButton(tracks.size) { showTracking = true }

@@ -165,6 +165,7 @@ private fun TextQuick(s: TextReaderSettings, vm: ReaderViewModel) {
         { "%.2f".format(it) }, steps = 29,
     )
     var fontsOpen by remember { mutableStateOf(false) }
+    QuickSettingsGrid(s, vm)
     ThemePicker(s, { t -> vm.updateText { it.copy(theme = t) } }, themes = TextPresets.quickThemes, title = "")
     Text(
         stringResource(R.string.rs_mode),
@@ -200,6 +201,72 @@ private fun TextQuick(s: TextReaderSettings, vm: ReaderViewModel) {
         { it.toInt().toString() }, steps = 15,
     )
     if (fontsOpen) BookFontDialog(s.fontFamily, vm) { fontsOpen = false }
+}
+
+@Composable
+private fun QuickSettingsGrid(s: TextReaderSettings, vm: ReaderViewModel) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(
+                label = stringResource(R.string.rs_group_theme),
+                active = false,
+                onClick = {
+                    val themes = TextPresets.quickThemes
+                    val idx = themes.indexOf(s.theme)
+                    val next = themes[(idx + 1) % themes.size]
+                    vm.updateText { it.copy(theme = next) }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            QuickTile(
+                label = stringResource(R.string.rs_bionic),
+                active = s.bionicReading,
+                onClick = { vm.updateText { it.copy(bionicReading = !it.bionicReading) } },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickTile(
+                label = stringResource(if (s.paged) R.string.rs_mode_paged else R.string.rs_mode_scroll),
+                active = s.paged,
+                onClick = { vm.updateText { it.copy(paged = !it.paged, longStrip = false) } },
+                modifier = Modifier.weight(1f),
+            )
+            QuickTile(
+                label = stringResource(R.string.rs_auto_night),
+                active = s.autoNight,
+                onClick = { vm.updateText { it.copy(autoNight = !it.autoNight) } },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickTile(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.heightIn(min = 48.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
+        }
+    }
 }
 
 @Composable

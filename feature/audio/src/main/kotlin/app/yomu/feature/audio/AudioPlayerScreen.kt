@@ -1,5 +1,12 @@
 package app.yomu.feature.audio
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,6 +128,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.RadialState
@@ -341,7 +349,7 @@ fun AudioPlayerScreen(
                         horizontalArrangement = Arrangement.spacedBy(40.dp),
                     ) {
                         PlayerCover(
-                            cover, book?.title.orEmpty(), Modifier.size(side),
+                            cover, book?.title.orEmpty(), playing = playing, modifier = Modifier.size(side),
                             onOpen = { coverViewer = true },
                             onLongPress = { at -> wheel = RadialState(at, coverActions, book?.title) },
                         )
@@ -351,6 +359,7 @@ fun AudioPlayerScreen(
                                 author = book?.authorsText.orEmpty(),
                                 origin = originLabel(origin),
                                 chapterTitle = chapterTitle,
+                                playing = playing,
                                 onChapters = { sheet = "chapters" },
                                 onBookmark = bookmark,
                             )
@@ -365,7 +374,7 @@ fun AudioPlayerScreen(
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             PlayerCover(
-                                cover, book?.title.orEmpty(), Modifier.size(side),
+                                cover, book?.title.orEmpty(), playing = playing, modifier = Modifier.size(side),
                                 onOpen = { coverViewer = true },
                                 onLongPress = { at -> wheel = RadialState(at, coverActions, book?.title) },
                             )
@@ -376,6 +385,7 @@ fun AudioPlayerScreen(
                             author = book?.authorsText.orEmpty(),
                             origin = originLabel(origin),
                             chapterTitle = chapterTitle,
+                            playing = playing,
                             onChapters = { sheet = "chapters" },
                             onBookmark = bookmark,
                         )
@@ -632,10 +642,22 @@ fun AudioPlayerScreen(
 private fun PlayerCover(
     model: File?,
     title: String,
+    playing: Boolean,
     modifier: Modifier,
     onOpen: () -> Unit,
     onLongPress: (Offset) -> Unit,
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    val pulse by if (playing && !reduceMotion) {
+        rememberInfiniteTransition(label = "cover-breathe").animateFloat(
+            initialValue = 1f,
+            targetValue = 1.024f,
+            animationSpec = infiniteRepeatable(tween(2200), RepeatMode.Reverse),
+            label = "scale",
+        )
+    } else {
+        animateFloatAsState(1f, tween(200), label = "rest-scale")
+    }
     // The wheel opens under the finger, in window coordinates. A press without a position (TalkBack) falls back to
     // the middle of the cover, where the artwork is.
     val coords = remember { AtomicReference<LayoutCoordinates?>(null) }
@@ -643,6 +665,10 @@ private fun PlayerCover(
     var center by remember { mutableStateOf(Offset.Unspecified) }
     Box(
         modifier
+            .graphicsLayer {
+                scaleX = pulse
+                scaleY = pulse
+            }
             .shadow(24.dp, RoundedCornerShape(18.dp))
             .clip(RoundedCornerShape(18.dp))
             .onGloballyPositioned { c ->
@@ -715,18 +741,28 @@ private fun NowPlaying(
     author: String,
     origin: String?,
     chapterTitle: String,
+    playing: Boolean,
     onChapters: () -> Unit,
     onBookmark: (() -> Unit)?,
 ) {
-    Text(
-        chapterTitle.ifBlank { title },
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.audio_chapters), onClick = onChapters)
-            .heightIn(min = 48.dp).padding(vertical = 6.dp),
-    )
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(onClickLabel = stringResource(R.string.audio_chapters), onClick = onChapters)
+            .heightIn(min = 48.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AudioEqualizerBars(playing = playing)
+        Text(
+            chapterTitle.ifBlank { title },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -743,6 +779,41 @@ private fun NowPlaying(
         }
         if (onBookmark != null) {
             IconButton(onClick = onBookmark) { Icon(Icons.Default.BookmarkAdd, stringResource(R.string.audio_bookmark_add)) }
+        }
+    }
+}
+
+@Composable
+private fun AudioEqualizerBars(playing: Boolean, modifier: Modifier = Modifier) {
+    val reduceMotion = LocalReduceMotion.current
+    val transition = rememberInfiniteTransition(label = "eq")
+    val barColor = MaterialTheme.colorScheme.primary
+    val phases = listOf(0.45f, 0.9f, 0.6f, 0.8f)
+    val animated = phases.mapIndexed { idx, base ->
+        if (playing && !reduceMotion) {
+            transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = base,
+                animationSpec = infiniteRepeatable(tween(420 + idx * 90, easing = LinearEasing), RepeatMode.Reverse),
+                label = "eq-$idx",
+            ).value
+        } else {
+            if (playing) base else 0.25f
+        }
+    }
+    Row(
+        modifier.height(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        animated.forEach { fraction ->
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height((16f * fraction).dp.coerceAtLeast(4.dp))
+                    .clip(CircleShape)
+                    .background(barColor),
+            )
         }
     }
 }

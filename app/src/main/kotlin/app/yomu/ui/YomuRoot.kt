@@ -16,6 +16,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -33,6 +34,7 @@ import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalHintStore
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.theme.ThemeReveal
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.feature.settings.AppLockScreen
 import app.yomu.navigation.YomuNavigation
@@ -67,25 +69,38 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
             LocalReduceMotion provides reduceMotion,
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Box(Modifier.fillMaxSize()) {
-                    if (s.onboardingDone) {
-                        YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
-                    } else {
-                        OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
-                    }
-                    when (locked) {
-                        true -> Box(
-                            Modifier.fillMaxSize().pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                                }
-                            },
-                        ) {
-                            AppLockScreen(viewModel.settings, onUnlocked = lock::unlock)
+                var showReveal by rememberSaveable { mutableStateOf(true) }
+                val themeTrigger = Triple(s.theme.mode, s.theme.amoled, s.theme.accent to s.theme.customColor)
+                ThemeReveal(
+                    triggerKey = themeTrigger,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    reduceMotion = reduceMotion,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (s.onboardingDone) {
+                            YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
+                        } else {
+                            OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
                         }
-                        // Settings not read yet: cover the content instead of flashing it.
-                        null -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
-                        false -> Unit
+                        when (locked) {
+                            true -> Box(
+                                Modifier.fillMaxSize().pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                    }
+                                },
+                            ) {
+                                AppLockScreen(viewModel.settings, onUnlocked = lock::unlock)
+                            }
+                            // Settings not read yet: cover the content instead of flashing it.
+                            null -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+                            false -> Unit
+                        }
+                        YomuRevealOverlay(
+                            visible = showReveal && !reduceMotion,
+                            onFinished = { showReveal = false },
+                        )
                     }
                 }
                 val report = crash

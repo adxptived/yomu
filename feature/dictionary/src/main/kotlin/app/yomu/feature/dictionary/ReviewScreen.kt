@@ -2,7 +2,9 @@ package app.yomu.feature.dictionary
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -44,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -56,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.aboveNavBar
 import app.yomu.core.ui.components.glassTopBarColors
@@ -120,8 +124,8 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
                         onFlip = viewModel::flip,
                         onSwiped = { knew -> haptic.perform(); viewModel.answer(knew) },
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(Dimens.l),
-                    ) {
-                        CardFace(card, s.flipped, onSpeak = { speaker.speak(card.word.term, card.word.lang) })
+                    ) { faceFlipped ->
+                        CardFace(card, faceFlipped, onSpeak = { speaker.speak(card.word.term, card.word.lang) })
                     }
                     Text(
                         stringResource(if (s.flipped) R.string.review_hint_answer else R.string.review_hint_flip),
@@ -151,18 +155,37 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun SwipeCard(key: Int, flipped: Boolean, onFlip: () -> Unit, onSwiped: (Boolean) -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
+private fun SwipeCard(
+    key: Int,
+    flipped: Boolean,
+    onFlip: () -> Unit,
+    onSwiped: (Boolean) -> Unit,
+    modifier: Modifier,
+    content: @Composable (faceFlipped: Boolean) -> Unit,
+) {
     val offset = remember(key) { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
     val threshold = with(LocalDensity.current) { 120.dp.toPx() }
-    val rotation by animateFloatAsState(if (flipped) 180f else 0f, tween(280), label = "flip")
+    val rotation by animateFloatAsState(
+        targetValue = if (flipped) 180f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(320),
+        label = "flip",
+    )
     val density = LocalDensity.current.density
+    val faceFlipped = if (reduceMotion) flipped else rotation > 90f
+    val swipeRatio = (abs(offset.value) / threshold).coerceIn(0f, 1f)
+    val verdictTint = when {
+        offset.value > 8f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * swipeRatio)
+        offset.value < -8f -> MaterialTheme.colorScheme.error.copy(alpha = 0.20f * swipeRatio)
+        else -> Color.Transparent
+    }
     Box(
         modifier
             .offset { IntOffset(offset.value.roundToInt(), 0) }
             .graphicsLayer {
-                rotationZ = offset.value / 40f
-                rotationY = rotation
+                rotationZ = if (reduceMotion) 0f else offset.value / 40f
+                rotationY = if (reduceMotion) 0f else rotation
                 cameraDistance = 12f * density
             }
             .draggable(
@@ -171,18 +194,27 @@ private fun SwipeCard(key: Int, flipped: Boolean, onFlip: () -> Unit, onSwiped: 
                 onDragStopped = {
                     if (abs(offset.value) > threshold) {
                         val knew = offset.value > 0
-                        offset.animateTo(if (knew) threshold * 4 else -threshold * 4, tween(180))
+                        if (reduceMotion) {
+                            offset.snapTo(if (knew) threshold * 4 else -threshold * 4)
+                        } else {
+                            offset.animateTo(if (knew) threshold * 4 else -threshold * 4, tween(180))
+                        }
                         onSwiped(knew)
                     } else {
-                        offset.animateTo(0f, tween(180))
+                        if (reduceMotion) offset.snapTo(0f) else offset.animateTo(0f, tween(180))
                     }
                 },
             )
             .clickable(onClick = onFlip),
         contentAlignment = Alignment.Center,
     ) {
-        Card(Modifier.fillMaxSize().graphicsLayer { rotationY = if (rotation > 90f) 180f else 0f }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-            Box(Modifier.fillMaxSize().padding(Dimens.xl), contentAlignment = Alignment.Center) { content() }
+        Card(
+            Modifier.fillMaxSize().graphicsLayer { rotationY = if (!reduceMotion && rotation > 90f) 180f else 0f },
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        ) {
+            Box(Modifier.fillMaxSize().background(verdictTint).padding(Dimens.xl), contentAlignment = Alignment.Center) {
+                content(faceFlipped)
+            }
         }
     }
     LaunchedEffect(key) { offset.snapTo(0f) }

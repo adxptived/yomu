@@ -1,5 +1,7 @@
 package app.yomu.feature.reader
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,8 +76,10 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.StateContent
 import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -390,6 +395,12 @@ private fun TodayCard(s: StatsSummary, goalMinutes: Int) {
 private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     val buckets = s.buckets
     if (buckets.isEmpty()) return
+    val reduceMotion = LocalReduceMotion.current
+    val barReveal = remember(s) { Animatable(if (reduceMotion) 1f else 0f) }
+    val spec = motionSpec<Float>(tween(420))
+    LaunchedEffect(s, reduceMotion) {
+        if (reduceMotion) barReveal.snapTo(1f) else barReveal.animateTo(1f, spec)
+    }
     var selected by remember(s) { mutableStateOf<Int?>(null) }
     val bar = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -421,7 +432,7 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
         buckets.forEachIndexed { i, b ->
             val x = i * (w + gap)
             drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 4))
-            val h = size.height * b.ms / max
+            val h = size.height * b.ms / max * barReveal.value
             if (h > 0f) drawRoundRect(if (selected == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
         }
         if (daily && goalMs > 0) {

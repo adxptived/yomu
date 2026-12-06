@@ -6,10 +6,13 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Translate
@@ -51,15 +55,17 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -197,17 +203,37 @@ fun FloatingNavBar(
 private fun NavResumeButton(action: NavResumeAction) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
-    Box(
-        Modifier.size(48.dp).clip(RoundedCornerShape(18.dp))
-            .background(colors.primary)
-            .combinedClickable(
-                role = Role.Button,
-                onClick = action.onResume,
-                onLongClickLabel = stringResource(R.string.nav_open_details),
-                onLongClick = action.onDetails,
-            ).semantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onPrimary) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = rememberMorphingShape(active = pressed, restingCorner = 18.dp, activeCorner = 24.dp)
+    var companionOpen by remember { mutableStateOf(false) }
+    val haptic = rememberHaptic()
+    Box {
+        Box(
+            Modifier.size(48.dp).clip(shape)
+                .background(colors.primary)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = action.onResume,
+                    onLongClickLabel = stringResource(R.string.nav_open_details),
+                    onLongClick = {
+                        haptic.perform()
+                        companionOpen = true
+                    },
+                ).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onPrimary) }
+        ExpressiveMenu(
+            expanded = companionOpen,
+            onDismissRequest = { companionOpen = false },
+            items = listOf(
+                ExpressiveMenuItem(stringResource(R.string.nav_continue_action), Icons.Filled.PlayArrow) { action.onResume() },
+                ExpressiveMenuItem(stringResource(R.string.nav_open_details), Icons.Filled.Info) { action.onDetails() },
+            ),
+        )
+    }
 }
 
 @Composable
@@ -249,7 +275,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                                 },
                                 role = Role.Tab,
                                 interactionSource = interactions[i],
-                                indication = ripple(),
+                                indication = LocalIndication.current,
                             )
                             .semantics { text = AnnotatedString(if (item.badge) "${item.label}, $badgeText" else item.label) },
                     )
@@ -314,7 +340,23 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                 }
             },
         ),
-        modifier = modifier,
+        modifier = modifier.let { m ->
+            if (items.size <= 1) m else m.pointerInput(items.size) {
+                var lastIndex = selected
+                detectHorizontalDragGestures(
+                    onDragStart = { lastIndex = selected },
+                    onHorizontalDrag = { change, _ ->
+                        val slot = (size.width.toFloat() / items.size).coerceAtLeast(1f)
+                        val idx = (change.position.x / slot).toInt().coerceIn(0, items.lastIndex)
+                        if (idx != lastIndex) {
+                            lastIndex = idx
+                            haptic.tick()
+                            onSelect(idx)
+                        }
+                    },
+                )
+            }
+        },
     ) { (targets, icons, indicator, filledIcons, labels), constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight

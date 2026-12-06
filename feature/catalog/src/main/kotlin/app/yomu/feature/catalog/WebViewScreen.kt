@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import app.yomu.core.common.Share
 import app.yomu.core.network.NetworkClients
+import app.yomu.core.ui.components.ExpressiveMenu
+import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.YomuSheet
@@ -105,18 +107,20 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         IconButton(onClick = { webViewRef.get()?.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.webview_reload)) }
                         IconButton(onClick = onBack) { Icon(Icons.Filled.Done, stringResource(CoreR.string.done)) }
                         IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                        DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.webview_open_browser)) },
-                                leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
-                                onClick = { showMenu = false; Share.openUrl(context, current) },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(CoreR.string.share)) },
-                                leadingIcon = { Icon(Icons.Filled.Share, null) },
-                                onClick = { showMenu = false; Share.shareText(context, current) },
-                            )
-                        }
+                        ExpressiveMenu(
+                            expanded = showMenu,
+                            onDismissRequest = { showMenu = false },
+                            items = listOf(
+                                ExpressiveMenuItem(
+                                    label = stringResource(R.string.webview_open_browser),
+                                    icon = Icons.Filled.OpenInBrowser,
+                                ) { Share.openUrl(context, current) },
+                                ExpressiveMenuItem(
+                                    label = stringResource(CoreR.string.share),
+                                    icon = Icons.Filled.Share,
+                                ) { Share.shareText(context, current) },
+                            ),
+                        )
                     },
                 )
                 if (progress in 0.01f..0.99f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
