@@ -566,6 +566,8 @@ class BackupManager(
             }
 
             checkPreparing()
+            publication.lock()
+            publicationAcquired = true
             control.beginApplying()
             sqlDb.beginTransaction()
             try {

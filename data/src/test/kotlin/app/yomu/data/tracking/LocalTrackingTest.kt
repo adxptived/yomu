@@ -52,6 +52,7 @@ class LocalTrackingTest {
             return remote
         }
         override suspend fun save(entry: TrackEntry): TrackEntry {
+            if (expired) throw TrackerException("expired", unauthorized = true, code = 401)
             if (refuseToken) throw TrackerException("${TrackService.ANILIST.displayName}: sign in again", unauthorized = true, code = 401)
             if (failSave) throw IOException("offline")
             saved += entry
