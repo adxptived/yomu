@@ -22,10 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.FloatingNavBar
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavItem
+import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.YomuNavRail
+import app.yomu.core.ui.components.navEdgeBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -57,6 +60,7 @@ fun NavShell(
     showLabels: Boolean,
     onSelect: (Int) -> Unit,
     onPress: (Int) -> Unit = {},
+    resume: NavResumeAction? = null,
     content: @Composable () -> Unit,
 ) {
     val horizontal = type == NavigationSuiteType.NavigationRail || type == NavigationSuiteType.NavigationDrawer
@@ -81,10 +85,10 @@ fun NavShell(
     val bar: @Composable () -> Unit = {
         if (visible || onScreen) {
             if (horizontal) {
-                YomuNavRail(items, selected, onSelect, slide, onPress = onPress)
+                YomuNavRail(items, selected, onSelect, slide, onPress = onPress, resume = resume)
             } else if (type == NavigationSuiteType.NavigationBar) {
                 // No scrim and no reserved strip: the pill floats over the page, exactly like on the tabs.
-                FloatingNavBar(items, selected, showLabels, onSelect, slide, onPress = onPress, backdrop = backdrop)
+                FloatingNavBar(items, selected, showLabels, onSelect, slide, onPress = onPress, backdrop = backdrop, resume = resume)
             }
         }
     }
@@ -98,9 +102,13 @@ fun NavShell(
         contents = listOf(bar, {
             val capture = if (type == NavigationSuiteType.NavigationBar && (visible || onScreen)) Modifier.hazeSource(backdrop) else Modifier
             Box(Modifier.consumeWindowInsets(consumed).then(capture)) { content() }
+        }, {
+            if (type == NavigationSuiteType.NavigationBar && (visible || onScreen)) {
+                Box(Modifier.graphicsLayer { alpha = shown.value }.navEdgeBackdrop(backdrop))
+            }
         }),
         modifier = Modifier.background(MaterialTheme.colorScheme.background),
-    ) { (barMeasurables, contentMeasurables), constraints ->
+    ) { (barMeasurables, contentMeasurables, edgeMeasurables), constraints ->
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -115,8 +123,11 @@ fun NavShell(
         } else {
             // Every screen takes the whole height: the bar floats over it and the screens leave room in their lists.
             val contentPlaceables = contentMeasurables.map { it.measure(Constraints.fixed(width, height)) }
+            val edgeHeight = ((barPlaceables.maxOfOrNull { it.height } ?: 0) + 24.dp.roundToPx()).coerceAtMost(height)
+            val edges = edgeMeasurables.map { it.measure(Constraints.fixed(width, edgeHeight)) }
             layout(width, height) {
                 contentPlaceables.forEach { it.place(0, 0) }
+                edges.forEach { it.place(0, height - it.height) }
                 barPlaceables.forEach { it.place(0, height - it.height) }
             }
         }

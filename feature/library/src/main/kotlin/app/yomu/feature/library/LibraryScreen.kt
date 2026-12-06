@@ -1574,6 +1574,9 @@ private fun LibraryGrid(
     val scrollDescription = stringResource(R.string.library_fast_scroll)
     if (grid) {
         val gridState = rememberLazyGridState()
+        app.yomu.core.ui.components.OnTabReselect { reduced ->
+            if (reduced) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)
+        }
         Box(Modifier.fillMaxSize()) {
             LazyVerticalGrid(
                 state = gridState,
@@ -1635,6 +1638,9 @@ private fun LibraryGrid(
         }
     } else {
         val listState = rememberLazyListState()
+        app.yomu.core.ui.components.OnTabReselect { reduced ->
+            if (reduced) listState.scrollToItem(0) else listState.animateScrollToItem(0)
+        }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp)), modifier = Modifier.fillMaxSize()) {
                 item(key = "header", contentType = "header") { Column { header() } }

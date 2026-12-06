@@ -73,6 +73,7 @@ import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.LocalSharedTransitionScope
 import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.item
@@ -189,6 +190,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         main.events.collect { e ->
             when (e) {
                 is MainEvent.OpenBook -> nav.navigate(ReaderRoute(bookId = e.bookId))
+                is MainEvent.OpenBookDetails -> nav.navigate(BookDetailsRoute(e.bookId))
                 is MainEvent.Lookup -> nav.navigate(LookupRoute(e.text))
                 is MainEvent.AddExtensionStore -> nav.navigate(ExtensionsRoute(addStore = e.url))
                 MainEvent.OpenDownloads -> nav.navigate(DownloadsRoute) { launchSingleTop = true }
@@ -211,6 +213,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val adaptive = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
     val update by main.updateAvailable.collectAsStateWithLifecycle()
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
+    val latest by main.continueReading.collectAsStateWithLifecycle()
     val items = shown.map { top -> top.tab.item().let { if (top.tab == NavTab.SETTINGS && update != null) it.copy(badge = true) else it } }
     // A top-level screen can hide the bar for a while (the library's own bar for selected books takes its place).
     val barHidden = remember { mutableStateOf(false) }
@@ -218,6 +221,9 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barInset = if (adaptive == NavigationSuiteType.NavigationBar) FloatingNavBarDefaults.height(navLabels) + navBarsBottom else 0.dp
     val incognito by main.incognito.collectAsStateWithLifecycle()
+    val resume = latest?.takeUnless { incognito }?.let { item ->
+        NavResumeAction(item.title, { main.continueLatest(item) }, { main.continueLatest(item, details = true) })
+    }
     // The bar is on every screen but the reader and the editor. On the tabs themselves the library's own bar for
     // selected books can take its place for a while; there is nothing to replace on a detail screen, so it stays.
     val barVisible = !immersive && (!onHome || !barHidden.value)
@@ -236,7 +242,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             // The mini player floats above the navigation bar; the screens leave room for it in their lists.
             val density = LocalDensity.current
             var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
-            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide)
+            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
             playing?.let { np ->
                 MiniPlayer(
                     audio, np,
@@ -290,6 +296,7 @@ private fun Shell(
     reduceMotion: Boolean,
     main: MainViewModel,
     tabSlide: Boolean,
+    resume: NavResumeAction?,
 ) {
     NavShell(
         type = adaptive,
@@ -297,6 +304,7 @@ private fun Shell(
         items = items,
         selected = shown.indexOf(selectedTab),
         showLabels = navLabels,
+        resume = resume,
         onSelect = { index ->
             shown.getOrNull(index)?.let { target ->
                 // From a detail screen the tab goes back to the tabs: switching the hidden tab alone would leave the

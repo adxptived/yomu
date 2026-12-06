@@ -107,10 +107,12 @@ fun DictionaryScreen(
         },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop)) {
-            when (tab) {
-                0 -> LookupTab(viewModel, onStartReview, onOpenDictionaries)
-                1 -> WordsContent(wordsViewModel, onOpenBook)
-                else -> GlossaryContent(glossaryViewModel, onOpenBook)
+            app.yomu.core.ui.components.TabCrossfade(tab) { pane ->
+                when (pane) {
+                    0 -> LookupTab(viewModel, onStartReview, onOpenDictionaries)
+                    1 -> WordsContent(wordsViewModel, onOpenBook)
+                    else -> GlossaryContent(glossaryViewModel, onOpenBook)
+                }
             }
         }
     }

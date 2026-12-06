@@ -14,6 +14,7 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.datastore.NavContinueMode
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.LauncherIcons
@@ -23,6 +24,7 @@ import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
+import app.yomu.data.repository.ReadingHistoryItem
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.data.work.Notifications
 import app.yomu.feature.audio.AudioSessionActivity
@@ -35,6 +37,7 @@ import app.yomu.widget.ContinueWidgets
 import app.yomu.widget.NewChaptersWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -44,6 +47,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -159,6 +165,7 @@ data class AppUiState(
 
 sealed interface MainEvent {
     data class OpenBook(val bookId: Long) : MainEvent
+    data class OpenBookDetails(val bookId: Long) : MainEvent
     data class Lookup(val text: String) : MainEvent
     data class Imported(val added: Int, val failed: Int, val error: Throwable?) : MainEvent
 
@@ -230,6 +237,29 @@ class MainViewModel(
 
     /** Incognito mode: a strip above every screen says it is on. */
     val incognito: StateFlow<Boolean> = settings.incognito.flow.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val continueReading: StateFlow<ReadingHistoryItem?> = combine(
+        settings.navContinue.flow, settings.navContinueMode.flow, settings.incognito.flow, lock.locked,
+    ) { enabled, mode, privateMode, locked -> mode.takeIf { enabled && !privateMode && locked == false } }
+        .flatMapLatest { mode ->
+            if (mode == null) flowOf(null) else history.observe().map { latestForShortcut(it, mode) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
+
+    fun continueLatest(item: ReadingHistoryItem, details: Boolean = false) = viewModelScope.launch(ScreenErrors) {
+        if (!canContinue(item)) return@launch
+        val event = item.bookId?.let { if (details) MainEvent.OpenBookDetails(it) else MainEvent.OpenBook(it) }
+            ?: item.catalogItemId?.let { id ->
+                val chapter = if (details) null else withContext(Dispatchers.IO) { history.resumeChapter(id, item.chapterId) }
+                if (chapter == null) MainEvent.OpenTitle(id) else MainEvent.OpenChapter(chapter)
+            }
+        if (event != null && canContinue(item)) _events.send(event)
+    }
+
+    private suspend fun canContinue(item: ReadingHistoryItem): Boolean =
+        lock.locked.value == false && !settings.incognito.get() && settings.navContinue.get() &&
+            latestForShortcut(listOf(item), settings.navContinueMode.get()) != null && continueReading.value == item
 
     /** The "new chapters" widget asked for the updates feed: the catalog opens on it once, then clears this. */
     private val _openUpdates = MutableStateFlow(false)
@@ -377,3 +407,13 @@ class MainViewModel(
         }
     }
 }
+
+internal fun latestForShortcut(items: List<ReadingHistoryItem>, mode: NavContinueMode): ReadingHistoryItem? =
+    items.firstOrNull { item ->
+        when (mode) {
+            NavContinueMode.RECENT -> item.bookId != null || item.catalogItemId != null
+            NavContinueMode.BOOKS -> item.bookId != null && !item.isAudio && !item.isManga
+            NavContinueMode.MANGA_AND_NOVELS -> !item.isAudio && (item.catalogItemId != null || item.isManga)
+            NavContinueMode.AUDIO -> item.isAudio
+        }
+    }

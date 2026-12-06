@@ -41,13 +41,16 @@
 
 ## Фаза 3 — reader QoL
 
-Готово: `savedChapterCount`, `ChapterHeaderCleaner`, background image SAF/copy/blur, text preset preservation, browser action/`alwaysOpenInBrowser`, chapter pull pill.
+Есть базовые реализации: перенос прогресса через `savedChapterCount`, выбор и отображение фона, открытие главы в браузере, очистка первого блока онлайн-главы и индикатор достижения края. Они не закрывают все сценарии из плана.
 
 Осталось:
 
-- [ ] Полный offset-safe Bionic Reading runtime и тесты offsets.
-- [ ] Проверить background image на реальном EPUB WebView на устройстве.
-- [ ] Завершить тесты `TextPresetsTest`, `ProgressCountGuardTest`, `ChapterHeaderCleanerTest` в полном CI.
+- [ ] Проверить сохранение offset’ов при включении и выключении Bionic Reading, в том числе для выделений, словаря и TTS.
+- [ ] Довести `HeaderRedundancy`: настройка в UI, корректная обработка номеров/заголовков в поглавном режиме и тесты сохранения остального HTML и позиций.
+- [ ] Реализовать именно pull-жест: непрерывный прогресс, порог при отпускании, название соседней главы и учёт `overscrollChapterPull`. Текущий pill показывает событие достижения края, но не измеряет жест.
+- [ ] Фон: ограничить размер импортируемого изображения, не перезаписывать фон другой книги и очищать неиспользуемые файлы. Проверить отображение и blur на устройстве.
+- [ ] Браузер: действие на экране тайтла, долгое нажатие в WebView и fallback к встроенному ридеру, если внешний переход не состоялся.
+- [ ] Прогнать `TextPresetsTest`, `ProgressCountGuardTest`, `ChapterHeaderCleanerTest` в полном CI.
 
 ## Фаза 4 — UI/UX и design system
 
