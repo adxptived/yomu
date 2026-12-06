@@ -3,6 +3,7 @@ package app.yomu.data.book
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import java.io.OutputStream
 import androidx.documentfile.provider.DocumentFile
 import app.yomu.core.common.AppError
 import app.yomu.core.common.Files

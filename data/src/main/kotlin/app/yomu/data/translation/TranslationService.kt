@@ -12,6 +12,7 @@ import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.translation.TranslationException
 import app.yomu.domain.translation.TranslationMode
 import app.yomu.domain.translation.TranslationResult
+import app.yomu.domain.translation.TextShield
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
