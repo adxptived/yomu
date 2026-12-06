@@ -39,6 +39,7 @@ class LocalTrackingTest {
         var remote: TrackEntry? = null
         var failSave = false
         var refuseToken = false
+        var expired = false
         var failFind = false
         var deleted = false
         val saved = mutableListOf<TrackEntry>()
@@ -143,7 +144,7 @@ class LocalTrackingTest {
         val book = addBook()
         val row = manager.bindBook(book, service, result)
         fake.saved.clear()
-        fake.refuseToken = true
+        fake.expired = true
         assertFalse(manager.edit(row) { it.copy(lastChapterRead = 9f) })
         assertFalse(fake.loggedIn())
         assertTrue(db.tracks().byId(row.id)!!.pending)

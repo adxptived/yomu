@@ -146,9 +146,10 @@ class TranslationService(
                 continue
             }
             try {
-                val translated = translateChunked(engine, clean, source, target)
-                if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, clean.take(2000), translated, System.currentTimeMillis()))
-                return TranslationResult(clean, translated, source, target, engine.id)
+                val translated = translateChunked(engine, input, source, target)
+                if (useCache) db.translationCache().put(TranslationCacheEntity(key, engine.id, input.take(2000), translated, System.currentTimeMillis()))
+                val restored = if (activeShield != null && shielded != null) activeShield.restore(translated, shielded) else translated
+                return TranslationResult(clean, restored, source, target, engine.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: TranslationException) {
