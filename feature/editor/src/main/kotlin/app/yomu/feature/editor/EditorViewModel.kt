@@ -19,7 +19,6 @@ import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.book.EpubParser
 import app.yomu.data.book.ZipContainer
-import app.yomu.data.importing.ImportBudget
 import app.yomu.data.library.BookFiles
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
@@ -263,7 +262,6 @@ class EditorViewModel(
     private suspend fun extractEpub(book: Book) {
         val budget = ImportBudget()
         val uri = BookFiles.readingUri(context, book)
-        val budget = ImportBudget()
         Containers.open(context, uri, BookFormat.EPUB).use { c ->
             c.entries.forEach { name ->
                 currentCoroutineContext().ensureActive()
