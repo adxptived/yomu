@@ -11,6 +11,9 @@ import app.yomu.core.common.AppScope
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.importing.ImportBudget
+import app.yomu.data.importing.copyToBudgeted
+import app.yomu.data.importing.readBounded
 import app.yomu.data.book.Containers
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
@@ -37,6 +40,8 @@ import app.yomu.domain.task.TaskState
 import app.yomu.domain.task.publishPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -231,11 +236,10 @@ class EditorViewModel(
                     workDir.mkdirs()
                     try {
                         if (kind == EditorKind.TEXT) extractEpub(book) else extractManga(book)
-                        currentCoroutineContext().ensureActive()
                         writeDraft(dirty = false)
-                    } catch (error: CancellationException) {
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         draftDir.deleteRecursively()
-                        throw error
+                        throw cancelled
                     }
                 }
                 history = History(workDir, historyDir)
@@ -251,19 +255,23 @@ class EditorViewModel(
             refresh()
             _phase.value = EditorPhase.Ready(kind)
         }.onFailure { e ->
-            if (fresh) draftDir.deleteRecursively()
+            if (fresh) withContext(Dispatchers.IO) { draftDir.deleteRecursively() }
             _phase.value = EditorPhase.Failed(AppError.from(e))
         }
     }
 
     private suspend fun extractEpub(book: Book) {
+        val budget = ImportBudget()
         val uri = BookFiles.readingUri(context, book)
         val budget = ImportBudget()
         Containers.open(context, uri, BookFormat.EPUB).use { c ->
             c.entries.forEach { name ->
                 currentCoroutineContext().ensureActive()
+                budget.nextEntry()
                 if (!safeEntry(name)) return@forEach
-                c.copyEditorResource(name, File(workDir, name), budget)
+                val dest = File(workDir, name)
+                dest.parentFile?.mkdirs()
+                c.open(name)?.use { input -> dest.outputStream().use { input.copyToBudgeted(it, budget) } }
             }
         }
     }
@@ -275,17 +283,26 @@ class EditorViewModel(
             if (images.isEmpty()) throw AppError.CorruptedFile("No images")
             val files = images.mapIndexedNotNull { i, name ->
                 currentCoroutineContext().ensureActive()
+                budget.nextEntry()
                 val ext = name.substringAfterLast('.', "jpg").lowercase().take(5)
                 val rel = "${MangaWorkspace.IMG_DIR}/%05d.%s".format(i + 1, ext)
-                rel.takeIf { c.copyEditorResource(name, File(workDir, rel), budget) }
+                val dest = File(workDir, rel)
+                dest.parentFile?.mkdirs()
+                c.open(name)?.use { input -> dest.outputStream().use { input.copyToBudgeted(it, budget) } } ?: return@mapIndexedNotNull null
+                rel
             }
             val infoEntry = c.entries.firstOrNull { it.substringAfterLast('/').equals("ComicInfo.xml", true) }
-            val info = infoEntry?.let { c.readComicInfoXml(it, budget) }
-                ?.let { runCatchingCancellable { ComicInfoXml.parse(it) }.getOrNull() }
+            val info = infoEntry?.let { entry ->
+                runCatchingCancellable {
+                    c.open(entry)?.use { ComicInfoXml.parse(it.readBounded(maxComicInfoBytes).decodeToString()) }
+                }.getOrNull()
+            }
                 ?: ComicInfo(title = book.title, series = book.series.orEmpty(), writer = book.authorsText, languageIso = book.language.orEmpty())
             MangaWorkspace.create(workDir, files, info)
         }
     }
+
+    private val maxComicInfoBytes = 1024L * 1024
 
     private fun safeEntry(name: String) = name.isNotEmpty() && !name.startsWith("/") && name.split('/', '\\').none { it == ".." }
 

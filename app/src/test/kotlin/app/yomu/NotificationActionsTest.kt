@@ -97,36 +97,6 @@ class NotificationActionsTest {
     }
 
     @Test
-    fun postedDownloadNotificationIsRedactedWithoutLosingProgress() {
-        val manager = context.getSystemService(android.app.NotificationManager::class.java)
-        Notifications.createChannels(context)
-        val id = Notifications.ID_DOWNLOAD
-        try {
-            manager.notify(
-                id,
-                Notifications.builder(context, Notifications.DOWNLOADS)
-                    .setContentTitle("Private book").setContentText("Private chapter")
-                    .setProgress(100, 40, false).setOngoing(true).build(),
-            )
-            Notifications.redactActive(context)
-
-            val notice = manager.activeNotifications.single { it.id == id }.notification
-            assertEquals(android.app.Notification.VISIBILITY_SECRET, notice.visibility)
-            assertEquals(
-                context.getString(app.yomu.data.R.string.notif_private_title),
-                notice.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString(),
-            )
-            assertEquals(
-                context.getString(app.yomu.data.R.string.notif_private_text),
-                notice.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString(),
-            )
-            assertEquals(40, notice.extras.getInt(android.app.Notification.EXTRA_PROGRESS))
-        } finally {
-            manager.cancel(id)
-        }
-    }
-
-    @Test
     fun foregroundNotificationHidesBookDetailsWhenExternalControlsAreUnavailable() {
         val previous = DownloadActionReceiver.canControlDownloads
         DownloadActionReceiver.canControlDownloads = { false }

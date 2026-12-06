@@ -28,6 +28,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
@@ -49,6 +50,8 @@ import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.settings.SettingsViewModel
+import app.yomu.feature.dictionary.DictionariesScreen
+import app.yomu.feature.dictionary.DictionariesViewModel
 import app.yomu.widget.ContinueReadingWidget
 import app.yomu.widget.ContinueWidgets
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
@@ -106,15 +109,27 @@ class Release200Test {
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
 
+    private fun settingsScreen(section: SettingsSection): SettingsViewModel {
+        val koin = GlobalContext.get()
+        val vm = SettingsViewModel(
+            context, settings, koin.get(), koin.get(), koin.get(), koin.get(), AppUpdates(context, settings, fetch = { null }),
+            koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(),
+        )
+        compose.setContent {
+            YomuTheme(dark) { SettingsScreen(viewModel = vm, links = SettingsLinks(), initialSection = section) }
+        }
+        return vm
+    }
+
     @Test
     fun dictionaryImportShowsTheOutcomeForEachDictionary() {
-        val vm = app.yomu.feature.dictionary.DictionariesViewModel(GlobalContext.get().get(), settings)
+        val vm = DictionariesViewModel(GlobalContext.get().get(), settings)
         val broken = java.io.File.createTempFile("broken-", ".dsl", context.cacheDir)
         val working = java.io.File.createTempFile("working-", ".dsl", context.cacheDir)
         try {
             broken.writeText("#NAME \"Broken glossary\"\n")
             working.writeText("#NAME \"Working glossary\"\n\napple\n\tA fruit\n")
-            compose.setContent { YomuTheme(dark) { app.yomu.feature.dictionary.DictionariesScreen(vm, onBack = {}) } }
+            compose.setContent { YomuTheme(dark) { DictionariesScreen(vm, onBack = {}) } }
             compose.runOnIdle { vm.import(listOf(Uri.fromFile(broken), Uri.fromFile(working))) }
 
             awaitText("Dictionary import results")
@@ -128,18 +143,6 @@ class Release200Test {
             broken.delete()
             working.delete()
         }
-    }
-
-    private fun settingsScreen(section: SettingsSection): SettingsViewModel {
-        val koin = GlobalContext.get()
-        val vm = SettingsViewModel(
-            context, settings, koin.get(), koin.get(), koin.get(), koin.get(), AppUpdates(context, settings, fetch = { null }),
-            koin.get(), koin.get(), koin.get(), koin.get(), koin.get(), koin.get(),
-        )
-        compose.setContent {
-            YomuTheme(dark) { SettingsScreen(viewModel = vm, links = SettingsLinks(), initialSection = section) }
-        }
-        return vm
     }
 
     @Test
@@ -341,7 +344,6 @@ class Release200Test {
         seedTitle("Online Title")
         val manager = AppWidgetManager.getInstance(context)
         val widget = shadowOf(manager).createWidget(ContinueReadingWidget::class.java, R.layout.widget_continue)
-        // The widgets hide their content until the app confirms that the device is unlocked.
         GlobalContext.get().get<AppLockController>().unlock()
         ContinueWidgets.refresh(context)
         val view = shadowOf(manager).getViewFor(widget)

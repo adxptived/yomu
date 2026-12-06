@@ -477,13 +477,6 @@ class ReaderViewModel(
                 }
             }
         }
-        viewModelScope.launch(ScreenErrors) {
-            val serializer = ListSerializer(app.yomu.domain.reader.TtsRule.serializer())
-            fun rules(raw: String) = runCatching { SettingsJson.decodeFromString(serializer, raw) }.getOrDefault(emptyList())
-            combine(settings.ttsPronunciationRulesJson.flow, settings.ttsSkipRulesJson.flow) { pronunciation, skip ->
-                rules(skip).map { it.copy(isSkip = true) } + rules(pronunciation).map { it.copy(isSkip = false) }
-            }.collect(tts::setRules)
-        }
         tts.onSentence = { i -> onTtsSentence(i) }
         tts.onQueueFinished = { onTtsQueueFinished() }
         // A failing engine must not leave the UI saying "reading" with no sound and a stalled queue.

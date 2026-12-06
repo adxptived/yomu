@@ -178,8 +178,6 @@ object Notifications {
     }
 
     private fun applyPrivacy(context: Context, builder: NotificationCompat.Builder, prefs: NotificationPrefs) {
-        // External controls are refused until the app is unlocked and not incognito: the notification must not show
-        // what is being downloaded either.
         val redact = prefs.incognito || !DownloadActionReceiver.canControlDownloads()
         if (prefs.privacy || redact) builder.setVisibility(NotificationCompat.VISIBILITY_SECRET)
         if (redact) {
@@ -188,27 +186,6 @@ object Notifications {
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
         }
-    }
-
-    /** Redacts notifications already published before privacy was enabled. */
-    fun redactActive(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val title = context.getString(R.string.notif_private_title)
-        val text = context.getString(R.string.notif_private_text)
-        runCatching {
-            manager.activeNotifications.filter { it.id in ID_DOWNLOAD..ID_AUDIO_DOWNLOAD_DONE }.forEach { active ->
-                val notification = android.app.Notification.Builder.recoverBuilder(context, active.notification)
-                    .setContentTitle(title)
-                    .setContentText(text)
-                    .setSubText(null)
-                    .setTicker(null)
-                    .setStyle(android.app.Notification.BigTextStyle().bigText(text))
-                    .setVisibility(android.app.Notification.VISIBILITY_SECRET)
-                    .setOnlyAlertOnce(true)
-                    .build()
-                manager.notify(active.tag, active.id, notification)
-            }
-        }.onFailure { Timber.w(it, "Refreshing notification privacy failed") }
     }
 
     fun foreground(
@@ -221,8 +198,6 @@ object Notifications {
         open: String? = null,
         extra: NotificationCompat.Builder.() -> Unit = {},
     ): ForegroundInfo {
-        // Before the app confirms that the device is unlocked and the session is not incognito, download commands are
-        // refused; the ongoing notification must not show what is being downloaded either.
         val notice = builder(context, channel, open).setContentTitle(title).setOngoing(true).setOnlyAlertOnce(true)
             .apply { if (text != null) setContentText(text) }
             .apply { if (progress != null) setProgress(100, (progress * 100).toInt(), progress <= 0f) }

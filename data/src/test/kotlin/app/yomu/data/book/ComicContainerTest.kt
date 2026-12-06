@@ -2,8 +2,6 @@ package app.yomu.data.book
 
 import android.net.Uri
 import app.yomu.core.common.AppError
-import app.yomu.data.importing.ImportBudget
-import app.yomu.data.importing.ImportLimits
 import app.yomu.data.importing.collectBounded
 import app.yomu.domain.model.BookFormat
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
@@ -19,7 +17,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -87,15 +84,6 @@ class ComicContainerTest {
                 assertArrayEquals(page, archive.read("001.png"))
                 assertArrayEquals(page, archive.open("001.png")?.use { it.readBytes() })
                 assertNull(archive.read("missing.png"))
-                val output = ByteArrayOutputStream()
-                val smaller = ImportBudget(ImportLimits(maxEntryBytes = 2))
-                smaller.nextEntry()
-                assertThrows(AppError.ImportTooLarge::class.java) { archive.copyTo("001.png", output, smaller) }
-                assertEquals(0, output.size())
-                val exact = ImportBudget(ImportLimits(maxEntryBytes = 3))
-                exact.nextEntry()
-                assertTrue(archive.copyTo("001.png", output, exact))
-                assertArrayEquals(page, output.toByteArray())
             }
         } finally {
             file.delete()

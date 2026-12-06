@@ -95,7 +95,7 @@ class BookTranslator(
                         val bytes = entry.takeUnless { it == "mimetype" }?.let(container::read) ?: continue
                         val data = if (entry in documents) {
                             val doc = EpubParser.parseXml(bytes)
-                            translateDocument(doc, target, bilingual, engineId, shield)
+                            translateDocument(doc, target, bilingual, engineId)
                             done++
                             progress(done.toFloat() / total)
                             doc.outerHtml().toByteArray()
@@ -135,13 +135,11 @@ class BookTranslator(
             if (text.length < 2 || text.none { it.isLetter() }) continue
             currentCoroutineContext().ensureActive()
             val translated = try {
-                translator.translate(text, null, target, engineId, shield).translated
+                translator.translate(text, null, target, engineId).translated
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: TranslationException) {
-                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED ||
-                    error.kind == TranslationException.Kind.CONSENT_REQUIRED
-                ) {
+                if (error.kind == TranslationException.Kind.MODEL_MISSING || error.kind == TranslationException.Kind.MODEL_CHECK_FAILED) {
                     throw error
                 }
                 continue

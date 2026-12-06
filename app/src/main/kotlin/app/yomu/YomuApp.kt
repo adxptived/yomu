@@ -140,9 +140,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         AudioWidgetContract.canExposePlayback = canUseExternalControls
         app.yomu.data.work.DownloadActionReceiver.canControlDownloads = canUseExternalControls
         appScope.launch(Dispatchers.Main) {
-            combine(settings.incognito.flow, appLock.locked) { incognito, locked -> incognito to locked }.collect { (incognito, locked) ->
+            combine(settings.incognito.flow, appLock.locked) { incognito, _ -> incognito }.collect { incognito ->
                 externalControlsAllowed.value = !incognito
-                if (incognito || locked != false) Notifications.redactActive(this@YomuApp)
                 AudioWidgetProvider().render(this@YomuApp)
             }
         }

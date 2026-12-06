@@ -565,20 +565,6 @@ class BackupManager(
                 skippedIds.getOrPut(table) { HashSet() }.add(old)
             }
 
-            // Uploading or reading the sync base must finish before restore changes the library and clears that base.
-            coroutineScope {
-                val waiting = this
-                val cancellation = launch(start = CoroutineStart.UNDISPATCHED) {
-                    control.phase.first { it == RestorePhase.CANCELLING }
-                    waiting.cancel("Backup restore cancelled")
-                }
-                try {
-                    publication.lock()
-                    publicationAcquired = true
-                } finally {
-                    cancellation.cancel()
-                }
-            }
             checkPreparing()
             control.beginApplying()
             sqlDb.beginTransaction()
@@ -822,24 +808,19 @@ class BackupManager(
                     pendingSettings = (savedSettings as? JsonObject)?.takeIf { settingsApplied == false }?.let(::PendingRestoreSettings),
                 )
             }
-        } finally {
-            if (publicationAcquired) publication.unlock()
-            staging.deleteRecursively()
-        }
+        } finally { staging.deleteRecursively() }
     }
 
-    suspend fun retryRestoreFollowUp(result: RestoreResult): RestoreResult = publication.withLock {
-        withContext(Dispatchers.IO + NonCancellable) {
-            val syncReset = result.syncReset || restoreFollowUp { SyncManager.clearBase(context) }
-            val settingsApplied = result.pendingSettings?.let { pending ->
-                restoreFollowUp { settings.importJson(pending.values) }
-            } ?: result.settingsApplied
-            result.copy(
-                syncReset = syncReset,
-                settingsApplied = settingsApplied,
-                pendingSettings = result.pendingSettings.takeIf { settingsApplied == false },
-            )
-        }
+    suspend fun retryRestoreFollowUp(result: RestoreResult): RestoreResult = withContext(Dispatchers.IO + NonCancellable) {
+        val syncReset = result.syncReset || restoreFollowUp { SyncManager.clearBase(context) }
+        val settingsApplied = result.pendingSettings?.let { pending ->
+            restoreFollowUp { settings.importJson(pending.values) }
+        } ?: result.settingsApplied
+        result.copy(
+            syncReset = syncReset,
+            settingsApplied = settingsApplied,
+            pendingSettings = result.pendingSettings.takeIf { settingsApplied == false },
+        )
     }
 
     private inline fun restoreFollowUp(block: () -> Unit): Boolean = try {

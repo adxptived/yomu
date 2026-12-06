@@ -26,8 +26,8 @@ data class TranslationResult(
     val fromCache: Boolean = false,
 )
 
-open class TranslationException(message: String, val kind: Kind, cause: Throwable? = null) : Exception(message, cause) {
-    enum class Kind { NO_NETWORK, NOT_CONFIGURED, MODEL_MISSING, MODEL_CHECK_FAILED, RATE_LIMITED, SERVER, UNSUPPORTED_LANGUAGE, CONSENT_REQUIRED }
+class TranslationException(message: String, val kind: Kind, cause: Throwable? = null) : Exception(message, cause) {
+    enum class Kind { NO_NETWORK, NOT_CONFIGURED, MODEL_MISSING, MODEL_CHECK_FAILED, RATE_LIMITED, SERVER, UNSUPPORTED_LANGUAGE }
 }
 
 /** Languages offered in pickers (ISO 639-1). Engines may support more. */

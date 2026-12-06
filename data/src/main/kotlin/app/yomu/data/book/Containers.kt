@@ -28,7 +28,6 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
 import java.io.IOException
-import java.io.OutputStream
 
 /** Read only access to the files of a book: a ZIP based EPUB/CBZ, a RAR or 7z archive, or a folder. */
 interface ResourceContainer : Closeable {
