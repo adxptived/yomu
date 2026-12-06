@@ -152,7 +152,7 @@ class LocalTrackingTest {
         assertEquals(0, manager.pushPending())
         assertTrue(fake.saved.isEmpty())
 
-        fake.refuseToken = false
+        fake.expired = false
         store.saveAccount(service, "new-token", null, 0, 42, "reader")
         assertEquals(0, manager.pushPending())
         assertEquals(row.remoteId, fake.saved.single().remoteId)
@@ -263,7 +263,7 @@ class LocalTrackingTest {
     }
 
     @Test fun aRefusedTokenSignsOutAndKeepsThePendingProgressForTheNextSignIn() = runBlocking {
-        store.saveTokens(service, "token", null, 0)
+        store.saveAccount(service, "token", null, 0, 42, "reader")
         val bookId = addBook()
         val row = manager.bindBook(bookId, service, result)
         // The service refuses the token it was given: the account is signed out, the edit is not lost.
@@ -276,7 +276,7 @@ class LocalTrackingTest {
         assertEquals("nothing is sent while signed out", 0, manager.pushPending())
         // Signing in again sends what was waiting, without asking the reader to repeat the edit.
         fake.refuseToken = false
-        store.saveTokens(service, "token-2", null, 0)
+        store.saveAccount(service, "token-2", null, 0, 42, "reader")
         assertEquals(0, manager.pushPending())
         val sent = db.tracks().getBook(bookId, service.id)!!
         assertFalse(sent.pending)

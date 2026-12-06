@@ -53,6 +53,7 @@ import coil3.request.crossfade
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -219,6 +220,11 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         super.onTrimMemory(level)
         // The app went to the background (or memory is low): store the traffic counters.
         TrafficMeter.flush()
+    }
+
+    override fun onTerminate() {
+        appScope.cancel()
+        super.onTerminate()
     }
 
     private fun mapError(t: Throwable): AppError? = when (t) {

@@ -633,6 +633,7 @@ class CatalogScreensTest {
         val settings = koin.get<AppSettings>()
         runBlocking {
             val sources = koin.get<SourceManager>()
+            sources.ready.first { it }
             sources.addOpds("First fixture", "https://fixture.invalid/first", username = null, password = null)
             sources.addOpds("Second fixture", "https://fixture.invalid/second", username = null, password = null)
             settings.contentPreference.set(ContentPreference.MIXED)
@@ -646,6 +647,8 @@ class CatalogScreensTest {
                 )
             }
         }
+        awaitText("First fixture")
+        awaitText("Second fixture")
         val editSources = hasContentDescription("Edit sources") and hasClickAction()
         compose.awaitNode(editSources)
         compose.onNode(editSources).performClick()

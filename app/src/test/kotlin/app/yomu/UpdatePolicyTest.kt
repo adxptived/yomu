@@ -2,6 +2,7 @@ package app.yomu
 
 import android.app.Application
 import android.content.Context
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.datastore.AppSettings
 import app.yomu.feature.settings.ApkAvailability
@@ -9,6 +10,10 @@ import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.ReleaseInfo
 import app.yomu.feature.settings.UpdateCheckOutcome
 import app.yomu.feature.settings.UpdateState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -17,11 +22,15 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.io.IOException
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -31,8 +40,16 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class UpdatePolicyTest {
+    @get:Rule val tempFolder = TemporaryFolder()
     private val context: Context get() = ApplicationProvider.getApplicationContext()
-    private val settings: AppSettings by lazy { AppSettings(context) }
+    private val settingsScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val settings: AppSettings by lazy {
+        AppSettings(
+            PreferenceDataStoreFactory.create(scope = settingsScope) {
+                File(tempFolder.root, "settings-${UUID.randomUUID()}.preferences_pb")
+            },
+        )
+    }
 
     /** Stop the update scopes so a late write cannot alter the settings of the next test. */
     private val created = mutableListOf<AppUpdates>()
@@ -43,6 +60,7 @@ class UpdatePolicyTest {
     fun tearDown() {
         created.forEach { it.shutdown() }
         created.clear()
+        settingsScope.cancel()
     }
 
     private fun release(version: String = "9.9.0") = ReleaseInfo(

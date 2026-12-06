@@ -405,10 +405,12 @@ class AudiobookDownloader(
     }
 
     /** The download of [bookId] while it is queued or running, then its last result (null when there is none). */
-    fun progress(bookId: Long): Flow<AudioDownloadProgress?> =
-        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(bookId)).map { infos ->
-            infos.lastOrNull()?.let(::toProgress)
-        }
+    fun progress(bookId: Long): Flow<AudioDownloadProgress?> = flow {
+        // WorkManager is touched when collected, so building the flow works before it is initialised.
+        emitAll(WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(workName(bookId)))
+    }.map { infos ->
+        infos.lastOrNull()?.let(::toProgress)
+    }.catch { e -> if (e is IllegalStateException) emit(null) else throw e }
 
     /** Every audiobook download that is queued, running or failed, in the order WorkManager lists them. */
     fun queue(): Flow<List<AudioQueueEntry>> = flow {

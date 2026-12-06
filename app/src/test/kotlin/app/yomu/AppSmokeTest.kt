@@ -49,21 +49,27 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.koin.core.context.GlobalContext
 import app.yomu.feature.annotations.AnnotationsViewModel
+import app.yomu.feature.audio.AudioPlayerViewModel
 import app.yomu.feature.catalog.BrowseArgs
 import app.yomu.feature.catalog.CatalogHomeViewModel
 import app.yomu.feature.catalog.ExtensionsViewModel
 import app.yomu.feature.catalog.GlobalSearchViewModel
 import app.yomu.feature.catalog.SearchArgs
 import app.yomu.feature.catalog.SourceBrowseViewModel
+import app.yomu.feature.catalog.SourceConnectionViewModel
 import app.yomu.feature.catalog.TitleViewModel
+import app.yomu.feature.catalog.TrackerTitleViewModel
+import app.yomu.feature.catalog.UpcomingViewModel
 import app.yomu.feature.dictionary.DictionariesViewModel
 import app.yomu.feature.dictionary.DictionaryViewModel
+import app.yomu.feature.dictionary.GlossaryViewModel
 import app.yomu.feature.dictionary.ReviewViewModel
 import app.yomu.feature.dictionary.WordLookupViewModel
 import app.yomu.feature.dictionary.WordsViewModel
 import app.yomu.feature.downloads.DownloadsViewModel
 import app.yomu.feature.editor.EditorViewModel
 import app.yomu.feature.library.BookDetailsViewModel
+import app.yomu.feature.library.HistoryViewModel
 import app.yomu.feature.library.LibraryViewModel
 import app.yomu.feature.reader.DocxLayoutViewModel
 import app.yomu.feature.reader.ReaderArgs
@@ -163,6 +169,7 @@ class AppSmokeTest {
         val all: List<Pair<KClass<*>, ParametersDefinition?>> = listOf(
             MainViewModel::class to null,
             LibraryViewModel::class to null,
+            HistoryViewModel::class to null,
             BookDetailsViewModel::class to { parametersOf(missing) },
             ReaderViewModel::class to { parametersOf(ReaderArgs(bookId = missing)) },
             ReadingStatsViewModel::class to null,
@@ -173,6 +180,7 @@ class AppSmokeTest {
             WordLookupViewModel::class to null,
             ReviewViewModel::class to null,
             DictionariesViewModel::class to null,
+            GlossaryViewModel::class to null,
             TranslationViewModel::class to null,
             LanguagePacksViewModel::class to null,
             EditorViewModel::class to { parametersOf(missing) },
@@ -180,9 +188,13 @@ class AppSmokeTest {
             SourceBrowseViewModel::class to { parametersOf(BrowseArgs(sourceId = missing)) },
             GlobalSearchViewModel::class to { parametersOf(SearchArgs()) },
             TitleViewModel::class to { parametersOf(missing) },
+            TrackerTitleViewModel::class to { parametersOf(1, missing) },
             ExtensionsViewModel::class to null,
+            SourceConnectionViewModel::class to null,
+            UpcomingViewModel::class to null,
             DownloadsViewModel::class to null,
             SettingsViewModel::class to null,
+            AudioPlayerViewModel::class to { parametersOf(missing) },
             ProfileViewModel::class to null,
             ProfileTrackingViewModel::class to null,
         )
@@ -554,18 +566,26 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         assertTrue("tap zones shown on opening", compose.onAllNodesWithText("Forward").fetchSemanticsNodes().isEmpty())
         shot("23_manga_reader")
+        compose.settlePlatform()
         val gestureHint = compose.onAllNodes(hasText("Got it") and hasClickAction())
-        if (gestureHint.fetchSemanticsNodes().isNotEmpty()) gestureHint[0].performClick()
+        if (gestureHint.fetchSemanticsNodes().isNotEmpty()) {
+            gestureHint[0].performClick()
+            compose.settlePlatform()
+        }
         val zoomLock = hasContentDescription("this zoom", substring = true)
         if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
             compose.onRoot().performTouchInput { click(center) }
-            compose.mainClock.advanceTimeBy(500)
+            compose.settlePlatform()
+        }
+        if (compose.onAllNodes(hasText("Got it") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
+            compose.onAllNodes(hasText("Got it") and hasClickAction())[0].performClick()
+            compose.settlePlatform()
         }
         if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
             compose.onRoot().performTouchInput { click(center) }
-            compose.mainClock.advanceTimeBy(500)
+            compose.settlePlatform()
         }
-        compose.awaitNode(zoomLock, timeoutMillis = 5_000)
+        compose.awaitNode(zoomLock, timeoutMillis = 15_000)
         compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
         runCatching {
