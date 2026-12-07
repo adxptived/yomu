@@ -102,7 +102,7 @@ android {
 androidComponents {
     // Compose host tests use the test activity declared by the debug-only test manifest.
     // The debug variant runs the complete host suite, including the app's logic tests.
-    listOf("fast", "release").forEach { buildType ->
+    listOf("fast", "release", "planQa").forEach { buildType ->
         beforeVariants(selector().withBuildType(buildType)) { variant ->
             variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = false
         }
