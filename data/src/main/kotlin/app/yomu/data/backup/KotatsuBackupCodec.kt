@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.ZipEntry
@@ -63,9 +64,18 @@ class KotatsuBackupCodec {
     }
 
     private fun readBoundedEntry(zip: ZipInputStream, remaining: Int): ByteArray {
-        val bytes = zip.readNBytes(remaining + 1)
-        require(bytes.size <= remaining) { "Backup is too large" }
-        return bytes
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0
+        while (true) {
+            val maxRead = minOf(buffer.size, remaining - total + 1)
+            val count = zip.read(buffer, 0, maxRead)
+            if (count < 0) break
+            total += count
+            require(total <= remaining) { "Backup is too large" }
+            out.write(buffer, 0, count)
+        }
+        return out.toByteArray()
     }
 
     private fun parseMultiEntry(sections: Map<String, String>): KotatsuBackupFile {
