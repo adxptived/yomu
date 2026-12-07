@@ -84,6 +84,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
     var longPressedLink by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val linkCopiedText = stringResource(R.string.webview_link_copied)
     // Not a Compose state: assigning the WebView must not recompose the screen.
     val webViewRef = remember { java.util.concurrent.atomic.AtomicReference<WebView?>(null) }
 
@@ -210,7 +211,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                 onCopy = {
                     longPressedLink = null
                     copyText(context, link)
-                    scope.launch { snackbar.showSnackbar(context.getString(R.string.webview_link_copied)) }
+                    scope.launch { snackbar.showSnackbar(linkCopiedText) }
                 },
                 onShare = { longPressedLink = null; Share.shareText(context, link) },
                 onDismiss = { longPressedLink = null },
