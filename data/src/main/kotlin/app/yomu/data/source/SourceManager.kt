@@ -9,6 +9,11 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.audio.YouTubeClient
 import app.yomu.data.audio.YouTubeSource
+import app.yomu.data.source.lnreader.LnCatalogSource
+import app.yomu.data.source.lnreader.LnJsHost
+import app.yomu.data.source.lnreader.LnPlugin
+import app.yomu.data.source.lnreader.LnPluginManager
+import app.yomu.data.source.lnreader.LnPluginRuntime
 import app.yomu.data.source.tachiyomi.TachiyomiSource
 import app.yomu.source.CapabilitySource
 import app.yomu.source.CatalogSource
@@ -36,6 +41,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -100,6 +106,8 @@ class SourceManager(
     private val settings: AppSettings,
     private val extensions: ExtensionManager,
     youtube: YouTubeClient,
+    private val lnPlugins: LnPluginManager? = null,
+    private val lnHost: LnJsHost? = null,
 ) {
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Timber.e(e, "Source list update failed") })
@@ -130,7 +138,9 @@ class SourceManager(
 
     // Resolve source IDs and their owning packages from the same scan. A matching extension replaces a built-in
     // source (e.g. MangaDex) so that existing titles still resolve by ID. Local and personal catalogs keep their IDs.
-    private val registry = combine(opds, extensions.installed, scanComplete) { _, _, _ ->
+    private val lnPluginsFlow = lnPlugins?.plugins ?: flowOf(emptyList())
+
+    private val registry = combine(opds, extensions.installed, scanComplete, lnPluginsFlow) { _, _, _, lnList ->
         // Read after the startup flag so a ready registry includes both completed scans.
         val ready = scanComplete.value
         val personal = opds.value
@@ -140,14 +150,33 @@ class SourceManager(
                 ext.sources.forEach { source -> putIfAbsent(source.id, RegisteredSource(source, ext)) }
             }
         }
+        val fromLnPlugins = buildMap<Long, RegisteredSource> {
+            val host = lnHost
+            val mgr = lnPlugins
+            if (host != null && mgr != null) {
+                lnList.forEach { plugin ->
+                    val source = createLnSource(plugin, mgr, host)
+                    putIfAbsent(source.id, RegisteredSource(source))
+                }
+            }
+        }
         val entries = buildMap {
             builtIn.filter { it is LocalSource || it.id !in fromExtensions }
                 .forEach { put(it.id, RegisteredSource(it)) }
             personal.forEach { putIfAbsent(it.id, RegisteredSource(it)) }
             fromExtensions.forEach { (id, entry) -> putIfAbsent(id, entry) }
+            fromLnPlugins.forEach { (id, entry) -> putIfAbsent(id, entry) }
         }
         Registry(entries, ready)
     }.stateIn(scope, SharingStarted.Eagerly, Registry(builtIn.associate { it.id to RegisteredSource(it) }, false))
+
+    private fun createLnSource(plugin: LnPlugin, manager: LnPluginManager, host: LnJsHost): LnCatalogSource {
+        val pluginId = plugin.manifest.id
+        val runtime = LnPluginRuntime { fn, args ->
+            host.call(manager.code(pluginId), fn, args, manager.settings(pluginId))
+        }
+        return LnCatalogSource(plugin.manifest, runtime)
+    }
 
     val ready: StateFlow<Boolean> = registry.map { it.ready }.stateIn(scope, SharingStarted.Eagerly, false)
     val sources: StateFlow<List<CatalogSource>> = registry.map { it.entries.values.map(RegisteredSource::source) }
@@ -166,32 +195,34 @@ class SourceManager(
                 // Safe content: a source of an adult extension is not listed anywhere (the list, global search and the
                 // language counts all come from here).
                 if (!content.allows(ext?.isNsfw == true)) return@mapNotNull null
+                val lnSource = s as? LnCatalogSource
+                val extPkg = ext?.pkg ?: lnSource?.let { "ln:${it.pluginId}" }
                 val individuallyHidden = id.toString() in hiddenSources
-                val extensionHidden = ext != null && ext.pkg in hiddenExtensions
+                val extensionHidden = extPkg != null && extPkg in hiddenExtensions
                 SourceInfo(
                     id = id, name = s.name, lang = s.lang, content = s.content,
                     kind = when {
                         s is LocalSource -> SourceInfo.Kind.LOCAL
                         s is OpdsSource -> SourceInfo.Kind.OPDS
-                        ext != null -> SourceInfo.Kind.EXTENSION
+                        ext != null || lnSource != null -> SourceInfo.Kind.EXTENSION
                         else -> SourceInfo.Kind.BUILT_IN
                     },
                     pinned = row?.pinned ?: false,
                     enabled = row?.enabled ?: true,
                     capabilities = capabilitiesOf(s),
                     configurable = s is ConfigurableSource,
-                    extensionPkg = ext?.pkg,
+                    extensionPkg = extPkg,
                     lastUsedAt = row?.lastUsedAt ?: 0,
                     hasSettings = (s as? TachiyomiSource)?.hasPreferences == true,
-                    extensionName = ext?.name,
+                    extensionName = ext?.name ?: lnSource?.name,
                     isNsfw = ext?.isNsfw == true,
                     icon = ext?.icon,
-                    logo = if (ext == null) logoOf(s) else null,
+                    logo = if (ext == null && lnSource == null) logoOf(s) else null,
                     hidden = individuallyHidden || extensionHidden,
                     webUrl = (s.homeUrl ?: (s as? HttpSource)?.baseUrl)?.takeIf { it.isNotBlank() },
                     extensionHidden = extensionHidden,
                     individuallyHidden = individuallyHidden,
-                    externalExtension = ext?.isBundled == false,
+                    externalExtension = ext?.isBundled == false || lnSource != null,
                 )
             }.onFailure { Timber.w(it, "Source info $id") }.getOrNull()
         }

@@ -32,6 +32,11 @@ import app.yomu.data.repository.WordRepositoryImpl
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.SourceHealthTracker
 import app.yomu.data.source.SourceManager
+import app.yomu.data.source.lnreader.LnDomBridge
+import app.yomu.data.source.lnreader.LnHttpBridge
+import app.yomu.data.source.lnreader.LnJsHost
+import app.yomu.data.source.lnreader.LnPluginManager
+import app.yomu.data.source.lnreader.QuickJsLnEvaluator
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.data.tracking.TrackerStore
 import app.yomu.data.translation.BookTranslator
@@ -42,8 +47,14 @@ import app.yomu.domain.repository.AnnotationRepository
 import app.yomu.domain.repository.BookRepository
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.domain.repository.WordRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import okhttp3.OkHttpClient
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.qualifier.named
 import org.koin.dsl.bind
@@ -78,7 +89,33 @@ val dataModule = module {
     single { BookTranslator(androidContext(), get(), get(), get(), get()) }
     single { DictionaryRepository(androidContext(), get(), get(), get(), get()) }
     single { ExtensionManager(androidContext(), get(), get(), get()) }
-    single { SourceManager(androidContext(), get(), get(), get(), get()) }
+    single { LnDomBridge() }
+    single {
+        val settings = get<AppSettings>()
+        val clients = get<NetworkClients>()
+        val delayMs = AtomicLong(LnHttpBridge.DEFAULT_DELAY_MS)
+        val concurrency = AtomicInteger(LnHttpBridge.DEFAULT_CONCURRENCY)
+        val bridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        bridgeScope.launch { settings.lnReaderDelayMs.flow.collect { delayMs.set(it) } }
+        bridgeScope.launch { settings.lnReaderConcurrency.flow.collect { concurrency.set(it) } }
+        LnHttpBridge(
+            baseClient = { clients.client },
+            delayMsProvider = { delayMs.get() },
+            concurrencyProvider = { concurrency.get() },
+        )
+    }
+    single {
+        val context = androidContext()
+        val bridge = get<LnHttpBridge>()
+        val dom = get<LnDomBridge>()
+        val hostScript by lazy {
+            runCatching { context.assets.open("lnreader-host.js").bufferedReader().use { it.readText() } }.getOrDefault("")
+        }
+        val evaluator by lazy { QuickJsLnEvaluator(bridge, dom) { hostScript } }
+        LnJsHost(evaluate = { script, call, args, pluginSettings -> evaluator(script, call, args, pluginSettings) })
+    }
+    single { LnPluginManager(androidContext(), validator = { script -> get<LnJsHost>().validate(script) }, httpBridge = get()) }
+    single { SourceManager(androidContext(), get(), get(), get(), get(), getOrNull(), getOrNull()) }
     single { SourceHealthTracker() }
     single { LibraryTabs(get()) }
     single { CatalogRepository(androidContext(), get(), get(), get(), get(), get(), get()) }

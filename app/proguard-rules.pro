@@ -26,6 +26,8 @@
 # ---------------------------------------------------------------------------------------------
 -keep class app.yomu.source.** { *; }
 -keep interface app.yomu.source.** { *; }
+-keep class app.yomu.data.source.lnreader.LnPluginManifest { *; }
+-keep class com.whl.quickjs.** { *; }
 -keep,allowoptimization class kotlin.** { public protected *; }
 -keep,allowoptimization class kotlinx.coroutines.** { public protected *; }
 -keep,allowoptimization class kotlinx.serialization.** { public protected *; }

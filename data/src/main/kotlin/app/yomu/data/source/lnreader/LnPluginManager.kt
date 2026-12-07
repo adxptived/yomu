@@ -3,13 +3,19 @@ package app.yomu.data.source.lnreader
 import android.content.Context
 import android.util.AtomicFile
 import app.yomu.data.importing.readBounded
-import java.io.File
-import java.io.FileNotFoundException
-import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileNotFoundException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 
 @Serializable
 data class LnPluginManifest(
@@ -18,14 +24,30 @@ data class LnPluginManifest(
     val version: String = "",
     val language: String = "",
     val settings: Map<String, String> = emptyMap(),
+    val url: String = "",
+    val iconUrl: String = "",
+    val site: String = "",
+    val sha256: String = "",
+    val repoUrl: String = "",
 )
 
 data class LnPlugin(val manifest: LnPluginManifest, val directory: File)
 
 /** Stores code and metadata as an immutable revision behind a single atomic pointer. */
-class LnPluginManager(context: Context, private val validator: suspend (String) -> Boolean) {
+class LnPluginManager(
+    context: Context,
+    private val httpBridge: LnHttpBridge? = null,
+    private val validator: suspend (String) -> Boolean,
+) {
     private val root = File(context.applicationContext.filesDir.canonicalFile, "lnplugins")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private val _plugins = MutableStateFlow<List<LnPlugin>>(emptyList())
+    val plugins: StateFlow<List<LnPlugin>> = _plugins.asStateFlow()
+
+    init {
+        _plugins.value = initialize()
+    }
 
     @Synchronized
     fun code(pluginId: String): String = activeDirectory(pluginDirectory(pluginId))
@@ -44,7 +66,43 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         }.getOrNull()
     }
 
-    fun parseRepositoryIndex(raw: String): List<LnPluginManifest> = LnRepositoryParser.parse(raw)
+    fun parseRepositoryIndex(raw: String, repoBaseUrl: String? = null): List<LnPluginManifest> =
+        LnRepositoryParser.parse(raw, repoBaseUrl = repoBaseUrl)
+
+    suspend fun fetchRepositoryIndex(repoUrl: String): List<LnPluginManifest> {
+        val bridge = requireNotNull(httpBridge) { "LN HTTP bridge is not configured" }
+        LnHttpBridge.validateUrl(repoUrl)
+        val raw = bridge.fetchText(repoUrl)
+        return LnRepositoryParser.parse(raw, repoBaseUrl = repoUrl)
+    }
+
+    suspend fun installFromUrl(
+        manifest: LnPluginManifest,
+        onProgress: (Float?) -> Unit = {},
+    ): LnPlugin = withContext(Dispatchers.IO) {
+        val bridge = requireNotNull(httpBridge) { "LN HTTP bridge is not configured" }
+        require(isLnPluginId(manifest.id)) { "Invalid plugin id" }
+        require(manifest.url.isNotBlank()) { "Plugin download URL is missing" }
+        LnHttpBridge.validateUrl(manifest.url)
+
+        onProgress(0.2f)
+        val bytes = bridge.fetchBytes(manifest.url, maxBytes = MAX_SOURCE_BYTES)
+        onProgress(0.6f)
+
+        val expectedHash = manifest.sha256.trim().lowercase()
+        if (expectedHash.isNotEmpty()) {
+            val actualHash = MessageDigest.getInstance("SHA-256").digest(bytes)
+                .joinToString("") { "%02x".format(it) }
+            if (actualHash != expectedHash) {
+                throw SecurityException("Plugin checksum mismatch")
+            }
+        }
+
+        onProgress(0.85f)
+        val installed = install(manifest, bytes.decodeToString())
+        onProgress(1.0f)
+        installed
+    }
 
     suspend fun install(manifest: LnPluginManifest, source: String): LnPlugin = withContext(Dispatchers.IO) {
         require(isLnPluginId(manifest.id)) { "Invalid plugin id" }
@@ -62,14 +120,7 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         try {
             revision.child("index.js").writeDurably(source)
             revision.child("plugin.json").writeDurably(metadata)
-            val pointer = directory.child("current").toPath()
-            val next = Files.createTempFile(directory.toPath(), ".current-", ".new")
-            try {
-                next.toFile().writeDurably(revision.name.encodeToByteArray())
-                Files.move(next, pointer, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-            } finally {
-                Files.deleteIfExists(next)
-            }
+            directory.child("current").writeAtomically(".current-", revision.name.encodeToByteArray())
         } catch (failure: Exception) {
             revision.deleteRecursively()
             throw failure
@@ -79,6 +130,7 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
                 previous.deleteRecursively()
             }
         }
+        _plugins.value = initialize()
         return LnPlugin(manifest, revision)
     }
 
@@ -96,11 +148,16 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         require(activeDirectory(directory).child("index.js").isFile) { "Plugin is not installed" }
         val bytes = json.encodeToString(values).encodeToByteArray()
         require(bytes.size <= MAX_METADATA_BYTES) { "Plugin settings are too large" }
-        AtomicFile(directory.child("settings.json")).write(bytes)
+        directory.child("settings.json").writeAtomically(".settings-", bytes)
+        _plugins.value = initialize()
     }
 
     @Synchronized
-    fun remove(pluginId: String): Boolean = pluginDirectory(pluginId).deleteRecursively()
+    fun remove(pluginId: String): Boolean {
+        val removed = pluginDirectory(pluginId).deleteRecursively()
+        _plugins.value = initialize()
+        return removed
+    }
 
     private fun pluginDirectory(pluginId: String): File {
         require(isLnPluginId(pluginId)) { "Invalid plugin id" }
@@ -128,14 +185,18 @@ class LnPluginManager(context: Context, private val validator: suspend (String) 
         stream.fd.sync()
     }
 
-    private fun AtomicFile.write(bytes: ByteArray) {
-        val stream = startWrite()
+    private fun File.writeAtomically(prefix: String, bytes: ByteArray) {
+        val parent = parentFile?.apply { mkdirs() } ?: error("Missing parent directory")
+        val next = Files.createTempFile(parent.toPath(), prefix, ".tmp")
         try {
-            stream.write(bytes)
-            finishWrite(stream)
-        } catch (failure: Exception) {
-            failWrite(stream)
-            throw failure
+            next.toFile().writeDurably(bytes)
+            try {
+                Files.move(next, toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(next, toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(next)
         }
     }
 

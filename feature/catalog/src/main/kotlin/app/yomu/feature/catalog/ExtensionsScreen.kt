@@ -123,6 +123,8 @@ import app.yomu.data.source.ExtensionUpdate
 import app.yomu.data.source.InstalledExtension
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.StoreState
+import app.yomu.data.source.lnreader.LnPlugin
+import app.yomu.data.source.lnreader.LnPluginManifest
 import app.yomu.data.source.tachiyomi.TachiyomiSource
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.hazeSource
@@ -153,6 +155,11 @@ fun ExtensionsScreen(
     val hiddenExtensions by viewModel.hiddenExtensions.collectAsStateWithLifecycle()
     val sourceInfos by viewModel.sourceInfos.collectAsStateWithLifecycle()
     val lnInstalled by viewModel.lnInstalled.collectAsStateWithLifecycle()
+    val lnRepos by viewModel.lnRepos.collectAsStateWithLifecycle()
+    val lnRepoPreview by viewModel.lnRepoPreview.collectAsStateWithLifecycle()
+    val lnInstalling by viewModel.lnInstalling.collectAsStateWithLifecycle()
+    val lnConcurrency by viewModel.lnConcurrency.collectAsStateWithLifecycle()
+    val lnDelayMs by viewModel.lnDelayMs.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var tab by rememberSaveable { mutableIntStateOf(if (addStoreUrl != null) 2 else 0) }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -170,6 +177,8 @@ fun ExtensionsScreen(
     var addStoreInitial by rememberSaveable { mutableStateOf(addStoreUrl.orEmpty()) }
     var removeStore by remember { mutableStateOf<StoreState?>(null) }
     var pickLanguages by remember { mutableStateOf(false) }
+    var confirmLnInstall by remember { mutableStateOf<LnPluginManifest?>(null) }
+    var lnSettingsFor by remember { mutableStateOf<LnPlugin?>(null) }
     val pickApk =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::installFromFile) }
     CatalogEventsEffect(viewModel.events, snackbar)
@@ -289,7 +298,23 @@ fun ExtensionsScreen(
                 }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp))) {
                     item(key = "ln-js") {
-                        InstalledLnPluginsCard(lnInstalled, viewModel::removeLnPlugin)
+                        LnPluginsSection(
+                            plugins = lnInstalled,
+                            savedRepos = lnRepos,
+                            repoPreview = lnRepoPreview,
+                            installing = lnInstalling,
+                            concurrency = lnConcurrency,
+                            delayMs = lnDelayMs,
+                            onLoadRepo = viewModel::previewLnRepository,
+                            onSaveRepo = viewModel::saveLnRepository,
+                            onRemoveRepo = viewModel::removeLnRepository,
+                            onDismissPreview = viewModel::dismissLnPreview,
+                            onRequestInstall = { confirmLnInstall = it },
+                            onOpenSettings = { lnSettingsFor = it },
+                            onRemovePlugin = viewModel::removeLnPlugin,
+                            onConcurrencyChange = viewModel::setLnConcurrency,
+                            onDelayChange = viewModel::setLnDelayMs,
+                        )
                     }
                     // Adding a repository right in the tab: paste a link, see the name, size and key, add — no dialog.
                     item(key = "add") {
@@ -426,6 +451,27 @@ fun ExtensionsScreen(
             onToggle = viewModel::toggleLanguage,
             onReset = viewModel::resetLanguages,
             onDismiss = { pickLanguages = false },
+        )
+    }
+    confirmLnInstall?.let { pending ->
+        LnPluginInstallConfirmDialog(
+            manifest = pending,
+            onConfirm = {
+                confirmLnInstall = null
+                viewModel.installLnPlugin(pending)
+            },
+            onDismiss = { confirmLnInstall = null },
+        )
+    }
+    lnSettingsFor?.let { plugin ->
+        LnPluginSettingsDialog(
+            plugin = plugin,
+            initial = viewModel.lnPluginSettings(plugin.manifest.id),
+            onSave = { updated ->
+                viewModel.saveLnPluginSettings(plugin.manifest.id, plugin.manifest.name, updated)
+                lnSettingsFor = null
+            },
+            onDismiss = { lnSettingsFor = null },
         )
     }
 }

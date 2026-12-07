@@ -14,6 +14,7 @@ dependencies {
     api(project(":sources:novels"))
     api(project(":sources:local"))
     api(project(":compat:tachiyomi"))
+    implementation(libs.quickjs.wrapper)
     implementation(platform(libs.koin.bom))
     implementation(libs.koin.android)
     implementation(libs.androidx.core.ktx)
@@ -38,6 +39,10 @@ dependencies {
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage)
     testImplementation(libs.robolectric)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext)
+    androidTestImplementation(libs.junit4)
+    androidTestImplementation(libs.okhttp.mockwebserver)
 }
 
 tasks.withType<Test>().configureEach {

@@ -184,6 +184,7 @@ class AppSettings(
     val autoTrackMode = string("auto_track_mode", "ASK")
     val lnReaderConcurrency = int("ln_reader_concurrency", 2)
     val lnReaderDelayMs = long("ln_reader_delay_ms", 250)
+    val lnReaderRepos = stringSet("ln_reader_repos")
 
     /** Open a Word document in the printed-page layout instead of the reflowable reader. */
     val docxPageLayout = bool("docx_page_layout", false)

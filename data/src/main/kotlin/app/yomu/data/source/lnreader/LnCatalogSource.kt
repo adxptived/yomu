@@ -13,10 +13,12 @@ internal class LnCatalogSource(
     manifest: LnPluginManifest,
     private val runtime: LnPluginRuntime,
 ) : CatalogSource {
+    val pluginId: String = manifest.id
     override val id: Long = ID_PREFIX or (SourceIds.generate(manifest.id, "ln-js") and ID_MASK)
     override val name: String = manifest.name
     override val lang: String = manifest.language.ifBlank { "multi" }
     override val content: SourceContent = SourceContent.NOVEL
+    override val homeUrl: String? = manifest.site.takeIf { it.isNotBlank() }
     override val supportsLatest: Boolean = false
 
     override suspend fun getPopular(page: Int): ItemsPage = runtime.popular(page)

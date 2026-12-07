@@ -18,7 +18,9 @@ import app.yomu.data.source.ExtensionUpdate
 import app.yomu.data.source.InstalledExtension
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
+import app.yomu.data.source.lnreader.LnHttpBridge
 import app.yomu.data.source.lnreader.LnPlugin
+import app.yomu.data.source.lnreader.LnPluginManifest
 import app.yomu.data.source.lnreader.LnPluginManager
 import app.yomu.data.source.StoreInfo
 import app.yomu.data.source.StoreState
@@ -33,8 +35,17 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+/** State of previewing an LNReader `plugins.min.json` repository URL. */
+sealed interface LnRepoPreview {
+    val url: String
+    data class Loading(override val url: String) : LnRepoPreview
+    data class Ready(override val url: String, val plugins: List<LnPluginManifest>) : LnRepoPreview
+    data class Failed(override val url: String, val message: String) : LnRepoPreview
+}
 
 /** A language section of the available extensions list. */
 data class ExtensionGroup(val lang: String, val items: List<AvailableExtension>)
@@ -55,11 +66,93 @@ class ExtensionsViewModel(
     private val sources: SourceManager,
     private val lnPlugins: LnPluginManager? = null,
 ) : ViewModel() {
-    val lnInstalled: StateFlow<List<LnPlugin>> = MutableStateFlow(lnPlugins?.initialize().orEmpty())
+    val lnInstalled: StateFlow<List<LnPlugin>> = lnPlugins?.plugins ?: MutableStateFlow(emptyList())
+    val lnRepos: StateFlow<Set<String>> = settings.lnReaderRepos.flow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val lnConcurrency: StateFlow<Int> = settings.lnReaderConcurrency.stateIn(viewModelScope)
+    val lnDelayMs: StateFlow<Long> = settings.lnReaderDelayMs.stateIn(viewModelScope)
 
-    fun removeLnPlugin(id: String) {
-        lnPlugins?.remove(id)
-        (lnInstalled as MutableStateFlow).value = lnPlugins?.initialize().orEmpty()
+    private val _lnRepoPreview = MutableStateFlow<LnRepoPreview?>(null)
+    val lnRepoPreview: StateFlow<LnRepoPreview?> = _lnRepoPreview.asStateFlow()
+    private var lnPreviewJob: Job? = null
+
+    private val _lnInstalling = MutableStateFlow<Map<String, Float?>>(emptyMap())
+    val lnInstalling: StateFlow<Map<String, Float?>> = _lnInstalling.asStateFlow()
+
+    fun previewLnRepository(input: String) {
+        val url = input.trim()
+        if (url.isEmpty()) return
+        val manager = lnPlugins ?: return
+        lnPreviewJob?.cancel()
+        _lnRepoPreview.value = LnRepoPreview.Loading(url)
+        lnPreviewJob = viewModelScope.launch(ScreenErrors) {
+            _lnRepoPreview.value = try {
+                LnRepoPreview.Ready(url, manager.fetchRepositoryIndex(url))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                LnRepoPreview.Failed(url, errorMessage(context, e))
+            }
+        }
+    }
+
+    fun dismissLnPreview() {
+        lnPreviewJob?.cancel()
+        _lnRepoPreview.value = null
+    }
+
+    fun saveLnRepository(input: String) = viewModelScope.launch(ScreenErrors) {
+        val url = input.trim()
+        if (url.isEmpty()) return@launch
+        runCatchingApp {
+            LnHttpBridge.validateUrl(url)
+            settings.lnReaderRepos.update { it + url }
+        }.onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun removeLnRepository(url: String) = viewModelScope.launch(ScreenErrors) {
+        settings.lnReaderRepos.update { it - url }
+    }
+
+    fun installLnPlugin(manifest: LnPluginManifest) = viewModelScope.launch(ScreenErrors) {
+        val manager = lnPlugins ?: return@launch
+        _lnInstalling.update { it + (manifest.id to 0f) }
+        try {
+            manager.installFromUrl(manifest) { progress ->
+                _lnInstalling.update { it + (manifest.id to progress) }
+            }
+            _events.send(CatalogEvent.Message(R.string.ln_plugin_installed, manifest.name))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _events.send(CatalogEvent.Failure(e))
+        } finally {
+            _lnInstalling.update { it - manifest.id }
+        }
+    }
+
+    fun removeLnPlugin(id: String) = viewModelScope.launch(ScreenErrors) {
+        val name = lnInstalled.value.firstOrNull { it.manifest.id == id }?.manifest?.name ?: id
+        if (lnPlugins?.remove(id) == true) {
+            _events.send(CatalogEvent.Message(R.string.ln_plugin_removed, name))
+        }
+    }
+
+    fun lnPluginSettings(id: String): Map<String, String> = lnPlugins?.settings(id).orEmpty()
+
+    fun saveLnPluginSettings(id: String, name: String, values: Map<String, String>) = viewModelScope.launch(ScreenErrors) {
+        val manager = lnPlugins ?: return@launch
+        runCatchingApp { manager.saveSettings(id, values) }
+            .onSuccess { _events.send(CatalogEvent.Message(R.string.ln_plugin_settings_saved, name)) }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun setLnConcurrency(value: Int) = viewModelScope.launch(ScreenErrors) {
+        settings.lnReaderConcurrency.set(value.coerceIn(1, 6))
+    }
+
+    fun setLnDelayMs(value: Long) = viewModelScope.launch(ScreenErrors) {
+        settings.lnReaderDelayMs.set(value.coerceIn(0L, 2_000L))
     }
     /** Extensions whose sources are all hidden from the catalog and the global search. */
     val hiddenExtensions: StateFlow<Set<String>> = settings.hiddenExtensions.stateIn(viewModelScope)
