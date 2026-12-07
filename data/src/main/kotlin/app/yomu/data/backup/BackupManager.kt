@@ -11,6 +11,8 @@ import app.yomu.core.common.AppError
 import app.yomu.core.common.Files
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.source.SourceManager
+import app.yomu.domain.backup.KotatsuBackupReport
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -107,6 +109,7 @@ class BackupManager(
     private val db: YomuDatabase,
     private val settings: AppSettings,
     private val publication: Mutex = Mutex(),
+    private val sources: (() -> SourceManager)? = null,
 ) {
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
     private val kotatsu = KotatsuBackupCodec()
@@ -119,6 +122,32 @@ class BackupManager(
     /** Writes only compatible library state; credentials and application settings are never exported. */
     suspend fun exportKotatsu(file: app.yomu.domain.backup.KotatsuBackupFile, output: OutputStream) = withContext(Dispatchers.IO) {
         kotatsu.write(file, output)
+    }
+
+    /** Reads a Kotatsu `.bk.zip` and applies library entries, progress, shelves and tracker links to Yomu DAOs. */
+    suspend fun importKotatsuAndApply(input: InputStream): KotatsuBackupReport = withContext(Dispatchers.IO) {
+        publication.withLock {
+            val manager = sources?.invoke()
+            KotatsuImporter(
+                db = db,
+                resolveSource = ::resolveKotatsuSource,
+                contentOf = { id -> manager?.get(id)?.content },
+            ).import(input)
+        }
+    }
+
+    /** Exports Yomu's online library state into a Kotatsu `.bk.zip` (settings & secrets are omitted). */
+    suspend fun exportKotatsuLibrary(output: OutputStream): KotatsuExportResult = withContext(Dispatchers.IO) {
+        val manager = sources?.invoke()
+        KotatsuExporter(
+            db = db,
+            sourceNameOf = { id -> manager?.get(id)?.name },
+        ).export(output)
+    }
+
+    private fun resolveKotatsuSource(sourceName: String, url: String): Long? {
+        val manager = sources?.invoke() ?: return null
+        return resolveKotatsuSourceId(manager, sourceName, url)
     }
 
     suspend fun create(out: OutputStream, includeFiles: Boolean) = withContext(Dispatchers.IO) {

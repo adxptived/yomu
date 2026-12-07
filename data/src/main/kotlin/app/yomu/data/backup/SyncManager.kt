@@ -320,8 +320,8 @@ class SyncManager(
         suspend fun isConfigured(settings: AppSettings): Boolean = when (settings.syncBackend.get()) {
             WEBDAV -> settings.webdavUrl.get().isNotBlank()
             GITHUB -> settings.githubToken.get().isNotBlank() && settings.githubRepo.get().isNotBlank()
-            DROPBOX -> settings.dropboxRefreshToken.get().isNotBlank()
-            ONEDRIVE -> settings.onedriveRefreshToken.get().isNotBlank()
+            DROPBOX -> settings.dropboxRefreshToken.get().isNotBlank() && !settings.dropboxRevoked.get()
+            ONEDRIVE -> settings.onedriveRefreshToken.get().isNotBlank() && !settings.onedriveRevoked.get()
             else -> settings.syncFolder.get().isNotBlank()
         }
 

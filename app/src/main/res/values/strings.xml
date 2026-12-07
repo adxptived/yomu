@@ -446,4 +446,10 @@
     <string name="onboarding_yomu_accent">Yomu accent</string>
     <string name="onboarding_classic_accent">Classic accent</string>
     <string name="cloud_login_retry">Start sign-in again from Yomu.</string>
+    <string name="onboarding_kotatsu_import">Import from Kotatsu</string>
+    <string name="onboarding_kotatsu_done">Imported from Kotatsu: %1$d favorites, %2$d history, %3$d bookmarks, %4$d categories, %5$d trackers</string>
+    <plurals name="onboarding_kotatsu_skipped">
+        <item quantity="one">%1$d incompatible entry skipped</item>
+        <item quantity="other">%1$d incompatible entries skipped</item>
+    </plurals>
 </resources>

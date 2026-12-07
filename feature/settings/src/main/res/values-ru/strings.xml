@@ -961,4 +961,23 @@
     <string name="set_header_redundancy_number">Номер главы</string>
     <string name="set_header_redundancy_name">Название главы</string>
     <string name="set_header_redundancy_both">Номер и название</string>
+    <string name="set_cloud_status_revoked">Сеанс истёк или отозван — войдите снова</string>
+    <string name="set_cloud_status_signed_out">Вход не выполнен</string>
+    <string name="set_cloud_status_connected">Подключено</string>
+    <string name="set_cloud_sign_in_again">Войти снова</string>
+    <string name="set_cloud_switch_account">Сменить аккаунт</string>
+    <string name="set_cloud_sign_out">Выйти</string>
+    <string name="set_cloud_sign_out_confirm">Отключить %1$s от Yomu? Локальные настройки останутся, а файл синхронизации в облаке не удалится.</string>
+    <string name="set_kotatsu_import">Импорт из Kotatsu</string>
+    <string name="set_kotatsu_import_sum">Библиотека, категории, история, закладки и трекинг из копии .bk.zip</string>
+    <string name="set_kotatsu_done_title">Импорт из Kotatsu завершён</string>
+    <string name="set_kotatsu_done_text">Избранное: %1$d · история: %2$d · закладки: %3$d\nСоздано категорий: %4$d · трекинг: %5$d</string>
+    <string name="set_kotatsu_skipped">Пропущено или не поддерживается (%1$d):</string>
+    <string name="set_kotatsu_skipped_trackers">Пропущено трекеров (%1$d):</string>
+    <string name="set_kotatsu_export">Экспорт в Kotatsu</string>
+    <string name="set_kotatsu_export_sum">Онлайн-тайтлы, полки, история, закладки и трекинг в файл .bk.zip без настроек и паролей</string>
+    <string name="set_kotatsu_export_done_title">Экспорт в Kotatsu завершён</string>
+    <string name="set_kotatsu_export_done_text">Избранное: %1$d · история: %2$d · закладки: %3$d · категорий: %4$d</string>
+    <string name="set_kotatsu_export_skipped">Пропущено локальных записей: %1$d (локальные книги и аудиокниги остаются в копиях Yomu)</string>
+    <string name="set_kotatsu_export_empty">Пока нет онлайн-тайтлов, истории или закладок для экспорта.</string>
 </resources>

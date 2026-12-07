@@ -247,6 +247,8 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_sync_now -> Icons.Outlined.CloudSync
     R.string.set_mihon_import -> Icons.Outlined.ImportExport
     R.string.set_mihon_export -> Icons.Outlined.ImportExport
+    R.string.set_kotatsu_import -> Icons.Outlined.ImportExport
+    R.string.set_kotatsu_export -> Icons.Outlined.ImportExport
     // Sync (2.0.0)
     R.string.set_sync_target, R.string.set_sync_method -> Icons.Outlined.Dns
     R.string.set_webdav_url -> Icons.Outlined.Cloud

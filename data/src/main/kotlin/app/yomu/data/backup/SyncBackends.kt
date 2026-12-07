@@ -36,7 +36,7 @@ class SyncFile(val bytes: ByteArray, val tag: String?)
 
 /** Thrown when the file changed on the server between reading and writing; the sync starts over. */
 class SyncConflictException : IOException("The sync file was changed by another device")
-internal class SyncHttpException(val status: Int, message: String) : IOException(message)
+internal class SyncHttpException(val status: Int, message: String, val body: String = "") : IOException(message)
 
 /** Where the shared sync file lives. */
 interface SyncBackend {

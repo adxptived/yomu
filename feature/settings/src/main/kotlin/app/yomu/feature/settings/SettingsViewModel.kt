@@ -15,6 +15,7 @@ import app.yomu.core.datastore.Pref
 import app.yomu.data.backup.BackupManager
 import app.yomu.data.backup.BackupOptions
 import app.yomu.data.backup.BackupPreview
+import app.yomu.data.backup.KotatsuExportResult
 import app.yomu.data.backup.MihonImporter
 import app.yomu.data.backup.RestoreControl
 import app.yomu.data.backup.RestorePhase
@@ -30,6 +31,7 @@ import app.yomu.data.work.LibraryScanWorker
 import app.yomu.data.work.Notifications
 import app.yomu.data.work.NotifyKind
 import app.yomu.data.work.WorkScheduler
+import app.yomu.domain.backup.KotatsuBackupReport
 import app.yomu.domain.sync.SyncCategory
 import app.yomu.domain.sync.SyncFailure
 import app.yomu.domain.sync.SyncStatusSummary
@@ -547,6 +549,39 @@ class SettingsViewModel(
     fun checkLibraryUpdates() {
         app.yomu.data.work.UpdateWorker.runNow(context)
         _events.trySend(SettingsEvent.Message(R.string.set_mihon_updating))
+    }
+
+    // Kotatsu import / export
+
+    val kotatsuResult = MutableStateFlow<KotatsuBackupReport?>(null)
+    val kotatsuExportResult = MutableStateFlow<KotatsuExportResult?>(null)
+
+    fun importKotatsu(uri: Uri) = viewModelScope.launch(ScreenErrors) {
+        busy.value = true
+        runCatchingApp {
+            appScope.detached {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { backup.importKotatsuAndApply(it) }
+                        ?: error("Cannot read the file")
+                }
+            }
+        }.onSuccess { kotatsuResult.value = it }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        busy.value = false
+    }
+
+    fun exportKotatsu(uri: Uri) = viewModelScope.launch(ScreenErrors) {
+        busy.value = true
+        runCatchingApp {
+            appScope.detached {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { backup.exportKotatsuLibrary(it) }
+                        ?: error("Cannot write the file")
+                }
+            }
+        }.onSuccess { kotatsuExportResult.value = it }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        busy.value = false
     }
 
     // Tracking

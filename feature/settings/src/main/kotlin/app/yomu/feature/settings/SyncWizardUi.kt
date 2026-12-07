@@ -68,13 +68,15 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                 when (current.step) {
                     SyncStep.BACKEND -> {
                         Hint(stringResource(R.string.set_sync_wizard_backend_hint))
+                        val currentCloud = app.yomu.data.backup.AppFolderProvider.entries.firstOrNull { it.name == current.backend }
+                        val cloudOptions = (cloud.available() + listOfNotNull(currentCloud)).distinct().map { it.name to it.label }
                         PreferenceChoice(
                             stringResource(R.string.set_sync_method),
                             listOf(
                                 SyncManager.FOLDER to stringResource(R.string.set_sync_target_folder),
                                 SyncManager.WEBDAV to stringResource(R.string.set_sync_target_webdav),
                                 SyncManager.GITHUB to stringResource(R.string.set_sync_target_github),
-                            ) + cloud.available().map { it.name to it.label },
+                            ) + cloudOptions,
                             current.backend ?: SyncManager.FOLDER,
                             vm::wizardSetBackend,
                         )
@@ -94,8 +96,16 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                                 GitHubCredentialRow(vm, onCredentialChanged)
                                 TextPref(vm, s.githubRepo, R.string.set_github_repo, summaryWhenEmpty = R.string.set_github_repo_hint, onChanged = onCredentialChanged)
                             }
-                            SyncManager.DROPBOX -> AppFolderCredentialRow(cloud, app.yomu.data.backup.AppFolderProvider.DROPBOX)
-                            SyncManager.ONEDRIVE -> AppFolderCredentialRow(cloud, app.yomu.data.backup.AppFolderProvider.ONEDRIVE)
+                            SyncManager.DROPBOX -> AppFolderCredentialRow(
+                                cloud,
+                                app.yomu.data.backup.AppFolderProvider.DROPBOX,
+                                onChanged = onCredentialChanged,
+                            )
+                            SyncManager.ONEDRIVE -> AppFolderCredentialRow(
+                                cloud,
+                                app.yomu.data.backup.AppFolderProvider.ONEDRIVE,
+                                onChanged = onCredentialChanged,
+                            )
                             else -> {
                                 val folder by s.syncFolder.state()
                                 val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->

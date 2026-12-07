@@ -393,6 +393,12 @@ class AppSettings(
     val githubToken = secret("github_token")
     val dropboxRefreshToken = secret("dropbox_refresh_token")
     val onedriveRefreshToken = secret("onedrive_refresh_token")
+    val dropboxPendingAuth = secret("dropbox_pending_auth")
+    val onedrivePendingAuth = secret("onedrive_pending_auth")
+    val dropboxAccountJson = string("dropbox_account_json", "")
+    val onedriveAccountJson = string("onedrive_account_json", "")
+    val dropboxRevoked = bool("dropbox_revoked", false)
+    val onedriveRevoked = bool("onedrive_revoked", false)
 
     /** owner/name of the (private) repository that holds the sync files. */
     val githubRepo = string("github_repo", "")
@@ -528,13 +534,17 @@ class AppSettings(
     val crashSeenAt = long("crash_seen_at", 0)
 
     /** Keys that are never exported to a backup or sync file. */
-    private val privateKeys = setOf("pin_hash", "deepl_key", "libre_key", "llm_key", "webdav_password", "github_token", "dropbox_refresh_token", "onedrive_refresh_token")
+    private val privateKeys = setOf(
+        "pin_hash", "deepl_key", "libre_key", "llm_key", "webdav_password", "github_token",
+        "dropbox_refresh_token", "onedrive_refresh_token", "dropbox_pending_auth", "onedrive_pending_auth",
+    )
 
     /** State of this installation, not a preference: never exported, and a backup never overwrites it. */
     private val deviceKeys =
         setOf(
             "update_checked_at", "update_latest", "whats_new_seen", "crash_seen_at", "last_sync_error", "extension_trust_migrated",
             "update_dismissed_version", "update_last_success_at", "update_next_attempt_at",
+            "dropbox_account_json", "onedrive_account_json", "dropbox_revoked", "onedrive_revoked",
         )
 
     /** Exports all stored preferences as typed JSON (used by backup). Secrets are skipped unless [includeSecrets]. */

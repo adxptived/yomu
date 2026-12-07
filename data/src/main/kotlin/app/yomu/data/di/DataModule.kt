@@ -123,7 +123,19 @@ val dataModule = module {
     single { DownloadRepository(androidContext(), get(), get(), get(), get(), get(), get()) }
     single { DownloadOverview(get(), get(), get(), get(), get()) }
     single<Mutex>(named("backupPublication")) { Mutex() }
-    single { BackupManager(androidContext(), get(), get(), get(named("backupPublication"))) }
+    single { BackupManager(androidContext(), get(), get(), get(named("backupPublication"))) { get() } }
+    single {
+        val sources = get<SourceManager>()
+        app.yomu.data.backup.KotatsuImporter(
+            db = get(),
+            resolveSource = { name, url -> app.yomu.data.backup.resolveKotatsuSourceId(sources, name, url) },
+            contentOf = { id -> sources.get(id)?.content },
+        )
+    }
+    single {
+        val sources = get<SourceManager>()
+        app.yomu.data.backup.KotatsuExporter(get(), sourceNameOf = { id -> sources.get(id)?.name })
+    }
     single {
         app.yomu.data.backup.AppFolderOAuth(get(), { get<NetworkClients>().client }, getOrNull() ?: app.yomu.data.backup.AppFolderOAuthConfig())
     }

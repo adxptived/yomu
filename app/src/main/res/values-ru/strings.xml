@@ -470,4 +470,12 @@
     </plurals>
     <string name="onboarding_open_catalog">Найти книгу в каталоге</string>
     <string name="cloud_login_retry">Начните вход заново из Yomu.</string>
+    <string name="onboarding_kotatsu_import">Импорт из Kotatsu</string>
+    <string name="onboarding_kotatsu_done">Импортировано из Kotatsu: избранного — %1$d, истории — %2$d, закладок — %3$d, категорий — %4$d, трекинга — %5$d</string>
+    <plurals name="onboarding_kotatsu_skipped">
+        <item quantity="one">Пропущена %1$d несовместимая запись</item>
+        <item quantity="few">Пропущены %1$d несовместимые записи</item>
+        <item quantity="many">Пропущено %1$d несовместимых записей</item>
+        <item quantity="other">Пропущено %1$d несовместимой записи</item>
+    </plurals>
 </resources>

@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -69,6 +70,7 @@ import app.yomu.data.backup.RestoreResult
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.data.work.LibraryScanWorker
+import app.yomu.domain.backup.KotatsuBackupReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -283,6 +285,7 @@ private fun OnboardingRestore() {
     var selected by remember { mutableStateOf<Uri?>(null) }
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var restored by remember { mutableStateOf<RestoreResult?>(null) }
+    var kotatsuReport by remember { mutableStateOf<KotatsuBackupReport?>(null) }
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
 
@@ -323,6 +326,25 @@ private fun OnboardingRestore() {
         }
     }
 
+    val kotatsuPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch(ScreenErrors) {
+            busy = true
+            failed = false
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { backup.importKotatsuAndApply(it) }
+                        ?: error("Cannot read the file")
+                }
+            }.onSuccess { report ->
+                kotatsuReport = report
+            }.onFailure {
+                failed = true
+            }
+            busy = false
+        }
+    }
+
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             stringResource(R.string.onboarding_restore_hint),
@@ -331,14 +353,45 @@ private fun OnboardingRestore() {
             textAlign = TextAlign.Center,
         )
         val done = restored
+        val kotatsuDone = kotatsuReport
         if (done != null) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
                 Text(stringResource(SettingsR.string.set_restore_done, done.rows, done.files), style = MaterialTheme.typography.bodyLarge)
             }
+        } else if (kotatsuDone != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    stringResource(
+                        R.string.onboarding_kotatsu_done,
+                        kotatsuDone.importedFavorites,
+                        kotatsuDone.importedHistory,
+                        kotatsuDone.importedBookmarks,
+                        kotatsuDone.importedCategories,
+                        kotatsuDone.importedTracks,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (kotatsuDone.skipped.isNotEmpty()) {
+                Text(
+                    pluralStringResource(R.plurals.onboarding_kotatsu_skipped, kotatsuDone.skipped.size, kotatsuDone.skipped.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         } else {
-            OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
-                Text(stringResource(SettingsR.string.set_backup_restore))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                    Text(stringResource(SettingsR.string.set_backup_restore))
+                }
+                OutlinedButton(onClick = { kotatsuPicker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                    Text(stringResource(R.string.onboarding_kotatsu_import))
+                }
             }
         }
         if (failed) {

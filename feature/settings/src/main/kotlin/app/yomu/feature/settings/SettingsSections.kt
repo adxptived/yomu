@@ -1757,6 +1757,8 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
     PreferenceItem(stringResource(R.string.set_backup_restore), stringResource(R.string.set_backup_restore_sum), onClick = { open.launch(arrayOf("*/*")) }, icon = settingIcon(R.string.set_backup_restore))
     MihonImportItem(vm)
     MihonExportItem()
+    KotatsuImportItem(vm)
+    KotatsuExportItem(vm)
 
     PreferenceHeader(stringResource(R.string.set_auto_backup))
     ChoicePref(vm, s.autoBackupHours, R.string.set_auto_backup, listOf(0, 12, 24, 72, 168).map { it to hoursLabel(context, it) }, after = { vm.rescheduleBackup() })

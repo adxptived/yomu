@@ -1,6 +1,5 @@
 package app.yomu.data.backup
 
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -10,12 +9,14 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.CookieJar
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.IOException
 
 private val JSON_TYPE = "application/json".toMediaType()
 private val BINARY = "application/octet-stream".toMediaType()
@@ -28,14 +29,18 @@ class DropboxSyncBackend(
     accountId: String,
     private val api: String = "https://api.dropboxapi.com/2",
     private val contentApi: String = "https://content.dropboxapi.com/2",
+    private val chunkBytes: Int = DEFAULT_CHUNK_BYTES,
 ) : SyncBackend {
     override val id = "dropbox-app-folder:$accountId"
     private val path = "/${SyncManager.FILE_NAME}"
 
     override suspend fun read(): SyncFile? = withContext(Dispatchers.IO) {
         val argument = buildJsonObject { put("path", path) }
-        client.newCall(request("$contentApi/files/download", accessToken()).header("Dropbox-API-Arg", argument.toString())
-            .post(ByteArray(0).toRequestBody()).build()).execute().use { response ->
+        client.newCall(
+            request("$contentApi/files/download", accessToken())
+                .header("Dropbox-API-Arg", argument.toString())
+                .post(ByteArray(0).toRequestBody()).build(),
+        ).execute().use { response ->
             if (response.code == 409 && response.dropboxError().startsWith("path/not_found/")) return@withContext null
             response.requireOk("Dropbox download")
             val revision = response.header("Dropbox-API-Result")?.let(::objectOf)?.string("rev")
@@ -50,25 +55,89 @@ class DropboxSyncBackend(
             put("path", path)
             put("autorename", false)
             put("strict_conflict", true)
-            put("mode", if (previous == null) buildJsonObject { put(".tag", "add") } else buildJsonObject {
-                put(".tag", "update")
-                put("update", previous.tag ?: throw SyncConflictException())
-            })
+            put(
+                "mode",
+                if (previous == null) {
+                    buildJsonObject { put(".tag", "add") }
+                } else {
+                    buildJsonObject {
+                        put(".tag", "update")
+                        put("update", previous.tag ?: throw SyncConflictException())
+                    }
+                },
+            )
         }
-        client.newCall(request("$contentApi/files/upload", accessToken()).header("Dropbox-API-Arg", commit.toString())
-            .post(bytes.toRequestBody(BINARY)).build()).execute().use { response ->
+        val token = accessToken()
+        if (bytes.size <= chunkBytes) {
+            client.newCall(
+                request("$contentApi/files/upload", token)
+                    .header("Dropbox-API-Arg", commit.toString())
+                    .post(bytes.toRequestBody(BINARY)).build(),
+            ).execute().use { response ->
+                if (response.code == 409 && response.dropboxError().startsWith("path/conflict/")) throw SyncConflictException()
+                response.requireOk("Dropbox upload")
+            }
+        } else {
+            uploadChunked(token, bytes, commit)
+        }
+    }
+
+    private fun uploadChunked(token: String, bytes: ByteArray, commit: JsonObject) {
+        require(chunkBytes > 0) { "Invalid Dropbox chunk size" }
+        val startArg = buildJsonObject { put("close", false) }.toString()
+        val sessionId = client.newCall(
+            request("$contentApi/files/upload_session/start", token)
+                .header("Dropbox-API-Arg", startArg)
+                .post(ByteArray(0).toRequestBody(BINARY)).build(),
+        ).execute().use { response ->
+            response.requireOk("Dropbox upload session")
+            objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString()).string("session_id")
+                ?: throw IOException("Dropbox did not return an upload session id")
+        }
+
+        var offset = 0
+        while (offset + chunkBytes < bytes.size) {
+            val appendArg = buildJsonObject {
+                put("cursor", buildJsonObject { put("session_id", sessionId); put("offset", offset.toLong()) })
+                put("close", false)
+            }.toString()
+            client.newCall(
+                request("$contentApi/files/upload_session/append_v2", token)
+                    .header("Dropbox-API-Arg", appendArg)
+                    .post(bytes.toRequestBody(BINARY, offset, chunkBytes)).build(),
+            ).execute().use { response ->
+                response.requireOk("Dropbox upload chunk")
+            }
+            offset += chunkBytes
+        }
+
+        val finishArg = buildJsonObject {
+            put("cursor", buildJsonObject { put("session_id", sessionId); put("offset", offset.toLong()) })
+            put("commit", commit)
+        }.toString()
+        client.newCall(
+            request("$contentApi/files/upload_session/finish", token)
+                .header("Dropbox-API-Arg", finishArg)
+                .post(bytes.toRequestBody(BINARY, offset, bytes.size - offset)).build(),
+        ).execute().use { response ->
             if (response.code == 409 && response.dropboxError().startsWith("path/conflict/")) throw SyncConflictException()
-            response.requireOk("Dropbox upload")
+            response.requireOk("Dropbox upload finish")
         }
     }
 
     override suspend fun check() = withContext(Dispatchers.IO) {
         val list = buildJsonObject { put("path", ""); put("limit", 1) }
-        client.newCall(request("$api/files/list_folder", accessToken()).post(list.toString().toRequestBody(JSON_TYPE)).build())
-            .execute().use { it.requireOk("Dropbox App Folder") }
+        client.newCall(
+            request("$api/files/list_folder", accessToken()).post(list.toString().toRequestBody(JSON_TYPE)).build(),
+        ).execute().use { it.requireOk("Dropbox App Folder") }
     }
 
-    private fun Response.dropboxError(): String = runCatching { objectOf(peekBody(16_384).string()).string("error_summary").orEmpty() }.getOrDefault("")
+    private fun Response.dropboxError(): String =
+        runCatching { objectOf(peekBody(16_384).string()).string("error_summary").orEmpty() }.getOrDefault("")
+
+    private companion object {
+        const val DEFAULT_CHUNK_BYTES = 4 * 1024 * 1024
+    }
 }
 
 /** Microsoft Graph's App Folder. Large updates use an upload session with aligned 320 KiB ranges. */
@@ -77,10 +146,13 @@ class OneDriveSyncBackend(
     private val accessToken: suspend () -> String,
     accountId: String,
     private val graph: String = "https://graph.microsoft.com/v1.0",
+    private val simpleLimit: Int = SIMPLE_LIMIT,
+    private val chunkBytes: Int = CHUNK_BYTES,
+    private val allowLocalhostTransfer: Boolean = false,
 ) : SyncBackend {
     override val id = "onedrive-app-folder:$accountId"
     private val client = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
-    private val isolatedClient = this.client.newBuilder().cookieJar(okhttp3.CookieJar.NO_COOKIES).build()
+    private val isolatedClient = this.client.newBuilder().cookieJar(CookieJar.NO_COOKIES).build()
     private val folder = "$graph/me/drive/special/approot"
     private val item = "$folder:/${SyncManager.FILE_NAME}"
 
@@ -103,9 +175,12 @@ class OneDriveSyncBackend(
         checkSize(bytes)
         val token = accessToken()
         // A create requests conflict detection explicitly instead of the Graph default (replace).
-        if (bytes.size <= SIMPLE_LIMIT && previous != null) {
-            client.newCall(request("$item:/content", token).header("If-Match", previous.tag ?: throw SyncConflictException())
-                .put(bytes.toRequestBody(BINARY)).build()).execute().use { it.requireOk("OneDrive upload") }
+        if (bytes.size <= simpleLimit && previous != null) {
+            client.newCall(
+                request("$item:/content", token)
+                    .header("If-Match", previous.tag ?: throw SyncConflictException())
+                    .put(bytes.toRequestBody(BINARY)).build(),
+            ).execute().use { it.requireOk("OneDrive upload") }
         } else {
             uploadSession(token, bytes, previous)
         }
@@ -123,8 +198,8 @@ class OneDriveSyncBackend(
             response.requireOk("OneDrive upload session")
             trustedCapability(objectOf(readSyncBytes(response.body.byteStream(), 64 * 1024).decodeToString()).string("uploadUrl"))
         }
-        for (start in bytes.indices step CHUNK_BYTES) {
-            val end = minOf(start + CHUNK_BYTES, bytes.size)
+        for (start in bytes.indices step chunkBytes) {
+            val end = minOf(start + chunkBytes, bytes.size)
             val push = Request.Builder().url(uploadUrl)
                 .header("Content-Range", "bytes $start-${end - 1}/${bytes.size}")
                 .put(bytes.toRequestBody(BINARY, start, end - start)).build()
@@ -140,8 +215,11 @@ class OneDriveSyncBackend(
     }
 
     private fun trustedCapability(value: String?) = value?.toHttpUrlOrNull()?.takeIf { url ->
-        url.isHttps && url.username.isEmpty() && url.password.isEmpty() &&
-            listOf("1drv.com", "onedrive.com", "sharepoint.com").any { url.host == it || url.host.endsWith(".$it") }
+        val localAllowed = allowLocalhostTransfer && (url.host == "localhost" || url.host == "127.0.0.1")
+        val trustedHost = listOf("1drv.com", "onedrive.com", "sharepoint.com").any {
+            url.host == it || url.host.endsWith(".$it")
+        }
+        url.username.isEmpty() && url.password.isEmpty() && (localAllowed || (url.isHttps && trustedHost))
     } ?: throw IOException("OneDrive returned an invalid transfer address")
 
     private companion object {

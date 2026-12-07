@@ -114,11 +114,15 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     val github = backend == SyncManager.GITHUB
     val cloud = koinInject<app.yomu.data.backup.AppFolderOAuth>()
     val cloudProvider = app.yomu.data.backup.AppFolderProvider.entries.firstOrNull { it.name == backend }
-    val cloudToken = if (cloudProvider == null) "" else cloud.secret(cloudProvider).state().value
+    val cloudStatus = cloudProvider?.let {
+        cloud.observeStatus(it).collectAsStateWithLifecycle(
+            app.yomu.data.backup.CloudAccountStatus(it, app.yomu.data.backup.CloudAccountState.SIGNED_OUT),
+        ).value
+    }
     val configured = when {
         webdav -> url.isNotBlank()
         github -> githubToken.isNotBlank() && githubRepo.isNotBlank()
-        cloudProvider != null -> cloudProvider in cloud.available() && cloudToken.isNotBlank()
+        cloudProvider != null -> cloudStatus?.state == app.yomu.data.backup.CloudAccountState.CONNECTED
         else -> folder.isNotBlank()
     }
     var createRepo by remember { mutableStateOf(false) }
@@ -158,13 +162,14 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     }
 
     PreferenceHeader(stringResource(R.string.set_sync_target))
+    val cloudOptions = (cloud.available() + listOfNotNull(cloudProvider)).distinct().map { it.name to it.label }
     ChoicePref(
         vm, s.syncBackend, R.string.set_sync_method,
         listOf(
             SyncManager.FOLDER to stringResource(R.string.set_sync_target_folder),
             SyncManager.WEBDAV to stringResource(R.string.set_sync_target_webdav),
             SyncManager.GITHUB to stringResource(R.string.set_sync_target_github),
-        ) + cloud.available().map { it.name to it.label },
+        ) + cloudOptions,
         after = { vm.rescheduleSync() },
     )
     if (webdav) {
@@ -172,7 +177,11 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
         TextPref(vm, s.webdavUser, R.string.set_webdav_user, icon = Icons.Outlined.Person)
         SecretPrefRow(vm, s.webdavPassword, R.string.set_webdav_password, summaryWhenEmpty = R.string.set_webdav_password_sum, icon = Icons.Outlined.Password)
     } else if (cloudProvider != null) {
-        AppFolderCredentialRow(cloud, cloudProvider)
+        CloudAccountCard(
+            oauth = cloud,
+            provider = cloudProvider,
+            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
     } else if (github) {
         Hint(stringResource(R.string.set_github_hint))
         GitHubCredentialRow(vm)
@@ -211,7 +220,9 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
         listOf(0, 1, 3, 6, 12, 24).map { h -> h to if (h <= 0) stringResource(R.string.set_off) else pluralStringResource(R.plurals.set_every_hours, h, h) },
         after = { vm.rescheduleSync() },
     )
-    if (webdav || github) SwitchPref(vm, s.syncWifiOnly, R.string.set_sync_wifi_only, R.string.set_sync_wifi_only_sum, after = { vm.rescheduleSync() })
+    if (webdav || github || cloudProvider != null) {
+        SwitchPref(vm, s.syncWifiOnly, R.string.set_sync_wifi_only, R.string.set_sync_wifi_only_sum, after = { vm.rescheduleSync() })
+    }
 
     PreferenceHeader(stringResource(R.string.set_sync_what))
     Hint(stringResource(R.string.set_sync_what_hint))
@@ -236,7 +247,7 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     if (webdav) {
         Hint(stringResource(R.string.set_sync_track_links_hint))
         Hint(stringResource(R.string.set_sync_webdav_etag_hint))
-    } else if (github) {
+    } else if (github || cloudProvider != null) {
         Hint(stringResource(R.string.set_sync_track_links_hint))
     } else {
         Hint(stringResource(R.string.set_sync_track_links_hint))
@@ -628,5 +639,100 @@ internal fun MihonExportItem() {
 
 private fun mihonExportName(): String =
     "yomu_" + java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date()) + ".tachibk"
+
+@Composable
+internal fun KotatsuImportItem(vm: SettingsViewModel) {
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importKotatsu) }
+    PreferenceItem(
+        stringResource(R.string.set_kotatsu_import),
+        stringResource(R.string.set_kotatsu_import_sum),
+        onClick = { open.launch(arrayOf("*/*")) },
+        icon = settingIcon(R.string.set_kotatsu_import),
+    )
+    val result by vm.kotatsuResult.collectAsStateWithLifecycle()
+    result?.let { r ->
+        AlertDialog(
+            onDismissRequest = { vm.kotatsuResult.value = null },
+            title = { Text(stringResource(R.string.set_kotatsu_done_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Text(
+                        stringResource(
+                            R.string.set_kotatsu_done_text,
+                            r.importedFavorites,
+                            r.importedHistory,
+                            r.importedBookmarks,
+                            r.importedCategories,
+                            r.importedTracks,
+                        ),
+                    )
+                    if (r.skipped.isNotEmpty()) {
+                        Text(stringResource(R.string.set_kotatsu_skipped, r.skipped.size), style = MaterialTheme.typography.titleSmall)
+                        Text(r.skipped.take(30).joinToString("\n") { "• $it" }, style = MaterialTheme.typography.bodySmall)
+                        if (r.skipped.size > 30) Text("…", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (r.skippedTrackers.isNotEmpty()) {
+                        Text(
+                            stringResource(R.string.set_kotatsu_skipped_trackers, r.skippedTrackers.size),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            r.skippedTrackers.take(20).joinToString("\n") { "• $it" },
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.kotatsuResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+        )
+    }
+}
+
+@Composable
+internal fun KotatsuExportItem(vm: SettingsViewModel) {
+    val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        uri?.let(vm::exportKotatsu)
+    }
+    PreferenceItem(
+        stringResource(R.string.set_kotatsu_export),
+        stringResource(R.string.set_kotatsu_export_sum),
+        onClick = { create.launch(kotatsuExportName()) },
+        icon = settingIcon(R.string.set_kotatsu_export),
+    )
+    val result by vm.kotatsuExportResult.collectAsStateWithLifecycle()
+    result?.let { report ->
+        AlertDialog(
+            onDismissRequest = { vm.kotatsuExportResult.value = null },
+            title = { Text(stringResource(R.string.set_kotatsu_export_done_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Text(
+                        stringResource(
+                            R.string.set_kotatsu_export_done_text,
+                            report.favorites,
+                            report.history,
+                            report.bookmarks,
+                            report.categories,
+                        ),
+                    )
+                    if (report.skippedLocal > 0) {
+                        Text(
+                            stringResource(R.string.set_kotatsu_export_skipped, report.skippedLocal),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!report.hasAnything) {
+                        Text(stringResource(R.string.set_kotatsu_export_empty), color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.kotatsuExportResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+        )
+    }
+}
+
+private fun kotatsuExportName(): String =
+    "yomu_" + java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date()) + ".bk.zip"
 
 // endregion
