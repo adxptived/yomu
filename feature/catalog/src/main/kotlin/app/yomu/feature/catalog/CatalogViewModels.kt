@@ -13,6 +13,7 @@ import androidx.paging.PagingState
 import androidx.paging.cachedIn
 import app.yomu.core.common.AppError
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.datastore.AppSettings
@@ -38,6 +39,7 @@ import app.yomu.domain.catalog.ChapterNavigation
 import app.yomu.domain.catalog.ChapterOrder
 import app.yomu.domain.catalog.ChapterSortMode
 import app.yomu.domain.catalog.ContentPreference
+import app.yomu.domain.catalog.DiscoverFilters
 import app.yomu.domain.catalog.LibraryDisplay
 import app.yomu.domain.catalog.LibrarySortMode
 import app.yomu.domain.catalog.NaturalOrder
@@ -91,6 +93,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -982,6 +985,8 @@ private val RELOAD_DELAYS_MS = longArrayOf(1_500, 3_000, 5_000, 8_000, 12_000)
 
 // region Global search and migration
 
+enum class GlobalSearchMode { SOURCES, DISCOVER }
+
 class GlobalSearchViewModel(
     initialQuery: String?,
     /** When set, picking a result migrates this entry to the picked title instead of just opening it. */
@@ -989,11 +994,14 @@ class GlobalSearchViewModel(
     private val catalog: CatalogRepository,
     sources: SourceManager,
     private val settings: AppSettings,
+    private val metadata: MetadataRepository? = null,
 ) : ViewModel() {
     /** Source metadata by id, for the logos next to each result row. */
     val sourceInfos: StateFlow<Map<Long, SourceInfo>> = sources.infos.map { list -> list.associateBy { it.id } }.state(this, emptyMap())
     val query = MutableStateFlow(initialQuery.orEmpty())
     val content = MutableStateFlow<SourceContent?>(null)
+    val mode = MutableStateFlow(GlobalSearchMode.SOURCES)
+    private val discoverRetry = MutableStateFlow(0)
     private data class SearchRequest(val query: String, val content: SourceContent?, val revision: Long = 0)
     private val submitted = MutableStateFlow(SearchRequest(initialQuery.orEmpty().trim(), null))
     val activeQuery = submitted.map { it.query }.state(this, submitted.value.query)
@@ -1017,12 +1025,67 @@ class GlobalSearchViewModel(
     private val retried = MutableStateFlow<Map<Long, GlobalSearchResult>>(emptyMap())
     private val retryJobs = mutableListOf<Job>()
 
-    val results: StateFlow<List<GlobalSearchResult>?> = combine(submitted, searchLanguages) { request, languages -> request to languages }
-        .flatMapLatest { (request, languages) ->
-            if (request.query.isBlank()) flowOf(null) else catalog.globalSearch(request.query, request.content, languages)
+    val results: StateFlow<List<GlobalSearchResult>?> = combine(submitted, searchLanguages, mode) { request, languages, currentMode ->
+        Triple(request, languages, currentMode)
+    }.flatMapLatest { (request, languages, currentMode) ->
+        if (request.query.isBlank() || (migrateFrom == null && currentMode != GlobalSearchMode.SOURCES)) {
+            flowOf(null)
+        } else {
+            catalog.globalSearch(request.query, request.content, languages)
         }
-        .let { base -> combine(base, retried) { list, overrides -> list?.map { overrides[it.sourceId] ?: it } } }
+    }.let { base -> combine(base, retried) { list, overrides -> list?.map { overrides[it.sourceId] ?: it } } }
         .state(this, null)
+
+    val discoverResults: StateFlow<UiState<List<ExternalMetadata>>?> = combine(
+        submitted,
+        mode,
+        discoverRetry,
+        settings.contentPreference.flow,
+    ) { request, currentMode, _, contentPref -> Triple(request, currentMode, contentPref) }
+        .flatMapLatest { (request, currentMode, contentPref) ->
+            if (migrateFrom != null || currentMode != GlobalSearchMode.DISCOVER || request.query.isBlank() || metadata == null) {
+                flowOf<UiState<List<ExternalMetadata>>?>(null)
+            } else {
+                flow<UiState<List<ExternalMetadata>>?> {
+                    emit(UiState.Loading)
+                    val result = try {
+                        val hits = metadata.search(request.query, MetadataProvider.ANILIST, limit = 25)
+                        val allowAdult = contentPref != ContentPreference.SAFE
+                        val filtered = if (allowAdult) {
+                            hits
+                        } else {
+                            hits.filter { DiscoverFilters(hideAdult = true).accepts(it.tags.toSet()) }
+                        }
+                        if (filtered.isEmpty()) UiState.Empty else UiState.Data(filtered)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        UiState.Error(AppError.from(e))
+                    }
+                    emit(result)
+                }
+            }
+        }
+        .state(this, null)
+
+    fun setMode(target: GlobalSearchMode) {
+        if (migrateFrom != null) return
+        mode.value = target
+        val typed = query.value.trim()
+        if (typed.isNotBlank() && typed != submitted.value.query) {
+            submit()
+        }
+    }
+
+    fun retryDiscover() {
+        discoverRetry.update { it + 1 }
+    }
+
+    fun searchInSources(title: String) {
+        query.value = title
+        mode.value = GlobalSearchMode.SOURCES
+        submit()
+    }
 
     private fun clearRetries() {
         retryJobs.forEach { it.cancel() }

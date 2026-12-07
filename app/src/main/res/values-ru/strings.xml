@@ -438,6 +438,36 @@
         <item quantity="many">%1$d изменений ждут отправки: нет сети или сервис не ответил</item>
         <item quantity="other">%1$d изменения ждут отправки: нет сети или сервис не ответил</item>
     </plurals>
+    <string name="profile_track_sync_all">Синхронизировать библиотеки</string>
+    <string name="profile_track_sync_one">Синхронизировать</string>
+    <string name="profile_track_out_of_sync">Есть расхождения</string>
+    <string name="profile_track_missing_on">Нет в %1$s</string>
+    <string name="profile_track_remote_section">Найдено на трекерах</string>
+    <string name="profile_track_sync_up_to_date">Списки трекеров синхронизированы</string>
+    <plurals name="profile_track_sync_updated">
+        <item quantity="one">Обновлена %1$d запись</item>
+        <item quantity="few">Обновлены %1$d записи</item>
+        <item quantity="many">Обновлено %1$d записей</item>
+        <item quantity="other">Обновлено %1$d записи</item>
+    </plurals>
+    <plurals name="profile_track_sync_created">
+        <item quantity="one">Создана %1$d запись</item>
+        <item quantity="few">Созданы %1$d записи</item>
+        <item quantity="many">Создано %1$d записей</item>
+        <item quantity="other">Создано %1$d записи</item>
+    </plurals>
+    <plurals name="profile_track_sync_skipped">
+        <item quantity="one">Пропущено %1$d неоднозначное совпадение</item>
+        <item quantity="few">Пропущены %1$d неоднозначных совпадения</item>
+        <item quantity="many">Пропущено %1$d неоднозначных совпадений</item>
+        <item quantity="other">Пропущено %1$d неоднозначных совпадения</item>
+    </plurals>
+    <plurals name="profile_track_sync_errors">
+        <item quantity="one">Произошла %1$d ошибка</item>
+        <item quantity="few">Произошли %1$d ошибки</item>
+        <item quantity="many">Произошло %1$d ошибок</item>
+        <item quantity="other">Произошло %1$d ошибки</item>
+    </plurals>
     <string name="onboarding_open_catalog">Найти книгу в каталоге</string>
     <string name="cloud_login_retry">Начните вход заново из Yomu.</string>
 </resources>

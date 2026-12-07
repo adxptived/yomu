@@ -146,6 +146,28 @@ class MyAnimeListTracker(
         send({ url("$apiUrl/manga/${entry.remoteId}/my_list_status").delete() }, allowNotFound = true)
     }
 
+    override suspend fun fetchUserLibrary(): List<TrackEntry> {
+        val out = ArrayList<TrackEntry>()
+        var nextUrl: String? = "$apiUrl/users/@me/mangalist".toHttpUrl().newBuilder()
+            .addQueryParameter("fields", "list_status{start_date,finish_date},num_chapters")
+            .addQueryParameter("limit", LIBRARY_PAGE_SIZE.toString())
+            .addQueryParameter("nsfw", "true")
+            .build().toString()
+        var pages = 0
+        while (nextUrl != null && pages++ < MAX_LIBRARY_PAGES) {
+            val url = if (nextUrl.startsWith("/")) apiUrl + nextUrl else nextUrl
+            val root = json.parseToJsonElement(get(url)!!)
+            root["data"].list().forEach { item ->
+                val node = item["node"]
+                val id = node["id"].long() ?: return@forEach
+                val listStatus = item["list_status"] ?: return@forEach
+                out += entry(id, node["title"].str().orEmpty(), node["num_chapters"].int() ?: 0, listStatus)
+            }
+            nextUrl = root["paging"]["next"].str()?.takeIf { it.isNotBlank() }
+        }
+        return out.distinctBy { it.remoteId }
+    }
+
     /**
      * The public title page (C3): MAL answers it with a client id and no account, which is also how search works.
      * MAL's v2 has no characters, staff or recommendations, so those sections are simply absent for this provider.
@@ -203,6 +225,9 @@ class MyAnimeListTracker(
     }
 
     companion object {
+        private const val LIBRARY_PAGE_SIZE = 100
+        private const val MAX_LIBRARY_PAGES = 20
+
         fun statusName(s: TrackStatus) = when (s) {
             TrackStatus.READING, TrackStatus.REREADING -> "reading"
             TrackStatus.PLAN_TO_READ -> "plan_to_read"

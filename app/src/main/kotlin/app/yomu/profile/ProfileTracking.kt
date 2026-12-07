@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
@@ -30,7 +33,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,8 +65,13 @@ import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.tracking.TrackerManager
+import app.yomu.data.tracking.TrackerManager.Companion.toEntry
+import app.yomu.data.tracking.TrackerSyncSummary
+import app.yomu.data.tracking.TrackerSynchronizer
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
+import app.yomu.domain.tracking.TrackerLibraryGroup
+import app.yomu.domain.tracking.TrackerLibraryMerger
 import app.yomu.feature.catalog.formatTrackScore
 import app.yomu.feature.catalog.label
 import kotlinx.coroutines.Dispatchers
@@ -104,13 +114,27 @@ data class TrackingUi(val accounts: List<TrackerAccount>, val titles: List<Track
 sealed interface TrackingEvent {
     data class Refreshed(val failed: Int, val error: Throwable?) : TrackingEvent
     data class Sent(val left: Int) : TrackingEvent
+    data class Synced(val summary: TrackerSyncSummary) : TrackingEvent
 }
+
+data class TrackedMergeInfo(
+    val outOfSync: Boolean = false,
+    val missingOn: Set<TrackService> = emptySet(),
+    val group: TrackerLibraryGroup? = null,
+)
 
 /**
  * The profile's Tracking tab (2.0.1): every title linked to MyAnimeList, AniList or Shikimori with its status and
  * progress there, the accounts, and changes that wait to be sent.
  */
-class ProfileTrackingViewModel(db: YomuDatabase, private val trackers: TrackerManager) : ViewModel() {
+class ProfileTrackingViewModel(
+    private val db: YomuDatabase,
+    private val trackers: TrackerManager,
+    private val synchronizer: TrackerSynchronizer? = null,
+) : ViewModel() {
+    private val effectiveSynchronizer: TrackerSynchronizer by lazy { synchronizer ?: TrackerSynchronizer(db, trackers) }
+    private val fetchedRemoteGroups = MutableStateFlow<List<TrackerLibraryGroup>>(emptyList())
+
     val state: StateFlow<TrackingUi?> = combine(db.tracks().observeWithItems(), trackers.store.version) { rows, _ ->
         val accounts = trackers.trackers.map { t -> TrackerAccount(t.service, t.loggedIn(), t.userName()) }
         val titles = rows.groupBy { it.isBook to (it.track.bookId ?: it.track.itemId!!) }.map { (key, list) ->
@@ -122,6 +146,46 @@ class ProfileTrackingViewModel(db: YomuDatabase, private val trackers: TrackerMa
         TrackingUi(accounts, titles, rows.count { it.track.pending && it.track.service in signedIn })
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
+    val mergedByTitleKey: StateFlow<Map<String, TrackedMergeInfo>> = combine(
+        db.tracks().observeWithItems(),
+        trackers.store.version,
+        fetchedRemoteGroups,
+    ) { rows, _, remoteGroups ->
+        val signedIn = trackers.trackers.filter { it.loggedIn() }.map { it.service }.toSet()
+        if (signedIn.isEmpty()) return@combine emptyMap()
+        val keyOfRemote = HashMap<Pair<Int, Long>, String>()
+        rows.forEach { row ->
+            val localKey = if (row.isBook) "b:${row.track.bookId}" else "c:${row.track.itemId}"
+            keyOfRemote[row.track.service to row.track.remoteId] = localKey
+        }
+        val remoteByPair = remoteGroups.flatMap { it.entries }.associateBy { it.service.id to it.remoteId }
+        val works = rows.mapNotNull { row ->
+            val service = TrackService.of(row.track.service) ?: return@mapNotNull null
+            if (service !in signedIn || row.track.libraryId == TrackerManager.NEEDS_REMOTE_REFRESH) return@mapNotNull null
+            val localKey = if (row.isBook) "b:${row.track.bookId}" else "c:${row.track.itemId}"
+            val entry = remoteByPair[row.track.service to row.track.remoteId] ?: row.track.toEntry()
+            TrackerLibraryMerger.Work(entry = entry, localKey = localKey)
+        }
+        if (works.isEmpty()) return@combine emptyMap()
+        val groups = TrackerLibraryMerger.mergeWorks(works, signedIn)
+        val out = HashMap<String, TrackedMergeInfo>()
+        groups.forEach { g ->
+            val info = TrackedMergeInfo(g.outOfSync, g.missingOn, g)
+            g.entries.mapNotNull { keyOfRemote[it.service.id to it.remoteId] }.distinct().forEach { lk ->
+                out[lk] = info
+            }
+        }
+        out
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyMap())
+
+    val remoteGroups: StateFlow<List<TrackerLibraryGroup>> = combine(
+        db.tracks().observeWithItems(),
+        fetchedRemoteGroups,
+    ) { rows, groups ->
+        val localRemotePairs = rows.map { it.track.service to it.track.remoteId }.toSet()
+        groups.filter { g -> g.entries.none { (it.service.id to it.remoteId) in localRemotePairs } }
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -131,10 +195,27 @@ class ProfileTrackingViewModel(db: YomuDatabase, private val trackers: TrackerMa
     /** Reads every entry from the services again (and sends the changes that wait). */
     fun refreshAll() = work {
         val (failed, error) = trackers.refreshAll()
+        val (merged, _) = runCatching { effectiveSynchronizer.fetchMergedLibraries() }.getOrDefault(emptyList<TrackerLibraryGroup>() to emptyList())
+        if (merged.isNotEmpty()) fetchedRemoteGroups.value = merged
         _events.send(TrackingEvent.Refreshed(failed, error))
     }
 
     fun sendPending() = work { _events.send(TrackingEvent.Sent(trackers.pushPending())) }
+
+    fun syncLibrary() = work {
+        val summary = effectiveSynchronizer.syncAll()
+        val (refetched, _) = runCatching { effectiveSynchronizer.fetchMergedLibraries() }
+            .getOrDefault(summary.groups to emptyList())
+        fetchedRemoteGroups.value = refetched.ifEmpty { summary.groups }
+        _events.send(TrackingEvent.Synced(summary))
+    }
+
+    fun syncGroup(group: TrackerLibraryGroup) = work {
+        val summary = effectiveSynchronizer.syncGroup(group)
+        val (refetched, _) = runCatching { effectiveSynchronizer.fetchMergedLibraries() }.getOrDefault(emptyList<TrackerLibraryGroup>() to emptyList())
+        if (refetched.isNotEmpty()) fetchedRemoteGroups.value = refetched
+        _events.send(TrackingEvent.Synced(summary))
+    }
 
     private fun work(block: suspend () -> Unit) {
         if (_busy.value) return
@@ -177,6 +258,8 @@ fun TrackingPane(
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val mergedByTitleKey by viewModel.mergedByTitleKey.collectAsStateWithLifecycle()
+    val remoteGroups by viewModel.remoteGroups.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf<TrackStatus?>(null) }
     LaunchedEffect(viewModel) {
@@ -190,8 +273,16 @@ fun TrackingPane(
         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        item(key = "accounts") { AccountsCard(s, busy, onOpenSettings, onSend = viewModel::sendPending) }
-        if (s.titles.isEmpty()) {
+        item(key = "accounts") {
+            AccountsCard(
+                s = s,
+                busy = busy,
+                onOpenSettings = onOpenSettings,
+                onSend = viewModel::sendPending,
+                onSyncAll = viewModel::syncLibrary,
+            )
+        }
+        if (s.titles.isEmpty() && remoteGroups.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
                     title = stringResource(R.string.profile_track_empty),
@@ -220,13 +311,45 @@ fun TrackingPane(
             }
         }
         items(shown, key = { "${it.isBook}:${it.itemId}" }) { t ->
-            TrackedTitleCard(t, s.accounts, onOpenTrackerPage) { if (t.isBook) onBookDetails(t.itemId) else onOpenTitle(t.itemId) }
+            val key = if (t.isBook) "b:${t.itemId}" else "c:${t.itemId}"
+            val mergeInfo = mergedByTitleKey[key]
+            TrackedTitleCard(
+                t = t,
+                accounts = s.accounts,
+                mergeInfo = mergeInfo,
+                busy = busy,
+                onOpenTrackerPage = onOpenTrackerPage,
+                onSync = mergeInfo?.group?.let { group -> { viewModel.syncGroup(group) } },
+            ) { if (t.isBook) onBookDetails(t.itemId) else onOpenTitle(t.itemId) }
+        }
+        if (remoteGroups.isNotEmpty()) {
+            item(key = "remote-header") {
+                Text(
+                    stringResource(R.string.profile_track_remote_section),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(top = Dimens.s),
+                )
+            }
+            items(remoteGroups, key = { g -> "remote:${g.title}:${g.entries.joinToString { "${it.service.id}:${it.remoteId}" }}" }) { g ->
+                RemoteMergedGroupCard(
+                    group = g,
+                    busy = busy,
+                    onSync = { viewModel.syncGroup(g) },
+                    onOpenTrackerPage = onOpenTrackerPage,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun AccountsCard(s: TrackingUi, busy: Boolean, onOpenSettings: () -> Unit, onSend: () -> Unit) {
+private fun AccountsCard(
+    s: TrackingUi,
+    busy: Boolean,
+    onOpenSettings: () -> Unit,
+    onSend: () -> Unit,
+    onSyncAll: () -> Unit,
+) {
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = Dimens.m)) {
             Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
@@ -252,6 +375,19 @@ private fun AccountsCard(s: TrackingUi, busy: Boolean, onOpenSettings: () -> Uni
                     )
                 }
             }
+            if (s.anySignedIn) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.s),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onSyncAll, enabled = !busy) {
+                        Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(Dimens.xs))
+                        Text(stringResource(R.string.profile_track_sync_all))
+                    }
+                }
+            }
             if (s.pending > 0) {
                 Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.CloudOff, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -272,7 +408,10 @@ private fun AccountsCard(s: TrackingUi, busy: Boolean, onOpenSettings: () -> Uni
 private fun TrackedTitleCard(
     t: TrackedTitle,
     accounts: List<TrackerAccount>,
+    mergeInfo: TrackedMergeInfo?,
+    busy: Boolean,
     onOpenTrackerPage: ((TrackService, Long) -> Unit)?,
+    onSync: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
@@ -289,8 +428,119 @@ private fun TrackedTitleCard(
                     } else null
                     EntryLine(service?.displayName ?: "#${e.service}", e, signedIn, openPage)
                 }
+                if (mergeInfo != null && (mergeInfo.outOfSync || mergeInfo.missingOn.isNotEmpty())) {
+                    MergeStatusRow(
+                        outOfSync = mergeInfo.outOfSync,
+                        missingOn = mergeInfo.missingOn,
+                        busy = busy,
+                        onSync = onSync,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun RemoteMergedGroupCard(
+    group: TrackerLibraryGroup,
+    busy: Boolean,
+    onSync: () -> Unit,
+    onOpenTrackerPage: ((TrackService, Long) -> Unit)?,
+) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            Text(group.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            group.entries.forEach { entry ->
+                val open: (() -> Unit)? = if (onOpenTrackerPage != null && (entry.service == TrackService.ANILIST || entry.service == TrackService.MYANIMELIST)) {
+                    { onOpenTrackerPage(entry.service, entry.remoteId) }
+                } else null
+                Row(
+                    modifier = if (open == null) Modifier else Modifier.clickable(onClick = open).padding(vertical = Dimens.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(entry.service.displayName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    val chapters = if (entry.totalChapters > 0) {
+                        stringResource(CatalogR.string.track_chapters_of, entry.lastChapterRead.toInt(), entry.totalChapters)
+                    } else {
+                        stringResource(CatalogR.string.track_chapters, entry.lastChapterRead.toInt())
+                    }
+                    Text(
+                        " · ${entry.status.label()} · $chapters",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (group.outOfSync || group.missingOn.isNotEmpty()) {
+                MergeStatusRow(
+                    outOfSync = group.outOfSync,
+                    missingOn = group.missingOn,
+                    busy = busy,
+                    onSync = onSync,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MergeStatusRow(
+    outOfSync: Boolean,
+    missingOn: Set<TrackService>,
+    busy: Boolean,
+    onSync: (() -> Unit)?,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        modifier = Modifier.padding(top = Dimens.xs),
+    ) {
+        if (outOfSync) {
+            StatusBadge(
+                label = stringResource(R.string.profile_track_out_of_sync),
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            )
+        }
+        missingOn.forEach { service ->
+            StatusBadge(
+                label = stringResource(R.string.profile_track_missing_on, service.displayName),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+        }
+        if (onSync != null) {
+            TextButton(
+                onClick = onSync,
+                enabled = !busy,
+                contentPadding = PaddingValues(horizontal = Dimens.s, vertical = 0.dp),
+            ) {
+                Icon(Icons.Outlined.Sync, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(Dimens.xs))
+                Text(stringResource(R.string.profile_track_sync_one))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBadge(
+    label: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+) {
+    Surface(
+        color = containerColor,
+        contentColor = contentColor,
+        shape = MaterialTheme.shapes.small,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = Dimens.s, vertical = 4.dp),
+        )
     }
 }
 
@@ -341,4 +591,20 @@ private fun eventMessage(context: Context, e: TrackingEvent): String = when (e) 
     } else {
         context.resources.getQuantityString(R.plurals.profile_track_left, e.left, e.left)
     }
+    is TrackingEvent.Synced -> syncSummaryMessage(context, e.summary)
+}
+
+private fun syncSummaryMessage(context: Context, summary: TrackerSyncSummary): String {
+    val res = context.resources
+    val parts = buildList {
+        if (summary.updated > 0) add(res.getQuantityString(R.plurals.profile_track_sync_updated, summary.updated, summary.updated))
+        if (summary.created > 0) add(res.getQuantityString(R.plurals.profile_track_sync_created, summary.created, summary.created))
+        if (summary.skippedAmbiguous > 0) {
+            add(res.getQuantityString(R.plurals.profile_track_sync_skipped, summary.skippedAmbiguous, summary.skippedAmbiguous))
+        }
+        if (summary.failures.isNotEmpty()) {
+            add(res.getQuantityString(R.plurals.profile_track_sync_errors, summary.failures.size, summary.failures.size))
+        }
+    }
+    return if (parts.isEmpty()) context.getString(R.string.profile_track_sync_up_to_date) else parts.joinToString(" · ")
 }

@@ -84,8 +84,8 @@ class MetadataRepository(
         }
     }
 
-    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder): List<TrackSearchResult> =
-        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscover(order)
+    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> =
+        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscover(order, allowAdult)
 
     fun observeLink(entryId: Long): Flow<ExternalMetadata?> = settings.metadataLinks.flow.map { it[entryId] }
 
@@ -158,6 +158,7 @@ internal fun TrackSearchResult.toExternalMetadata(provider: MetadataProvider = M
         format = format,
         contentType = format?.lowercase(),
         country = country,
+        tags = tags,
         provenance = listOfNotNull(
             "title",
             "cover".takeIf { !coverUrl.isNullOrBlank() },

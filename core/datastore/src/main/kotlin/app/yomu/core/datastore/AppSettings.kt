@@ -179,6 +179,7 @@ class AppSettings(
     val discoverBannerStyle = string("discover_banner_style", "CARD")
     val discoverBannerAutoRotate = bool("discover_banner_auto_rotate", false)
     val discoverHiddenCarousels = bool("discover_hidden_carousels", false)
+    val discoverDisabledCarousels = stringSet("discover_disabled_carousels")
     val alwaysOpenInBrowser = bool("always_open_in_browser", false)
     val autoTrackMode = string("auto_track_mode", "ASK")
     val lnReaderConcurrency = int("ln_reader_concurrency", 2)

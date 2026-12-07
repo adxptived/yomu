@@ -88,16 +88,17 @@ class AniListTracker(
     }
 
     /** Public catalog query: never sends a tracker account or reading-history data. */
-    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder): List<TrackSearchResult> {
+    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> {
         val sort = when (order) {
             app.yomu.domain.catalog.DiscoverOrder.TRENDING -> "TRENDING_DESC"
             app.yomu.domain.catalog.DiscoverOrder.POPULAR -> "POPULARITY_DESC"
             app.yomu.domain.catalog.DiscoverOrder.NEW -> "START_DATE_DESC"
         }
+        val adultFilter = if (allowAdult) "" else "isAdult: false, "
         val q = """
             query Discover {
               Page(perPage: 30) {
-                media(type: MANGA, sort: $sort, isAdult: false, status_not: NOT_YET_RELEASED) {
+                media(type: MANGA, sort: $sort, ${adultFilter}status_not: NOT_YET_RELEASED) {
                   id title { userPreferred romaji english native } coverImage { large } format status chapters
                   description(asHtml: false) startDate { year } countryOfOrigin genres siteUrl
                 }
@@ -159,6 +160,25 @@ class AniListTracker(
     override suspend fun delete(entry: TrackEntry) {
         val id = entry.libraryId.takeIf { it > 0 } ?: find(entry.remoteId)?.libraryId ?: return
         query("mutation Delete(\$id: Int) { DeleteMediaListEntry(id: \$id) { deleted } }", buildJsonObject { put("id", id) })
+    }
+
+    override suspend fun fetchUserLibrary(): List<TrackEntry> {
+        val userId = store.userId(service).takeIf { it > 0 } ?: throw TrackerException("AniList: account ID missing", unauthorized = true)
+        val q = """
+            query UserLibrary(${'$'}userId: Int) {
+              MediaListCollection(userId: ${'$'}userId, type: MANGA) {
+                lists {
+                  entries { $ENTRY_FIELDS }
+                }
+              }
+            }
+        """.trimIndent()
+        val data = query(q, buildJsonObject { put("userId", userId) })
+        return data["MediaListCollection"]["lists"].list()
+            .flatMap { list -> list["entries"].list() }
+            .map { entry(it) }
+            .filter { it.remoteId > 0 }
+            .distinctBy { it.remoteId }
     }
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.fuzzy(millis: Long) {

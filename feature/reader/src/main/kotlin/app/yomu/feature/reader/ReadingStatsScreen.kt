@@ -86,6 +86,8 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.data.repository.TitleInfo
 import app.yomu.domain.repository.StatsRepository
+import app.yomu.domain.stats.GenreReading
+import app.yomu.domain.stats.GenreStats
 import app.yomu.domain.stats.StatsCalculator
 import app.yomu.domain.stats.StatsPeriod
 import app.yomu.domain.stats.StatsSummary
@@ -115,6 +117,7 @@ data class StatsUi(
     val finished: Int,
     /** Reading time over every session, independent of the chosen period. */
     val allTimeMs: Long,
+    val favoriteGenres: List<GenreReading> = emptyList(),
 )
 
 class ReadingStatsViewModel(
@@ -132,9 +135,10 @@ class ReadingStatsViewModel(
             val now = System.currentTimeMillis()
             val summary = StatsCalculator.compute(sessions, p, now, zone)
             val titles = history.describe(summary.topTitles.map { it.key })
+            val genres = GenreStats.favoriteGenres(history.genresFor(summary.allTitles.map { it.key }), summary.allTitles).take(MAX_FAVORITE_GENRES)
             val from = if (p == StatsPeriod.ALL) 0L else summary.from.atStartOfDay(zone).toInstant().toEpochMilli()
             val allTime = if (p == StatsPeriod.ALL) summary else StatsCalculator.compute(sessions, StatsPeriod.ALL, now, zone)
-            UiState.Data(StatsUi(summary, titles, goal, history.finishedBooksSince(from), allTime.totalMs))
+            UiState.Data(StatsUi(summary, titles, goal, history.finishedBooksSince(from), allTime.totalMs, genres))
         }
         // The summary goes over every session ever recorded: not on the main thread (it made the tab stutter).
         .flowOn(Dispatchers.Default)
@@ -142,6 +146,10 @@ class ReadingStatsViewModel(
 
     fun setGoal(minutes: Int) = viewModelScope.launch(ScreenErrors) { settings.dailyGoalMinutes.set(minutes) }
     fun reset() = viewModelScope.launch(ScreenErrors) { stats.resetStats() }
+
+    private companion object {
+        const val MAX_FAVORITE_GENRES = 8
+    }
 }
 
 @Composable
@@ -326,6 +334,10 @@ private fun StatsContent(
             }
         }
 
+        if (ui.favoriteGenres.isNotEmpty()) {
+            FavoriteGenresCard(ui.favoriteGenres)
+        }
+
         ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text(stringResource(R.string.stats_heatmap), style = MaterialTheme.typography.titleMedium)
@@ -350,6 +362,39 @@ private fun StatsContent(
             }
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun FavoriteGenresCard(genres: List<GenreReading>) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.stats_favorite_genres), style = MaterialTheme.typography.titleMedium)
+            val maxMs = genres.maxOf { it.readingMs }.coerceAtLeast(1L)
+            genres.forEach { genre ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = genre.genre,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = pluralStringResource(R.plurals.stats_genre_titles, genre.titleCount, genre.titleCount) +
+                                " · " + duration(genre.readingMs),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { (genre.readingMs.toFloat() / maxMs).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(4.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

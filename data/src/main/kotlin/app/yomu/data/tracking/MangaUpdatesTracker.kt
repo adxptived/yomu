@@ -55,10 +55,10 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
         return text?.let { json.parseToJsonElement(it)["username"].str() }
     }
 
-    private suspend fun send(request: Request): String? {
+    private suspend fun send(request: Request, allowNotFound: Boolean = false): String? {
         val used = token()
         return try {
-            execute(request.newBuilder().header("Authorization", "Bearer $used").build())
+            execute(request.newBuilder().header("Authorization", "Bearer $used").build(), allowNotFound)
         } catch (e: TrackerException) {
             if (e.unauthorized) throw TrackerException("${service.displayName}: sign in again", unauthorized = true, cause = e, code = 401)
             throw e
@@ -94,11 +94,11 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
 
     override suspend fun find(remoteId: Long): TrackEntry? {
         require(remoteId > 0)
-        val text = execute(Request.Builder().url("$baseUrl/v1/lists/series/$remoteId").get().build(), allowNotFound = true) ?: return null
+        val text = send(Request.Builder().url("$baseUrl/v1/lists/series/$remoteId").get().build(), allowNotFound = true) ?: return null
         val item = json.parseToJsonElement(text)
         val listId = item["list_id"].long() ?: return null // not in any list yet
         val rating = runCatching {
-            execute(Request.Builder().url("$baseUrl/v1/series/$remoteId/rating").get().build(), allowNotFound = true)
+            send(Request.Builder().url("$baseUrl/v1/series/$remoteId/rating").get().build(), allowNotFound = true)
                 ?.let { json.parseToJsonElement(it)["rating"].float() } ?: 0f
         }.getOrDefault(0f)
         return parseEntry(item, remoteId, listId).copy(score = rating.coerceIn(0f, 10f))
@@ -144,14 +144,42 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
             send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating")
                 .put(buildJsonObject { put("rating", entry.score) }.toString().toRequestBody(JSON)).build())
         } else {
-            execute(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating").delete().build(), allowNotFound = true)
+            send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating").delete().build(), allowNotFound = true)
         }
         return entry
     }
 
     override suspend fun delete(entry: TrackEntry) {
         postList("series/delete", buildJsonArray { add(entry.remoteId) }.toString())
-        execute(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating").delete().build(), allowNotFound = true)
+        send(Request.Builder().url("$baseUrl/v1/series/${entry.remoteId}/rating").delete().build(), allowNotFound = true)
+    }
+
+    override suspend fun fetchUserLibrary(): List<TrackEntry> {
+        val out = ArrayList<TrackEntry>()
+        for (listId in ALL_LISTS) {
+            for (page in 1..MAX_LIBRARY_PAGES) {
+                val body = buildJsonObject {
+                    put("page", page)
+                    put("perpage", LIBRARY_PAGE_SIZE)
+                }.toString()
+                val text = postList("$listId/search", body) ?: break
+                val root = json.parseToJsonElement(text)
+                val results = root["results"].list()
+                results.forEach { hit ->
+                    val record = hit["record"].obj() ?: hit.obj() ?: return@forEach
+                    val series = record["series"]
+                    val seriesId = series["id"].long() ?: series["series_id"].long() ?: return@forEach
+                    if (seriesId <= 0) return@forEach
+                    val effectiveListId = record["list_id"].long() ?: listId
+                    out += parseEntry(record, seriesId, effectiveListId).copy(
+                        title = series["title"].str().orEmpty(),
+                        url = series["url"].str() ?: "https://www.mangaupdates.com/series.html?id=$seriesId",
+                    )
+                }
+                if (results.size < LIBRARY_PAGE_SIZE) break
+            }
+        }
+        return out.distinctBy { it.remoteId }
     }
 
     companion object {
@@ -160,6 +188,9 @@ class MangaUpdatesTracker(store: TrackerStore, keys: TrackerKeys, client: () -> 
         const val LIST_COMPLETE = 2L
         const val LIST_UNFINISHED = 3L
         const val LIST_ON_HOLD = 4L
+        private const val LIBRARY_PAGE_SIZE = 100
+        private const val MAX_LIBRARY_PAGES = 10
+        private val ALL_LISTS = listOf(LIST_READING, LIST_WISH, LIST_COMPLETE, LIST_UNFINISHED, LIST_ON_HOLD)
         private val JSON = "application/json".toMediaType()
     }
 }

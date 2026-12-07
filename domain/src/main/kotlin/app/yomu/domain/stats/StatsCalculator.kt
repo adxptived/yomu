@@ -45,6 +45,7 @@ data class StatsSummary(
     val heatmap: Map<LocalDate, Long>,
     val heatmapStart: LocalDate,
     val previousTotalMs: Long,
+    val allTitles: List<TitleTime> = topTitles,
 ) {
     val charsPerMinute: Int get() = if (totalMs <= 0) 0 else (chars * 60_000 / totalMs).toInt()
     val pagesPerHour: Int get() = if (totalMs <= 0) 0 else (pages * 3_600_000L / totalMs).toInt()
@@ -165,6 +166,7 @@ object StatsCalculator {
             heatmap = heatmap,
             heatmapStart = heatStart,
             previousTotalMs = previous,
+            allTitles = titles,
         )
     }
 

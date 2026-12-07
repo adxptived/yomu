@@ -21,16 +21,22 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -45,16 +51,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import app.yomu.core.common.UiState
 import app.yomu.data.source.SourceManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
@@ -64,8 +75,12 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.catalog.MigrationCategory
 import app.yomu.data.catalog.MigrationPlan
+import app.yomu.domain.model.ExternalMetadata
+import app.yomu.domain.model.MetadataProvider
+import app.yomu.domain.tracking.TrackService
 import app.yomu.source.SourceContent
 import app.yomu.data.catalog.SearchRanking
+import coil3.compose.AsyncImage
 import app.yomu.core.ui.R as CoreR
 
 /** Searches every enabled source at once; in migration mode picking a result moves the reading state there. */
@@ -77,14 +92,17 @@ fun GlobalSearchScreen(
     onOpenTitle: (Long) -> Unit,
     onOpenSource: (sourceId: Long, query: String) -> Unit,
     focusSearchOnOpen: Boolean = true,
+    onOpenDiscoverTitle: (TrackService, Long) -> Unit = { _, _ -> },
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
     val activeQuery by viewModel.activeQuery.collectAsStateWithLifecycle()
+    val mode by viewModel.mode.collectAsStateWithLifecycle()
     val languages by viewModel.searchLanguages.collectAsStateWithLifecycle()
     val languageCounts by viewModel.languageCounts.collectAsStateWithLifecycle()
     var showLanguages by remember { mutableStateOf(false) }
     val results by viewModel.results.collectAsStateWithLifecycle()
+    val discoverResults by viewModel.discoverResults.collectAsStateWithLifecycle()
     val migrating by viewModel.migrating.collectAsStateWithLifecycle()
     val migrationPlan by viewModel.migrationPlan.collectAsStateWithLifecycle()
     val migrationCategories by viewModel.migrationCategories.collectAsStateWithLifecycle()
@@ -112,28 +130,46 @@ fun GlobalSearchScreen(
                     onSearch = { viewModel.submit() },
                     focusRequester = focus,
                 )
-                FilterChipsRow(
-                    listOf(
-                        ChipItem(stringResource(R.string.content_all), content == null, { viewModel.setContent(null) }),
-                        ChipItem(stringResource(R.string.content_manga), content == SourceContent.MANGA, { viewModel.setContent(SourceContent.MANGA) }),
-                        ChipItem(stringResource(R.string.content_novel), content == SourceContent.NOVEL, { viewModel.setContent(SourceContent.NOVEL) }),
-                        ChipItem(stringResource(R.string.content_book), content == SourceContent.BOOK, { viewModel.setContent(SourceContent.BOOK) }),
-                        ChipItem(stringResource(R.string.content_audiobooks), content == SourceContent.AUDIO, { viewModel.setContent(SourceContent.AUDIO) }),
-                        ChipItem(stringResource(R.string.global_search_only_results), onlyWithResults, { viewModel.setOnlyWithResults(!onlyWithResults) }, Icons.Filled.FilterList),
-                    ),
-                    modifier = Modifier.padding(vertical = Dimens.xs),
-                )
-                TextButton(
-                    onClick = { showLanguages = true },
-                    modifier = Modifier.padding(horizontal = Dimens.s),
-                ) {
-                    Text(stringResource(R.string.global_search_languages, languagesSummary(languages)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (viewModel.migrateFrom == null) {
+                    SingleChoiceSegmentedButtonRow(
+                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                    ) {
+                        SegmentedButton(
+                            selected = mode == GlobalSearchMode.SOURCES,
+                            onClick = { viewModel.setMode(GlobalSearchMode.SOURCES) },
+                            shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        ) { Text(stringResource(R.string.global_search_mode_sources)) }
+                        SegmentedButton(
+                            selected = mode == GlobalSearchMode.DISCOVER,
+                            onClick = { viewModel.setMode(GlobalSearchMode.DISCOVER) },
+                            shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        ) { Text(stringResource(R.string.global_search_mode_discover)) }
+                    }
                 }
-                val all = results.orEmpty()
-                val answered = all.count { !it.loading }
-                when {
-                    migrating -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    all.isNotEmpty() && answered < all.size -> LinearProgressIndicator(progress = { answered.toFloat() / all.size }, modifier = Modifier.fillMaxWidth())
+                if (viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
+                    FilterChipsRow(
+                        listOf(
+                            ChipItem(stringResource(R.string.content_all), content == null, { viewModel.setContent(null) }),
+                            ChipItem(stringResource(R.string.content_manga), content == SourceContent.MANGA, { viewModel.setContent(SourceContent.MANGA) }),
+                            ChipItem(stringResource(R.string.content_novel), content == SourceContent.NOVEL, { viewModel.setContent(SourceContent.NOVEL) }),
+                            ChipItem(stringResource(R.string.content_book), content == SourceContent.BOOK, { viewModel.setContent(SourceContent.BOOK) }),
+                            ChipItem(stringResource(R.string.content_audiobooks), content == SourceContent.AUDIO, { viewModel.setContent(SourceContent.AUDIO) }),
+                            ChipItem(stringResource(R.string.global_search_only_results), onlyWithResults, { viewModel.setOnlyWithResults(!onlyWithResults) }, Icons.Filled.FilterList),
+                        ),
+                        modifier = Modifier.padding(vertical = Dimens.xs),
+                    )
+                    TextButton(
+                        onClick = { showLanguages = true },
+                        modifier = Modifier.padding(horizontal = Dimens.s),
+                    ) {
+                        Text(stringResource(R.string.global_search_languages, languagesSummary(languages)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    val all = results.orEmpty()
+                    val answered = all.count { !it.loading }
+                    when {
+                        migrating -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        all.isNotEmpty() && answered < all.size -> LinearProgressIndicator(progress = { answered.toFloat() / all.size }, modifier = Modifier.fillMaxWidth())
+                    }
                 }
             } }
         },
@@ -144,6 +180,63 @@ fun GlobalSearchScreen(
             start = padding.calculateStartPadding(direction),
             end = padding.calculateEndPadding(direction),
         )
+        if (viewModel.migrateFrom == null && mode == GlobalSearchMode.DISCOVER) {
+            when (val dState = discoverResults) {
+                null -> {
+                    LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
+                    EmptyState(
+                        title = stringResource(R.string.global_search_empty),
+                        message = stringResource(R.string.global_search_discover_hint),
+                        icon = Icons.Outlined.TravelExplore,
+                        modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    )
+                }
+                is UiState.Loading -> Box(
+                    sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    contentAlignment = Alignment.Center,
+                ) { ExpressiveLoadingIndicator() }
+                is UiState.Error -> ErrorState(
+                    error = dState.error,
+                    modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    onRetry = viewModel::retryDiscover,
+                )
+                is UiState.Empty -> EmptyState(
+                    title = stringResource(R.string.global_search_discover_empty),
+                    icon = Icons.Outlined.TravelExplore,
+                    modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                )
+                is UiState.Data -> LazyColumn(
+                    sides.fillMaxSize().hazeSource(topBarBackdrop),
+                    contentPadding = PaddingValues(
+                        start = Dimens.l,
+                        end = Dimens.l,
+                        top = padding.calculateTopPadding() + Dimens.s,
+                        bottom = navBarBottomPadding(Dimens.xl),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    items(dState.value, key = { "${it.provider}:${it.id}" }) { item ->
+                        GlobalDiscoverCard(
+                            item = item,
+                            onOpen = {
+                                val service = when (item.providerKind) {
+                                    MetadataProvider.ANILIST -> TrackService.ANILIST
+                                    MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
+                                    else -> null
+                                }
+                                if (service != null) {
+                                    onOpenDiscoverTitle(service, item.id)
+                                } else {
+                                    viewModel.searchInSources(item.title)
+                                }
+                            },
+                            onFindInSources = { viewModel.searchInSources(item.title) },
+                        )
+                    }
+                }
+            }
+            return@Scaffold
+        }
         val list = results
         if (list == null) {
             LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
@@ -323,4 +416,41 @@ private fun migrationCategoryLabel(category: MigrationCategory): String = when (
     MigrationCategory.BOOKMARKS -> stringResource(R.string.migrate_category_bookmarks)
     MigrationCategory.TABS -> stringResource(R.string.migrate_category_tabs)
     MigrationCategory.FAVORITE -> stringResource(R.string.migrate_category_favorite)
+}
+
+@Composable
+private fun GlobalDiscoverCard(
+    item: ExternalMetadata,
+    onOpen: () -> Unit,
+    onFindInSources: () -> Unit,
+) {
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+        ListItem(
+            leadingContent = {
+                if (!LocalHideCovers.current && !item.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.coverUrl,
+                        contentDescription = null,
+                        modifier = Modifier.size(width = 44.dp, height = 62.dp),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+            },
+            headlineContent = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            supportingContent = {
+                val supporting = buildList {
+                    if (item.subtitle.isNotBlank()) add(item.subtitle)
+                    if (item.tags.isNotEmpty()) add(item.tags.take(3).joinToString(" · "))
+                }.joinToString(" · ")
+                if (supporting.isNotBlank()) {
+                    Text(supporting, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            trailingContent = {
+                IconButton(onClick = onFindInSources) {
+                    Icon(Icons.Filled.Search, stringResource(R.string.global_search_find_in_sources))
+                }
+            },
+        )
+    }
 }

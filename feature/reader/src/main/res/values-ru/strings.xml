@@ -434,6 +434,13 @@
         <item quantity="many">Всего %d произведений за период</item>
         <item quantity="other">Всего %d произведения за период</item>
     </plurals>
+    <string name="stats_favorite_genres">Любимые жанры</string>
+    <plurals name="stats_genre_titles">
+        <item quantity="one">%1$d произведение</item>
+        <item quantity="few">%1$d произведения</item>
+        <item quantity="many">%1$d произведений</item>
+        <item quantity="other">%1$d произведения</item>
+    </plurals>
     <!-- Page position -->
     <string name="reader_preparing_pages">Раскладываем страницы…</string>
     <string name="reader_page_short">Стр. %1$d из %2$s</string>

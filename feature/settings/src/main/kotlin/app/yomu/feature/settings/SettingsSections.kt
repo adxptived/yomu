@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,7 +45,9 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -325,15 +328,130 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
     SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
     SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
     PreferenceHeader(stringResource(R.string.set_discover_preferences))
-    ChoicePref(vm, s.discoverBannerStyle, R.string.set_discover_banner_style, listOf("CARD" to "Card", "PANELS" to "Panels", "SPOTLIGHT" to "Spotlight"))
+    val bannerStyle by s.discoverBannerStyle.state()
+    val bannerRotate by s.discoverBannerAutoRotate.state()
+    val hideAllCarousels by s.discoverHiddenCarousels.state()
+    ChoicePref(
+        vm,
+        s.discoverBannerStyle,
+        R.string.set_discover_banner_style,
+        listOf(
+            "CARD" to stringResource(R.string.set_discover_style_card),
+            "PANELS" to stringResource(R.string.set_discover_style_panels),
+            "SPOTLIGHT" to stringResource(R.string.set_discover_style_spotlight),
+        ),
+    )
+    DiscoverBannerPreviewCard(style = bannerStyle, autoRotate = bannerRotate)
     SwitchPref(vm, s.discoverBannerAutoRotate, R.string.set_discover_auto_rotate)
     SwitchPref(vm, s.discoverHiddenCarousels, R.string.set_discover_hide_carousels)
+    DiscoverCarouselsControls(vm = vm, s = s, hideAll = hideAllCarousels)
 
     LocalLauncherIcons.current?.let { launcher ->
         val current by launcher.current.collectAsStateWithLifecycle()
         PreferenceHeader(stringResource(R.string.set_app_icon))
         AppIconPicker(launcher.icons, current, onSelect = launcher::select)
         Text(stringResource(R.string.set_app_icon_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs))
+    }
+}
+
+@Composable
+private fun DiscoverBannerPreviewCard(style: String, autoRotate: Boolean) {
+    val previewBrush = Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.tertiaryContainer,
+        ),
+    )
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+        Text(
+            stringResource(R.string.set_discover_preview_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ElevatedCard(Modifier.fillMaxWidth()) {
+            when (style) {
+                "PANELS" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(84.dp).height(96.dp).background(previewBrush))
+                    DiscoverPreviewLabels(autoRotate = autoRotate, modifier = Modifier.weight(1f))
+                }
+                "SPOTLIGHT" -> Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.BottomStart) {
+                    Box(Modifier.fillMaxSize().background(previewBrush).alpha(0.65f))
+                    DiscoverPreviewLabels(autoRotate = autoRotate)
+                }
+                else -> Column {
+                    Box(Modifier.fillMaxWidth().height(64.dp).background(previewBrush))
+                    DiscoverPreviewLabels(autoRotate = autoRotate)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverPreviewLabels(autoRotate: Boolean, modifier: Modifier = Modifier) {
+    Column(modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+        Text(stringResource(R.string.set_discover_preview_title), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            buildString {
+                append(stringResource(R.string.set_discover_preview_tags))
+                if (autoRotate) {
+                    append(" · ")
+                    append(stringResource(R.string.set_discover_auto_rotate))
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DiscoverCarouselsControls(
+    vm: SettingsViewModel,
+    s: app.yomu.core.datastore.AppSettings,
+    hideAll: Boolean,
+) {
+    val disabled by s.discoverDisabledCarousels.state()
+    val items = listOf(
+        "HERO" to R.string.set_discover_carousel_hero,
+        "TRENDING" to R.string.set_discover_carousel_trending,
+        "POPULAR" to R.string.set_discover_carousel_popular,
+        "NEW" to R.string.set_discover_carousel_new,
+        "RECOMMENDED_EXTENSIONS" to R.string.set_discover_carousel_extensions,
+    )
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s).alpha(if (hideAll) 0.5f else 1f),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        Text(
+            stringResource(R.string.set_discover_carousels_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            items.forEach { (id, labelRes) ->
+                val enabled = !hideAll && id !in disabled
+                FilterChip(
+                    selected = enabled,
+                    enabled = !hideAll,
+                    onClick = {
+                        val next = if (id in disabled) disabled - id else disabled + id
+                        vm.set(s.discoverDisabledCarousels, next)
+                    },
+                    leadingIcon = if (enabled) {
+                        { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }
+                    } else null,
+                    shape = RoundedCornerShape(Dimens.m),
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
+        }
     }
 }
 

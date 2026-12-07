@@ -171,6 +171,27 @@ class ShikimoriTracker(
         send({ url("$baseUrl/api/v2/user_rates/$id").delete() }, allowNotFound = true)
     }
 
+    override suspend fun fetchUserLibrary(): List<TrackEntry> {
+        val uid = store.userId(service).takeIf { it > 0 } ?: throw TrackerException("Shikimori: account ID missing", unauthorized = true)
+        val out = ArrayList<TrackEntry>()
+        for (page in 1..MAX_LIBRARY_PAGES) {
+            val url = "$baseUrl/api/v2/user_rates".toHttpUrl().newBuilder()
+                .addQueryParameter("user_id", uid.toString())
+                .addQueryParameter("target_type", "Manga")
+                .addQueryParameter("limit", LIBRARY_PAGE_SIZE.toString())
+                .addQueryParameter("page", page.toString())
+                .build().toString()
+            val rates = json.parseToJsonElement(get(url)!!).list()
+            rates.forEach { rate ->
+                val remoteId = rate["target_id"].long()?.takeIf { it > 0 } ?: return@forEach
+                val embedded = rate["manga"] ?: rate["target"]
+                out += entry(rate, remoteId, embedded)
+            }
+            if (rates.size < LIBRARY_PAGE_SIZE) break
+        }
+        return out.distinctBy { it.remoteId }
+    }
+
     private fun entry(rate: JsonElement, remoteId: Long, details: JsonElement?): TrackEntry {
         val name = details["russian"].str()?.ifBlank { null } ?: details["name"].str().orEmpty()
         return TrackEntry(
@@ -191,6 +212,8 @@ class ShikimoriTracker(
     companion object {
         /** Shikimori asks clients to name themselves. */
         const val USER_AGENT = "Yomu"
+        private const val LIBRARY_PAGE_SIZE = 1000
+        private const val MAX_LIBRARY_PAGES = 10
         private val JSON = "application/json; charset=utf-8".toMediaType()
 
         fun statusName(s: TrackStatus) = when (s) {

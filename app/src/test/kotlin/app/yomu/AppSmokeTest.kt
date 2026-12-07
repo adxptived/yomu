@@ -52,6 +52,7 @@ import app.yomu.feature.annotations.AnnotationsViewModel
 import app.yomu.feature.audio.AudioPlayerViewModel
 import app.yomu.feature.catalog.BrowseArgs
 import app.yomu.feature.catalog.CatalogHomeViewModel
+import app.yomu.feature.catalog.DiscoverViewModel
 import app.yomu.feature.catalog.ExtensionsViewModel
 import app.yomu.feature.catalog.GlobalSearchViewModel
 import app.yomu.feature.catalog.SearchArgs
@@ -185,6 +186,7 @@ class AppSmokeTest {
             LanguagePacksViewModel::class to null,
             EditorViewModel::class to { parametersOf(missing) },
             CatalogHomeViewModel::class to null,
+            DiscoverViewModel::class to null,
             SourceBrowseViewModel::class to { parametersOf(BrowseArgs(sourceId = missing)) },
             GlobalSearchViewModel::class to { parametersOf(SearchArgs()) },
             TitleViewModel::class to { parametersOf(missing) },

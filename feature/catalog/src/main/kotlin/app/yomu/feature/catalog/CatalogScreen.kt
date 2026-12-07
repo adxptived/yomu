@@ -105,8 +105,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -196,6 +198,7 @@ fun CatalogScreen(
     openUpdatesTab: Boolean = false,
     onUpdatesTabOpened: () -> Unit = {},
     onOpenDiscoverTitle: (Long) -> Unit = {},
+    onSearchDiscoverQuery: (String) -> Unit = { onGlobalSearch() },
 ) {
     val ready by viewModel.ready.collectAsStateWithLifecycle()
     val sourceListing by viewModel.sourceListing.collectAsStateWithLifecycle()
@@ -218,6 +221,7 @@ fun CatalogScreen(
     val incognito by viewModel.incognito.collectAsStateWithLifecycle()
 
     val snackbar = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showMenu by remember { mutableStateOf(false) }
     // Pencil of the Sources tab: pick many sources and pin, enable or hide them at once.
@@ -320,7 +324,15 @@ fun CatalogScreen(
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             when (HomeTab.entries[tab]) {
-                HomeTab.DISCOVER -> DiscoverTab(padding.calculateTopPadding(), { tab = HomeTab.UPDATES.ordinal }, onOpenDiscoverTitle)
+                HomeTab.DISCOVER -> DiscoverTab(
+                    topInset = padding.calculateTopPadding(),
+                    onUpdates = { tab = HomeTab.UPDATES.ordinal },
+                    onOpenTitle = onOpenDiscoverTitle,
+                    onOpenCatalogTitle = onOpenTitle,
+                    onFindInSources = onSearchDiscoverQuery,
+                    onOpenExtensions = onOpenExtensions,
+                    onShowMessage = { msg -> snackbarScope.launch { snackbar.showSnackbar(msg) } },
+                )
                 HomeTab.SOURCES -> SourcesTab(
                     topInset = padding.calculateTopPadding(),
                     ready = ready,

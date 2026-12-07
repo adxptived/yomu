@@ -214,6 +214,9 @@ abstract class Tracker(
 
     abstract suspend fun delete(entry: TrackEntry)
 
+    /** Reads the signed-in user's full list on this service. */
+    open suspend fun fetchUserLibrary(): List<TrackEntry> = emptyList()
+
     protected fun token(): String = store.token(service) ?: throw TrackerException("${service.displayName}: not signed in", unauthorized = true)
 
     private val refreshLock = Mutex()

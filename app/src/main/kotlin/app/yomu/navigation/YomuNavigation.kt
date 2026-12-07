@@ -403,6 +403,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                             onAddSource = { nav.navigate(SourceConnectionRoute()) },
                             onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
                             onOpenDiscoverTitle = { id -> nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id)) },
+                            onSearchDiscoverQuery = { q -> nav.navigate(GlobalSearchRoute(query = q)) },
                         )
                         TopLevel.DICTIONARY -> DictionaryScreen(
                             viewModel = koinViewModel(),
@@ -626,6 +627,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 },
                 onOpenSource = { sourceId, query -> nav.navigate(SourceRoute(sourceId, query = query)) },
                 focusSearchOnOpen = r.migrateTo <= 0,
+                onOpenDiscoverTitle = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
             )
         }
         screen<TitleRoute> { entry ->

@@ -88,7 +88,7 @@ val appModule = module {
         }
     }
     viewModel { ProfileViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { ProfileTrackingViewModel(get(), get()) }
+    viewModel { ProfileTrackingViewModel(get(), get(), get()) }
 }
 
 /** One-time hints ("tap a word", "tap zones") remembered in the settings. */

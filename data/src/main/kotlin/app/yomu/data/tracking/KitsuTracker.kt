@@ -158,5 +158,47 @@ class KitsuTracker(store: TrackerStore, keys: TrackerKeys, client: () -> OkHttpC
         val id = find(entry.remoteId)?.libraryId ?: return
         send(Request.Builder().url("$baseUrl/api/edge/library-entries/$id").delete())
     }
-    companion object { private val JSON = "application/vnd.api+json".toMediaType() }
+
+    override suspend fun fetchUserLibrary(): List<TrackEntry> {
+        val user = store.userId(service).takeIf { it > 0 } ?: throw TrackerException("Kitsu: account ID missing; sign in again", unauthorized = true)
+        val out = ArrayList<TrackEntry>()
+        var offset = 0
+        for (page in 0 until MAX_LIBRARY_PAGES) {
+            val url = "$baseUrl/api/edge/library-entries".toHttpUrl().newBuilder()
+                .addQueryParameter("filter[userId]", user.toString())
+                .addQueryParameter("filter[kind]", "manga")
+                .addQueryParameter("include", "manga")
+                .addQueryParameter("page[limit]", LIBRARY_PAGE_SIZE.toString())
+                .addQueryParameter("page[offset]", offset.toString())
+                .build()
+            val root = json.parseToJsonElement(send(Request.Builder().url(url).get()))
+            val included = root["included"].list()
+                .filter { it["type"].str() == "manga" }
+                .mapNotNull { m -> m["id"].str()?.let { it to m["attributes"] } }
+                .toMap()
+            val entries = (root["data"] as? JsonArray) ?: throw TrackerException("Kitsu: invalid list response")
+            entries.forEach { item ->
+                val mangaIdStr = item["relationships"]["manga"]["data"]["id"].str() ?: return@forEach
+                val mangaId = mangaIdStr.toLongOrNull()?.takeIf { it > 0 } ?: return@forEach
+                val attrs = included[mangaIdStr]
+                val slug = attrs?.get("slug")?.str()
+                out += parseEntry(item, mangaId).copy(
+                    title = attrs?.get("canonicalTitle")?.str().orEmpty(),
+                    url = if (!slug.isNullOrBlank()) "https://kitsu.io/manga/$slug" else "https://kitsu.io/manga/$mangaId",
+                    totalChapters = attrs?.get("chapterCount")?.int() ?: 0,
+                )
+            }
+            val linksObj = root["links"].obj()
+            val hasNext = if (linksObj != null) !linksObj["next"].str().isNullOrBlank() else entries.size >= LIBRARY_PAGE_SIZE
+            if (!hasNext || entries.isEmpty()) break
+            offset += entries.size
+        }
+        return out.distinctBy { it.remoteId }
+    }
+
+    companion object {
+        private const val LIBRARY_PAGE_SIZE = 100
+        private const val MAX_LIBRARY_PAGES = 20
+        private val JSON = "application/vnd.api+json".toMediaType()
+    }
 }

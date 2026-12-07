@@ -433,6 +433,11 @@
         <item quantity="one">%d title in this period</item>
         <item quantity="other">%d titles in this period</item>
     </plurals>
+    <string name="stats_favorite_genres">Favorite genres</string>
+    <plurals name="stats_genre_titles">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
     <!-- Page position -->
     <string name="reader_preparing_pages">Laying out the pages…</string>
     <string name="reader_page_short">Page %1$d of %2$s</string>

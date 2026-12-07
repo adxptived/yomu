@@ -24,6 +24,7 @@ data class ExternalMetadata(
     /** Fields that came from the provider: "title", "cover", "description", "year", "format". */
     val provenance: List<String> = emptyList(),
     val country: String? = null,
+    val tags: List<String> = emptyList(),
 ) {
     /** "AniList · 2021 · MANGA" for the card under the title. */
     val subtitle: String get() = listOfNotNull(provider, year?.toString(), format).joinToString(" · ")

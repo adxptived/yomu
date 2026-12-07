@@ -107,6 +107,7 @@ val dataModule = module {
             catalog.chaptersReadListeners += { id -> retention.onChapterReadAsync(id) }
         }
     }
+    single { app.yomu.data.tracking.TrackerSynchronizer(get(), get()) }
     single { OcrService(get()) }
     single { PdfAnnotationStore(androidContext(), get(), get()) }
     single { WorkScheduler(androidContext(), get(), get()) }

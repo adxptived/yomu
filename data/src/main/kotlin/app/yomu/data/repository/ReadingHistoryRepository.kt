@@ -141,6 +141,30 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
         return out
     }
 
+    /** Genres/tags for statistics keys ("b:<bookId>", "c:<catalogItemId>"). */
+    suspend fun genresFor(keys: Collection<String>): Map<String, Set<String>> {
+        val bookIds = keys.filter { it.startsWith("b:") }.mapNotNull { it.substring(2).toLongOrNull() }.toSet()
+        val itemIds = keys.filter { it.startsWith("c:") }.mapNotNull { it.substring(2).toLongOrNull() }
+        val out = HashMap<String, Set<String>>()
+        if (itemIds.isNotEmpty()) {
+            db.catalog().items(itemIds).forEach { item ->
+                val genres = item.genres.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                if (genres.isNotEmpty()) out["c:${item.id}"] = genres
+            }
+        }
+        if (bookIds.isNotEmpty()) {
+            val tagNames = db.tags().all().associate { it.id to it.name.trim() }
+            db.tags().allRefs()
+                .filter { it.bookId in bookIds }
+                .groupBy { it.bookId }
+                .forEach { (bookId, refs) ->
+                    val tags = refs.mapNotNull { tagNames[it.tagId] }.filter { it.isNotEmpty() }.toSet()
+                    if (tags.isNotEmpty()) out["b:$bookId"] = tags
+                }
+        }
+        return out
+    }
+
     suspend fun finishedBooksSince(from: Long): Int = db.books().finishedSince(from)
 
     suspend fun remove(item: ReadingHistoryItem) {

@@ -420,6 +420,28 @@
         <item quantity="one">%1$d change still waits: no network or the service did not answer</item>
         <item quantity="other">%1$d changes still wait: no network or the service did not answer</item>
     </plurals>
+    <string name="profile_track_sync_all">Sync libraries</string>
+    <string name="profile_track_sync_one">Sync</string>
+    <string name="profile_track_out_of_sync">Out of sync</string>
+    <string name="profile_track_missing_on">Missing on %1$s</string>
+    <string name="profile_track_remote_section">Synced across trackers</string>
+    <string name="profile_track_sync_up_to_date">All tracker lists are in sync</string>
+    <plurals name="profile_track_sync_updated">
+        <item quantity="one">%1$d entry updated</item>
+        <item quantity="other">%1$d entries updated</item>
+    </plurals>
+    <plurals name="profile_track_sync_created">
+        <item quantity="one">%1$d entry created</item>
+        <item quantity="other">%1$d entries created</item>
+    </plurals>
+    <plurals name="profile_track_sync_skipped">
+        <item quantity="one">%1$d ambiguous match skipped</item>
+        <item quantity="other">%1$d ambiguous matches skipped</item>
+    </plurals>
+    <plurals name="profile_track_sync_errors">
+        <item quantity="one">%1$d error occurred</item>
+        <item quantity="other">%1$d errors occurred</item>
+    </plurals>
     <string name="onboarding_open_catalog">Find a book in the catalog</string>
     <string name="onboarding_yomu_accent">Yomu accent</string>
     <string name="onboarding_classic_accent">Classic accent</string>
