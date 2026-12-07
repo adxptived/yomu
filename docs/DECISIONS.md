@@ -34,6 +34,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Built-in sources: OPDS (Project Gutenberg, Standard Ebooks, Feedbooks, ManyBooks + custom catalogs), Gutendex, Open Library/Internet Archive, MangaDex, a local folder.**
 - **Cleartext traffic is allowed (`network_security_config`)** — home OPDS servers (Calibre, Kavita, Komga) often run plain `http://` on the LAN.
 - **Cloudflare/captcha — through the built-in WebView**: a source throws `WebViewRequiredException`, the WebView screen saves cookies for OkHttp.
+- **LNReader JavaScript plugins run in a dedicated single-thread QuickJS host (`wang.harlon.quickjs:wrapper-android` in `:data`) with a Jsoup DOM bridge and restricted HTTP/filesystem capabilities** — `compat:tachiyomi` keeps its existing QuickJS artifact untouched for ABI compatibility, while LNReader plugins use a separate evaluator with Promise job draining, atomic revision installs/rollbacks, and isolated plugin storage/settings.
 
 ## The DOCX page layout
 
@@ -72,6 +73,8 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **The visual editor's WebView has no file access (2.21.1).** The chapter, styles, images and fonts are served by a `WebViewAssetLoader` handler under `https://appassets.androidplatform.net/book/` from the book's working copy only: a path that resolves outside it, an absolute path or a type a book should not contain is refused. `allowFileAccess`, `allowContentAccess`, file-to-file access and universal access are off, network loads are blocked and navigation is cancelled; the `YomuEditor` bridge exposes only input/state callbacks and is removed before the WebView is destroyed. Other WebViews (catalog sign-in, OAuth) keep their own rules.
 - **Imports are budgeted by the bytes actually read (2.21.1).** `ImportBudget`/`ImportLimits` cap a dictionary archive at 4 GiB total, 512 MiB per entry and 200 000 entries; an audiobook ZIP uses the same helper with the previous 8 GiB cap; an FB2 inside a ZIP and a dictzip dictionary are read into memory only up to 256/512 MiB. The dictionary unpacker keeps the folders inside an archive (sanitized, never escaping the work directory), so two dictionaries with the same file names no longer overwrite each other; a refusal deletes the working directory and leaves no half-imported dictionary row.
 - **The backup preview and the restore act on one verified archive (2.21.1).** The preview reads the ZIP central directory or streams a large or size-less archive and returns the SHA-256 of the bytes with the format, version and category checks. Restore recomputes the hash while staging and refuses a different file before any write. The cancel button and the start of the database transaction compete for the same phase transition. Once applying starts, file publication and the database transaction finish together. Settings import and sync-state reset have separate outcomes after the data commit.
+- **Cloud sync supports Dropbox and OneDrive App Folder OAuth (PKCE) with persistent encrypted auth state, token refresh rotation, chunked transfer and explicit revoked-account reporting** — tokens and pending PKCE verifiers live in encrypted settings (`privateKeys`), while cached display profile and revoked flags live in `deviceKeys` so they stay out of backups and sync files.
+- **Kotatsu `.bk.zip` import and export run directly against Room DAOs in a transaction** — reading both unified and multi-entry archives, remapping known tracker service IDs (1..5) and reporting skipped or incompatible entries.
 
 ## Build and quality
 
@@ -80,6 +83,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **`lint.checkReleaseBuilds = false`** — lint runs as a separate CI task, not on every release build (time and memory savings).
 - **Tests: JUnit 5 for logic (domain, data, editor, OPDS), Robolectric + Roborazzi (JUnit 4/vintage) for the app smoke test with screenshots.**
 - **Shared module settings are convention plugins in `build-logic`**, versions live in `gradle/libs.versions.toml`.
+- **Host unit tests are disabled for `planQa` alongside `fast` and `release`** — `planQa` inherits from `fast` (minified R8 build without the debug-only Compose test manifest) and is dedicated to isolated on-device acceptance testing (`app.yomu.reader.acceptance`).
 
 ## Audiobooks
 

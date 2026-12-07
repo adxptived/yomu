@@ -20,6 +20,10 @@ instance of the same responsibility.
 | Sync | `SyncManager`, `SyncMerger`, `SyncCodec`, `SyncBase` | `data/backup` | let an unknown category look like a deletion |
 | Audio commands | `AudioPlaybackService` (single `ForwardingPlayer`) | `feature:audio` | let the screen, notification, headset and widget compute seeks separately |
 | Long operations | `TaskRegistry` / `LongTask` (planned contract) | `domain/task` | report "done" after a cancel |
+| LNReader JS plugins | `LnPluginManager`, `LnPluginRuntime`, `LnJsHost`, `QuickJsLnEvaluator`, `LnHttpBridge` | `data/source/lnreader` | expose app secrets, arbitrary filesystem paths, or cross-plugin storage to JS |
+| Kotatsu import/export | `KotatsuBackupCodec`, `KotatsuImporter`, `KotatsuExporter` | `data/backup`, `domain/backup` | bypass `BackupManager` transactions or drop incompatible-entry counts silently |
+| Cloud App Folder auth & sync | `AppFolderOAuth`, `DropboxSyncBackend`, `OneDriveSyncBackend` | `data/backup` | write plaintext tokens or silently ignore revoked-session errors |
+| Discover & tracker library sync | `DiscoverFilters`, `DiscoverViewModel`, `TrackerLibraryMerger`, `TrackerSynchronizer` | `domain/catalog`, `domain/tracking`, `data/tracking`, `feature:catalog` | bypass per-item error isolation or rate-limit spacing during batch sync |
 
 ## Boundaries and tests
 
