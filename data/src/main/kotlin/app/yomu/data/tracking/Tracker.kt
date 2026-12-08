@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
@@ -275,4 +276,5 @@ internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNu
 internal fun JsonElement?.int(): Int? = (this as? JsonPrimitive)?.intOrNull
 internal fun JsonElement?.long(): Long? = (this as? JsonPrimitive)?.longOrNull
 internal fun JsonElement?.float(): Float? = (this as? JsonPrimitive)?.floatOrNull
+internal fun JsonElement?.bool(): Boolean? = (this as? JsonPrimitive)?.booleanOrNull
 internal fun JsonElement?.list(): List<JsonElement> = (this as? kotlinx.serialization.json.JsonArray).orEmpty()

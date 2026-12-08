@@ -591,6 +591,12 @@
     <string name="tracker_page_staff">Authors and staff</string>
     <string name="tracker_page_recommendations">Recommendations</string>
     <string name="tracker_page_more">More</string>
+    <string name="tracker_page_load_more">Load more</string>
+    <string name="tracker_page_show_more">Show more</string>
+    <string name="tracker_page_show_less">Show less</string>
+    <string name="tracker_role_main">Main</string>
+    <string name="tracker_role_supporting">Supporting</string>
+    <string name="tracker_role_background">Background</string>
     <string name="tracker_page_retry">Retry</string>
     <string name="tracker_page_section_empty">Nothing here yet</string>
     <string name="track_choose_manually">Similar results for “%1$s” — choose one</string>
@@ -745,6 +751,10 @@
     <string name="discover_extension_installing">Installing…</string>
     <string name="discover_extension_add_store_hint">Add an extension repository to discover sources for your languages.</string>
     <string name="discover_extension_browse_stores">Open Extensions</string>
+    <plurals name="discover_titles_count">
+        <item quantity="one">%d title</item>
+        <item quantity="other">%d titles</item>
+    </plurals>
     <string name="global_search_mode_sources">Sources</string>
     <string name="global_search_mode_discover">Discover</string>
     <string name="global_search_discover_hint">Search the AniList catalog by title.</string>

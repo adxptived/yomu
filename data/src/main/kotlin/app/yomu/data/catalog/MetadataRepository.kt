@@ -1,13 +1,12 @@
 package app.yomu.data.catalog
 
-import app.yomu.core.datastore.AppSettings
 import app.yomu.core.database.TrackEntity
+import app.yomu.core.datastore.AppSettings
 import app.yomu.data.tracking.AniListTracker
 import app.yomu.data.tracking.MyAnimeListTracker
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ExternalMetadata
-import app.yomu.domain.model.MetadataAvailability
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.model.MetadataProviderState
 import app.yomu.domain.model.MetadataProviders
@@ -86,6 +85,13 @@ class MetadataRepository(
 
     suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> =
         (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscover(order, allowAdult)
+
+    suspend fun browseDiscoverPage(
+        order: app.yomu.domain.catalog.DiscoverOrder,
+        allowAdult: Boolean = false,
+        page: Int = 1,
+    ): TrackerPage<TrackSearchResult> =
+        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscoverPage(order, allowAdult, page)
 
     fun observeLink(entryId: Long): Flow<ExternalMetadata?> = settings.metadataLinks.flow.map { it[entryId] }
 

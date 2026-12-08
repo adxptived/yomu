@@ -61,9 +61,22 @@ data class DiscoverUiState(
     val installingPkgs: Set<String> = emptySet(),
     val hasExtensionStores: Boolean = false,
     val surprising: Boolean = false,
+    val refreshing: Boolean = false,
+    val hasMore: Map<DiscoverOrder, Boolean> = emptyMap(),
+    val loadingMore: Set<DiscoverOrder> = emptySet(),
+    val loadMoreErrors: Map<DiscoverOrder, AppError> = emptyMap(),
 ) {
     val activeSectionState: UiState<List<TrackSearchResult>>
         get() = sections[order] ?: UiState.Loading
+
+    val activeHasMore: Boolean
+        get() = hasMore[order] == true
+
+    val activeLoadingMore: Boolean
+        get() = order in loadingMore
+
+    val activeLoadMoreError: AppError?
+        get() = loadMoreErrors[order]
 
     fun filtered(sectionOrder: DiscoverOrder): List<TrackSearchResult> =
         (sections[sectionOrder] as? UiState.Data)?.value.orEmpty()
@@ -97,7 +110,13 @@ class DiscoverViewModel(
         DiscoverOrder.entries.associateWith { UiState.Loading },
     )
     private val surprising = MutableStateFlow(false)
+    private val refreshing = MutableStateFlow(false)
+    private val sectionPages = MutableStateFlow<Map<DiscoverOrder, Int>>(emptyMap())
+    private val sectionHasMore = MutableStateFlow<Map<DiscoverOrder, Boolean>>(emptyMap())
+    private val loadingMoreOrders = MutableStateFlow<Set<DiscoverOrder>>(emptySet())
+    private val loadMoreErrors = MutableStateFlow<Map<DiscoverOrder, AppError>>(emptyMap())
     private val loadJobs = HashMap<DiscoverOrder, Job>()
+    private val loadMoreJobs = HashMap<DiscoverOrder, Job>()
     private var lastSurpriseRemoteId: Long? = null
 
     private val _events = Channel<DiscoverEvent>(Channel.BUFFERED)
@@ -180,6 +199,24 @@ class DiscoverViewModel(
         FilterSnapshot(order, inc, exc, raw)
     }
 
+    private data class PaginationSnapshot(
+        val refreshing: Boolean,
+        val hasMore: Map<DiscoverOrder, Boolean>,
+        val loadingMore: Set<DiscoverOrder>,
+        val errors: Map<DiscoverOrder, AppError>,
+        val surprising: Boolean,
+    )
+
+    private val paginationFlow = combine(
+        refreshing,
+        sectionHasMore,
+        loadingMoreOrders,
+        loadMoreErrors,
+        surprising,
+    ) { isRefreshing, hasMore, loadingMore, errors, isSurprising ->
+        PaginationSnapshot(isRefreshing, hasMore, loadingMore, errors, isSurprising)
+    }
+
     val state: StateFlow<DiscoverUiState> = combine(filterSnapshotFlow, prefsFlow, recommendedFlow) { snap, prefs, ext ->
         val filters = DiscoverFilters(snap.include, snap.exclude, prefs.hideAdult)
         val filteredSections = LinkedHashMap<DiscoverOrder, UiState<List<TrackSearchResult>>>()
@@ -216,8 +253,14 @@ class DiscoverViewModel(
             hasExtensionStores = ext.hasStores,
             surprising = false,
         )
-    }.combine(surprising) { ui, busy ->
-        ui.copy(surprising = busy)
+    }.combine(paginationFlow) { ui, page ->
+        ui.copy(
+            surprising = page.surprising,
+            refreshing = page.refreshing,
+            hasMore = page.hasMore,
+            loadingMore = page.loadingMore,
+            loadMoreErrors = page.errors,
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiscoverUiState())
 
     init {
@@ -275,6 +318,47 @@ class DiscoverViewModel(
         viewModelScope.launch {
             val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
             DiscoverOrder.entries.forEach { loadSection(it, allowAdult) }
+        }
+    }
+
+    fun refresh() {
+        if (refreshing.value) return
+        viewModelScope.launch {
+            refreshing.value = true
+            try {
+                val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
+                DiscoverOrder.entries.forEach { loadSection(it, allowAdult, keepExistingOnRefresh = true) }
+                loadJobs[selectedOrder.value]?.join()
+            } finally {
+                refreshing.value = false
+            }
+        }
+    }
+
+    fun loadMore(order: DiscoverOrder = selectedOrder.value) {
+        if (order in loadingMoreOrders.value) return
+        if (sectionHasMore.value[order] != true) return
+        val existing = (rawSections.value[order] as? UiState.Data)?.value ?: return
+        val nextPage = (sectionPages.value[order] ?: 1) + 1
+        loadMoreJobs[order]?.cancel()
+        loadingMoreOrders.update { it + order }
+        loadMoreErrors.update { it - order }
+        loadMoreJobs[order] = viewModelScope.launch(ScreenErrors) {
+            try {
+                val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
+                val page = metadata.browseDiscoverPage(order, allowAdult, nextPage)
+                val merged = (existing + page.items).distinctBy { it.remoteId }
+                val hasMore = page.hasMore && merged.size > existing.size
+                sectionPages.update { it + (order to nextPage) }
+                sectionHasMore.update { it + (order to hasMore) }
+                rawSections.update { it + (order to UiState.Data(merged)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loadMoreErrors.update { it + (order to AppError.from(e)) }
+            } finally {
+                loadingMoreOrders.update { it - order }
+            }
         }
     }
 
@@ -345,24 +429,38 @@ class DiscoverViewModel(
         }
     }
 
-    private fun loadSection(order: DiscoverOrder, allowAdult: Boolean) {
+    private fun loadSection(order: DiscoverOrder, allowAdult: Boolean, keepExistingOnRefresh: Boolean = false) {
         loadJobs[order]?.cancel()
-        rawSections.update { it + (order to UiState.Loading) }
+        loadMoreJobs[order]?.cancel()
+        loadingMoreOrders.update { it - order }
+        loadMoreErrors.update { it - order }
+        val keepExisting = keepExistingOnRefresh && rawSections.value[order] is UiState.Data
+        if (!keepExisting) {
+            rawSections.update { it + (order to UiState.Loading) }
+            sectionHasMore.update { it - order }
+        }
         loadJobs[order] = viewModelScope.launch(ScreenErrors) {
             try {
                 val items = metadata.browseDiscover(order, allowAdult)
+                sectionPages.update { it + (order to 1) }
+                sectionHasMore.update { it + (order to (items.size >= PAGE_SIZE)) }
                 rawSections.update {
                     it + (order to if (items.isEmpty()) UiState.Empty else UiState.Data(items))
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                rawSections.update { it + (order to UiState.Error(AppError.from(e))) }
+                if (!keepExisting) {
+                    rawSections.update { it + (order to UiState.Error(AppError.from(e))) }
+                } else {
+                    _events.send(DiscoverEvent.Message(AppError.from(e)))
+                }
             }
         }
     }
 
     companion object {
         private const val MAX_RECOMMENDED_EXTENSIONS = 8
+        private const val PAGE_SIZE = 30
     }
 }

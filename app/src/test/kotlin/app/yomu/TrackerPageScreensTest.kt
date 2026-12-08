@@ -3,6 +3,9 @@ package app.yomu
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,7 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.ui.theme.ThemeConfig
@@ -199,5 +202,20 @@ class TrackerPageScreensTest {
         retry.performClick()
         compose.waitUntil(10_000) { vm.staff.value is TrackerSectionState.Ready }
         assertEquals(2, (vm.staff.value as TrackerSectionState.Ready).items.size)
+    }
+
+    @Test
+    fun tappingMoreOpensCharactersSheetAndLoadsNextPage() {
+        val vm = show(FakeSource(details()))
+        awaitText("Персонажи")
+        awaitText("Ещё")
+        compose.onAllNodesWithText("Ещё")[0].performClick()
+        awaitText("25+")
+        val vertical = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.waitUntil(10_000) { compose.onAllNodes(vertical).fetchSemanticsNodes().size >= 2 }
+        val nodes = compose.onAllNodes(vertical)
+        nodes[nodes.fetchSemanticsNodes().lastIndex].performScrollToNode(hasText("Загрузить ещё"))
+        compose.onAllNodes(hasText("Загрузить ещё") and hasClickAction())[0].performClick()
+        compose.waitUntil(10_000) { (vm.characters.value as? TrackerSectionState.Ready)?.items?.size == 27 }
     }
 }

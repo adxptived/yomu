@@ -47,6 +47,8 @@ data class TrackSearchResult(
     val country: String? = null,
     /** Confirmed tags of the work: the matcher uses them only when both sides know them. */
     val tags: List<String> = emptyList(),
+    /** Average score of the service, 0–100 (null when absent). */
+    val score: Float? = null,
 )
 
 /** The user's list entry for a title on a service. Dates are epoch milliseconds, 0 = not set; score is 0–10. */

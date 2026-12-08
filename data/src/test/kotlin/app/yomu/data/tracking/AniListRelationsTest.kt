@@ -2,6 +2,7 @@ package app.yomu.data.tracking
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AniListRelationsTest {
@@ -29,5 +30,25 @@ class AniListRelationsTest {
     @Test
     fun anEmptyAnswerGivesNoRelations() {
         assertEquals(emptyList<Any>(), parseRelations(null))
+    }
+
+    @Test
+    fun cleanAniListImageFiltersPlaceholdersAndKeepsRealCovers() {
+        assertNull(cleanAniListImage(null))
+        assertNull(cleanAniListImage("   "))
+        assertNull(cleanAniListImage("https://s4.anilist.co/file/anilistcdn/staff/large/default.jpg"))
+        assertNull(cleanAniListImage("https://s4.anilist.co/file/anilistcdn/character/large/default.png?v=2"))
+        assertEquals(
+            "https://s4.anilist.co/file/anilistcdn/staff/large/n95309-abc.png",
+            cleanAniListImage(" https://s4.anilist.co/file/anilistcdn/staff/large/n95309-abc.png "),
+        )
+    }
+
+    @Test
+    fun cleanAniListDescriptionFormatsLineBreaksAndEntities() {
+        val raw = "First line.<br><br/>Second &quot;quoted&quot; &amp; &#39;single&#39; <i>line</i>.<br><br><br>Third."
+        val expected = "First line.\n\nSecond \"quoted\" & 'single' line.\n\nThird."
+        assertEquals(expected, cleanAniListDescription(raw))
+        assertNull(cleanAniListDescription("  <br>  "))
     }
 }

@@ -77,7 +77,7 @@ class AniListTracker(
             query Search(${'$'}query: String) {
               Page(perPage: 30) {
                 media(search: ${'$'}query, type: MANGA) {
-                  id title { userPreferred romaji english native } coverImage { large } format status chapters
+                  id title { userPreferred romaji english native } coverImage { large } format status chapters averageScore
                   description(asHtml: false) startDate { year } countryOfOrigin genres siteUrl
                 }
               }
@@ -88,7 +88,15 @@ class AniListTracker(
     }
 
     /** Public catalog query: never sends a tracker account or reading-history data. */
-    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> {
+    suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> =
+        browseDiscoverPage(order, allowAdult, page = 1).items
+
+    /** Paged public catalog query for Discover feeds and "Load more". */
+    suspend fun browseDiscoverPage(
+        order: app.yomu.domain.catalog.DiscoverOrder,
+        allowAdult: Boolean = false,
+        page: Int = 1,
+    ): TrackerPage<TrackSearchResult> {
         val sort = when (order) {
             app.yomu.domain.catalog.DiscoverOrder.TRENDING -> "TRENDING_DESC"
             app.yomu.domain.catalog.DiscoverOrder.POPULAR -> "POPULARITY_DESC"
@@ -96,16 +104,20 @@ class AniListTracker(
         }
         val adultFilter = if (allowAdult) "" else "isAdult: false, "
         val q = """
-            query Discover {
-              Page(perPage: 30) {
+            query Discover(${'$'}page: Int) {
+              Page(page: ${'$'}page, perPage: 30) {
+                pageInfo { hasNextPage }
                 media(type: MANGA, sort: $sort, ${adultFilter}status_not: NOT_YET_RELEASED) {
-                  id title { userPreferred romaji english native } coverImage { large } format status chapters
+                  id title { userPreferred romaji english native } coverImage { large } format status chapters averageScore
                   description(asHtml: false) startDate { year } countryOfOrigin genres siteUrl
                 }
               }
             }
         """.trimIndent()
-        return parseSearchPage(query(q, authorized = false))
+        val data = query(q, buildJsonObject { put("page", page.coerceAtLeast(1)) }, authorized = false)
+        val items = parseSearchPage(data)
+        val hasNext = data["Page"]["pageInfo"]["hasNextPage"].bool() == true
+        return TrackerPage(items, hasNext)
     }
 
     private fun parseSearchPage(data: JsonElement?): List<TrackSearchResult> =
@@ -117,7 +129,7 @@ class AniListTracker(
                 remoteId = id,
                 title = main,
                 altTitle = listOfNotNull(title["english"].str(), title["native"].str()).firstOrNull { it != main },
-                coverUrl = m["coverImage"]["large"].str(),
+                coverUrl = cleanAniListImage(m["coverImage"]["large"].str()),
                 url = m["siteUrl"].str() ?: "https://anilist.co/manga/$id",
                 format = m["format"].str(),
                 publishing = m["status"].str(),
@@ -125,7 +137,8 @@ class AniListTracker(
                 year = m["startDate"]["year"].int(),
                 country = m["countryOfOrigin"].str(),
                 tags = m["genres"].list().mapNotNull { it.str() },
-                description = m["description"].str()?.replace(Regex("<[^>]+>"), "")?.trim(),
+                description = cleanAniListDescription(m["description"].str()),
+                score = m["averageScore"].float(),
             )
         }
 
@@ -254,8 +267,9 @@ class AniListTracker(
             id = mediaId,
             title = main,
             altTitles = alt,
-            coverUrl = media["coverImage"]["extraLarge"].str() ?: media["coverImage"]["large"].str(),
-            description = media["description"].str()?.replace(Regex("<[^>]+>"), "")?.trim()?.takeIf { it.isNotBlank() },
+            coverUrl = cleanAniListImage(media["coverImage"]["extraLarge"].str())
+                ?: cleanAniListImage(media["coverImage"]["large"].str()),
+            description = cleanAniListDescription(media["description"].str()),
             url = media["siteUrl"].str() ?: "https://anilist.co/manga/$mediaId",
             format = media["format"].str(),
             status = media["status"].str(),
@@ -284,9 +298,9 @@ class AniListTracker(
             val node = edge["node"]
             val id = node["id"].long() ?: return@mapNotNull null
             val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TrackerPerson(id, name, node["image"]["large"].str(), edge["role"].str())
+            TrackerPerson(id, name, cleanAniListImage(node["image"]["large"].str()), edge["role"].str())
         }
-        return TrackerPage(items, section["pageInfo"]["hasNextPage"].str() == "true")
+        return TrackerPage(items, section["pageInfo"]["hasNextPage"].bool() == true)
     }
 
     /** Staff of the work, paged. */
@@ -307,9 +321,9 @@ class AniListTracker(
             val node = edge["node"]
             val id = node["id"].long() ?: return@mapNotNull null
             val name = node["name"]["full"].str()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            TrackerPerson(id, name, node["image"]["large"].str(), edge["role"].str())
+            TrackerPerson(id, name, cleanAniListImage(node["image"]["large"].str()), edge["role"].str())
         }
-        return TrackerPage(items, section["pageInfo"]["hasNextPage"].str() == "true")
+        return TrackerPage(items, section["pageInfo"]["hasNextPage"].bool() == true)
     }
 
     /** "If you liked this" of the service itself, paged; each item opens the same page with its own id. */
@@ -317,7 +331,7 @@ class AniListTracker(
         val q = """
             query Recommendations(${'$'}id: Int, ${'$'}page: Int) {
               Media(id: ${'$'}id, type: MANGA) {
-                recommendations(page: ${'$'}page, perPage: 25) {
+                recommendations(page: ${'$'}page, perPage: 25, sort: [RATING_DESC]) {
                   pageInfo { hasNextPage }
                   nodes { mediaRecommendation { id title { userPreferred romaji } coverImage { large } siteUrl } }
                 }
@@ -330,9 +344,14 @@ class AniListTracker(
             val media = node["mediaRecommendation"] ?: return@mapNotNull null
             val id = media["id"].long() ?: return@mapNotNull null
             val title = media["title"]["userPreferred"].str() ?: media["title"]["romaji"].str() ?: return@mapNotNull null
-            TrackerRecommendation(id, title, media["coverImage"]["large"].str(), media["siteUrl"].str() ?: "https://anilist.co/manga/$id")
+            TrackerRecommendation(
+                id,
+                title,
+                cleanAniListImage(media["coverImage"]["large"].str()),
+                media["siteUrl"].str() ?: "https://anilist.co/manga/$id",
+            )
         }
-        return TrackerPage(items, section["pageInfo"]["hasNextPage"].str() == "true")
+        return TrackerPage(items, section["pageInfo"]["hasNextPage"].bool() == true)
     }
 
     companion object {
@@ -361,6 +380,32 @@ class AniListTracker(
     }
 }
 
+/** Drops AniList's built-in "NO IMAGE" placeholder URLs (e.g. .../default.jpg) so Yomu draws its own clean placeholder. */
+internal fun cleanAniListImage(url: String?): String? {
+    val trimmed = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val fileName = trimmed.substringBefore('?').substringBefore('#').substringAfterLast('/')
+    return trimmed.takeUnless { fileName.startsWith("default.", ignoreCase = true) }
+}
+
+/** Turns AniList HTML snippets into clean plain text without broken line breaks or raw HTML entities. */
+internal fun cleanAniListDescription(raw: String?): String? {
+    val text = raw ?: return null
+    return text
+        .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+        .replace(Regex("<[^>]+>"), "")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+        .takeIf { it.isNotEmpty() }
+}
+
 /** Reads the `Media.relations.edges` answer; a node without an id or a title is skipped rather than shown blank. */
 internal fun parseRelations(data: JsonElement?): List<RelatedTitle> =
     data["Media"]["relations"]["edges"].list().mapNotNull { edge ->
@@ -371,7 +416,7 @@ internal fun parseRelations(data: JsonElement?): List<RelatedTitle> =
             relation = edge["relationType"].str().orEmpty(),
             id = id,
             title = title,
-            coverUrl = node["coverImage"]["large"].str(),
+            coverUrl = cleanAniListImage(node["coverImage"]["large"].str()),
             url = node["siteUrl"].str() ?: "https://anilist.co/manga/$id",
         )
     }

@@ -607,6 +607,12 @@
     <string name="tracker_page_staff">Авторы и команда</string>
     <string name="tracker_page_recommendations">Рекомендации</string>
     <string name="tracker_page_more">Ещё</string>
+    <string name="tracker_page_load_more">Загрузить ещё</string>
+    <string name="tracker_page_show_more">Развернуть</string>
+    <string name="tracker_page_show_less">Свернуть</string>
+    <string name="tracker_role_main">Главный</string>
+    <string name="tracker_role_supporting">Второстепенный</string>
+    <string name="tracker_role_background">Фоновый</string>
     <string name="tracker_page_retry">Повторить</string>
     <string name="tracker_page_section_empty">Здесь пока пусто</string>
     <string name="track_choose_manually">Похожие результаты для «%1$s» — выберите вручную</string>
@@ -765,6 +771,12 @@
     <string name="discover_extension_installing">Установка…</string>
     <string name="discover_extension_add_store_hint">Добавьте репозиторий расширений, чтобы находить источники для ваших языков.</string>
     <string name="discover_extension_browse_stores">Открыть расширения</string>
+    <plurals name="discover_titles_count">
+        <item quantity="one">%d тайтл</item>
+        <item quantity="few">%d тайтла</item>
+        <item quantity="many">%d тайтлов</item>
+        <item quantity="other">%d тайтла</item>
+    </plurals>
     <string name="global_search_mode_sources">Источники</string>
     <string name="global_search_mode_discover">Обзор</string>
     <string name="global_search_discover_hint">Ищите тайтлы в каталоге AniList по названию.</string>

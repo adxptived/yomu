@@ -20,6 +20,7 @@ import app.yomu.domain.catalog.DiscoverOrder
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
+import app.yomu.domain.model.TrackerPage
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import io.mockk.coEvery
@@ -258,5 +259,40 @@ class DiscoverViewModelTest {
 
         collector1.cancel()
         collector2.cancel()
+    }
+
+    @Test
+    fun `loadMore appends page two deduplicates and recovers from error`() = runTest(dispatcher) {
+        val page1 = (1L..30L).map { id ->
+            TrackSearchResult(id, "Title $id", url = "https://anilist.co/manga/$id", tags = listOf("Action"))
+        }
+        coEvery { metadata.browseDiscover(DiscoverOrder.TRENDING, false) } returns page1
+        coEvery { metadata.browseDiscover(DiscoverOrder.POPULAR, false) } returns emptyList()
+        coEvery { metadata.browseDiscover(DiscoverOrder.NEW, false) } returns emptyList()
+        coEvery { metadata.browseDiscoverPage(DiscoverOrder.TRENDING, false, 2) } throws IOException("Timeout")
+
+        val vm = createViewModel()
+        val collector = backgroundScope.launch { vm.state.collect {} }
+
+        val loaded = vm.state.first { it.activeHasMore && it.filtered(DiscoverOrder.TRENDING).size == 30 }
+        assertTrue(loaded.activeHasMore)
+
+        vm.loadMore()
+        val errored = vm.state.first { it.activeLoadMoreError != null }
+        assertEquals(30, errored.filtered(DiscoverOrder.TRENDING).size)
+        assertTrue(errored.activeHasMore)
+
+        coEvery { metadata.browseDiscoverPage(DiscoverOrder.TRENDING, false, 2) } returns TrackerPage(
+            items = listOf(
+                TrackSearchResult(30L, "Title 30", url = "https://anilist.co/manga/30", tags = listOf("Action")),
+                TrackSearchResult(31L, "Title 31", url = "https://anilist.co/manga/31", tags = listOf("Action")),
+            ),
+            hasMore = false,
+        )
+        vm.loadMore()
+        val merged = vm.state.first { it.filtered(DiscoverOrder.TRENDING).size == 31 }
+        assertFalse(merged.activeHasMore)
+        assertEquals(null, merged.activeLoadMoreError)
+        collector.cancel()
     }
 }

@@ -1,8 +1,7 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,22 +9,27 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -38,20 +42,34 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalHideCovers
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -86,6 +104,7 @@ fun TrackerTitleScreen(
     val characters by viewModel.characters.collectAsStateWithLifecycle()
     val staff by viewModel.staff.collectAsStateWithLifecycle()
     val recommendations by viewModel.recommendations.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val backdrop = rememberHazeState()
 
@@ -107,7 +126,7 @@ fun TrackerTitleScreen(
             when (val s = state) {
                 TrackerDetailsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 is TrackerDetailsState.Failed -> Column(
-                    Modifier.fillMaxSize().padding(Dimens.l),
+                    Modifier.fillMaxSize().padding(top = padding.calculateTopPadding() + Dimens.l, start = Dimens.l, end = Dimens.l),
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
                     Text(errorMessage(context, s.error), color = MaterialTheme.colorScheme.error)
@@ -116,6 +135,8 @@ fun TrackerTitleScreen(
                 is TrackerDetailsState.Ready -> TrackerTitleContent(
                     state = s,
                     service = viewModel.service,
+                    refreshing = refreshing,
+                    onRefresh = viewModel::refresh,
                     onOpenLocal = onOpenLocal,
                     onOpenLocalBook = onOpenLocalBook,
                     onOpenTrackerTitle = onOpenTrackerTitle,
@@ -133,11 +154,13 @@ fun TrackerTitleScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackerTitleContent(
     state: TrackerDetailsState.Ready,
     service: TrackService,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
     onOpenLocal: (Long) -> Unit,
     onOpenLocalBook: ((Long) -> Unit)?,
     onOpenTrackerTitle: (TrackService, Long) -> Unit,
@@ -148,143 +171,212 @@ private fun TrackerTitleContent(
     recommendations: TrackerSectionState<TrackerRecommendation>,
     onRetrySection: (TrackerSection, Int) -> Unit,
     onMore: (TrackerSection) -> Unit,
-    topInset: androidx.compose.ui.unit.Dp,
+    topInset: Dp,
 ) {
     val d = state.details
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
-        verticalArrangement = Arrangement.spacedBy(Dimens.s),
+    val refreshState = rememberPullToRefreshState()
+    var openSheet by remember { mutableStateOf<TrackerSection?>(null) }
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        state = refreshState,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = refreshState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
+            )
+        },
+        modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "header") { TrackerHeader(d) }
-        item(key = "actions") {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (state.localItemId != null) {
-                    FilledTonalButton(onClick = { onOpenLocal(state.localItemId) }) {
-                        Text(stringResource(R.string.tracker_page_open_local))
-                    }
-                } else if (state.localBookId != null && onOpenLocalBook != null) {
-                    FilledTonalButton(onClick = { onOpenLocalBook(state.localBookId) }) {
-                        Text(stringResource(R.string.tracker_page_open_local))
-                    }
-                } else {
-                    FilledTonalButton(onClick = { onFindSource(d.title) }) {
-                        Text(stringResource(R.string.tracker_page_find_source))
-                    }
-                }
-                OutlinedButton(onClick = { onOpenWeb(d.url) }) {
-                    Icon(Icons.Outlined.Public, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.tracker_page_on_site), Modifier.padding(start = Dimens.s))
-                }
-            }
-        }
-        state.track?.let { track ->
-            item(key = "personal") {
-                // Private fields only with a working account, and read-only here: they are edited in the title sheet.
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                ) {
-                    Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                        Text(stringResource(R.string.tracker_page_my_entry), style = MaterialTheme.typography.titleSmall)
-                        val statusText = app.yomu.domain.tracking.TrackStatus.of(track.status).label()
-                        val chapters = if (track.totalChapters > 0) {
-                            stringResource(R.string.track_chapters_of, track.lastChapterRead.toInt(), track.totalChapters)
-                        } else {
-                            stringResource(R.string.track_chapters, track.lastChapterRead.toInt())
-                        }
-                        val score = if (track.score > 0) formatTrackScore(track.score) else null
-                        Text(listOfNotNull(statusText, chapters, score).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-        }
-        d.description?.let { description ->
-            item(key = "description") {
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Dimens.l),
-                    maxLines = 12,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (d.tags.isNotEmpty()) {
-            item(key = "tags") {
-                FlowRow(
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            item(key = "header") { TrackerHeader(d) }
+            item(key = "actions") {
+                Row(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    d.tags.take(14).forEach { tag ->
-                        AssistChip(onClick = {}, label = { Text(tag) })
+                    if (state.localItemId != null) {
+                        FilledTonalButton(onClick = { onOpenLocal(state.localItemId) }) {
+                            Text(stringResource(R.string.tracker_page_open_local))
+                        }
+                    } else if (state.localBookId != null && onOpenLocalBook != null) {
+                        FilledTonalButton(onClick = { onOpenLocalBook(state.localBookId) }) {
+                            Text(stringResource(R.string.tracker_page_open_local))
+                        }
+                    } else {
+                        FilledTonalButton(onClick = { onFindSource(d.title) }) {
+                            Text(stringResource(R.string.tracker_page_find_source))
+                        }
+                    }
+                    OutlinedButton(onClick = { onOpenWeb(d.url) }) {
+                        Icon(Icons.Outlined.Public, null, Modifier.size(18.dp))
+                        Text(stringResource(R.string.tracker_page_on_site), Modifier.padding(start = Dimens.s))
                     }
                 }
             }
-        }
-        if (TrackerSection.CHARACTERS in d.sections) {
-            item(key = "characters") {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    SectionTitle(stringResource(R.string.tracker_page_characters))
-                    PeopleRow(
-                        state = characters,
-                        onRetry = { onRetrySection(TrackerSection.CHARACTERS, 1) },
-                        onMore = { onMore(TrackerSection.CHARACTERS) },
-                    )
+            state.track?.let { track ->
+                item(key = "personal") {
+                    // Private fields only with a working account, and read-only here: they are edited in the title sheet.
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                    ) {
+                        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                            Text(stringResource(R.string.tracker_page_my_entry), style = MaterialTheme.typography.titleSmall)
+                            val statusText = app.yomu.domain.tracking.TrackStatus.of(track.status).label()
+                            val chapters = if (track.totalChapters > 0) {
+                                stringResource(R.string.track_chapters_of, track.lastChapterRead.toInt(), track.totalChapters)
+                            } else {
+                                stringResource(R.string.track_chapters, track.lastChapterRead.toInt())
+                            }
+                            val score = if (track.score > 0) formatTrackScore(track.score) else null
+                            Text(listOfNotNull(statusText, chapters, score).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                 }
             }
-        }
-        if (TrackerSection.STAFF in d.sections) {
-            item(key = "staff") {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    SectionTitle(stringResource(R.string.tracker_page_staff))
-                    PeopleRow(
-                        state = staff,
-                        onRetry = { onRetrySection(TrackerSection.STAFF, 1) },
-                        onMore = { onMore(TrackerSection.STAFF) },
-                    )
+            d.description?.let { description ->
+                item(key = "description") {
+                    ExpandableDescription(description)
                 }
             }
-        }
-        if (TrackerSection.RECOMMENDATIONS in d.sections) {
-            item(key = "rec") {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    SectionTitle(stringResource(R.string.tracker_page_recommendations))
-                    when (val r = recommendations) {
-                    TrackerSectionState.Loading -> SectionLoading()
-                    is TrackerSectionState.Failed -> SectionError(r.error) { onRetrySection(TrackerSection.RECOMMENDATIONS, 1) }
-                    is TrackerSectionState.Ready -> {
-                        if (r.items.isEmpty()) {
-                            SectionEmpty()
-                        } else {
-                            androidx.compose.foundation.layout.Row(
-                                Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Dimens.l),
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            if (d.tags.isNotEmpty()) {
+                item(key = "tags") {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        d.tags.take(14).forEach { tag ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
-                                r.items.forEach { item ->
-                                    Column(
-                                        Modifier.width(112.dp).clickable { onOpenTrackerTitle(service, item.id) },
-                                        verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
-                                    ) {
-                                        CoverImage(item.coverUrl, item.title, Modifier.width(112.dp))
-                                        Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
+                                Text(
+                                    text = tag,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                )
                             }
                         }
-                        SectionMore(r) { onMore(TrackerSection.RECOMMENDATIONS) }
+                    }
+                }
+            }
+            if (TrackerSection.CHARACTERS in d.sections) {
+                item(key = "characters") {
+                    val ready = characters as? TrackerSectionState.Ready
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                        SectionHeader(
+                            title = stringResource(R.string.tracker_page_characters),
+                            count = ready?.items?.size,
+                            hasMore = ready?.hasMore == true,
+                            showMore = ready != null && (ready.hasMore || ready.items.size > 4),
+                            onMore = { openSheet = TrackerSection.CHARACTERS },
+                        )
+                        PeopleRow(
+                            state = characters,
+                            onRetry = { onRetrySection(TrackerSection.CHARACTERS, 1) },
+                            onLoadMore = { onMore(TrackerSection.CHARACTERS) },
+                        )
+                    }
+                }
+            }
+            if (TrackerSection.STAFF in d.sections) {
+                item(key = "staff") {
+                    val ready = staff as? TrackerSectionState.Ready
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                        SectionHeader(
+                            title = stringResource(R.string.tracker_page_staff),
+                            count = ready?.items?.size,
+                            hasMore = ready?.hasMore == true,
+                            showMore = ready != null && (ready.hasMore || ready.items.size > 4),
+                            onMore = { openSheet = TrackerSection.STAFF },
+                        )
+                        PeopleRow(
+                            state = staff,
+                            onRetry = { onRetrySection(TrackerSection.STAFF, 1) },
+                            onLoadMore = { onMore(TrackerSection.STAFF) },
+                        )
+                    }
+                }
+            }
+            if (TrackerSection.RECOMMENDATIONS in d.sections) {
+                item(key = "rec") {
+                    val ready = recommendations as? TrackerSectionState.Ready
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                        SectionHeader(
+                            title = stringResource(R.string.tracker_page_recommendations),
+                            count = ready?.items?.size,
+                            hasMore = ready?.hasMore == true,
+                            showMore = ready != null && (ready.hasMore || ready.items.size > 4),
+                            onMore = { openSheet = TrackerSection.RECOMMENDATIONS },
+                        )
+                        RecommendationsRow(
+                            state = recommendations,
+                            onOpen = { id -> onOpenTrackerTitle(service, id) },
+                            onRetry = { onRetrySection(TrackerSection.RECOMMENDATIONS, 1) },
+                            onLoadMore = { onMore(TrackerSection.RECOMMENDATIONS) },
+                        )
                     }
                 }
             }
         }
     }
+
+    openSheet?.let { section ->
+        val sectionTitle = when (section) {
+            TrackerSection.CHARACTERS -> stringResource(R.string.tracker_page_characters)
+            TrackerSection.STAFF -> stringResource(R.string.tracker_page_staff)
+            TrackerSection.RECOMMENDATIONS -> stringResource(R.string.tracker_page_recommendations)
+        }
+        TrackerSectionSheet(
+            section = section,
+            title = sectionTitle,
+            characters = characters,
+            staff = staff,
+            recommendations = recommendations,
+            onLoadMore = { onMore(section) },
+            onRetry = { onRetrySection(section, 1) },
+            onOpenRecommendation = { id ->
+                openSheet = null
+                onOpenTrackerTitle(service, id)
+            },
+            onDismiss = { openSheet = null },
+        )
+    }
 }
+
+@Composable
+private fun ExpandableDescription(description: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var overflow by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = if (expanded) Int.MAX_VALUE else 5,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
+        )
+        if (overflow || expanded) {
+            TextButton(
+                onClick = { expanded = !expanded },
+                contentPadding = PaddingValues(horizontal = Dimens.xs, vertical = 0.dp),
+            ) {
+                Text(stringResource(if (expanded) R.string.tracker_page_show_less else R.string.tracker_page_show_more))
+            }
+        }
+    }
 }
 
 @Composable
@@ -295,9 +387,21 @@ private fun TrackerHeader(d: TrackerTitleDetails) {
     ) {
         CoverImage(d.coverUrl, d.title, Modifier.width(120.dp).clip(MaterialTheme.shapes.medium))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-            Text(d.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(
+                d.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
             d.altTitles.firstOrNull()?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             val format = when (d.format?.uppercase()) {
                 "MANGA" -> stringResource(R.string.content_manga)
@@ -327,20 +431,47 @@ private fun TrackerHeader(d: TrackerTitleDetails) {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
-    )
+private fun SectionHeader(
+    title: String,
+    count: Int?,
+    hasMore: Boolean,
+    showMore: Boolean,
+    onMore: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 36.dp)
+            .padding(start = Dimens.l, end = Dimens.s, top = Dimens.m),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            if (count != null && count > 0) {
+                Text(
+                    text = if (hasMore) "$count+" else count.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (showMore) {
+            TextButton(onClick = onMore) {
+                Text(stringResource(R.string.tracker_page_more))
+            }
+        }
+    }
 }
 
 @Composable
 private fun PeopleRow(
     state: TrackerSectionState<TrackerPerson>,
     onRetry: () -> Unit,
-    onMore: () -> Unit,
+    onLoadMore: () -> Unit,
 ) {
     when (state) {
         TrackerSectionState.Loading -> SectionLoading()
@@ -349,35 +480,373 @@ private fun PeopleRow(
             if (state.items.isEmpty()) {
                 SectionEmpty()
             } else {
-                androidx.compose.foundation.layout.Row(
-                    Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = Dimens.l),
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
-                    state.items.forEach { person ->
+                    items(state.items, key = { it.id }) { person ->
                         Column(Modifier.width(84.dp), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                            CoverImage(person.imageUrl, person.name, Modifier.width(84.dp).clip(MaterialTheme.shapes.medium))
+                            PersonAvatar(person.imageUrl, person.name, Modifier.width(84.dp))
                             Text(person.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            person.role?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                            person.role?.takeIf { it.isNotBlank() }?.let { role ->
+                                Text(
+                                    formatRole(role),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
+                        }
+                    }
+                    if (state.hasMore || state.loadingMore || state.moreError != null) {
+                        item(key = "load-more") {
+                            InlineLoadMoreCard(
+                                loading = state.loadingMore,
+                                error = state.moreError != null,
+                                onLoadMore = onLoadMore,
+                                modifier = Modifier.width(84.dp),
+                            )
                         }
                     }
                 }
             }
-            SectionMore(state, onMore)
         }
     }
 }
 
 @Composable
-private fun SectionMore(state: TrackerSectionState.Ready<*>, onMore: () -> Unit) {
-    when {
-        state.loadingMore -> SectionLoading()
-        state.moreError != null -> SectionError(state.moreError, onMore)
-        state.hasMore -> TextButton(onClick = onMore, modifier = Modifier.padding(horizontal = Dimens.s)) {
-            Text(stringResource(R.string.tracker_page_more))
+private fun RecommendationsRow(
+    state: TrackerSectionState<TrackerRecommendation>,
+    onOpen: (Long) -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    when (state) {
+        TrackerSectionState.Loading -> SectionLoading()
+        is TrackerSectionState.Failed -> SectionError(state.error, onRetry)
+        is TrackerSectionState.Ready -> {
+            if (state.items.isEmpty()) {
+                SectionEmpty()
+            } else {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    items(state.items, key = { it.id }) { item ->
+                        Column(
+                            Modifier.width(112.dp).clickable { onOpen(item.id) },
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+                        ) {
+                            CoverImage(item.coverUrl, item.title, Modifier.width(112.dp))
+                            Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (state.hasMore || state.loadingMore || state.moreError != null) {
+                        item(key = "load-more") {
+                            InlineLoadMoreCard(
+                                loading = state.loadingMore,
+                                error = state.moreError != null,
+                                onLoadMore = onLoadMore,
+                                modifier = Modifier.width(112.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun InlineLoadMoreCard(
+    loading: Boolean,
+    error: Boolean,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .aspectRatio(2f / 3f)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = !loading, onClick = onLoadMore),
+    ) {
+        Box(Modifier.fillMaxSize().padding(Dimens.s), contentAlignment = Alignment.Center) {
+            when {
+                loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                error -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.tracker_page_retry),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        stringResource(R.string.tracker_page_load_more),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackerSectionSheet(
+    section: TrackerSection,
+    title: String,
+    characters: TrackerSectionState<TrackerPerson>,
+    staff: TrackerSectionState<TrackerPerson>,
+    recommendations: TrackerSectionState<TrackerRecommendation>,
+    onLoadMore: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenRecommendation: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activeReady: TrackerSectionState.Ready<*>? = when (section) {
+        TrackerSection.CHARACTERS -> characters as? TrackerSectionState.Ready
+        TrackerSection.STAFF -> staff as? TrackerSectionState.Ready
+        TrackerSection.RECOMMENDATIONS -> recommendations as? TrackerSectionState.Ready
+    }
+    val subtitleCount = activeReady?.let { if (it.hasMore) "${it.items.size}+" else it.items.size.toString() }
+
+    YomuSheet(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(end = Dimens.xl),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) { SheetTitle(title) }
+            if (subtitleCount != null) {
+                Text(subtitleCount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        when (section) {
+            TrackerSection.CHARACTERS -> PeopleGridSheetBody(
+                state = characters,
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            )
+            TrackerSection.STAFF -> StaffListSheetBody(
+                state = staff,
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            )
+            TrackerSection.RECOMMENDATIONS -> RecommendationsGridSheetBody(
+                state = recommendations,
+                onOpen = onOpenRecommendation,
+                onRetry = onRetry,
+                onLoadMore = onLoadMore,
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PeopleGridSheetBody(
+    state: TrackerSectionState<TrackerPerson>,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        TrackerSectionState.Loading -> SectionLoading()
+        is TrackerSectionState.Failed -> SectionError(state.error, onRetry)
+        is TrackerSectionState.Ready -> if (state.items.isEmpty()) {
+            SectionEmpty()
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(100.dp),
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                items(state.items, key = { it.id }) { person ->
+                    Column(verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                        PersonAvatar(person.imageUrl, person.name, Modifier.fillMaxWidth())
+                        Text(person.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        person.role?.takeIf { it.isNotBlank() }?.let { role ->
+                            Text(
+                                formatRole(role),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (state.hasMore || state.loadingMore || state.moreError != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "sheet-more") {
+                        SheetLoadMoreFooter(state.loadingMore, state.moreError, onLoadMore)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StaffListSheetBody(
+    state: TrackerSectionState<TrackerPerson>,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        TrackerSectionState.Loading -> SectionLoading()
+        is TrackerSectionState.Failed -> SectionError(state.error, onRetry)
+        is TrackerSectionState.Ready -> if (state.items.isEmpty()) {
+            SectionEmpty()
+        } else {
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                items(state.items, key = { it.id }) { person ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PersonAvatar(person.imageUrl, person.name, Modifier.width(52.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                            Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            person.role?.takeIf { it.isNotBlank() }?.let { role ->
+                                Text(
+                                    role,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (state.hasMore || state.loadingMore || state.moreError != null) {
+                    item(key = "sheet-more") {
+                        SheetLoadMoreFooter(state.loadingMore, state.moreError, onLoadMore)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationsGridSheetBody(
+    state: TrackerSectionState<TrackerRecommendation>,
+    onOpen: (Long) -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        TrackerSectionState.Loading -> SectionLoading()
+        is TrackerSectionState.Failed -> SectionError(state.error, onRetry)
+        is TrackerSectionState.Ready -> if (state.items.isEmpty()) {
+            SectionEmpty()
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(108.dp),
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                items(state.items, key = { it.id }) { item ->
+                    Column(
+                        Modifier.fillMaxWidth().clickable { onOpen(item.id) },
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+                    ) {
+                        CoverImage(item.coverUrl, item.title, Modifier.fillMaxWidth())
+                        Text(item.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (state.hasMore || state.loadingMore || state.moreError != null) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "sheet-more") {
+                        SheetLoadMoreFooter(state.loadingMore, state.moreError, onLoadMore)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetLoadMoreFooter(loading: Boolean, error: Throwable?, onLoadMore: () -> Unit) {
+    when {
+        loading -> SectionLoading()
+        error != null -> SectionError(error, onLoadMore)
+        else -> Box(Modifier.fillMaxWidth().padding(vertical = Dimens.s), contentAlignment = Alignment.Center) {
+            FilledTonalButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.tracker_page_load_more))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonAvatar(imageUrl: String?, name: String, modifier: Modifier = Modifier) {
+    if (imageUrl != null && !LocalHideCovers.current) {
+        CoverImage(imageUrl, name, modifier.clip(MaterialTheme.shapes.medium))
+    } else {
+        val tint = coverPlaceholderColor(name)
+        Box(
+            modifier
+                .aspectRatio(2f / 3f)
+                .clip(MaterialTheme.shapes.medium)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            tint.copy(alpha = 0.28f),
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = personInitials(name),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun personInitials(name: String): String {
+    val spaceWords = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val parts = if (spaceWords.size >= 2) spaceWords else name.trim().split(Regex("[\\s-]+")).filter { it.isNotBlank() }
+    val letters = parts.take(2).mapNotNull { w ->
+        w.firstOrNull()?.let { String(Character.toChars(w.codePointAt(0))).uppercase() }
+    }
+    return letters.joinToString("").ifEmpty { "?" }
+}
+
+@Composable
+private fun formatRole(role: String): String = when (role.trim().uppercase()) {
+    "MAIN" -> stringResource(R.string.tracker_role_main)
+    "SUPPORTING" -> stringResource(R.string.tracker_role_supporting)
+    "BACKGROUND" -> stringResource(R.string.tracker_role_background)
+    else -> role
 }
 
 @Composable

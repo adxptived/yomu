@@ -11,7 +11,6 @@ import app.yomu.domain.model.TrackerRecommendation
 import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackService
-import app.yomu.domain.tracking.TrackStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,6 +67,9 @@ class TrackerTitleViewModel(
     private val _recommendations = MutableStateFlow<TrackerSectionState<TrackerRecommendation>>(TrackerSectionState.Loading)
     val recommendations: StateFlow<TrackerSectionState<TrackerRecommendation>> = _recommendations.asStateFlow()
 
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
     val signedIn: Boolean get() = metadata.signedIn(service)
 
     init {
@@ -78,22 +80,43 @@ class TrackerTitleViewModel(
 
     fun load() {
         if (loadJob?.isActive == true) return
-        _details.value = TrackerDetailsState.Loading
         loadJob = viewModelScope.launch(ScreenErrors) {
-            runCatching { metadata.trackerTitle(service, remoteId) }
-                .onSuccess { title ->
-                    if (title == null) {
-                        _details.value = TrackerDetailsState.Failed(IllegalStateException("${service.displayName}: title not found"))
-                        return@launch
-                    }
-                    val local = runCatching { metadata.localItemId(service, remoteId) }.getOrNull()
-                    val track = if (signedIn) runCatching { metadata.trackFor(service, remoteId) }.getOrNull() else null
-                    val book = if (local == null) runCatching { metadata.localBookId(service, remoteId) }.getOrNull() else null
-                    _details.value = TrackerDetailsState.Ready(title, local, track, book)
-                    title.sections.forEach { section -> loadSection(section, page = 1) }
-                }
-                .onFailure { _details.value = TrackerDetailsState.Failed(it) }
+            fetchDetails(showLoading = true)
         }
+    }
+
+    fun refresh() {
+        if (loadJob?.isActive == true || _refreshing.value) return
+        _refreshing.value = true
+        loadJob = viewModelScope.launch(ScreenErrors) {
+            try {
+                fetchDetails(showLoading = _details.value !is TrackerDetailsState.Ready)
+            } finally {
+                _refreshing.value = false
+            }
+        }
+    }
+
+    private suspend fun fetchDetails(showLoading: Boolean) {
+        if (showLoading) _details.value = TrackerDetailsState.Loading
+        runCatching { metadata.trackerTitle(service, remoteId) }
+            .onSuccess { title ->
+                if (title == null) {
+                    if (showLoading) {
+                        _details.value = TrackerDetailsState.Failed(IllegalStateException("${service.displayName}: title not found"))
+                    }
+                    return
+                }
+                val local = runCatching { metadata.localItemId(service, remoteId) }.getOrNull()
+                val track = if (signedIn) runCatching { metadata.trackFor(service, remoteId) }.getOrNull() else null
+                val book = if (local == null) runCatching { metadata.localBookId(service, remoteId) }.getOrNull() else null
+                _details.value = TrackerDetailsState.Ready(title, local, track, book)
+                title.sections.forEach { section -> loadSection(section, page = 1) }
+            }
+            .onFailure {
+                if (it is CancellationException) throw it
+                if (showLoading) _details.value = TrackerDetailsState.Failed(it)
+            }
     }
 
     /** The sections a provider can answer, for the screen to show only those. */
@@ -105,15 +128,18 @@ class TrackerTitleViewModel(
 
     private fun fetchSection(section: TrackerSection, append: Boolean) {
         when (section) {
-            TrackerSection.CHARACTERS -> fetch(_characters, append) { metadata.trackerPeople(service, remoteId, section, it) }
-            TrackerSection.STAFF -> fetch(_staff, append) { metadata.trackerPeople(service, remoteId, section, it) }
-            TrackerSection.RECOMMENDATIONS -> fetch(_recommendations, append) { metadata.trackerRecommendations(service, remoteId, it) }
+            TrackerSection.CHARACTERS -> fetch(_characters, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
+            TrackerSection.STAFF -> fetch(_staff, append, { it.id }) { metadata.trackerPeople(service, remoteId, section, it) }
+            TrackerSection.RECOMMENDATIONS -> fetch(_recommendations, append, { it.id }) {
+                metadata.trackerRecommendations(service, remoteId, it)
+            }
         }
     }
 
     private fun <T> fetch(
         state: MutableStateFlow<TrackerSectionState<T>>,
         append: Boolean,
+        keyOf: (T) -> Long,
         request: suspend (Int) -> TrackerPage<T>,
     ) {
         val shown = if (append) state.value as? TrackerSectionState.Ready ?: return else null
@@ -123,7 +149,10 @@ class TrackerTitleViewModel(
         viewModelScope.launch(ScreenErrors) {
             state.value = try {
                 val result = request(page)
-                TrackerSectionState.Ready(shown?.items.orEmpty() + result.items, page, result.hasMore)
+                val existing = shown?.items.orEmpty()
+                val merged = (existing + result.items).distinctBy(keyOf)
+                val hasMore = result.hasMore && (existing.isEmpty() || merged.size > existing.size)
+                TrackerSectionState.Ready(merged, page, hasMore)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
