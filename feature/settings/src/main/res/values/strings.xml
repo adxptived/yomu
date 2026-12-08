@@ -299,6 +299,10 @@
     <string name="set_content_safe">Safe</string>
     <string name="set_content_mixed">Mixed</string>
     <string name="set_content_adult">18+</string>
+    <string name="set_catalog_smart_feed">Unified Smart Feed catalog</string>
+    <string name="set_catalog_smart_feed_sum">Pinned sources rail, context filters and Discover hub instead of 5 tabs</string>
+    <string name="set_catalog_hide_nsfw_feed">Hide 18+ in Pinned Rail &amp; Discover</string>
+    <string name="set_catalog_hide_nsfw_feed_sum">Keep 18+ sources out of quick access and Discover while Mixed mode is active</string>
     <string name="set_incognito">Incognito mode</string>
     <string name="set_incognito_sum">Don’t save reading history, progress, statistics and searches</string>
     <string name="set_extensions">Extensions</string>

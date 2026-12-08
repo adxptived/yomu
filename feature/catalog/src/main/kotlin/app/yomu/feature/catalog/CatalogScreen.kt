@@ -90,7 +90,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -671,6 +670,7 @@ private fun SourcesTab(
                     modifier = Modifier.animateItem(),
                 )
             }
+
             // One section is either rows or a grid of large icons; the headers, search and pinning stay the same.
             fun LazyListScope.sourceEntries(sectionKey: String, list: List<SourceInfo>) {
                 if (!grid) {
@@ -860,7 +860,7 @@ private fun SourcesTab(
 
 /** "Select all / Actions" row of the source bulk editor. */
 @Composable
-private fun SourceBulkBar(selected: Int, onSelectAll: () -> Unit, onClear: () -> Unit, onActions: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SourceBulkBar(selected: Int, onSelectAll: () -> Unit, onClear: () -> Unit, onActions: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
@@ -1096,7 +1096,7 @@ private fun CollapsibleHeader(text: String, open: Boolean, onToggle: () -> Unit)
 
 /** "Manga" / "Novels" / "Books" / "Audiobooks" in a colour of its own: the kind of a source is seen at once. */
 @Composable
-private fun SourceContentBadge(s: SourceInfo) {
+internal fun SourceContentBadge(s: SourceInfo) {
     val (label, icon) = when {
         s.audio -> stringResource(R.string.content_audiobooks) to Icons.Filled.Headphones
         s.content == SourceContent.MANGA -> contentLabel(LocalContext.current, s.content) to Icons.Outlined.AutoStories
@@ -1113,7 +1113,7 @@ private fun SourceContentBadge(s: SourceInfo) {
 }
 
 @Composable
-private fun SourceKindBadge(kind: SourceInfo.Kind) {
+internal fun SourceKindBadge(kind: SourceInfo.Kind) {
     val label = when (kind) {
         SourceInfo.Kind.BUILT_IN -> stringResource(R.string.source_kind_builtin)
         SourceInfo.Kind.EXTENSION -> stringResource(R.string.source_kind_extension)
@@ -1124,7 +1124,7 @@ private fun SourceKindBadge(kind: SourceInfo.Kind) {
 }
 
 @Composable
-private fun SourceBadge(text: String, container: Color, content: Color, icon: ImageVector? = null) {
+internal fun SourceBadge(text: String, container: Color, content: Color, icon: ImageVector? = null) {
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(container)
             .padding(horizontal = 6.dp, vertical = 1.dp),
@@ -1303,7 +1303,6 @@ internal fun LibraryTab(
     }
 }
 
-
 @Composable
 internal fun sourceSortLabel(mode: SourceSortMode): String = stringResource(
     when (mode) {
@@ -1373,7 +1372,7 @@ private fun LibraryDisplaySheet(display: LibraryDisplay, viewModel: CatalogHomeV
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FeedTab(
+internal fun FeedTab(
     entries: List<HistoryEntry>,
     emptyTitle: String,
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -1386,6 +1385,7 @@ private fun FeedTab(
     onDownload: (Collection<Long>) -> Unit,
     onRemoveSelected: ((Collection<Long>) -> Unit)?,
     topInset: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp(0f),
+    modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     // Chapter ids are the record identity: the same chapter read again is a second history row, one selection.
     var selection by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -1404,7 +1404,7 @@ private fun FeedTab(
         selection = if (id in selection) selection - id else selection + id
     }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        modifier,
         contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
     ) {
         item(key = "header") { header(entries.isNotEmpty()) }
@@ -1496,7 +1496,7 @@ private fun FeedTab(
 }
 
 /** One feed row in the filters' terms: read state, download and bookmark are independent questions. */
-private fun app.yomu.data.catalog.HistoryEntry.toViewItem() = app.yomu.domain.catalog.HistoryViewItem(
+internal fun app.yomu.data.catalog.HistoryEntry.toViewItem() = app.yomu.domain.catalog.HistoryViewItem(
     chapterId = chapter.id,
     titleId = chapter.entryId,
     title = entryTitle,
@@ -1509,7 +1509,7 @@ private fun app.yomu.data.catalog.HistoryEntry.toViewItem() = app.yomu.domain.ca
 
 /** Read/unread, downloaded and bookmarked filters of the updates and history feeds. */
 @Composable
-private fun HistoryFilterRow(filter: app.yomu.domain.catalog.HistoryFilter, onChange: (app.yomu.domain.catalog.HistoryFilter) -> Unit) {
+internal fun HistoryFilterRow(filter: app.yomu.domain.catalog.HistoryFilter, onChange: (app.yomu.domain.catalog.HistoryFilter) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.xs),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),

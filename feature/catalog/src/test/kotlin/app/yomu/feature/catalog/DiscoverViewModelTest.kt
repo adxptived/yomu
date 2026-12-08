@@ -59,6 +59,7 @@ class DiscoverViewModelTest {
     private lateinit var sources: SourceManager
 
     private val contentPrefFlow = MutableStateFlow(ContentPreference.SAFE)
+    private val hideNsfwInFeedFlow = MutableStateFlow(false)
     private val bannerStyleFlow = MutableStateFlow("CARD")
     private val bannerRotateFlow = MutableStateFlow(false)
     private val hiddenCarouselsFlow = MutableStateFlow(false)
@@ -84,6 +85,7 @@ class DiscoverViewModelTest {
         sources = mockk(relaxed = true)
 
         every { settings.contentPreference } returns mockPref(contentPrefFlow)
+        every { settings.hideNsfwInCatalogFeed } returns mockPref(hideNsfwInFeedFlow)
         every { settings.discoverBannerStyle } returns mockPref(bannerStyleFlow)
         every { settings.discoverBannerAutoRotate } returns mockPref(bannerRotateFlow)
         every { settings.discoverHiddenCarousels } returns mockPref(hiddenCarouselsFlow)
@@ -293,6 +295,36 @@ class DiscoverViewModelTest {
         val merged = vm.state.first { it.filtered(DiscoverOrder.TRENDING).size == 31 }
         assertFalse(merged.activeHasMore)
         assertEquals(null, merged.activeLoadMoreError)
+        collector.cancel()
+    }
+
+    @Test
+    fun `hideNsfwInCatalogFeed suppresses adult content and extensions under MIXED preference`() = runTest(dispatcher) {
+        coEvery { metadata.browseDiscover(any(), false) } returns listOf(
+            TrackSearchResult(1L, "Safe Pick", url = "https://anilist.co/manga/1", tags = listOf("Fantasy")),
+        )
+        coEvery { metadata.browseDiscover(any(), true) } returns listOf(
+            TrackSearchResult(1L, "Safe Pick", url = "https://anilist.co/manga/1", tags = listOf("Fantasy")),
+            TrackSearchResult(2L, "Adult Pick", url = "https://anilist.co/manga/2", tags = listOf("Adult")),
+        )
+        val safeExt = AvailableExtension("https://repo", "Repo", "Safe Source", "pkg.safe", "/s.apk", null, "en", 1, "1.0", null, ContentWarning.SAFE, emptyList())
+        val nsfwExt = AvailableExtension("https://repo", "Repo", "Adult Source", "pkg.nsfw", "/n.apk", null, "en", 1, "1.0", null, ContentWarning.NSFW, emptyList())
+        availableExtFlow.value = listOf(safeExt, nsfwExt)
+        contentPrefFlow.value = ContentPreference.MIXED
+        hideNsfwInFeedFlow.value = true
+
+        val vm = createViewModel()
+        val collector = backgroundScope.launch { vm.state.collect {} }
+
+        val ui = vm.state.first { it.recommendedExtensions.isNotEmpty() && it.filtered(DiscoverOrder.TRENDING).isNotEmpty() }
+        assertTrue(ui.hideAdult)
+        assertEquals(listOf("pkg.safe"), ui.recommendedExtensions.map { it.pkg })
+        assertEquals(listOf("Safe Pick"), ui.filtered(DiscoverOrder.TRENDING).map { it.title })
+
+        hideNsfwInFeedFlow.value = false
+        val adultUi = vm.state.first { !it.hideAdult && it.recommendedExtensions.size == 2 }
+        assertFalse(adultUi.hideAdult)
+        assertEquals(setOf("pkg.safe", "pkg.nsfw"), adultUi.recommendedExtensions.map { it.pkg }.toSet())
         collector.cancel()
     }
 }

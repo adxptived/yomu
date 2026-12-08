@@ -822,4 +822,46 @@
     <string name="ln_network_title">Ограничения сети</string>
     <string name="ln_network_concurrency">Параллельных запросов: %1$d</string>
     <string name="ln_network_delay">Пауза между запросами: %1$d мс</string>
+
+    <!-- Smart Feed + Source Scope -->
+    <string name="catalog_all">Все</string>
+    <string name="catalog_search_hint">Поиск в каталоге…</string>
+    <string name="catalog_search_scope_global">Глобально</string>
+    <string name="catalog_search_scope_discover">Обзор</string>
+    <string name="catalog_search_scope_sources">Источники</string>
+    <string name="catalog_search_scope_history">История</string>
+    <string name="catalog_incognito_badge">Инкогнито</string>
+    <string name="catalog_continue_title">Продолжить</string>
+    <string name="catalog_all_history">Вся история</string>
+    <string name="catalog_updates_checking">Проверка…</string>
+    <string name="catalog_updates_none">Новых глав нет</string>
+    <plurals name="catalog_updates_badge">
+        <item quantity="one">%1$d новая</item>
+        <item quantity="few">%1$d новых</item>
+        <item quantity="many">%1$d новых</item>
+        <item quantity="other">%1$d новых</item>
+    </plurals>
+    <plurals name="catalog_source_languages_count">
+        <item quantity="one">%1$d язык</item>
+        <item quantity="few">%1$d языка</item>
+        <item quantity="many">%1$d языков</item>
+        <item quantity="other">%1$d языка</item>
+    </plurals>
+    <string name="catalog_online_empty_banner_title">Онлайн-библиотека пока пуста</string>
+    <string name="catalog_online_empty_banner_hint">Откройте источник или добавьте тайтл в библиотеку, чтобы следить за главами.</string>
+    <string name="catalog_filters_paused_search">Фильтры временно отключены во время текстового поиска</string>
+    <string name="catalog_clear_search">Очистить поиск</string>
+    <string name="catalog_layout_grid3">Сетка 3 в ряд</string>
+    <string name="catalog_layout_grid2">Сетка 2 в ряд</string>
+    <string name="catalog_layout_list">Список</string>
+    <string name="catalog_hide_nsfw_in_feed">Скрывать 18+ в панели и обзоре</string>
+    <string name="catalog_filter_search_tags">Поиск по тегам…</string>
+    <string name="catalog_quick_preview_open">Открыть</string>
+    <string name="catalog_source_no_results">В этом источнике ничего не найдено</string>
+    <string name="catalog_search_history_empty">Нет совпадений в истории и онлайн-библиотеке</string>
+    <string name="catalog_search_history_section">Недавние главы</string>
+    <string name="catalog_search_library_section">Онлайн-библиотека</string>
+    <string name="catalog_search_prompt">Введите название тайтла, автора или источника</string>
+    <string name="catalog_sources_manage_title">Источники</string>
+    <string name="catalog_source_language_label">Язык: %1$s</string>
 </resources>

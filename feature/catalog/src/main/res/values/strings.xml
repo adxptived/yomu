@@ -798,4 +798,42 @@
     <string name="ln_network_title">Network limits</string>
     <string name="ln_network_concurrency">Concurrent requests: %1$d</string>
     <string name="ln_network_delay">Request delay: %1$d ms</string>
+
+    <!-- Smart Feed + Source Scope -->
+    <string name="catalog_all">All</string>
+    <string name="catalog_search_hint">Search catalog…</string>
+    <string name="catalog_search_scope_global">Global</string>
+    <string name="catalog_search_scope_discover">Discover</string>
+    <string name="catalog_search_scope_sources">Sources</string>
+    <string name="catalog_search_scope_history">History</string>
+    <string name="catalog_incognito_badge">Incognito</string>
+    <string name="catalog_continue_title">Continue</string>
+    <string name="catalog_all_history">All history</string>
+    <string name="catalog_updates_checking">Checking…</string>
+    <string name="catalog_updates_none">Up to date</string>
+    <plurals name="catalog_updates_badge">
+        <item quantity="one">%1$d update</item>
+        <item quantity="other">%1$d updates</item>
+    </plurals>
+    <plurals name="catalog_source_languages_count">
+        <item quantity="one">%1$d language</item>
+        <item quantity="other">%1$d languages</item>
+    </plurals>
+    <string name="catalog_online_empty_banner_title">Your online library is empty</string>
+    <string name="catalog_online_empty_banner_hint">Pick a source to browse or bookmark a title to follow new chapters.</string>
+    <string name="catalog_filters_paused_search">Filters are paused while searching this source</string>
+    <string name="catalog_clear_search">Clear search</string>
+    <string name="catalog_layout_grid3">3-column grid</string>
+    <string name="catalog_layout_grid2">2-column grid</string>
+    <string name="catalog_layout_list">List view</string>
+    <string name="catalog_hide_nsfw_in_feed">Hide 18+ in Pinned Rail &amp; Discover</string>
+    <string name="catalog_filter_search_tags">Search tags…</string>
+    <string name="catalog_quick_preview_open">Open</string>
+    <string name="catalog_source_no_results">Nothing found in this source</string>
+    <string name="catalog_search_history_empty">No matching recent chapters or library titles</string>
+    <string name="catalog_search_history_section">Recent chapters</string>
+    <string name="catalog_search_library_section">Online library</string>
+    <string name="catalog_search_prompt">Type a title, author, or source name</string>
+    <string name="catalog_sources_manage_title">Sources</string>
+    <string name="catalog_source_language_label">Language: %1$s</string>
 </resources>

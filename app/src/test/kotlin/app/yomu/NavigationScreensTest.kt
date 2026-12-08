@@ -81,7 +81,10 @@ class NavigationScreensTest {
         awaitText("Your library is empty")
         val online = compose.onNode(hasText("Find books online") and hasClickAction())
         online.performScrollTo().assertIsDisplayed().performClick()
-        awaitText("Add a source")
+        val sources = hasContentDescription("Sources") and hasClickAction()
+        compose.awaitNode(sources)
+        compose.onNode(sources).assertIsDisplayed().performClick()
+        compose.awaitNode(hasContentDescription("Add a source") and hasClickAction())
     }
 
     @Test

@@ -35,6 +35,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Cleartext traffic is allowed (`network_security_config`)** — home OPDS servers (Calibre, Kavita, Komga) often run plain `http://` on the LAN.
 - **Cloudflare/captcha — through the built-in WebView**: a source throws `WebViewRequiredException`, the WebView screen saves cookies for OkHttp.
 - **LNReader JavaScript plugins run in a dedicated single-thread QuickJS host (`wang.harlon.quickjs:wrapper-android` in `:data`) with a Jsoup DOM bridge and restricted HTTP/filesystem capabilities** — `compat:tachiyomi` keeps its existing QuickJS artifact untouched for ABI compatibility, while LNReader plugins use a separate evaluator with Promise job draining, atomic revision installs/rollbacks, and isolated plugin storage/settings.
+- **Catalog defaults to the unified Smart Feed + Source Scope hub (`catalog_smart_feed_enabled`, with legacy 5-tab `CatalogScreen` preserved behind the flag)** — multilingual sources deduplicate via pure `SourceGrouping`, dynamic filters map through `SourceFilterSchema` with a 5-entry LRU `SourceContextCache`, and `SourceCapabilities.combinedSearchAndFilters` gates simultaneous search and filters without breaking `compat:tachiyomi`.
 
 ## The DOCX page layout
 

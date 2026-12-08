@@ -301,6 +301,10 @@
     <string name="set_content_safe">Безопасный</string>
     <string name="set_content_mixed">Смешанный</string>
     <string name="set_content_adult">18+</string>
+    <string name="set_catalog_smart_feed">Единый каталог (Smart Feed)</string>
+    <string name="set_catalog_smart_feed_sum">Лента источников, контекстные фильтры и обзор вместо пяти вкладок</string>
+    <string name="set_catalog_hide_nsfw_feed">Скрывать 18+ в закреплённых и обзоре</string>
+    <string name="set_catalog_hide_nsfw_feed_sum">Скрывать 18+ источники из быстрого доступа и обзора при смешанном режиме</string>
     <string name="set_incognito">Режим инкогнито</string>
     <string name="set_incognito_sum">Не сохранять историю, прогресс чтения, статистику и поиски</string>
     <string name="set_extensions">Расширения</string>

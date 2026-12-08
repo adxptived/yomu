@@ -130,15 +130,25 @@ class DiscoverViewModel(
         val disabledCarousels: Set<String>,
     )
 
-    private val prefsFlow = combine(
+    private val allowAdultFlow = combine(
         settings.contentPreference.flow,
+        settings.hideNsfwInCatalogFeed.flow,
+    ) { contentPref, hideNsfwInFeed ->
+        contentPref != ContentPreference.SAFE && !hideNsfwInFeed
+    }
+
+    private suspend fun isAdultAllowed(): Boolean =
+        settings.contentPreference.get() != ContentPreference.SAFE && !settings.hideNsfwInCatalogFeed.get()
+
+    private val prefsFlow = combine(
+        allowAdultFlow,
         settings.discoverBannerStyle.flow,
         settings.discoverBannerAutoRotate.flow,
         settings.discoverHiddenCarousels.flow,
         settings.discoverDisabledCarousels.flow,
-    ) { contentPref, style, rotate, hideAll, disabled ->
+    ) { allowAdult, style, rotate, hideAll, disabled ->
         PrefSnapshot(
-            hideAdult = contentPref == ContentPreference.SAFE,
+            hideAdult = !allowAdult,
             bannerStyle = style,
             autoRotate = rotate,
             hideAllCarousels = hideAll,
@@ -157,10 +167,9 @@ class DiscoverViewModel(
         extensions.installed,
         extensions.installing,
         extensions.stores,
-        combine(settings.contentPreference.flow, settings.extensionLanguages.flow) { c, l -> c to l },
-    ) { available, installed, installing, stores, (contentPref, langs) ->
+        combine(allowAdultFlow, settings.extensionLanguages.flow) { allow, l -> allow to l },
+    ) { available, installed, installing, stores, (allowNsfw, langs) ->
         val installedPkgs = installed.map { it.pkg }.toSet()
-        val allowNsfw = contentPref != ContentPreference.SAFE
         val deviceLang = Locale.getDefault().language.lowercase()
         val preferred = langs.ifEmpty { setOfNotNull(deviceLang, "en") }.map { it.lowercase() }.toSet()
 
@@ -265,8 +274,7 @@ class DiscoverViewModel(
 
     init {
         viewModelScope.launch {
-            settings.contentPreference.flow
-                .map { it != ContentPreference.SAFE }
+            allowAdultFlow
                 .distinctUntilChanged()
                 .collect { allowAdult ->
                     DiscoverOrder.entries.forEach { loadSection(it, allowAdult) }
@@ -309,14 +317,13 @@ class DiscoverViewModel(
 
     fun retry(order: DiscoverOrder = selectedOrder.value) {
         viewModelScope.launch {
-            val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
-            loadSection(order, allowAdult)
+            loadSection(order, isAdultAllowed())
         }
     }
 
     fun retryAll() {
         viewModelScope.launch {
-            val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
+            val allowAdult = isAdultAllowed()
             DiscoverOrder.entries.forEach { loadSection(it, allowAdult) }
         }
     }
@@ -326,7 +333,7 @@ class DiscoverViewModel(
         viewModelScope.launch {
             refreshing.value = true
             try {
-                val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
+                val allowAdult = isAdultAllowed()
                 DiscoverOrder.entries.forEach { loadSection(it, allowAdult, keepExistingOnRefresh = true) }
                 loadJobs[selectedOrder.value]?.join()
             } finally {
@@ -345,8 +352,7 @@ class DiscoverViewModel(
         loadMoreErrors.update { it - order }
         loadMoreJobs[order] = viewModelScope.launch(ScreenErrors) {
             try {
-                val allowAdult = settings.contentPreference.get() != ContentPreference.SAFE
-                val page = metadata.browseDiscoverPage(order, allowAdult, nextPage)
+                val page = metadata.browseDiscoverPage(order, isAdultAllowed(), nextPage)
                 val merged = (existing + page.items).distinctBy { it.remoteId }
                 val hasMore = page.hasMore && merged.size > existing.size
                 sectionPages.update { it + (order to nextPage) }

@@ -20,6 +20,7 @@ import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.LibraryDisplay
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
+import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.library.LibraryQuerySpecData
 import app.yomu.domain.library.SavedQueryShelf
 import app.yomu.domain.model.CommonReaderSettings
@@ -318,6 +319,18 @@ class AppSettings(
 
     /** Sources as a grid of icons instead of rows (B1); the choice survives restarts. */
     val catalogSourcesGrid = bool("catalog_sources_grid", false)
+
+    /** Unified Smart Feed + Source Scope catalog hub; false restores the legacy 5-tab catalog. */
+    val catalogSmartFeedEnabled = bool("catalog_smart_feed_enabled", true)
+
+    /** Hides 18+ sources from Pinned Sources Rail and adult entries from Global Discover even under MIXED. */
+    val hideNsfwInCatalogFeed = bool("hide_nsfw_in_catalog_feed", false)
+
+    /** Selected language variant per deduplicated [SourceGroup.groupKey]. */
+    val catalogGroupLanguages = json("catalog_group_languages", emptyMap(), MapSerializer(String.serializer(), String.serializer()))
+
+    /** Preferred layout in Smart Feed Source Scope (3-col grid, 2-col grid, or list). */
+    val catalogSourceViewLayout = enum("catalog_source_view_layout", SourceViewLayout.GRID_3)
 
     /** Global search hides sources without results. */
     val globalSearchOnlyResults = bool("global_search_only_results", false)

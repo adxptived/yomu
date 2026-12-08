@@ -93,8 +93,12 @@ class NavigationUxScreensTest {
     fun sourceAddressCanBeCorrectedAfterValidationFails() {
         skipOnboarding()
         compose.onAllNodes(tab("Catalog"))[0].performClick()
-        awaitText("Add a source")
-        compose.onNode(hasText("Add a source") and hasClickAction()).performClick()
+        val sources = hasContentDescription("Sources") and hasClickAction()
+        compose.awaitNode(sources)
+        compose.onNode(sources).performClick()
+        val addSource = hasContentDescription("Add a source") and hasClickAction()
+        compose.awaitNode(addSource)
+        compose.onNode(addSource).performClick()
         awaitText("Link (URL)")
         val invalid = "ftp://example.test/episode.mp3"
         compose.onNode(hasSetTextAction()).performTextInput(invalid)
@@ -137,7 +141,12 @@ class NavigationUxScreensTest {
 
         compose.onAllNodes(tab("Catalog"))[0].performClick()
         awaitText("Internet Archive")
-        compose.onNode(hasText("Add a source") and hasClickAction()).assertIsDisplayed().performClick()
+        val sources = hasContentDescription("Sources") and hasClickAction()
+        compose.awaitNode(sources)
+        compose.onNode(sources).assertIsDisplayed().performClick()
+        val addSource = hasContentDescription("Add a source") and hasClickAction()
+        compose.awaitNode(addSource)
+        compose.onNode(addSource).assertIsDisplayed().performClick()
         awaitText("What do you want to add?")
         shot("ui_audit_${scenario}_catalog")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

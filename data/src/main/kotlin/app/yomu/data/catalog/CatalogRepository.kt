@@ -170,6 +170,11 @@ class CatalogRepository(
     /** New unread chapters of favourites for the home-screen widget; a local query, no network. */
     fun observeNewChapters(limit: Int = 3): Flow<List<app.yomu.core.database.NewChapterRow>> = dao.observeNewChapterRows(limit)
     suspend fun entry(id: Long): CatalogEntry? = dao.get(id)?.toDomain()
+
+    /** Lightweight local Room lookup without network calls, used to enrich quick preview sheets. */
+    suspend fun findCachedItem(sourceId: Long, url: String): CatalogEntry? = withContext(Dispatchers.IO) {
+        dao.find(sourceId, url)?.toDomain()
+    }
     suspend fun chapters(entryId: Long): List<ChapterInfo> = dao.chapters(entryId).map { it.toDomain() }
     suspend fun chapter(id: Long): ChapterInfo? = dao.chapter(id)?.toDomain()
 

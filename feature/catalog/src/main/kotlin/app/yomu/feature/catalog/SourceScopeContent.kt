@@ -1,0 +1,716 @@
+package app.yomu.feature.catalog
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.collectAsLazyPagingItems
+import app.yomu.core.common.AppError
+import app.yomu.core.ui.components.BookGridItem
+import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CoverCache
+import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.LocalHideCovers
+import app.yomu.core.ui.components.SkeletonGrid
+import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.theme.Dimens
+import app.yomu.data.source.SourceInfo
+import app.yomu.domain.catalog.SourceViewLayout
+import app.yomu.source.Filter
+import app.yomu.source.SItem
+import app.yomu.source.SourceCapabilities
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.yomu.core.ui.R as CoreR
+
+/**
+ * Source Scope browsing view inside Smart Feed: contextual Inline Filter Bar + infinite source grid/list.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SourceScopeContent(
+    state: CatalogSmartFeedUiState,
+    feedSlot: SourceFeedSlot?,
+    inLibrary: Set<String>,
+    topInset: Dp,
+    resetScrollTrigger: Int,
+    onOpenFilters: () -> Unit,
+    onCycleQuickTag: (List<Int>) -> Unit,
+    onRemoveActiveFilter: (List<Int>) -> Unit,
+    onResetAllFilters: () -> Unit,
+    onSelectSortMode: (BrowseTab) -> Unit,
+    onSelectFilterSort: (path: List<Int>, index: Int, ascending: Boolean) -> Unit,
+    onSwitchLanguage: (groupKey: String, variant: SourceInfo) -> Unit,
+    onCycleViewLayout: () -> Unit,
+    onClearSearch: () -> Unit,
+    onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
+    onOpenItem: (SItem) -> Unit,
+    onQuickPreview: (SItem) -> Unit,
+    onOpenNavigation: (sourceId: Long, url: String, title: String) -> Unit,
+    onOpenWebView: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxSize().padding(top = topInset)) {
+        InlineFilterBar(
+            activeGroup = state.activeGroup,
+            activeSource = state.activeSource,
+            browseMode = state.sourceBrowseMode,
+            capabilities = state.sourceCapabilities,
+            schema = state.sourceSchema,
+            viewLayout = state.viewLayout,
+            onOpenFilters = onOpenFilters,
+            onSelectBrowseMode = onSelectSortMode,
+            onSelectFilterSort = onSelectFilterSort,
+            onSwitchLanguage = onSwitchLanguage,
+            onCycleViewLayout = onCycleViewLayout,
+            onRemoveActiveFilter = onRemoveActiveFilter,
+            onCycleQuickTag = onCycleQuickTag,
+            onResetAllFilters = onResetAllFilters,
+        )
+
+        if (state.filtersPausedForSearch) {
+            FiltersPausedBanner(onClearSearch = onClearSearch)
+        }
+
+        if (feedSlot != null) {
+            key(feedSlot.key) {
+                val items = feedSlot.flow.collectAsLazyPagingItems()
+                SourceScopeFeedList(
+                    sourceId = feedSlot.sourceId,
+                    items = items,
+                    viewLayout = state.viewLayout,
+                    inLibrary = inLibrary,
+                    hasActiveFilters = (state.sourceSchema?.activeCount ?: 0) > 0 && !state.filtersPausedForSearch,
+                    hasQuery = state.searchQuery.isNotBlank(),
+                    initialScrollIndex = state.initialScrollIndex,
+                    initialScrollOffset = state.initialScrollOffset,
+                    resetScrollTrigger = resetScrollTrigger,
+                    onScrollSettled = onScrollSettled,
+                    onResetAllFilters = onResetAllFilters,
+                    onClearSearch = onClearSearch,
+                    onOpenItem = onOpenItem,
+                    onQuickPreview = onQuickPreview,
+                    onOpenNavigation = onOpenNavigation,
+                    onOpenWebView = onOpenWebView,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (state.viewLayout == SourceViewLayout.LIST) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineFilterBar(
+    activeGroup: GroupedSource?,
+    activeSource: SourceInfo?,
+    browseMode: BrowseTab,
+    capabilities: SourceCapabilities?,
+    schema: SourceFilterSchema?,
+    viewLayout: SourceViewLayout,
+    onOpenFilters: () -> Unit,
+    onSelectBrowseMode: (BrowseTab) -> Unit,
+    onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
+    onSwitchLanguage: (String, SourceInfo) -> Unit,
+    onCycleViewLayout: () -> Unit,
+    onRemoveActiveFilter: (List<Int>) -> Unit,
+    onCycleQuickTag: (List<Int>) -> Unit,
+    onResetAllFilters: () -> Unit,
+) {
+    val activeFilters = schema?.activeFilters.orEmpty()
+    val activePathKeys = remember(activeFilters) { activeFilters.map { it.path }.toSet() }
+    val quickTags = remember(schema, activePathKeys) {
+        schema?.quickTags.orEmpty().filterNot { it.path in activePathKeys }
+    }
+
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (schema?.hasFilters == true) {
+            item(key = "filters-pill") {
+                ToolbarPill(
+                    icon = Icons.Filled.FilterList,
+                    label = stringResource(R.string.filters),
+                    onClick = onOpenFilters,
+                    badge = schema.activeCount,
+                )
+            }
+        }
+
+        item(key = "sort-pill") {
+            InlineSortPill(
+                browseMode = browseMode,
+                capabilities = capabilities,
+                primarySort = schema?.primarySort,
+                hasActiveFilters = activeFilters.isNotEmpty(),
+                onSelectBrowseMode = onSelectBrowseMode,
+                onSelectFilterSort = onSelectFilterSort,
+            )
+        }
+
+        if (activeGroup != null && activeGroup.variants.size > 1 && activeSource != null) {
+            item(key = "language-pill") {
+                InlineLanguagePill(
+                    group = activeGroup,
+                    activeSource = activeSource,
+                    onSwitchLanguage = { variant -> onSwitchLanguage(activeGroup.groupKey, variant) },
+                )
+            }
+        }
+
+        item(key = "layout-toggle") {
+            val (icon, cdRes) = when (viewLayout) {
+                SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
+                SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
+                SourceViewLayout.LIST -> Icons.AutoMirrored.Filled.ViewList to R.string.catalog_layout_list
+            }
+            IconButton(onClick = onCycleViewLayout) {
+                Icon(icon, contentDescription = stringResource(cdRes))
+            }
+        }
+
+        items(activeFilters, key = { "active-${it.path.joinToString(".")}" }) { active ->
+            val excluded = active.kind == ActiveFilter.Kind.EXCLUDE
+            val colors = if (excluded) {
+                InputChipDefaults.inputChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                    selectedTrailingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            } else {
+                InputChipDefaults.inputChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            InputChip(
+                selected = true,
+                onClick = { onRemoveActiveFilter(active.path) },
+                label = {
+                    Text(
+                        text = active.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textDecoration = if (excluded) TextDecoration.LineThrough else TextDecoration.None,
+                        modifier = Modifier.widthIn(max = 180.dp),
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (excluded) Icons.Outlined.Block else Icons.Filled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(InputChipDefaults.IconSize),
+                    )
+                },
+                trailingIcon = {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = stringResource(R.string.filters_remove),
+                        modifier = Modifier.size(InputChipDefaults.IconSize),
+                    )
+                },
+                colors = colors,
+                modifier = motionItem(),
+            )
+        }
+
+        if (activeFilters.size > 1) {
+            item(key = "reset-all-active") {
+                TextButton(onClick = onResetAllFilters, modifier = motionItem()) {
+                    Icon(Icons.Outlined.FilterAltOff, null, Modifier.size(18.dp))
+                    Text(stringResource(R.string.filters_reset_all), Modifier.padding(start = Dimens.xs))
+                }
+            }
+        }
+
+        items(quickTags, key = { "tag-${it.path.joinToString(".")}" }) { tag ->
+            val included = tag.state == Filter.TriState.INCLUDE
+            val excluded = tag.state == Filter.TriState.EXCLUDE
+            FilterChip(
+                selected = included || excluded,
+                onClick = { onCycleQuickTag(tag.path) },
+                leadingIcon = when {
+                    included -> { { Icon(Icons.Outlined.Add, null, Modifier.size(FilterChipDefaults.IconSize)) } }
+                    excluded -> { { Icon(Icons.Filled.Close, null, Modifier.size(FilterChipDefaults.IconSize)) } }
+                    else -> null
+                },
+                colors = if (excluded) {
+                    FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                } else {
+                    FilterChipDefaults.filterChipColors()
+                },
+                label = { Text(tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                shape = CircleShape,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineSortPill(
+    browseMode: BrowseTab,
+    capabilities: SourceCapabilities?,
+    primarySort: SourceFilterField.Sort?,
+    hasActiveFilters: Boolean,
+    onSelectBrowseMode: (BrowseTab) -> Unit,
+    onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val supportsLatest = capabilities?.latest == true
+    val supportsPopular = capabilities?.popular != false
+    val sortValues = primarySort?.values.orEmpty()
+    val hasDropdown = sortValues.isNotEmpty() || (supportsPopular && supportsLatest)
+
+    val label = when {
+        primarySort != null && (hasActiveFilters || !supportsLatest) -> {
+            val sel = primarySort.selection
+            val name = sel?.let { primarySort.values.getOrNull(it.index) } ?: primarySort.name
+            val dir = sel?.let { if (it.ascending) " ↑" else " ↓" }.orEmpty()
+            name + dir
+        }
+        browseMode == BrowseTab.LATEST && supportsLatest -> stringResource(R.string.browse_latest)
+        else -> stringResource(R.string.browse_popular)
+    }
+
+    Box {
+        FilterChip(
+            selected = browseMode == BrowseTab.LATEST || primarySort?.selection != null,
+            onClick = { if (hasDropdown) expanded = true },
+            enabled = hasDropdown,
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = if (hasDropdown) {
+                { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) }
+            } else {
+                null
+            },
+            shape = CircleShape,
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (supportsPopular) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browse_popular)) },
+                    trailingIcon = if (browseMode == BrowseTab.POPULAR && !hasActiveFilters) {
+                        { Icon(Icons.Filled.Check, null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectBrowseMode(BrowseTab.POPULAR)
+                    },
+                )
+            }
+            if (supportsLatest) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.browse_latest)) },
+                    trailingIcon = if (browseMode == BrowseTab.LATEST && !hasActiveFilters) {
+                        { Icon(Icons.Filled.Check, null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelectBrowseMode(BrowseTab.LATEST)
+                    },
+                )
+            }
+            primarySort?.let { sortField ->
+                sortField.values.forEachIndexed { idx, option ->
+                    val current = sortField.selection
+                    val isSelected = current?.index == idx
+                    DropdownMenuItem(
+                        text = { Text(option) },
+                        trailingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    if (current.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
+                                    null,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            expanded = false
+                            val nextAsc = if (isSelected) !current.ascending else false
+                            onSelectFilterSort(sortField.path, idx, nextAsc)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineLanguagePill(
+    group: GroupedSource,
+    activeSource: SourceInfo,
+    onSwitchLanguage: (SourceInfo) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val code = shortLanguageCode(activeSource.lang)
+    Box {
+        FilterChip(
+            selected = false,
+            onClick = { open = true },
+            leadingIcon = { Icon(Icons.Filled.Translate, null, Modifier.size(16.dp)) },
+            label = { Text(code, maxLines = 1) },
+            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
+            shape = CircleShape,
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            group.variants.forEach { variant ->
+                val selected = variant.id == activeSource.id
+                DropdownMenuItem(
+                    text = { Text(langLabel(variant.lang, single = true)) },
+                    trailingIcon = if (selected) {
+                        { Icon(Icons.Filled.Check, null) }
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        open = false
+                        if (!selected) onSwitchLanguage(variant)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FiltersPausedBanner(onClearSearch: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        shape = MaterialTheme.shapes.medium,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Text(
+                text = stringResource(R.string.catalog_filters_paused_search),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onClearSearch) {
+                Text(stringResource(R.string.catalog_clear_search))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SourceScopeFeedList(
+    sourceId: Long,
+    items: LazyPagingItems<SItem>,
+    viewLayout: SourceViewLayout,
+    inLibrary: Set<String>,
+    hasActiveFilters: Boolean,
+    hasQuery: Boolean,
+    initialScrollIndex: Int,
+    initialScrollOffset: Int,
+    resetScrollTrigger: Int,
+    onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
+    onResetAllFilters: () -> Unit,
+    onClearSearch: () -> Unit,
+    onOpenItem: (SItem) -> Unit,
+    onQuickPreview: (SItem) -> Unit,
+    onOpenNavigation: (Long, String, String) -> Unit,
+    onOpenWebView: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val hideCovers = LocalHideCovers.current
+    val configuration = LocalConfiguration.current
+    val refresh = items.loadState.refresh
+    val empty = items.itemCount == 0
+
+    val gridState = rememberSaveable(sourceId, saver = LazyGridState.Saver) {
+        LazyGridState(initialScrollIndex, initialScrollOffset)
+    }
+    val listState = rememberSaveable(sourceId, saver = LazyListState.Saver) {
+        LazyListState(initialScrollIndex, initialScrollOffset)
+    }
+
+    LaunchedEffect(resetScrollTrigger) {
+        if (resetScrollTrigger > 0) {
+            if (viewLayout == SourceViewLayout.LIST) listState.animateScrollToItem(0) else gridState.animateScrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(gridState, sourceId, viewLayout) {
+        if (viewLayout != SourceViewLayout.LIST) {
+            snapshotFlow { gridState.isScrollInProgress to (gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset) }
+                .distinctUntilChanged()
+                .collect { (scrolling, pos) ->
+                    if (!scrolling) onScrollSettled(sourceId, pos.first, pos.second)
+                }
+        }
+    }
+    LaunchedEffect(listState, sourceId, viewLayout) {
+        if (viewLayout == SourceViewLayout.LIST) {
+            snapshotFlow { listState.isScrollInProgress to (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset) }
+                .distinctUntilChanged()
+                .collect { (scrolling, pos) ->
+                    if (!scrolling) onScrollSettled(sourceId, pos.first, pos.second)
+                }
+        }
+    }
+
+    LaunchedEffect(items.itemCount, hideCovers) {
+        if (!hideCovers) CoverCache.warm(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
+    }
+
+    var settled by remember(items) { mutableStateOf(false) }
+    LaunchedEffect(refresh) { if (refresh !is LoadState.Loading) settled = true }
+
+    val onClick: (SItem) -> Unit = { item ->
+        if (item.isNavigation) onOpenNavigation(sourceId, item.url, item.title) else onOpenItem(item)
+    }
+    val onLongClick: (SItem) -> Unit = { item ->
+        if (!item.isNavigation) {
+            haptic.confirm()
+            onQuickPreview(item)
+        }
+    }
+
+    when {
+        empty && refresh is LoadState.Error -> {
+            val err = AppError.from(refresh.error)
+            ErrorState(
+                error = err,
+                modifier = modifier.fillMaxSize(),
+                onRetry = { items.retry() },
+                secondaryLabel = if (err is AppError.NeedsWebView) stringResource(CoreR.string.open_webview) else null,
+                onSecondary = if (err is AppError.NeedsWebView) ({ onOpenWebView(err.url) }) else null,
+            )
+        }
+        empty && refresh is LoadState.NotLoading && items.loadState.append.endOfPaginationReached -> {
+            val actionLabel = when {
+                hasActiveFilters -> stringResource(R.string.chapter_filters_reset)
+                hasQuery -> stringResource(R.string.catalog_clear_search)
+                else -> null
+            }
+            val onAction: (() -> Unit)? = when {
+                hasActiveFilters -> onResetAllFilters
+                hasQuery -> onClearSearch
+                else -> null
+            }
+            EmptyState(
+                title = stringResource(R.string.catalog_source_no_results),
+                icon = Icons.Outlined.SearchOff,
+                actionLabel = actionLabel,
+                onAction = onAction,
+                modifier = modifier.fillMaxSize(),
+            )
+        }
+        empty -> {
+            if (viewLayout == SourceViewLayout.LIST) SkeletonList(modifier.fillMaxSize()) else SkeletonGrid(modifier.fillMaxSize())
+        }
+        else -> PullToRefreshBox(
+            isRefreshing = settled && refresh is LoadState.Loading,
+            onRefresh = {
+                CoverCache.refresh(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
+                items.refresh()
+            },
+            modifier = modifier.fillMaxSize(),
+        ) {
+            if (viewLayout == SourceViewLayout.LIST) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(top = Dimens.xs, bottom = navBarBottomPadding(Dimens.xl)),
+                ) {
+                    items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
+                        val item = if (i in 0 until items.itemCount) items[i] else null
+                        if (item != null) {
+                            if (item.isNavigation) {
+                                ListItem(
+                                    headlineContent = { Text(item.title) },
+                                    supportingContent = item.description?.takeIf { it.isNotBlank() }?.let { d ->
+                                        { Text(d, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                    },
+                                    leadingContent = { Icon(Icons.Filled.Folder, null) },
+                                    modifier = motionItem().clickable { onClick(item) },
+                                )
+                            } else {
+                                BookListItem(
+                                    title = item.title,
+                                    subtitle = item.author,
+                                    cover = item.thumbnailUrl,
+                                    progress = 0f,
+                                    meta = listOfNotNull(
+                                        if (item.url in inLibrary) stringResource(R.string.in_library) else null,
+                                        item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
+                                    ).joinToString(" · "),
+                                    onClick = { onClick(item) },
+                                    onLongClick = { onLongClick(item) },
+                                    modifier = motionItem(),
+                                )
+                            }
+                        }
+                    }
+                    item(key = "footer") { ScopeAppendFooter(items) }
+                }
+            } else {
+                val baseColumns = if (viewLayout == SourceViewLayout.GRID_2) 2 else 3
+                val cols = if (configuration.fontScale >= 1.6f) baseColumns.coerceAtMost(2) else baseColumns
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    state = gridState,
+                    contentPadding = PaddingValues(
+                        start = Dimens.m,
+                        top = Dimens.s,
+                        end = Dimens.m,
+                        bottom = navBarBottomPadding(Dimens.xl),
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.m),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
+                        val item = if (i in 0 until items.itemCount) items[i] else null
+                        if (item != null) {
+                            BookGridItem(
+                                title = item.title,
+                                subtitle = item.author,
+                                cover = item.thumbnailUrl,
+                                progress = 0f,
+                                badge = if (item.url in inLibrary) "✓" else null,
+                                onClick = { onClick(item) },
+                                onLongClick = { onLongClick(item) },
+                                modifier = motionItem(),
+                            )
+                        }
+                    }
+                    item(key = "footer", span = { GridItemSpan(maxLineSpan) }) { ScopeAppendFooter(items) }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyPagingItems<SItem>.safeKey(index: Int): Any =
+    if (index in 0 until itemCount) peek(index)?.url?.let { "item-$it" } ?: "empty-$index" else "empty-$index"
+
+@Composable
+private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
+    when (val append = items.loadState.append) {
+        is LoadState.Loading -> Box(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(Modifier.size(28.dp))
+        }
+        is LoadState.Error -> Column(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.browse_append_error, errorMessage(append.error)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            TextButton(onClick = { items.retry() }) {
+                Text(stringResource(CoreR.string.retry))
+            }
+        }
+        else -> Spacer(Modifier.size(Dimens.xs))
+    }
+}

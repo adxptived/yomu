@@ -29,6 +29,8 @@ data class SourceCapabilities(
     val textContent: Boolean = false,
     /** Administratively hidden or disabled by the user. */
     val hidden: Boolean = false,
+    /** Whether [CatalogSource.search] honours [FilterList] together with a non-blank text query. */
+    val combinedSearchAndFilters: Boolean = true,
 ) {
     /** Tabs that should be drawn for this source, in the order a reader expects them. */
     val browsingTabs: List<SourceTab>

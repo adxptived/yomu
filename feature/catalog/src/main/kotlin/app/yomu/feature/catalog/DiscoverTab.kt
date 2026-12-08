@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -100,12 +102,15 @@ fun DiscoverTab(
     onOpenExtensions: () -> Unit = {},
     onShowMessage: ((String) -> Unit)? = null,
     viewModel: DiscoverViewModel = koinViewModel(),
+    showUpdatesButton: Boolean = true,
+    headerItems: (LazyListScope.() -> Unit)? = null,
+    onRefreshExtra: (() -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     val reduceMotion = LocalReduceMotion.current
     val refreshState = rememberPullToRefreshState()
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(viewModel) {
@@ -132,7 +137,10 @@ fun DiscoverTab(
 
     PullToRefreshBox(
         isRefreshing = state.refreshing,
-        onRefresh = viewModel::refresh,
+        onRefresh = {
+            viewModel.refresh()
+            onRefreshExtra?.invoke()
+        },
         state = refreshState,
         indicator = {
             PullToRefreshDefaults.Indicator(
@@ -149,6 +157,7 @@ fun DiscoverTab(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topInset + 12.dp, bottom = navBarBottomPadding(16.dp)),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            headerItems?.invoke(this)
             item(key = "sort-row") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(DiscoverOrder.entries, key = { it.name }) { sort ->
@@ -183,10 +192,12 @@ fun DiscoverTab(
 
             item(key = "actions") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onUpdates) {
-                        Icon(Icons.Outlined.NewReleases, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.catalog_tab_updates))
+                    if (showUpdatesButton) {
+                        OutlinedButton(onClick = onUpdates) {
+                            Icon(Icons.Outlined.NewReleases, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.catalog_tab_updates))
+                        }
                     }
                     OutlinedButton(
                         onClick = viewModel::surpriseMe,

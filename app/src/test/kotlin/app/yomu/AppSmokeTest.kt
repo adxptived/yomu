@@ -52,6 +52,7 @@ import app.yomu.feature.annotations.AnnotationsViewModel
 import app.yomu.feature.audio.AudioPlayerViewModel
 import app.yomu.feature.catalog.BrowseArgs
 import app.yomu.feature.catalog.CatalogHomeViewModel
+import app.yomu.feature.catalog.CatalogSmartFeedViewModel
 import app.yomu.feature.catalog.DiscoverViewModel
 import app.yomu.feature.catalog.ExtensionsViewModel
 import app.yomu.feature.catalog.GlobalSearchViewModel
@@ -186,6 +187,7 @@ class AppSmokeTest {
             LanguagePacksViewModel::class to null,
             EditorViewModel::class to { parametersOf(missing) },
             CatalogHomeViewModel::class to null,
+            CatalogSmartFeedViewModel::class to null,
             DiscoverViewModel::class to null,
             SourceBrowseViewModel::class to { parametersOf(BrowseArgs(sourceId = missing)) },
             GlobalSearchViewModel::class to { parametersOf(SearchArgs()) },
@@ -498,13 +500,19 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("20_catalog_sources")
 
-        compose.onNode(hasText("Add a source") and hasClickAction()).performClick()
+        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        val addSource = hasContentDescription("Add a source") and hasClickAction()
+        compose.awaitNode(addSource)
+        compose.onNode(addSource).performClick()
         awaitText("What do you want to add?")
         shot("25_add_source")
         back()
         awaitText("Internet Archive")
 
-        compose.onNode(hasContentDescription("Extensions") and hasClickAction()).performClick()
+        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        val extensions = hasContentDescription("Extensions") and hasClickAction()
+        compose.awaitNode(extensions)
+        compose.onNode(extensions).performClick()
         awaitText("Installed")
         compose.mainClock.advanceTimeBy(2_000)
 
