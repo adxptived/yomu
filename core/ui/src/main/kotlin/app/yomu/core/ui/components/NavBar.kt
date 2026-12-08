@@ -32,14 +32,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CollectionsBookmark
@@ -193,14 +192,14 @@ fun FloatingNavBar(
                         .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
                 )
             }
-            resume?.let { NavResumeButton(it) }
+            resume?.let { NavResumeButton(it, backdrop = backdrop) }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NavResumeButton(action: NavResumeAction) {
+private fun NavResumeButton(action: NavResumeAction, backdrop: HazeState? = null) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
     val interaction = remember { MutableInteractionSource() }
@@ -208,23 +207,30 @@ private fun NavResumeButton(action: NavResumeAction) {
     val shape = rememberMorphingShape(active = pressed, restingCorner = 18.dp, activeCorner = 24.dp)
     var companionOpen by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
+    val glass = backdrop != null
     Box {
-        Box(
-            Modifier.size(48.dp).clip(shape)
-                .background(colors.primary)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = action.onResume,
-                    onLongClickLabel = stringResource(R.string.nav_open_details),
-                    onLongClick = {
-                        haptic.perform()
-                        companionOpen = true
-                    },
-                ).semantics { contentDescription = description },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onPrimary) }
+        Surface(
+            shape = shape,
+            color = if (!glass) colors.surfaceContainerHigh else Color.Transparent,
+            contentColor = colors.primary,
+        ) {
+            Box(
+                Modifier.size(48.dp)
+                    .then(if (backdrop != null) Modifier.barBackdrop(backdrop) else Modifier)
+                    .combinedClickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        role = Role.Button,
+                        onClick = action.onResume,
+                        onLongClickLabel = stringResource(R.string.nav_open_details),
+                        onLongClick = {
+                            haptic.perform()
+                            companionOpen = true
+                        },
+                    ).semantics { contentDescription = description },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.primary) }
+        }
         ExpressiveMenu(
             expanded = companionOpen,
             onDismissRequest = { companionOpen = false },
