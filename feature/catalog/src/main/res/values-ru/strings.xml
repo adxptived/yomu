@@ -864,4 +864,14 @@
     <string name="catalog_search_prompt">Введите название тайтла, автора или источника</string>
     <string name="catalog_sources_manage_title">Источники</string>
     <string name="catalog_source_language_label">Язык: %1$s</string>
+    <string name="catalog_discover_fallback_provider">Каталог загружен через %1$s</string>
+    <string name="catalog_discover_unavailable_title">Не удалось загрузить онлайн-каталог</string>
+    <string name="catalog_discover_unavailable_hint">Проверьте сеть или откройте сохранённые источники и библиотеку ниже.</string>
+    <string name="catalog_discover_saved_title">Сохранённое из каталога</string>
+    <string name="catalog_source_unavailable_title">Не удалось загрузить %1$s</string>
+    <string name="catalog_source_unavailable_generic">Не удалось загрузить источник</string>
+    <string name="catalog_source_empty_fallback_hint">Попробуйте обновить, открыть сайт в браузере или выбрать другой источник.</string>
+    <string name="catalog_source_cached_title">Сохранённое из этого источника</string>
+    <string name="catalog_other_sources">Другие источники</string>
+    <string name="catalog_search_all_sources">Искать везде</string>
 </resources>

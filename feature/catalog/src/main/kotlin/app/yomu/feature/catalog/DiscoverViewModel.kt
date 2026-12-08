@@ -14,6 +14,7 @@ import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.DiscoverFilters
 import app.yomu.domain.catalog.DiscoverOrder
+import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -65,9 +67,13 @@ data class DiscoverUiState(
     val hasMore: Map<DiscoverOrder, Boolean> = emptyMap(),
     val loadingMore: Set<DiscoverOrder> = emptySet(),
     val loadMoreErrors: Map<DiscoverOrder, AppError> = emptyMap(),
+    val fallbackCatalogItems: List<CatalogEntry> = emptyList(),
 ) {
     val activeSectionState: UiState<List<TrackSearchResult>>
         get() = sections[order] ?: UiState.Loading
+
+    val activeFallbackService: TrackService?
+        get() = filtered(order).firstOrNull()?.service?.takeIf { it != TrackService.ANILIST }
 
     val activeHasMore: Boolean
         get() = hasMore[order] == true
@@ -86,7 +92,7 @@ data class DiscoverUiState(
 }
 
 sealed interface DiscoverEvent {
-    data class OpenTrackerTitle(val remoteId: Long) : DiscoverEvent
+    data class OpenTrackerTitle(val remoteId: Long, val service: TrackService = TrackService.ANILIST) : DiscoverEvent
     data class OpenCatalogTitle(val entryId: Long) : DiscoverEvent
     data class OpenGlobalSearch(val query: String) : DiscoverEvent
     data class Message(val error: AppError) : DiscoverEvent
@@ -226,6 +232,13 @@ class DiscoverViewModel(
         PaginationSnapshot(isRefreshing, hasMore, loadingMore, errors, isSurprising)
     }
 
+    private val localFallbackFlow: Flow<List<CatalogEntry>> = combine(
+        catalog.observeRecentItems(MAX_LOCAL_FALLBACK).onStart { emit(emptyList()) },
+        catalog.observeFavorites().onStart { emit(emptyList()) },
+    ) { recent, favs ->
+        (recent + favs).distinctBy { it.id }.take(MAX_LOCAL_FALLBACK)
+    }.onStart { emit(emptyList()) }
+
     val state: StateFlow<DiscoverUiState> = combine(filterSnapshotFlow, prefsFlow, recommendedFlow) { snap, prefs, ext ->
         val filters = DiscoverFilters(snap.include, snap.exclude, prefs.hideAdult)
         val filteredSections = LinkedHashMap<DiscoverOrder, UiState<List<TrackSearchResult>>>()
@@ -270,6 +283,8 @@ class DiscoverViewModel(
             loadingMore = page.loadingMore,
             loadMoreErrors = page.errors,
         )
+    }.combine(localFallbackFlow) { ui, localFallback ->
+        ui.copy(fallbackCatalogItems = localFallback)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DiscoverUiState())
 
     init {
@@ -411,11 +426,11 @@ class DiscoverViewModel(
                     } else pool
                     val picked = selectable.random()
                     lastSurpriseRemoteId = picked.remoteId
-                    val localId = trackers.localItemId(TrackService.ANILIST, picked.remoteId)
+                    val localId = trackers.localItemId(picked.service, picked.remoteId)
                     if (localId != null) {
                         _events.send(DiscoverEvent.OpenCatalogTitle(localId))
                     } else {
-                        _events.send(DiscoverEvent.OpenTrackerTitle(picked.remoteId))
+                        _events.send(DiscoverEvent.OpenTrackerTitle(picked.remoteId, picked.service))
                     }
                     return@launch
                 }
@@ -468,5 +483,6 @@ class DiscoverViewModel(
     companion object {
         private const val MAX_RECOMMENDED_EXTENSIONS = 8
         private const val PAGE_SIZE = 30
+        private const val MAX_LOCAL_FALLBACK = 20
     }
 }

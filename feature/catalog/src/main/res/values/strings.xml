@@ -836,4 +836,14 @@
     <string name="catalog_search_prompt">Type a title, author, or source name</string>
     <string name="catalog_sources_manage_title">Sources</string>
     <string name="catalog_source_language_label">Language: %1$s</string>
+    <string name="catalog_discover_fallback_provider">Catalog loaded via %1$s</string>
+    <string name="catalog_discover_unavailable_title">Couldn\'t load online catalog</string>
+    <string name="catalog_discover_unavailable_hint">Check your connection or browse your saved sources and library below.</string>
+    <string name="catalog_discover_saved_title">Saved from catalog</string>
+    <string name="catalog_source_unavailable_title">Couldn\'t load %1$s</string>
+    <string name="catalog_source_unavailable_generic">Couldn\'t load this source</string>
+    <string name="catalog_source_empty_fallback_hint">Try refreshing, opening the site in browser, or switching to another source.</string>
+    <string name="catalog_source_cached_title">Saved from this source</string>
+    <string name="catalog_other_sources">Other sources</string>
+    <string name="catalog_search_all_sources">Search all sources</string>
 </resources>

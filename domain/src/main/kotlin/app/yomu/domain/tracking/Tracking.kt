@@ -49,6 +49,7 @@ data class TrackSearchResult(
     val tags: List<String> = emptyList(),
     /** Average score of the service, 0–100 (null when absent). */
     val score: Float? = null,
+    val service: TrackService = TrackService.ANILIST,
 )
 
 /** The user's list entry for a title on a service. Dates are epoch milliseconds, 0 = not set; score is 0–10. */

@@ -657,6 +657,12 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_items WHERE favorite = 1")
     suspend fun favorites(): List<CatalogItemEntity>
 
+    @Query("SELECT * FROM catalog_items WHERE sourceId = :sourceId ORDER BY favorite DESC, lastUpdateAt DESC, addedAt DESC LIMIT :limit")
+    fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogItemEntity>>
+
+    @Query("SELECT * FROM catalog_items ORDER BY favorite DESC, lastUpdateAt DESC, addedAt DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 20): Flow<List<CatalogItemEntity>>
+
     @Query("SELECT * FROM catalog_items")
     suspend fun all(): List<CatalogItemEntity>
 

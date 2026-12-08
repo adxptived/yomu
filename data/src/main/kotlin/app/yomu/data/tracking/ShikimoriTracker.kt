@@ -1,5 +1,8 @@
 package app.yomu.data.tracking
 
+import app.yomu.domain.catalog.DiscoverOrder
+import app.yomu.domain.model.TrackerPage
+import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
@@ -17,6 +20,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.Locale
 
 /**
  * Shikimori: REST API, OAuth authorization code with the application secret; tokens live a day and are refreshed.
@@ -106,22 +110,81 @@ class ShikimoriTracker(
                 runCatching { json.parseToJsonElement(get(url, authorized = false)!!).list() }.getOrDefault(emptyList())
             }
         }.map { it.await() }
-        lists.flatten().mapNotNull { m ->
-            val id = m["id"].long() ?: return@mapNotNull null
-            val russian = m["russian"].str()?.ifBlank { null }
-            val name = m["name"].str().orEmpty()
-            TrackSearchResult(
-                remoteId = id,
-                title = russian ?: name,
-                altTitle = name.takeIf { russian != null && it.isNotBlank() },
-                coverUrl = m["image"]["original"].str()?.let(::absolute),
-                url = absolute(m["url"].str() ?: "/mangas/$id"),
-                format = m["kind"].str(),
-                publishing = m["status"].str(),
-                totalChapters = m["chapters"].int() ?: 0,
-                year = m["aired_on"].str()?.take(4)?.toIntOrNull(),
-            )
-        }.distinctBy { it.remoteId }
+        lists.flatten().mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+    }
+
+    /** Public unauthenticated catalog query used as fallback when AniList Discover cannot be reached. */
+    suspend fun browseDiscoverPage(
+        order: DiscoverOrder,
+        allowAdult: Boolean = false,
+        page: Int = 1,
+    ): TrackerPage<TrackSearchResult> {
+        val shikiOrder = when (order) {
+            DiscoverOrder.TRENDING -> "popularity"
+            DiscoverOrder.POPULAR -> "ranked"
+            DiscoverOrder.NEW -> "aired_on"
+        }
+        val url = "$baseUrl/api/mangas".toHttpUrl().newBuilder()
+            .addQueryParameter("order", shikiOrder)
+            .addQueryParameter("limit", DISCOVER_PAGE_SIZE.toString())
+            .addQueryParameter("page", page.coerceAtLeast(1).toString())
+            .addQueryParameter("censored", if (allowAdult) "false" else "true")
+            .build()
+            .toString()
+        val body = get(url, authorized = false) ?: return TrackerPage()
+        val items = json.parseToJsonElement(body).list().mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+        return TrackerPage(items, hasMore = items.size >= DISCOVER_PAGE_SIZE)
+    }
+
+    /** Public manga/ranobe details without an account for titles opened from fallback Discover. */
+    suspend fun titleDetails(remoteId: Long): TrackerTitleDetails? {
+        val m = details(remoteId) ?: return null
+        val id = m["id"].long() ?: remoteId
+        val russian = m["russian"].str()?.ifBlank { null }
+        val name = m["name"].str()?.ifBlank { null }.orEmpty()
+        val preferRu = Locale.getDefault().language == "ru"
+        val main = if (preferRu) (russian ?: name) else (name.ifEmpty { russian.orEmpty() })
+        if (main.isBlank()) return null
+        val alt = listOfNotNull(russian, name).distinct().filter { it != main }
+        val tags = (m["genres"].list() + m["tags"].list()).mapNotNull { g ->
+            val r = if (preferRu) g["russian"].str()?.ifBlank { null } else null
+            r ?: g["name"].str()?.ifBlank { null }
+        }.distinct()
+        val score = m["score"].str()?.toFloatOrNull()?.takeIf { it > 0f }?.let { (it * 10f).coerceIn(0f, 100f) }
+        return TrackerTitleDetails(
+            service = service,
+            id = id,
+            title = main,
+            altTitles = alt,
+            coverUrl = m["image"]["original"].str()?.let(::absolute),
+            description = cleanShikimoriDescription(m["description"].str()),
+            url = absolute(m["url"].str() ?: "/mangas/$id"),
+            format = m["kind"].str()?.uppercase(),
+            status = m["status"].str()?.uppercase(),
+            year = m["aired_on"].str()?.take(4)?.toIntOrNull(),
+            score = score,
+            tags = tags,
+        )
+    }
+
+    private fun parseSearchItem(m: JsonElement): TrackSearchResult? {
+        val id = m["id"].long() ?: return null
+        val russian = m["russian"].str()?.ifBlank { null }
+        val name = m["name"].str().orEmpty()
+        val score = m["score"].str()?.toFloatOrNull()?.takeIf { it > 0f }?.let { (it * 10f).coerceIn(0f, 100f) }
+        return TrackSearchResult(
+            remoteId = id,
+            title = russian ?: name,
+            altTitle = name.takeIf { russian != null && it.isNotBlank() },
+            coverUrl = m["image"]["original"].str()?.let(::absolute),
+            url = absolute(m["url"].str() ?: "/mangas/$id"),
+            format = m["kind"].str()?.uppercase(),
+            publishing = m["status"].str()?.uppercase(),
+            totalChapters = m["chapters"].int() ?: 0,
+            year = m["aired_on"].str()?.take(4)?.toIntOrNull(),
+            score = score,
+            service = service,
+        )
     }
 
     /** Title and chapter count; ranobe ids answer on their own endpoint. */
@@ -212,9 +275,17 @@ class ShikimoriTracker(
     companion object {
         /** Shikimori asks clients to name themselves. */
         const val USER_AGENT = "Yomu"
+        private const val DISCOVER_PAGE_SIZE = 30
         private const val LIBRARY_PAGE_SIZE = 1000
         private const val MAX_LIBRARY_PAGES = 10
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private val BBCODE_TAG = Regex("""\[/?[a-zA-Z0-9_=:-]+(?:\s[^\]]*)?]""")
+
+        private fun cleanShikimoriDescription(raw: String?): String? = raw
+            ?.replace(BBCODE_TAG, "")
+            ?.replace(Regex("\n{3,}"), "\n\n")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
 
         fun statusName(s: TrackStatus) = when (s) {
             TrackStatus.READING -> "watching"

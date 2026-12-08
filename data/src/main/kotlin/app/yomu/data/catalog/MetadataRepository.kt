@@ -4,6 +4,7 @@ import app.yomu.core.database.TrackEntity
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.tracking.AniListTracker
 import app.yomu.data.tracking.MyAnimeListTracker
+import app.yomu.data.tracking.ShikimoriTracker
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ExternalMetadata
@@ -19,6 +20,7 @@ import app.yomu.domain.model.TrackerSection
 import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
@@ -84,14 +86,39 @@ class MetadataRepository(
     }
 
     suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> =
-        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscover(order, allowAdult)
+        browseDiscoverPage(order, allowAdult, page = 1).items
 
     suspend fun browseDiscoverPage(
         order: app.yomu.domain.catalog.DiscoverOrder,
         allowAdult: Boolean = false,
         page: Int = 1,
-    ): TrackerPage<TrackSearchResult> =
-        (trackers.tracker(TrackService.ANILIST) as AniListTracker).browseDiscoverPage(order, allowAdult, page)
+    ): TrackerPage<TrackSearchResult> {
+        val primary = tryDiscoverProvider("AniList") {
+            (trackers.tracker(TrackService.ANILIST) as? AniListTracker)?.browseDiscoverPage(order, allowAdult, page)
+        }
+        val primaryRes = primary.getOrNull()
+        if (primaryRes != null && (primaryRes.items.isNotEmpty() || page > 1)) return primaryRes
+
+        val fallbackRes = tryDiscoverProvider("Shikimori") {
+            (trackers.tracker(TrackService.SHIKIMORI) as? ShikimoriTracker)?.browseDiscoverPage(order, allowAdult, page)
+        }.getOrNull()
+        if (fallbackRes != null && fallbackRes.items.isNotEmpty()) return fallbackRes
+
+        primary.exceptionOrNull()?.let { throw it }
+        return TrackerPage()
+    }
+
+    private suspend fun tryDiscoverProvider(
+        label: String,
+        block: suspend () -> TrackerPage<TrackSearchResult>?,
+    ): Result<TrackerPage<TrackSearchResult>?> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.w(e, "%s discover failed", label)
+        Result.failure(e)
+    }
 
     fun observeLink(entryId: Long): Flow<ExternalMetadata?> = settings.metadataLinks.flow.map { it[entryId] }
 
@@ -102,6 +129,7 @@ class MetadataRepository(
     override suspend fun trackerTitle(service: TrackService, id: Long): TrackerTitleDetails? = when (service) {
         TrackService.ANILIST -> (trackers.tracker(service) as? AniListTracker)?.details(id)
         TrackService.MYANIMELIST -> (trackers.tracker(service) as? MyAnimeListTracker)?.details(id)
+        TrackService.SHIKIMORI -> (trackers.tracker(service) as? ShikimoriTracker)?.titleDetails(id)
         else -> null
     }
 

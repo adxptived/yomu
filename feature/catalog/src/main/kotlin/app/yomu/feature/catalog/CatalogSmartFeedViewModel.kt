@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -589,6 +590,17 @@ class CatalogSmartFeedViewModel(
         val sourceId = (mode as? CatalogMode.SourceScope)?.sourceId ?: return@combine emptySet()
         favs.filter { it.sourceId == sourceId }.map { it.url }.toSet()
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** Cached entries previously saved/visited for the active source (offline/error fallback). */
+    val cachedForActiveSource: StateFlow<List<CatalogEntry>> = _mode
+        .flatMapLatest { mode ->
+            when (mode) {
+                CatalogMode.Discover -> flowOf(emptyList())
+                is CatalogMode.SourceScope -> catalog.observeBySource(mode.sourceId, MAX_CACHED_SOURCE_ITEMS)
+                    .onStart { emit(emptyList()) }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Favorite entry ids per source URL for QuickPreview when triggered from Global Search or SourceScope. */
     val favoriteUrlsBySource: StateFlow<Map<Long, Set<String>>> = favorites
@@ -1480,6 +1492,7 @@ class CatalogSmartFeedViewModel(
         private const val DISCOVER_SEARCH_LIMIT = 25
         private const val HISTORY_SEARCH_LIMIT = 30
         private const val CHECK_INDICATOR_MS = 1_500L
+        private const val MAX_CACHED_SOURCE_ITEMS = 30
         private val RELOAD_DELAYS_MS = longArrayOf(1_500, 3_000, 5_000, 8_000, 12_000)
     }
 }

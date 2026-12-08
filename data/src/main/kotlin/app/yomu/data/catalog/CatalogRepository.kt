@@ -111,6 +111,14 @@ class CatalogRepository(
         l.map { it.item.toDomain(it.unread, it.downloadedCount, it.lastReadAt ?: 0, it.chapterCount) }
     }
 
+    fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogEntry>> = dao.observeBySource(sourceId, limit).map { l ->
+        l.map { it.toDomain() }
+    }
+
+    fun observeRecentItems(limit: Int = 20): Flow<List<CatalogEntry>> = dao.observeRecent(limit).map { l ->
+        l.map { it.toDomain() }
+    }
+
     private val connectionProbe by lazy { SourceConnectionProbe(client) }
 
     /**

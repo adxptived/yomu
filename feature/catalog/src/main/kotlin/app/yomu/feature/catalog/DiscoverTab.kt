@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,9 +28,11 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Clear
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
@@ -71,9 +75,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.AnimatedCoverPlaceholder
+import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -82,11 +86,14 @@ import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.AvailableExtension
 import app.yomu.domain.catalog.DiscoverOrder
+import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackSearchResult
+import app.yomu.domain.tracking.TrackService
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
+import app.yomu.core.ui.R as CoreR
 
 private const val HERO_ROTATE_INTERVAL_MS = 6_000L
 
@@ -106,6 +113,9 @@ fun DiscoverTab(
     headerItems: (LazyListScope.() -> Unit)? = null,
     onRefreshExtra: (() -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    onOpenTrackerTitle: (TrackService, Long) -> Unit = { _, id -> onOpenTitle(id) },
+    onOpenSources: (() -> Unit)? = null,
+    onOpenLibrary: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -116,7 +126,7 @@ fun DiscoverTab(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                is DiscoverEvent.OpenTrackerTitle -> onOpenTitle(event.remoteId)
+                is DiscoverEvent.OpenTrackerTitle -> onOpenTrackerTitle(event.service, event.remoteId)
                 is DiscoverEvent.OpenCatalogTitle -> onOpenCatalogTitle(event.entryId)
                 is DiscoverEvent.OpenGlobalSearch -> onFindInSources(event.query)
                 is DiscoverEvent.Message -> onShowMessage?.invoke(errorMessage(context, event.error))
@@ -182,10 +192,40 @@ fun DiscoverTab(
                 }
             }
 
+            state.activeFallbackService?.let { provider ->
+                item(key = "fallback-provider-banner") {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = Dimens.m, end = Dimens.xs, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.catalog_discover_fallback_provider, provider.displayName),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            TextButton(onClick = { viewModel.retryAll() }) {
+                                Text(stringResource(CoreR.string.retry))
+                            }
+                        }
+                    }
+                }
+            }
+
             if (state.isSectionVisible(DiscoverSection.HERO)) {
                 activeItems.getOrNull(heroIndex)?.let { heroTitle ->
                     item(key = "hero") {
-                        DiscoverHero(heroTitle, state.bannerStyle) { onOpenTitle(heroTitle.remoteId) }
+                        DiscoverHero(heroTitle, state.bannerStyle) {
+                            onOpenTrackerTitle(heroTitle.service, heroTitle.remoteId)
+                        }
                     }
                 }
             }
@@ -220,12 +260,30 @@ fun DiscoverTab(
                         ExpressiveLoadingIndicator()
                     }
                 }
-                is UiState.Error -> item(key = "error") {
-                    ErrorState(
-                        error = current.error,
-                        modifier = Modifier.fillMaxWidth(),
-                        onRetry = { viewModel.retry(state.order) },
-                    )
+                is UiState.Error -> {
+                    item(key = "error") {
+                        DiscoverFallbackCard(
+                            detail = errorMessage(context, current.error),
+                            onRetry = { viewModel.retryAll() },
+                            onOpenSources = onOpenSources,
+                            onOpenLibrary = onOpenLibrary,
+                        )
+                    }
+                    if (state.fallbackCatalogItems.isNotEmpty()) {
+                        item(key = "fallback-saved-header") {
+                            Text(
+                                text = stringResource(R.string.catalog_discover_saved_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(top = Dimens.xs),
+                            )
+                        }
+                        items(state.fallbackCatalogItems, key = { "saved-${it.id}" }) { entry ->
+                            DiscoverSavedFallbackRow(
+                                entry = entry,
+                                onClick = { onOpenCatalogTitle(entry.id) },
+                            )
+                        }
+                    }
                 }
                 is UiState.Empty -> item(key = "empty") {
                     val hasFilters = state.includeTags.isNotEmpty() || state.excludeTags.isNotEmpty()
@@ -247,7 +305,7 @@ fun DiscoverTab(
                         DiscoverCarouselBlock(
                             title = stringResource(otherOrder.label()),
                             items = carouselItems,
-                            onOpenTitle = { onOpenTitle(it.remoteId) },
+                            onOpenTitle = { onOpenTrackerTitle(it.service, it.remoteId) },
                             onSeeAll = {
                                 viewModel.setOrder(otherOrder)
                                 scope.launch { listState.animateScrollToItem(0) }
@@ -285,10 +343,10 @@ fun DiscoverTab(
                         )
                     }
                 }
-                items(currentData.value, key = { it.remoteId }) { title ->
+                items(currentData.value, key = { "${it.service.id}-${it.remoteId}" }) { title ->
                     DiscoverResultCard(
                         title = title,
-                        onClick = { onOpenTitle(title.remoteId) },
+                        onClick = { onOpenTrackerTitle(title.service, title.remoteId) },
                         onFindInSources = { onFindInSources(title.title) },
                     )
                 }
@@ -580,7 +638,10 @@ private fun DiscoverHero(title: TrackSearchResult, style: String, onClick: () ->
             }
             else -> Column {
                 if (!LocalHideCovers.current && title.coverUrl != null) {
-                    AsyncImage(title.coverUrl, null, Modifier.fillMaxWidth().height(124.dp), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxWidth().height(124.dp)) {
+                        AnimatedCoverPlaceholder(title.title, Modifier.fillMaxSize())
+                        AsyncImage(title.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
                 }
                 HeroLabel(title, showDescription = true)
             }
@@ -650,4 +711,82 @@ private fun DiscoverOrder.toDiscoverSection(): DiscoverSection = when (this) {
     DiscoverOrder.TRENDING -> DiscoverSection.TRENDING
     DiscoverOrder.POPULAR -> DiscoverSection.POPULAR
     DiscoverOrder.NEW -> DiscoverSection.NEW
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DiscoverFallbackCard(
+    detail: String,
+    onRetry: () -> Unit,
+    onOpenSources: (() -> Unit)?,
+    onOpenLibrary: (() -> Unit)?,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = stringResource(R.string.catalog_discover_unavailable_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            Text(
+                text = stringResource(R.string.catalog_discover_unavailable_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                Button(onClick = onRetry) {
+                    Text(stringResource(CoreR.string.retry))
+                }
+                if (onOpenSources != null) {
+                    OutlinedButton(onClick = onOpenSources) {
+                        Text(stringResource(R.string.catalog_tab_sources))
+                    }
+                }
+                if (onOpenLibrary != null) {
+                    TextButton(onClick = onOpenLibrary) {
+                        Text(stringResource(R.string.catalog_tab_library))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverSavedFallbackRow(
+    entry: CatalogEntry,
+    onClick: () -> Unit,
+) {
+    BookListItem(
+        title = entry.title,
+        subtitle = entry.author,
+        cover = entry.coverUrl,
+        progress = 0f,
+        meta = if (entry.favorite) stringResource(R.string.in_library) else "",
+        onClick = onClick,
+    )
 }

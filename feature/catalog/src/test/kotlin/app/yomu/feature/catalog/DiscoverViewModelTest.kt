@@ -73,6 +73,7 @@ class DiscoverViewModelTest {
     private val installingExtFlow = MutableStateFlow<Map<String, Float?>>(emptyMap())
     private val storesFlow = MutableStateFlow<List<StoreState>>(emptyList())
     private val favoritesFlow = MutableStateFlow<List<CatalogEntry>>(emptyList())
+    private val recentCatalogFlow = MutableStateFlow<List<CatalogEntry>>(emptyList())
 
     @BeforeEach
     fun setup() {
@@ -99,6 +100,7 @@ class DiscoverViewModelTest {
         every { extensions.stores } returns storesFlow
 
         every { catalog.observeFavorites() } returns favoritesFlow
+        every { catalog.observeRecentItems(any()) } returns recentCatalogFlow
         every { catalog.health } returns MutableStateFlow<Map<Long, SourceHealth>>(emptyMap())
         every { sources.infos } returns MutableStateFlow<List<SourceInfo>>(emptyList())
         every { sources.languages } returns searchLangsFlow
@@ -325,6 +327,44 @@ class DiscoverViewModelTest {
         val adultUi = vm.state.first { !it.hideAdult && it.recommendedExtensions.size == 2 }
         assertFalse(adultUi.hideAdult)
         assertEquals(setOf("pkg.safe", "pkg.nsfw"), adultUi.recommendedExtensions.map { it.pkg }.toSet())
+        collector.cancel()
+    }
+
+    @Test
+    fun `discover surfaces cached catalog fallback on error and reports fallback provider`() = runTest(dispatcher) {
+        coEvery { metadata.browseDiscover(DiscoverOrder.TRENDING, false) } throws IOException("Offline")
+        coEvery { metadata.browseDiscover(DiscoverOrder.POPULAR, false) } returns listOf(
+            TrackSearchResult(
+                remoteId = 9L,
+                title = "Shikimori Pick",
+                url = "https://shikimori.io/mangas/9",
+                tags = listOf("Mystery"),
+                service = TrackService.SHIKIMORI,
+            ),
+        )
+        coEvery { metadata.browseDiscover(DiscoverOrder.NEW, false) } throws IOException("Offline")
+        recentCatalogFlow.value = listOf(
+            CatalogEntry(
+                id = 77L,
+                sourceId = 1L,
+                url = "/m/saved",
+                title = "Saved Offline Manga",
+                author = "Author",
+                favorite = true,
+            ),
+        )
+
+        val vm = createViewModel()
+        val collector = backgroundScope.launch { vm.state.collect {} }
+
+        val ui = vm.state.first {
+            it.activeSectionState is UiState.Error && it.fallbackCatalogItems.isNotEmpty()
+        }
+        assertEquals(listOf("Saved Offline Manga"), ui.fallbackCatalogItems.map { it.title })
+
+        vm.setOrder(DiscoverOrder.POPULAR)
+        val fallbackUi = vm.state.first { it.order == DiscoverOrder.POPULAR && it.activeFallbackService != null }
+        assertEquals(TrackService.SHIKIMORI, fallbackUi.activeFallbackService)
         collector.cancel()
     }
 }

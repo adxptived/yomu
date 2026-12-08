@@ -1,5 +1,10 @@
 package app.yomu.data.tracking
 
+import androidx.room.Room
+import app.yomu.core.database.YomuDatabase
+import app.yomu.core.datastore.AppSettings
+import app.yomu.data.catalog.MetadataRepository
+import app.yomu.domain.catalog.DiscoverOrder
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
@@ -329,6 +334,75 @@ class TrackersTest {
             fail("expected an error")
         } catch (e: TrackerException) {
             assertTrue(e.unauthorized)
+        }
+    }
+
+    @Test
+    fun shikimoriBrowseDiscoverPageAndTitleDetailsWorkWithoutAccount() = runBlocking {
+        val t = ShikimoriTracker(store, keys, { client }, baseUrl = url())
+        answer = { r, _ ->
+            val path = r.requestUrl!!.encodedPath
+            when {
+                path == "/api/mangas" -> json(
+                    """[{"id":5,"name":"Vagabond","russian":"Бродяга","image":{"original":"/img/5.jpg"},"url":"/mangas/5-vagabond","kind":"manga","status":"ongoing","score":"9.4","chapters":327,"aired_on":"1998-09-03"}]""",
+                )
+                path == "/api/mangas/5" -> json(
+                    """{"id":5,"name":"Vagabond","russian":"Бродяга","image":{"original":"/img/5.jpg"},"url":"/mangas/5-vagabond","kind":"manga","status":"ongoing","score":"9.4","chapters":327,"aired_on":"1998-09-03","description":"[b]Takezo[/b] wanders Japan.","genres":[{"name":"Action","russian":"Экшен"}]}""",
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val page = t.browseDiscoverPage(DiscoverOrder.TRENDING, allowAdult = false, page = 1)
+        assertEquals(1, page.items.size)
+        val item = page.items.single()
+        assertEquals(TrackService.SHIKIMORI, item.service)
+        assertEquals(5L, item.remoteId)
+        assertEquals(94f, item.score)
+        assertEquals("popularity", requests.single().requestUrl!!.queryParameter("order"))
+        assertNull(requests.single().getHeader("Authorization"))
+
+        val details = requireNotNull(t.titleDetails(5L))
+        assertEquals(TrackService.SHIKIMORI, details.service)
+        assertEquals("Takezo wanders Japan.", details.description)
+        assertEquals(94f, details.score)
+        assertTrue(details.tags.isNotEmpty())
+    }
+
+    @Test
+    fun metadataRepositoryFallsBackToShikimoriWhenAniListFails() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(RuntimeEnvironment.getApplication(), YomuDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val settings = AppSettings(RuntimeEnvironment.getApplication())
+            val aniList = AniListTracker(store, keys, { client }, apiUrl = url("/graphql"))
+            val shiki = ShikimoriTracker(store, keys, { client }, baseUrl = url())
+            val manager = TrackerManager(null, db, store, keys, { client }, settings, listOf(aniList, shiki))
+            val repo = MetadataRepository(manager, settings, { client })
+
+            answer = { r, _ ->
+                when (r.requestUrl!!.encodedPath) {
+                    "/graphql" -> MockResponse().setResponseCode(503)
+                    "/api/mangas" -> json(
+                        """[{"id":9,"name":"Monster","russian":"Монстр","image":{"original":"/img/9.jpg"},"url":"/mangas/9-monster","kind":"manga","status":"released","score":"9.1","chapters":162,"aired_on":"1994-12-05"}]""",
+                    )
+                    "/api/mangas/9" -> json(
+                        """{"id":9,"name":"Monster","russian":"Монстр","image":{"original":"/img/9.jpg"},"url":"/mangas/9-monster","kind":"manga","status":"released","score":"9.1","description":"Tenma investigates."}""",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            val page = repo.browseDiscoverPage(DiscoverOrder.POPULAR, allowAdult = false, page = 1)
+            assertEquals(1, page.items.size)
+            assertEquals(TrackService.SHIKIMORI, page.items.single().service)
+            assertEquals("Монстр", page.items.single().title)
+
+            val details = requireNotNull(repo.trackerTitle(TrackService.SHIKIMORI, 9L))
+            assertEquals("Tenma investigates.", details.description)
+        } finally {
+            db.close()
         }
     }
 }
