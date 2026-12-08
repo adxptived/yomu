@@ -7,17 +7,27 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
+import app.yomu.core.database.BookmarkEntity
+import app.yomu.core.database.DownloadTaskEntity
+import app.yomu.core.database.HighlightEntity
+import app.yomu.core.database.NoteEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -96,7 +106,7 @@ class JournalScreensTest {
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
 
-    private fun setJournal(theme: ThemeConfig = dark, reduceMotion: Boolean = false) {
+    private fun setJournal(theme: ThemeConfig = dark, reduceMotion: Boolean = false, onOpenNotes: () -> Unit = {}) {
         compose.setContent {
             YomuTheme(theme) {
                 CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
@@ -110,7 +120,7 @@ class JournalScreensTest {
                         onOpenTitle = {},
                         onOpenSettings = {},
                         onOpenDownloads = {},
-                        onOpenNotes = {},
+                        onOpenNotes = onOpenNotes,
                         onOpenLibrary = {},
                         onOpenCatalog = {},
                     )
@@ -143,8 +153,7 @@ class JournalScreensTest {
         awaitText("Start reading")
         awaitText("Open library")
         awaitText("Find in catalog")
-        // No name, registration date or Overview/History switch on the journal.
-        assertTrue(compose.onAllNodes(hasText("Overview")).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasText("Overview")).assertExists()
         assertTrue(compose.onAllNodes(hasText("Reader", substring = false)).fetchSemanticsNodes().isEmpty())
         shot("240_journal_first_start")
     }
@@ -179,13 +188,13 @@ class JournalScreensTest {
             legacy.forEach { (key, entry) -> assertEquals(entry, exported[key]) }
         }
         setJournal()
-        awaitText("My tools")
-        // Hidden blocks are gone, but the tools still open the statistics and the top bar the history.
+        awaitText("Notes and quotes")
+        // Hidden blocks are gone, but Downloads/Notes/Statistics stay reachable and Tracking remains visible.
         assertTrue(compose.onAllNodes(hasText("Today")).fetchSemanticsNodes().isEmpty())
-        compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
+        compose.onNode(hasText("Total time, the week and achievements") and hasClickAction()).performClick()
         awaitText("Time read")
         compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("My tools")
+        awaitText("Notes and quotes")
         shot("242_journal_hidden_blocks")
     }
 
@@ -235,20 +244,21 @@ class JournalScreensTest {
         val bookId = seedBook()
         seedSession(bookId)
         setJournal()
-        awaitText("Blue Lock")
+        awaitText("Notes and quotes")
         compose.onAllNodesWithContentDescription("History")[0].performClick()
-        awaitText("History")
+        compose.awaitNode(hasText("History") and isSelected())
+        assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
         awaitText("Blue Lock")
         shot("243_journal_history")
-        // Statistics opened from the history come back to the history, not to the journal.
+        // Statistics opened from the history come back to the history, not to the overview.
         compose.onNodeWithContentDescription("Statistics").performClick()
         awaitText("Time read")
         compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("History")
-        // The statistics returned to the history, not to the journal.
-        assertTrue(compose.onAllNodes(hasText("My tools")).fetchSemanticsNodes().isEmpty())
+        compose.awaitNode(hasText("History") and isSelected())
+        // The statistics returned to the history, not to the overview.
+        assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithContentDescription("Back").performClick()
-        awaitText("My tools")
+        awaitText("Notes and quotes")
     }
 
     /** The three journal actions are one focus each, tall enough for a finger, and named by their destination. */
@@ -318,7 +328,7 @@ class JournalScreensTest {
     fun reducedMotionReplacesJournalTitleAndBodyWithoutACrossfade() {
         seedSession(seedBook())
         setJournal(reduceMotion = true)
-        awaitText("My tools")
+        awaitText("Notes and quotes")
         compose.mainClock.autoAdvance = false
         try {
             compose.mainClock.advanceTimeBy(1_000)
@@ -327,9 +337,8 @@ class JournalScreensTest {
             repeat(3) { compose.mainClock.advanceTimeByFrame() }
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
 
-            compose.onNode(hasText("History"), useUnmergedTree = true).assertExists()
-            compose.onNode(hasText("Journal")).assertDoesNotExist()
-            compose.onNode(hasText("My tools")).assertDoesNotExist()
+            compose.onNode(hasText("History") and isSelected()).assertExists()
+            compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -369,9 +378,10 @@ class JournalScreensTest {
         awaitText(chapter)
         compose.onNode(hasText(chapter) and hasClickAction()).assertExists()
         shot("244_journal_font_200")
-        // Every tool stays reachable: the list scrolls, so the last row can be brought above the bar.
-        compose.onNode(hasText("Tracking")).performScrollTo()
-        assertTrue(compose.onNode(hasText("Tracking")).fetchSemanticsNode().boundsInRoot.bottom > 0f)
+        // Every block stays reachable: scroll the vertical list until the tracking card is composed and visible.
+        val vertical = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.onAllNodes(vertical)[0].performScrollToNode(hasText("Accounts and tracked titles"))
+        assertTrue(compose.onNode(hasText("Accounts and tracked titles")).fetchSemanticsNode().boundsInRoot.bottom > 0f)
     }
 
     @Test
@@ -381,9 +391,82 @@ class JournalScreensTest {
         val config = Configuration(context.resources.configuration).apply { setLocale(java.util.Locale("ru")) }
         context.resources.updateConfiguration(config, context.resources.displayMetrics)
         setJournal(ThemeConfig(mode = ThemeMode.LIGHT))
-        awaitText("Журнал")
+        awaitText("Активность")
         awaitText("Синий замок")
         shot("245_journal_ru_light")
+    }
+
+    @Test
+    fun activityHubEmbedsDownloadsTabAndShowsNotesCount() {
+        val bookId = seedBook("Notes Book")
+        seedSession(bookId)
+        val now = System.currentTimeMillis()
+        runBlocking {
+            val hId = db.annotations().insertHighlight(
+                HighlightEntity(
+                    bookId = bookId, locatorJson = "{}", chapter = 0, text = "Quote", color = "YELLOW", style = "HIGHLIGHT",
+                    isQuote = true, isFavorite = false, tags = "", note = null, createdAt = now, updatedAt = now,
+                ),
+            )
+            db.annotations().insertNote(
+                NoteEntity(
+                    bookId = bookId, highlightId = hId, locatorJson = "{}", text = "My note", tags = "", createdAt = now, updatedAt = now,
+                ),
+            )
+            db.annotations().insertBookmark(
+                BookmarkEntity(bookId = bookId, locatorJson = "{}", title = "Chapter 1", progress = 0.2f, createdAt = now),
+            )
+            db.downloads().insert(
+                DownloadTaskEntity(
+                    kind = "CHAPTER", title = "Sample Chapter 4", url = "https://example.invalid/c4", headersJson = null,
+                    status = "QUEUED", bytesDownloaded = 0L, bytesTotal = 0L, pagesDone = 0, pagesTotal = 0, error = null,
+                    chapterId = null, itemId = null, sourceId = null, destPath = null, mimeType = null, createdAt = now, updatedAt = now,
+                ),
+            )
+        }
+        var notesClicks = 0
+        setJournal(onOpenNotes = { notesClicks++ })
+        awaitText("3 saved")
+        compose.onNode(hasText("3 saved") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertEquals(1, notesClicks)
+
+        awaitText("1 in queue")
+        compose.onNode(hasText("1 in queue") and hasClickAction()).performClick()
+        compose.awaitNode(hasText("Downloads", substring = true) and isSelected())
+        awaitText("Sample Chapter 4")
+    }
+
+    @Test
+    fun activityHubShowsIncognitoBannerAndTurnsItOff() {
+        runBlocking { settings.incognito.set(true) }
+        try {
+            setJournal()
+            awaitText("Incognito is on")
+            compose.onNode(hasText("Turn off") and hasClickAction()).performClick()
+            compose.waitUntil(5_000) { runBlocking { !settings.incognito.get() } }
+            assertTrue(!runBlocking { settings.incognito.get() })
+        } finally {
+            runBlocking { settings.incognito.set(false) }
+        }
+    }
+
+    @Test
+    fun activityHubShowsRecentStripForMultipleBooks() {
+        val now = System.currentTimeMillis()
+        val first = seedBook("Book Alpha")
+        val second = seedBook("Book Beta")
+        runBlocking {
+            stats.recordSession(first, now - 120_000L, 60_000L, pages = 4, chars = 2_000L)
+            stats.recordSession(second, now - 30_000L, 60_000L, pages = 6, chars = 3_000L)
+        }
+        setJournal()
+        awaitText("Book Beta")
+        awaitText("Recently read")
+        awaitText("Book Alpha")
+        compose.onAllNodesWithText("All history")[0].performClick()
+        compose.awaitNode(hasText("History") and isSelected())
+        compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
     }
 }
 

@@ -255,11 +255,9 @@ val downloadsModule = module {
     viewModel { DownloadsViewModel(androidContext(), get(), get(), get(), get()) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Collects one-off download events (undo cancellation, CBZ export result) into [snackbar]. */
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTitle: ((Long) -> Unit)? = null) {
-    val backdrop = rememberHazeState()
-    val snackbar = remember { SnackbarHostState() }
+fun DownloadsEventsEffect(viewModel: DownloadsViewModel, snackbar: SnackbarHostState) {
     val context = LocalContext.current
     val cancelled = stringResource(R.string.downloads_cancelled)
     val exported = stringResource(R.string.downloads_saved_cbz)
@@ -276,6 +274,14 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTitle: ((Long) -> Unit)? = null) {
+    val backdrop = rememberHazeState()
+    val snackbar = remember { SnackbarHostState() }
+    DownloadsEventsEffect(viewModel, snackbar)
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {

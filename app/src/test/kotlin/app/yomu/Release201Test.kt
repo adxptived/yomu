@@ -8,9 +8,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
@@ -81,18 +79,16 @@ class Release201Test {
 
     /** A tab of the profile's scrollable tab row (the last ones may be off screen). */
     private fun clickTab(label: String) {
-        compose.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performScrollTo().performClick()
+        compose.onNode(hasText(label, substring = true) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+            .performScrollTo()
+            .performClick()
         compose.waitForIdle()
     }
 
-    /** The overview is a lazy list: scrolls to the tracking entry (the one with a scroll action) and opens it. */
+    /** Switches to the Tracking pill tab in the Activity hub. */
     @OptIn(ExperimentalTestApi::class)
     private fun openTracking() {
-        // The overview is filled from the database: on a slow runner the entry is not in the first frame yet.
-        compose.awaitNode(hasText("Accounts and tracked titles"))
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Accounts and tracked titles"))
-        compose.onNode(hasText("Accounts and tracked titles")).performClick()
-        compose.waitForIdle()
+        clickTab("Tracking")
     }
 
     private fun seedTitle(title: String): Long = runBlocking {

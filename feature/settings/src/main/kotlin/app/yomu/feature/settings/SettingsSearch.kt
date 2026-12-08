@@ -71,10 +71,10 @@ private val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_pdf_mode" to listOf("поля pdf", "pdf layout", "страницы pdf"),
     "set_reading" to listOf("таймер сна", "sleep timer", "чтение", "reading"),
     "set_reduce_motion" to listOf("уменьшить анимации", "анимации", "движение", "motion", "animations", "reduce"),
-    "set_profile" to listOf("журнал", "история", "профиль", "journal", "history", "profile"),
-    "set_profile_blocks" to listOf("журнал", "блоки журнала", "journal", "journal blocks"),
-    "set_profile_recent" to listOf("журнал", "продолжить", "последняя книга", "journal", "continue", "last book"),
-    "set_profile_stats" to listOf("журнал", "статистика", "journal", "statistics", "stats"),
+    "set_profile" to listOf("активность", "журнал", "история", "профиль", "activity", "journal", "history", "profile"),
+    "set_profile_blocks" to listOf("активность", "блоки активности", "журнал", "блоки журнала", "activity", "activity blocks", "journal", "journal blocks"),
+    "set_profile_recent" to listOf("активность", "журнал", "продолжить", "последняя книга", "activity", "journal", "continue", "last book"),
+    "set_profile_stats" to listOf("активность", "журнал", "статистика", "activity", "journal", "statistics", "stats"),
 )
 
 /** Index built from the same string resources the sections render; `<title>_sum` is used as the summary when present. */
@@ -85,7 +85,9 @@ internal fun rememberSettingsIndex(): List<SettingsSearchEntry> {
     return remember(resources) {
         SettingsSection.entries.filter { it.visible }.flatMap { s ->
             val sectionTitle = resources.getString(s.title)
-            val own = SettingsSearchEntry(s, sectionTitle, sectionTitle, resources.getString(s.summary), anchor = null)
+            val sectionAliases = SEARCH_ALIASES[resources.getResourceEntryName(s.title)].orEmpty()
+            val own =
+                SettingsSearchEntry(s, sectionTitle, sectionTitle, resources.getString(s.summary), anchor = null, keywords = sectionAliases)
             val items = s.items.map { res ->
                 val name = resources.getResourceEntryName(res)
                 val sumId = resources.getIdentifier(name + "_sum", "string", pkg)

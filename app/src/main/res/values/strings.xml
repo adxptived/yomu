@@ -256,7 +256,7 @@
         <item>This list, once after every update.</item>
     </string-array>
     <!-- Reading journal (2.20.0, formerly the profile tab) -->
-    <string name="profile_title">Journal</string>
+    <string name="profile_title">Activity</string>
     <string name="profile_tab_overview">Overview</string>
     <string name="profile_tab_stats">Statistics</string>
     <string name="profile_stats_summary">Finished: %1$s · pages: %2$s · streak: %3$s</string>
@@ -452,4 +452,40 @@
         <item quantity="one">%1$d incompatible entry skipped</item>
         <item quantity="other">%1$d incompatible entries skipped</item>
     </plurals>
+    <!-- Activity Bento hub -->
+    <string name="activity_week_title">Last 7 days</string>
+    <string name="activity_week_empty">No sessions yet</string>
+    <string name="activity_week_milestones">%1$d / %2$d milestones</string>
+    <string name="activity_downloads_idle">No active downloads</string>
+    <string name="activity_downloads_running">Downloading</string>
+    <string name="activity_downloads_paused">Paused</string>
+    <string name="activity_downloads_failed">%1$d failed</string>
+    <string name="activity_downloads_storage">Used: %1$s</string>
+    <string name="activity_downloads_pause">Pause downloads</string>
+    <string name="activity_downloads_resume">Resume downloads</string>
+    <string name="activity_notes_empty">Highlights and notes</string>
+    <plurals name="activity_notes_count">
+        <item quantity="one">%1$d saved</item>
+        <item quantity="other">%1$d saved</item>
+    </plurals>
+    <plurals name="activity_tracked_titles">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
+    <plurals name="activity_tracking_pending">
+        <item quantity="one">%1$d pending</item>
+        <item quantity="other">%1$d pending</item>
+    </plurals>
+    <string name="activity_tracking_sync_now">Sync</string>
+    <string name="activity_tracking_synced_all">Changes sent</string>
+    <string name="activity_tracking_synced_left">%1$d still waiting</string>
+    <string name="activity_incognito_title">Incognito is on</string>
+    <string name="activity_incognito_hint">Reading history and sessions are paused.</string>
+    <string name="activity_incognito_off">Turn off</string>
+    <string name="activity_action_backup">Backup</string>
+    <string name="activity_action_card">Card PNG</string>
+    <string name="activity_action_text">Text</string>
+    <string name="activity_action_csv">History CSV</string>
+    <string name="activity_action_send_backup">Send backup</string>
+    <string name="activity_action_profile">Profile</string>
 </resources>

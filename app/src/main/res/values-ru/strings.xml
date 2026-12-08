@@ -257,7 +257,7 @@
         <item>Этот список — один раз после каждого обновления.</item>
     </string-array>
     <!-- Журнал чтения (2.20.0, бывшая вкладка «Профиль») -->
-    <string name="profile_title">Журнал</string>
+    <string name="profile_title">Активность</string>
     <string name="profile_tab_overview">Обзор</string>
     <string name="profile_tab_stats">Статистика</string>
     <string name="profile_stats_summary">Прочитано: %1$s · страниц: %2$s · серия: %3$s дн.</string>
@@ -478,4 +478,46 @@
         <item quantity="many">Пропущено %1$d несовместимых записей</item>
         <item quantity="other">Пропущено %1$d несовместимой записи</item>
     </plurals>
+    <!-- Хаб «Активность» (Bento) -->
+    <string name="activity_week_title">За 7 дней</string>
+    <string name="activity_week_empty">Пока нет сессий</string>
+    <string name="activity_week_milestones">%1$d / %2$d достиж.</string>
+    <string name="activity_downloads_idle">Очередь пуста</string>
+    <string name="activity_downloads_running">Загрузка</string>
+    <string name="activity_downloads_paused">На паузе</string>
+    <string name="activity_downloads_failed">Ошибок: %1$d</string>
+    <string name="activity_downloads_storage">Занято: %1$s</string>
+    <string name="activity_downloads_pause">Пауза загрузок</string>
+    <string name="activity_downloads_resume">Продолжить загрузки</string>
+    <string name="activity_notes_empty">Выделения и заметки</string>
+    <plurals name="activity_notes_count">
+        <item quantity="one">%1$d запись</item>
+        <item quantity="few">%1$d записи</item>
+        <item quantity="many">%1$d записей</item>
+        <item quantity="other">%1$d записи</item>
+    </plurals>
+    <plurals name="activity_tracked_titles">
+        <item quantity="one">%1$d тайтл</item>
+        <item quantity="few">%1$d тайтла</item>
+        <item quantity="many">%1$d тайтлов</item>
+        <item quantity="other">%1$d тайтла</item>
+    </plurals>
+    <plurals name="activity_tracking_pending">
+        <item quantity="one">%1$d к отправке</item>
+        <item quantity="few">%1$d к отправке</item>
+        <item quantity="many">%1$d к отправке</item>
+        <item quantity="other">%1$d к отправке</item>
+    </plurals>
+    <string name="activity_tracking_sync_now">Синхр.</string>
+    <string name="activity_tracking_synced_all">Изменения отправлены</string>
+    <string name="activity_tracking_synced_left">Осталось: %1$d</string>
+    <string name="activity_incognito_title">Включён инкогнито</string>
+    <string name="activity_incognito_hint">История чтения и сессии не записываются.</string>
+    <string name="activity_incognito_off">Выключить</string>
+    <string name="activity_action_backup">Бэкап</string>
+    <string name="activity_action_card">Карточка</string>
+    <string name="activity_action_text">Текст</string>
+    <string name="activity_action_csv">CSV истории</string>
+    <string name="activity_action_send_backup">Отправить</string>
+    <string name="activity_action_profile">Профиль</string>
 </resources>

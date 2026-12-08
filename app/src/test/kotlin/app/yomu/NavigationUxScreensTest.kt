@@ -194,12 +194,15 @@ class NavigationUxScreensTest {
         compose.onAllNodes(tab("Settings"))[0].performClick()
         awaitText("Search settings")
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("journal")
-        awaitText("Journal")
+        awaitText("Activity")
         shot("326_settings_search_journal")
-        // The section itself is the result: its row opens the journal blocks.
-        compose.onAllNodesWithText("Journal")[0].performClick()
+        // The section itself is the result: its row opens the Activity blocks (skip the bottom nav tab with Role.Tab).
+        val sectionRow = hasText("Activity") and hasClickAction() and
+            SemanticsMatcher("not a tab") { SemanticsProperties.Role !in it.config || it.config[SemanticsProperties.Role] != Role.Tab }
+        compose.awaitNode(sectionRow)
+        compose.onAllNodes(sectionRow)[0].performClick()
         compose.mainClock.advanceTimeBy(2_000)
-        compose.onAllNodesWithText("Journal blocks")[0].assertIsDisplayed()
+        compose.onAllNodesWithText("Activity blocks")[0].assertIsDisplayed()
         shot("327_settings_journal_opened")
         compose.onAllNodes(hasContentDescription("Back"))[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)

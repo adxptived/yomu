@@ -48,6 +48,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 ## History and statistics
 
 - **History is built from reading sessions (`reading_sessions`) and the catalog's chapter history**; "remove from history" only hides sessions (`hidden`), statistics keep them. Computations are the pure `StatsCalculator` function (domain, covered by tests).
+- **The Journal tab is now the Bento-style Activity hub (`NavTab.HISTORY` preserved internally for saved bar orders)** — pairs a live Bento Overview (continue + recent strip, today/7-day sparkline, live downloads/storage, notes & quotes counter, tracking sync, compact export dock) with one-tap `PillTabRow` switching to full History, embedded Downloads, Statistics and Tracking panes.
 
 ## Editor
 

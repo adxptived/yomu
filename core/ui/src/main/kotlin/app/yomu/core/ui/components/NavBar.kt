@@ -109,8 +109,8 @@ enum class NavTab(@StringRes val label: Int, val icon: ImageVector, val selected
     LIBRARY(R.string.nav_library, Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
 
     /**
-     * The reading journal since 2.20.0 (formerly the profile tab): the last book, today's goal, tools and history.
-     * The internal name stays [HISTORY] so stored tab orders and hidden tabs keep working.
+     * The Activity hub (formerly the reading journal and profile tab): Bento overview, history, downloads, statistics
+     * and tracking. The internal name stays [HISTORY] so stored tab orders and hidden tabs keep working.
      */
     HISTORY(R.string.nav_history, Icons.Outlined.AutoStories, Icons.Filled.AutoStories),
     CATALOG(R.string.nav_catalog, Icons.Outlined.Explore, Icons.Filled.Explore),

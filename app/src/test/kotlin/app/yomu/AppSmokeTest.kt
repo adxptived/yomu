@@ -154,12 +154,12 @@ class AppSmokeTest {
     fun emptyProfileCanOpenLibraryAndCatalog() {
         val settings = GlobalContext.get().get<app.yomu.core.datastore.AppSettings>()
         runBlocking { settings.onboardingDone.set(true) }
-        clickTab("Journal")
+        clickTab("Activity")
         awaitText("Start reading")
         compose.onAllNodesWithText("Open library")[0].performClick()
         awaitText("Your library is empty")
 
-        clickTab("Journal")
+        clickTab("Activity")
         compose.onAllNodesWithText("Find in catalog")[0].performClick()
         awaitText("Internet Archive")
     }
@@ -284,9 +284,8 @@ class AppSmokeTest {
                 stats.recordSession(bookId, now - daysAgo * day - minutes * 60_000L, minutes * 60_000L, pages = minutes, chars = minutes * 900L)
             }
         }
-        // The journal: the last book, today's goal and the tools. History is one tap away in its top bar, statistics
-        // open from the today card.
-        clickTab("Journal")
+        // Activity hub: the last book, today's goal and Bento cards.
+        clickTab("Activity")
         awaitText("Smoke Test Book")
         awaitText("Today")
         settle()
@@ -313,7 +312,7 @@ class AppSmokeTest {
         compose.waitUntilDoesNotExist(hasText("Page layout"), 20_000)
 
         back()
-        awaitText("My tools")
+        awaitText("Today")
         shot("249_docx_back_to_journal")
     }
 
@@ -342,7 +341,7 @@ class AppSmokeTest {
             koin.get<StatsRepository>().recordSession(imported.bookId, now - 60_000L, 60_000L, pages = 1, chars = 0L)
             checkNotNull(books.getBook(imported.bookId)).title
         }
-        clickTab("Journal")
+        clickTab("Activity")
         awaitText(bookTitle)
         compose.onNode(hasText(bookTitle) and hasClickAction()).performClick()
     }
@@ -382,8 +381,8 @@ class AppSmokeTest {
             val now = System.currentTimeMillis()
             koin.get<StatsRepository>().recordSession(book.bookId, now - 60_000L, 60_000L, pages = 1, chars = 0L)
         }
-        compose.awaitNode(hasText("Journal") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-        clickTab("Journal")
+        compose.awaitNode(hasText("Activity") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        clickTab("Activity")
         awaitText("Journal Resume")
         compose.onNode(hasText("Journal Resume") and hasClickAction()).performClick()
         awaitText("3 / 4")

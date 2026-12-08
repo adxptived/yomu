@@ -358,6 +358,15 @@ interface AnnotationDao {
 
     @Query("SELECT bookId FROM highlights UNION SELECT bookId FROM notes UNION SELECT bookId FROM bookmarks")
     suspend fun annotatedBookIds(): List<Long>
+
+    @Query("SELECT COUNT(*) FROM highlights")
+    fun observeHighlightCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM notes")
+    fun observeNoteCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM bookmarks")
+    fun observeBookmarkCount(): Flow<Int>
 }
 
 @Dao

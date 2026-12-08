@@ -4,22 +4,34 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.backup.BackupManager
+import app.yomu.data.download.DownloadOverview
+import app.yomu.data.download.DownloadRepository
+import app.yomu.data.download.DownloadSummary
+import app.yomu.data.repository.AnnotationRepositoryImpl
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.data.repository.WordRepositoryImpl
+import app.yomu.data.tracking.TrackerManager
+import app.yomu.domain.model.DownloadStatus
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.domain.stats.StatsCalculator
 import app.yomu.domain.stats.StatsPeriod
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +77,21 @@ data class Milestone(val kind: MilestoneKind, val value: Long) {
 
 data class TopTitle(val title: String, val cover: String?, val ms: Long, val isBook: Boolean)
 
+/** Live operational summary rendered by the Activity Bento overview. */
+data class ActivityHubSummary(
+    val downloadSummary: DownloadSummary = DownloadSummary(),
+    val storageBytes: Long? = null,
+    val annotationsCount: Int = 0,
+    val signedInAccounts: List<TrackerAccount> = emptyList(),
+    val trackedTitlesCount: Int = 0,
+    val pendingTracksCount: Int = 0,
+    val incognito: Boolean = false,
+)
+
+sealed interface ActivityHubEvent {
+    data class TracksSynced(val left: Int) : ActivityHubEvent
+}
+
 /** Everything the profile shows: who reads (name, avatar) and what they have read so far, over all time. */
 data class ProfileUi(
     val name: String,
@@ -108,6 +135,11 @@ class ProfileViewModel(
     private val backup: BackupManager,
     words: WordRepositoryImpl,
     books: BookRepositoryImpl,
+    annotations: AnnotationRepositoryImpl,
+    private val downloads: DownloadRepository,
+    downloadOverview: DownloadOverview,
+    db: YomuDatabase,
+    private val trackers: TrackerManager,
 ) : ViewModel() {
 
     private val who = combine(settings.profileName.flow, settings.profileAvatar.flow) { n, a -> n to a }
@@ -161,6 +193,91 @@ class ProfileViewModel(
         val words: Int,
         val books: Int,
     )
+
+    private data class TrackSnapshot(
+        val signedInAccounts: List<TrackerAccount> = emptyList(),
+        val trackedTitlesCount: Int = 0,
+        val pendingTracksCount: Int = 0,
+    )
+
+    private val storageBytes = MutableStateFlow<Long?>(null)
+    private val _syncBusy = MutableStateFlow(false)
+    val syncBusy: StateFlow<Boolean> = _syncBusy.asStateFlow()
+    private val _hubEvents = Channel<ActivityHubEvent>(Channel.BUFFERED)
+    val hubEvents: Flow<ActivityHubEvent> = _hubEvents.receiveAsFlow()
+
+    private val trackSnapshot: Flow<TrackSnapshot> = combine(
+        db.tracks().observeWithItems(),
+        trackers.store.version,
+    ) { rows, _ ->
+        val signedInAccounts = trackers.trackers
+            .filter { it.loggedIn() }
+            .map { TrackerAccount(it.service, true, it.userName()) }
+        val signedInIds = signedInAccounts.mapTo(HashSet()) { it.service.id }
+        val trackedTitlesCount = rows
+            .map { row -> row.isBook to (row.track.bookId ?: row.track.itemId ?: 0L) }
+            .distinct()
+            .size
+        val pendingTracksCount = rows.count { it.track.pending && it.track.service in signedInIds }
+        TrackSnapshot(signedInAccounts, trackedTitlesCount, pendingTracksCount)
+    }.flowOn(Dispatchers.IO)
+
+    val hubSummary: StateFlow<ActivityHubSummary> = combine(
+        downloadOverview.summary,
+        storageBytes,
+        annotations.observeTotalCount(),
+        trackSnapshot,
+        settings.incognito.flow,
+    ) { summary, storage, notesCount, trackSnap, incognito ->
+        ActivityHubSummary(
+            downloadSummary = summary,
+            storageBytes = storage,
+            annotationsCount = notesCount,
+            signedInAccounts = trackSnap.signedInAccounts,
+            trackedTitlesCount = trackSnap.trackedTitlesCount,
+            pendingTracksCount = trackSnap.pendingTracksCount,
+            incognito = incognito,
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityHubSummary())
+
+    init {
+        refreshStorage()
+    }
+
+    fun refreshStorage() = viewModelScope.launch(ScreenErrors) {
+        storageBytes.value = withContext(Dispatchers.IO) { runCatching { downloads.storageUsage().total }.getOrNull() }
+    }
+
+    fun toggleDownloadsPause() = viewModelScope.launch(ScreenErrors) {
+        if (hubSummary.value.downloadSummary.active) {
+            downloads.pauseAll()
+            return@launch
+        }
+        val items = downloads.observe().first()
+        val pausedIds = items.filter { it.status == DownloadStatus.PAUSED }.map { it.id }
+        if (pausedIds.isNotEmpty()) {
+            downloads.resume(pausedIds)
+        } else if (items.any { it.status == DownloadStatus.FAILED }) {
+            downloads.retryFailed()
+        }
+    }
+
+    fun pushPendingTracks() {
+        if (_syncBusy.value) return
+        _syncBusy.value = true
+        viewModelScope.launch(ScreenErrors) {
+            try {
+                val left = withContext(Dispatchers.IO) { trackers.pushPending() }
+                _hubEvents.send(ActivityHubEvent.TracksSynced(left))
+            } finally {
+                _syncBusy.value = false
+            }
+        }
+    }
+
+    fun setIncognito(enabled: Boolean) = viewModelScope.launch(ScreenErrors) {
+        settings.incognito.set(enabled)
+    }
 
     fun saveProfile(name: String, avatar: String) = viewModelScope.launch(ScreenErrors) {
         settings.profileName.set(name.trim().take(MAX_NAME))

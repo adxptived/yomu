@@ -16,6 +16,7 @@ import app.yomu.domain.repository.WordRepository
 import app.yomu.domain.srs.Sm2
 import app.yomu.domain.text.Lemmatizer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationRepository {
@@ -27,6 +28,11 @@ class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationReposit
     fun observeAllNotes(): Flow<List<Note>> = dao.observeAllNotes().map { l -> l.map { it.toDomain() } }
     override fun observeBookmarks(bookId: Long): Flow<List<Bookmark>> = dao.observeBookmarks(bookId).map { l -> l.map { it.toDomain() } }
     fun observeAllBookmarks(): Flow<List<Bookmark>> = dao.observeAllBookmarks().map { l -> l.map { it.toDomain() } }
+    fun observeTotalCount(): Flow<Int> = combine(
+        dao.observeHighlightCount(),
+        dao.observeNoteCount(),
+        dao.observeBookmarkCount(),
+    ) { h, n, b -> h + n + b }
 
     /** Re-inserts a deleted item with its original id (undo). */
     suspend fun restore(highlight: Highlight? = null, note: Note? = null, bookmark: Bookmark? = null) {
