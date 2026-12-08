@@ -321,4 +321,90 @@ class CatalogSmartFeedScreensTest {
         awaitText("Clear list")
         awaitText("Recent Test Manga")
     }
+
+    @Test
+    fun failingSourceShowsFallbackCardAndCachedItems() {
+        val koin = GlobalContext.get()
+        val extManager = koin.get<ExtensionManager>()
+        val sourceManager = koin.get<SourceManager>()
+        runBlocking {
+            extManager.reload()
+            sourceManager.ready.first { it }
+        }
+        val failingSrc = object : CatalogSource by OpdsSource("DownSource", "https://fixture.invalid/down", "en") {
+            override val id: Long = 900_004L
+            override val name: String = "DownSource"
+            override val lang: String = "en"
+            override suspend fun getPopular(page: Int): ItemsPage = throw java.io.IOException("Upstream 503")
+        }
+        @Suppress("UNCHECKED_CAST")
+        val installed = ExtensionManager::class.java.getDeclaredField("_installed").apply { isAccessible = true }
+            .get(extManager) as MutableStateFlow<List<InstalledExtension>>
+        installed.value += InstalledExtension(
+            pkg = "app.yomu.fixture.down",
+            name = "DownSource Ext",
+            versionName = "1.0",
+            versionCode = 1,
+            format = ExtensionFormat.YOMU,
+            libVersion = null,
+            lang = "en",
+            contentWarning = ContentWarning.SAFE,
+            signatures = listOf("fixture"),
+            isPrivate = true,
+            isBundled = false,
+            status = ExtensionStatus.LOADED,
+            sources = listOf(failingSrc),
+        )
+        runBlocking {
+            sourceManager.setPinned(900_004L, true)
+            val now = System.currentTimeMillis()
+            db.catalog().insert(
+                CatalogItemEntity(
+                    sourceId = 900_004L,
+                    url = "/m/cached",
+                    title = "Cached Fixture Manga",
+                    author = "Saved Author",
+                    artist = null,
+                    description = null,
+                    genres = "Fantasy",
+                    status = 1,
+                    coverUrl = null,
+                    type = "MANGA",
+                    favorite = true,
+                    categoryId = null,
+                    addedAt = now,
+                    lastUpdateAt = now,
+                    initialized = true,
+                ),
+            )
+        }
+
+        var openedCachedId: Long? = null
+        compose.setContent {
+            YomuTheme {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = { openedCachedId = it },
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+
+        awaitText("DownSource")
+        compose.onNode(hasText("DownSource") and hasClickAction()).performClick()
+        awaitText("Couldn't load DownSource")
+        awaitText("Retry")
+        awaitText("Open in browser")
+        awaitText("Other sources")
+        awaitText("Saved from this source")
+        awaitText("Cached Fixture Manga")
+
+        compose.onNode(hasText("Cached Fixture Manga") and hasClickAction()).performClick()
+        compose.waitForIdle()
+        assertTrue(openedCachedId != null)
+    }
 }

@@ -11,16 +11,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Apps
@@ -57,23 +64,35 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,10 +105,8 @@ import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.OnTabReselect
-import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -105,6 +122,7 @@ import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
 
 /**
@@ -136,6 +154,7 @@ fun CatalogSmartFeedScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val feedSlot by viewModel.sourceFeed.collectAsStateWithLifecycle()
     val inLibrary by viewModel.inLibraryForActiveSource.collectAsStateWithLifecycle()
+    val cachedForSource by viewModel.cachedForActiveSource.collectAsStateWithLifecycle()
     val favsBySource by viewModel.favoriteUrlsBySource.collectAsStateWithLifecycle()
     val draftFilters by viewModel.draftFilters.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -176,6 +195,36 @@ fun CatalogSmartFeedScreen(
     }
 
     val hasActiveSearch = state.searchActive || state.searchQuery.isNotBlank()
+    val density = LocalDensity.current
+    val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
+    var collapsibleHeightPx by remember { mutableFloatStateOf(with(density) { 96.dp.toPx() }) }
+    var headerOffsetPx by remember { mutableFloatStateOf(0f) }
+    val searchActiveState by rememberUpdatedState(hasActiveSearch)
+
+    LaunchedEffect(state.mode, hasActiveSearch) {
+        headerOffsetPx = 0f
+    }
+
+    val headerScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (searchActiveState) {
+                    headerOffsetPx = 0f
+                    return Offset.Zero
+                }
+                val delta = when {
+                    consumed.y != 0f -> consumed.y
+                    available.y > 0f -> available.y
+                    else -> 0f
+                }
+                if (delta != 0f && collapsibleHeightPx > 0f) {
+                    headerOffsetPx = (headerOffsetPx + delta).coerceIn(-collapsibleHeightPx, 0f)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     BackHandler(enabled = state.activeSheet !is CatalogSheet.None || hasActiveSearch || state.mode is CatalogMode.SourceScope) {
         when {
             state.activeSheet !is CatalogSheet.None -> viewModel.closeSheet()
@@ -189,6 +238,7 @@ fun CatalogSmartFeedScreen(
     }
 
     OnTabReselect { reduced ->
+        headerOffsetPx = 0f
         if (state.mode is CatalogMode.SourceScope) {
             if (state.initialScrollIndex == 0 && sourceScrollResetTick > 0) {
                 viewModel.returnToDiscover()
@@ -203,330 +253,250 @@ fun CatalogSmartFeedScreen(
     val topBarBackdrop = rememberHazeState()
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
-        topBar = {
-            GlassTopBarBackground(topBarBackdrop) {
-                Column(
-                    modifier = if (state.isIncognito) {
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = Dimens.xxs)
-                    } else {
-                        Modifier.fillMaxWidth()
-                    },
-                ) {
-                    TopAppBar(
-                        colors = glassTopBarColors(),
-                        title = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.catalog_title),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (state.isIncognito) {
-                                    Surface(
-                                        onClick = { viewModel.setIncognito(false) },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Icon(Icons.Filled.VisibilityOff, null, Modifier.size(14.dp))
-                                            Text(
-                                                stringResource(R.string.catalog_incognito_badge),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                maxLines = 1,
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        val topInset = with(density) { (statusBarHeightPx + collapsibleHeightPx).toDp() }
+        Box(Modifier.fillMaxSize().nestedScroll(headerScrollConnection)) {
+            TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
+                when (state.mode) {
+                    is CatalogMode.Discover -> {
+                        if (hasActiveSearch) {
+                            DiscoverOmnisearchBody(
+                                query = state.searchQuery,
+                                scope = state.searchScope,
+                                topInset = topInset,
+                                globalResults = globalResults,
+                                discoverResults = discoverResults,
+                                sourceGroups = state.allGroups,
+                                historyResults = localHistoryResults,
+                                libraryResults = localLibraryResults,
+                                onOpenSourceById = { id ->
+                                    val q = state.searchQuery.trim().takeIf { it.isNotEmpty() }
+                                    viewModel.selectSourceById(id, initialQuery = q)
+                                },
+                                onOpenGroup = { group -> viewModel.selectSource(group) },
+                                onOpenGlobalItem = viewModel::openGlobalResult,
+                                onRetryGlobalSource = viewModel::retryGlobalSearchSource,
+                                onOpenDiscoverMeta = { meta ->
+                                    val service = when (meta.providerKind) {
+                                        MetadataProvider.ANILIST -> TrackService.ANILIST
+                                        MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
+                                        else -> null
+                                    }
+                                    if (service != null) {
+                                        onOpenTrackerTitle(service, meta.id)
+                                    } else {
+                                        viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
+                                        viewModel.setSearchQuery(meta.title)
+                                    }
+                                },
+                                onFindInGlobalSources = { title ->
+                                    viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
+                                    viewModel.setSearchQuery(title)
+                                },
+                                onRetryDiscover = viewModel::retryDiscoverSearch,
+                                onReadChapter = onReadChapter,
+                                onOpenTitle = onOpenTitle,
+                            )
+                        } else {
+                            DiscoverTab(
+                                topInset = topInset,
+                                onUpdates = { viewModel.openSheet(CatalogSheet.Updates) },
+                                onOpenTitle = onOpenDiscoverTitle,
+                                onOpenCatalogTitle = onOpenTitle,
+                                onFindInSources = { q ->
+                                    viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
+                                    viewModel.setSearchQuery(q)
+                                    viewModel.setSearchActive(true)
+                                },
+                                onOpenExtensions = onOpenExtensions,
+                                onShowMessage = { msg -> snackbarScope.launch { snackbar.showSnackbar(msg) } },
+                                showUpdatesButton = false,
+                                listState = discoverListState,
+                                onRefreshExtra = {
+                                    if (!state.isOnlineLibraryEmpty && state.isOnline) {
+                                        viewModel.checkUpdates(showMessage = false)
+                                    }
+                                },
+                                onOpenTrackerTitle = onOpenTrackerTitle,
+                                onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                onOpenLibrary = onOpenLibrary,
+                                headerItems = {
+                                    if (updateBanner != null) {
+                                        item(key = "update-banner") { updateBanner() }
+                                    }
+                                    item(key = "activity-strip") {
+                                        ContinueAndUpdatesStrip(
+                                            continueItem = state.continueItem,
+                                            unreadUpdatesCount = state.unreadUpdatesCount,
+                                            isCheckingUpdates = state.isCheckingUpdates,
+                                            isIncognito = state.isIncognito,
+                                            onContinue = { entry -> onReadChapter(entry.chapter.id) },
+                                            onOpenHistory = { viewModel.openSheet(CatalogSheet.RecentHistory) },
+                                            onOpenUpdates = { viewModel.openSheet(CatalogSheet.Updates) },
+                                        )
+                                    }
+                                    if (state.isOnlineLibraryEmpty) {
+                                        item(key = "online-library-onboarding") {
+                                            EmptyOnlineLibraryBanner(
+                                                onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                                onOpenLibrary = onOpenLibrary,
                                             )
                                         }
                                     }
-                                }
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = { viewModel.openSheet(CatalogSheet.SourcesManager) }) {
-                                BadgedBox(
-                                    badge = {
-                                        if (state.extensionUpdates > 0) {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                            ) {
-                                                Text(state.extensionUpdates.coerceAtMost(99).toString())
-                                            }
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Apps,
-                                        contentDescription = stringResource(R.string.catalog_sources_manage_title),
-                                    )
-                                }
-                            }
-                            Box {
-                                IconButton(onClick = { showMenu = true }) {
-                                    Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
-                                }
-                                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(CoreR.string.incognito_mode)) },
-                                        leadingIcon = {
-                                            Icon(
-                                                if (state.isIncognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility,
-                                                null,
-                                            )
-                                        },
-                                        trailingIcon = {
-                                            Switch(checked = state.isIncognito, onCheckedChange = null)
-                                        },
-                                        onClick = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.catalog_tab_library)) },
-                                        leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null) },
-                                        onClick = { showMenu = false; onOpenLibrary() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.catalog_downloads)) },
-                                        leadingIcon = { Icon(Icons.Filled.Download, null) },
-                                        onClick = { showMenu = false; onOpenDownloads() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.catalog_local_folder)) },
-                                        leadingIcon = { Icon(Icons.Filled.FolderOpen, null) },
-                                        onClick = { showMenu = false; pickFolder.launch(null) },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.catalog_check_updates)) },
-                                        leadingIcon = { Icon(Icons.Filled.Refresh, null) },
-                                        onClick = { showMenu = false; viewModel.checkUpdates() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.upcoming_title)) },
-                                        leadingIcon = { Icon(Icons.Outlined.NewReleases, null) },
-                                        onClick = { showMenu = false; onOpenUpdatesPlan() },
-                                    )
-                                }
-                            }
-                        },
-                    )
-
-                    val placeholder = when (val m = state.mode) {
-                        CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)
-                        is CatalogMode.SourceScope -> {
-                            val name = state.activeSource?.name ?: state.activeGroup?.title ?: ""
-                            if (name.isNotBlank()) stringResource(R.string.search_in_source, name)
-                            else stringResource(R.string.catalog_search_hint)
+                                },
+                            )
                         }
                     }
-
-                    SearchField(
-                        query = state.searchQuery,
-                        onQueryChange = viewModel::setSearchQuery,
-                        placeholder = placeholder,
-                        onSearch = {
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            viewModel.submitSearch()
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = Dimens.l, vertical = Dimens.xs)
-                            .onFocusChanged { if (it.isFocused) viewModel.setSearchActive(true) },
-                        trailing = if (state.searchActive) {
-                            {
-                                IconButton(
-                                    onClick = {
-                                        focusManager.clearFocus()
-                                        keyboard?.hide()
-                                        viewModel.clearSearch()
-                                    },
-                                ) {
-                                    Icon(Icons.Filled.Close, stringResource(CoreR.string.close))
+                    is CatalogMode.SourceScope -> {
+                        val scopeName = state.activeSource?.name ?: state.activeGroup?.title.orEmpty()
+                        SourceScopeContent(
+                            state = state,
+                            feedSlot = feedSlot,
+                            inLibrary = inLibrary,
+                            topInset = topInset,
+                            resetScrollTrigger = sourceScrollResetTick,
+                            cachedItems = cachedForSource,
+                            sourceWebUrl = state.activeSource?.webUrl,
+                            sourceName = scopeName,
+                            onOpenFilters = viewModel::openFilterSheet,
+                            onCycleQuickTag = viewModel::cycleQuickTag,
+                            onRemoveActiveFilter = viewModel::removeActiveFilter,
+                            onResetAllFilters = viewModel::resetAllAppliedFilters,
+                            onSelectSortMode = viewModel::setBrowseMode,
+                            onSelectFilterSort = viewModel::selectFilterSort,
+                            onSwitchLanguage = viewModel::switchGroupLanguage,
+                            onCycleViewLayout = {
+                                val next = when (state.viewLayout) {
+                                    SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
+                                    SourceViewLayout.GRID_2 -> SourceViewLayout.LIST
+                                    SourceViewLayout.LIST -> SourceViewLayout.GRID_3
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                    )
-
-                    AnimatedVisibility(visible = state.mode is CatalogMode.Discover && hasActiveSearch) {
-                        LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                        ) {
-                            items(CatalogSearchScope.entries, key = { it.name }) { scope ->
-                                FilterChip(
-                                    selected = state.searchScope == scope,
-                                    onClick = { viewModel.setSearchScope(scope) },
-                                    label = { Text(stringResource(scope.labelRes())) },
-                                    shape = CircleShape,
-                                )
-                            }
-                        }
-                    }
-
-                    AnimatedVisibility(
-                        visible = state.mode is CatalogMode.SourceScope &&
-                            state.searchActive &&
-                            state.searchQuery.isBlank() &&
-                            state.recentQueries.isNotEmpty(),
-                    ) {
-                        SearchHistoryRow(
-                            history = state.recentQueries,
-                            onPick = {
+                                viewModel.setViewLayout(next)
+                            },
+                            onClearSearch = {
                                 focusManager.clearFocus()
                                 keyboard?.hide()
-                                viewModel.searchFromHistory(it)
+                                viewModel.clearSearch()
                             },
-                            onClear = viewModel::clearSearchHistory,
-                            modifier = Modifier.padding(vertical = Dimens.xs),
-                        )
-                    }
-
-                    PinnedSourcesRail(
-                        mode = state.mode,
-                        railSources = state.railSources,
-                        extensionUpdates = state.extensionUpdates,
-                        onSelectAll = viewModel::returnToDiscover,
-                        onSelectSource = viewModel::selectSource,
-                        onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                        onAddSource = onAddSource,
-                    )
-                }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            val topInset = padding.calculateTopPadding()
-            when (state.mode) {
-                is CatalogMode.Discover -> {
-                    if (hasActiveSearch) {
-                        DiscoverOmnisearchBody(
-                            query = state.searchQuery,
-                            scope = state.searchScope,
-                            topInset = topInset,
-                            globalResults = globalResults,
-                            discoverResults = discoverResults,
-                            sourceGroups = state.allGroups,
-                            historyResults = localHistoryResults,
-                            libraryResults = localLibraryResults,
-                            onOpenSourceById = { id ->
-                                val q = state.searchQuery.trim().takeIf { it.isNotEmpty() }
-                                viewModel.selectSourceById(id, initialQuery = q)
-                            },
-                            onOpenGroup = { group -> viewModel.selectSource(group) },
-                            onOpenGlobalItem = viewModel::openGlobalResult,
-                            onRetryGlobalSource = viewModel::retryGlobalSearchSource,
-                            onOpenDiscoverMeta = { meta ->
-                                val service = when (meta.providerKind) {
-                                    MetadataProvider.ANILIST -> TrackService.ANILIST
-                                    MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
-                                    else -> null
-                                }
-                                if (service != null) {
-                                    onOpenTrackerTitle(service, meta.id)
-                                } else {
-                                    viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
-                                    viewModel.setSearchQuery(meta.title)
-                                }
-                            },
-                            onFindInGlobalSources = { title ->
-                                viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
-                                viewModel.setSearchQuery(title)
-                            },
-                            onRetryDiscover = viewModel::retryDiscoverSearch,
-                            onReadChapter = onReadChapter,
-                            onOpenTitle = onOpenTitle,
-                        )
-                    } else {
-                        DiscoverTab(
-                            topInset = topInset,
-                            onUpdates = { viewModel.openSheet(CatalogSheet.Updates) },
-                            onOpenTitle = onOpenDiscoverTitle,
-                            onOpenCatalogTitle = onOpenTitle,
-                            onFindInSources = { q ->
+                            onScrollSettled = viewModel::onSourceScroll,
+                            onOpenItem = { item -> viewModel.openItem(item) },
+                            onQuickPreview = { item -> viewModel.openQuickPreview(item) },
+                            onOpenNavigation = onOpenNavigation,
+                            onOpenWebView = onOpenWebView,
+                            onOpenCachedEntry = onOpenTitle,
+                            onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                            onSearchOtherSources = {
+                                val q = state.searchQuery
+                                viewModel.returnToDiscover()
                                 viewModel.setSearchScope(CatalogSearchScope.GLOBAL)
                                 viewModel.setSearchQuery(q)
                                 viewModel.setSearchActive(true)
                             },
-                            onOpenExtensions = onOpenExtensions,
-                            onShowMessage = { msg -> snackbarScope.launch { snackbar.showSnackbar(msg) } },
-                            showUpdatesButton = false,
-                            listState = discoverListState,
-                            onRefreshExtra = {
-                                if (!state.isOnlineLibraryEmpty && state.isOnline) {
-                                    viewModel.checkUpdates(showMessage = false)
-                                }
-                            },
-                            headerItems = {
-                                if (updateBanner != null) {
-                                    item(key = "update-banner") { updateBanner() }
-                                }
-                                item(key = "activity-strip") {
-                                    ContinueAndUpdatesStrip(
-                                        continueItem = state.continueItem,
-                                        unreadUpdatesCount = state.unreadUpdatesCount,
-                                        isCheckingUpdates = state.isCheckingUpdates,
-                                        isIncognito = state.isIncognito,
-                                        onContinue = { entry -> onReadChapter(entry.chapter.id) },
-                                        onOpenHistory = { viewModel.openSheet(CatalogSheet.RecentHistory) },
-                                        onOpenUpdates = { viewModel.openSheet(CatalogSheet.Updates) },
-                                    )
-                                }
-                                if (state.isOnlineLibraryEmpty) {
-                                    item(key = "online-library-onboarding") {
-                                        EmptyOnlineLibraryBanner(
-                                            onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                                            onOpenLibrary = onOpenLibrary,
-                                        )
-                                    }
-                                }
-                            },
                         )
                     }
                 }
-                is CatalogMode.SourceScope -> {
-                    SourceScopeContent(
-                        state = state,
-                        feedSlot = feedSlot,
-                        inLibrary = inLibrary,
-                        topInset = topInset,
-                        resetScrollTrigger = sourceScrollResetTick,
-                        onOpenFilters = viewModel::openFilterSheet,
-                        onCycleQuickTag = viewModel::cycleQuickTag,
-                        onRemoveActiveFilter = viewModel::removeActiveFilter,
-                        onResetAllFilters = viewModel::resetAllAppliedFilters,
-                        onSelectSortMode = viewModel::setBrowseMode,
-                        onSelectFilterSort = viewModel::selectFilterSort,
-                        onSwitchLanguage = viewModel::switchGroupLanguage,
-                        onCycleViewLayout = {
-                            val next = when (state.viewLayout) {
-                                SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
-                                SourceViewLayout.GRID_2 -> SourceViewLayout.LIST
-                                SourceViewLayout.LIST -> SourceViewLayout.GRID_3
+            }
+
+            GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter)) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                    CollapsibleHeaderSlot(
+                        offsetPx = { headerOffsetPx },
+                        onFullHeight = { h ->
+                            val next = h.toFloat()
+                            if (next > 0f && collapsibleHeightPx != next) collapsibleHeightPx = next
+                        },
+                    ) {
+                        val placeholder = when (state.mode) {
+                            CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)
+                            is CatalogMode.SourceScope -> {
+                                val name = state.activeSource?.name ?: state.activeGroup?.title ?: ""
+                                if (name.isNotBlank()) stringResource(R.string.search_in_source, name)
+                                else stringResource(R.string.catalog_search_hint)
                             }
-                            viewModel.setViewLayout(next)
-                        },
-                        onClearSearch = {
-                            focusManager.clearFocus()
-                            keyboard?.hide()
-                            viewModel.clearSearch()
-                        },
-                        onScrollSettled = viewModel::onSourceScroll,
-                        onOpenItem = { item -> viewModel.openItem(item) },
-                        onQuickPreview = { item -> viewModel.openQuickPreview(item) },
-                        onOpenNavigation = onOpenNavigation,
-                        onOpenWebView = onOpenWebView,
-                    )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (state.isIncognito) Dimens.xxs else 2.dp),
+                        ) {
+                            CatalogCompactTopBar(
+                                query = state.searchQuery,
+                                placeholder = placeholder,
+                                searchActive = state.searchActive,
+                                isIncognito = state.isIncognito,
+                                extensionUpdates = state.extensionUpdates,
+                                showMenu = showMenu,
+                                onToggleMenu = { showMenu = it },
+                                onQueryChange = viewModel::setSearchQuery,
+                                onFocusSearch = { viewModel.setSearchActive(true) },
+                                onSubmitSearch = {
+                                    focusManager.clearFocus()
+                                    keyboard?.hide()
+                                    viewModel.submitSearch()
+                                },
+                                onClearQuery = { viewModel.setSearchQuery("") },
+                                onCloseSearch = {
+                                    focusManager.clearFocus()
+                                    keyboard?.hide()
+                                    viewModel.clearSearch()
+                                },
+                                onDisableIncognito = { viewModel.setIncognito(false) },
+                                onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                onToggleIncognito = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
+                                onOpenLibrary = { showMenu = false; onOpenLibrary() },
+                                onOpenDownloads = { showMenu = false; onOpenDownloads() },
+                                onPickLocalFolder = { showMenu = false; pickFolder.launch(null) },
+                                onCheckUpdates = { showMenu = false; viewModel.checkUpdates() },
+                                onOpenUpdatesPlan = { showMenu = false; onOpenUpdatesPlan() },
+                            )
+
+                            AnimatedVisibility(visible = state.mode is CatalogMode.Discover && hasActiveSearch) {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                ) {
+                                    items(CatalogSearchScope.entries, key = { it.name }) { scope ->
+                                        FilterChip(
+                                            selected = state.searchScope == scope,
+                                            onClick = { viewModel.setSearchScope(scope) },
+                                            label = { Text(stringResource(scope.labelRes())) },
+                                            shape = CircleShape,
+                                        )
+                                    }
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = state.mode is CatalogMode.SourceScope &&
+                                    state.searchActive &&
+                                    state.searchQuery.isBlank() &&
+                                    state.recentQueries.isNotEmpty(),
+                            ) {
+                                SearchHistoryRow(
+                                    history = state.recentQueries,
+                                    onPick = {
+                                        focusManager.clearFocus()
+                                        keyboard?.hide()
+                                        viewModel.searchFromHistory(it)
+                                    },
+                                    onClear = viewModel::clearSearchHistory,
+                                    modifier = Modifier.padding(vertical = Dimens.xs),
+                                )
+                            }
+
+                            PinnedSourcesRail(
+                                mode = state.mode,
+                                railSources = state.railSources,
+                                extensionUpdates = state.extensionUpdates,
+                                onSelectAll = viewModel::returnToDiscover,
+                                onSelectSource = viewModel::selectSource,
+                                onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                onAddSource = onAddSource,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1008,4 +978,207 @@ private fun CatalogSearchScope.labelRes(): Int = when (this) {
     CatalogSearchScope.DISCOVER -> R.string.catalog_search_scope_discover
     CatalogSearchScope.SOURCES -> R.string.catalog_search_scope_sources
     CatalogSearchScope.HISTORY_LIBRARY -> R.string.catalog_search_scope_history
+}
+
+@Composable
+private fun CollapsibleHeaderSlot(
+    offsetPx: () -> Float,
+    onFullHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = content,
+        modifier = modifier.clipToBounds(),
+    ) { measurables, constraints ->
+        val placeable = measurables.single().measure(constraints.copy(minHeight = 0))
+        onFullHeight(placeable.height)
+        val y = offsetPx().roundToInt().coerceIn(-placeable.height, 0)
+        val visibleHeight = (placeable.height + y).coerceIn(0, placeable.height)
+        layout(constraints.maxWidth, visibleHeight) {
+            placeable.placeRelative(0, y)
+        }
+    }
+}
+
+@Composable
+private fun CatalogCompactTopBar(
+    query: String,
+    placeholder: String,
+    searchActive: Boolean,
+    isIncognito: Boolean,
+    extensionUpdates: Int,
+    showMenu: Boolean,
+    onToggleMenu: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onFocusSearch: () -> Unit,
+    onSubmitSearch: () -> Unit,
+    onClearQuery: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onDisableIncognito: () -> Unit,
+    onOpenSourcesManager: () -> Unit,
+    onToggleIncognito: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onPickLocalFolder: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdatesPlan: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.l, end = Dimens.xs, top = 4.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 42.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Search,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { onSubmitSearch() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { if (it.isFocused) onFocusSearch() },
+                    )
+                }
+                if (isIncognito) {
+                    Surface(
+                        onClick = onDisableIncognito,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.VisibilityOff, null, Modifier.size(13.dp))
+                            Text(
+                                text = stringResource(R.string.catalog_incognito_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (searchActive || query.isNotEmpty()) {
+                    val action = if (query.isNotEmpty()) onClearQuery else onCloseSearch
+                    val cd = stringResource(CoreR.string.close)
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = action),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = cd,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        IconButton(onClick = onOpenSourcesManager) {
+            BadgedBox(
+                badge = {
+                    if (extensionUpdates > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Text(extensionUpdates.coerceAtMost(99).toString())
+                        }
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Apps,
+                    contentDescription = stringResource(R.string.catalog_sources_manage_title),
+                )
+            }
+        }
+
+        Box {
+            IconButton(onClick = { onToggleMenu(true) }) {
+                Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+            }
+            DropdownMenu(expanded = showMenu, onDismissRequest = { onToggleMenu(false) }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(CoreR.string.incognito_mode)) },
+                    leadingIcon = {
+                        Icon(if (isIncognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility, null)
+                    },
+                    trailingIcon = { Switch(checked = isIncognito, onCheckedChange = null) },
+                    onClick = onToggleIncognito,
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.catalog_tab_library)) },
+                    leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null) },
+                    onClick = onOpenLibrary,
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.catalog_downloads)) },
+                    leadingIcon = { Icon(Icons.Filled.Download, null) },
+                    onClick = onOpenDownloads,
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.catalog_local_folder)) },
+                    leadingIcon = { Icon(Icons.Filled.FolderOpen, null) },
+                    onClick = onPickLocalFolder,
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.catalog_check_updates)) },
+                    leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                    onClick = onCheckUpdates,
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.upcoming_title)) },
+                    leadingIcon = { Icon(Icons.Outlined.NewReleases, null) },
+                    onClick = onOpenUpdatesPlan,
+                )
+            }
+        }
+    }
 }

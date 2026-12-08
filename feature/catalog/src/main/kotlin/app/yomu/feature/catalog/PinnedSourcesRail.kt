@@ -19,8 +19,6 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,7 +38,7 @@ import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
 
 /**
- * Horizontal quick-access strip under the sticky Omnisearch bar:
+ * Slim horizontal quick-access strip under the compact search bar:
  * `[All]` (Global Discover) -> pinned or recent [GroupedSource] pills -> `[Sources]` manager sheet trigger.
  */
 @Composable
@@ -56,40 +55,26 @@ internal fun PinnedSourcesRail(
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
     LazyRow(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item(key = "all") {
-            FilterChip(
+            RailActionChip(
+                icon = Icons.Filled.Explore,
+                label = stringResource(R.string.catalog_all),
                 selected = mode is CatalogMode.Discover,
                 onClick = onSelectAll,
-                leadingIcon = {
-                    Icon(
-                        Icons.Filled.Explore,
-                        contentDescription = null,
-                        modifier = Modifier.size(FilterChipDefaults.IconSize),
-                    )
-                },
-                label = { Text(stringResource(R.string.catalog_all)) },
-                shape = CircleShape,
             )
         }
 
         if (railSources.isEmpty()) {
             item(key = "add-source") {
-                FilterChip(
+                RailActionChip(
+                    icon = Icons.Filled.Add,
+                    label = stringResource(R.string.connection_title),
                     selected = false,
                     onClick = onAddSource,
-                    leadingIcon = {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
-                        )
-                    },
-                    label = { Text(stringResource(R.string.connection_title)) },
-                    shape = CircleShape,
                 )
             }
         } else {
@@ -110,10 +95,10 @@ internal fun PinnedSourcesRail(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.heightIn(min = 36.dp),
+                modifier = Modifier.heightIn(min = 32.dp),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -129,11 +114,38 @@ internal fun PinnedSourcesRail(
                             }
                         },
                     ) {
-                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
                     }
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RailActionChip(
+    icon: ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = container,
+        contentColor = content,
+        modifier = Modifier.heightIn(min = 32.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
         }
     }
 }
@@ -158,18 +170,18 @@ private fun SourceRailChip(
         color = container,
         contentColor = content,
         modifier = Modifier
-            .heightIn(min = 36.dp)
+            .heightIn(min = 32.dp)
             .semantics { contentDescription = cd },
     ) {
         Row(
-            modifier = Modifier.padding(start = 6.dp, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 5.dp, end = Dimens.m, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SourceIcon(group.active, size = 24.dp)
+            SourceIcon(group.active, size = 20.dp)
             Text(
                 text = group.title,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 148.dp),

@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,8 +37,11 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,10 +54,13 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,7 +87,6 @@ import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
@@ -91,6 +98,7 @@ import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.SourceViewLayout
+import app.yomu.domain.model.CatalogEntry
 import app.yomu.source.Filter
 import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
@@ -123,53 +131,72 @@ internal fun SourceScopeContent(
     onOpenNavigation: (sourceId: Long, url: String, title: String) -> Unit,
     onOpenWebView: (String) -> Unit,
     modifier: Modifier = Modifier,
+    cachedItems: List<CatalogEntry> = emptyList(),
+    sourceWebUrl: String? = null,
+    sourceName: String = "",
+    onOpenCachedEntry: (Long) -> Unit = {},
+    onOpenSourcesManager: () -> Unit = {},
+    onSearchOtherSources: () -> Unit = {},
 ) {
-    Column(modifier = modifier.fillMaxSize().padding(top = topInset)) {
-        InlineFilterBar(
-            activeGroup = state.activeGroup,
-            activeSource = state.activeSource,
-            browseMode = state.sourceBrowseMode,
-            capabilities = state.sourceCapabilities,
-            schema = state.sourceSchema,
-            viewLayout = state.viewLayout,
-            onOpenFilters = onOpenFilters,
-            onSelectBrowseMode = onSelectSortMode,
-            onSelectFilterSort = onSelectFilterSort,
-            onSwitchLanguage = onSwitchLanguage,
-            onCycleViewLayout = onCycleViewLayout,
-            onRemoveActiveFilter = onRemoveActiveFilter,
-            onCycleQuickTag = onCycleQuickTag,
-            onResetAllFilters = onResetAllFilters,
-        )
-
-        if (state.filtersPausedForSearch) {
-            FiltersPausedBanner(onClearSearch = onClearSearch)
-        }
-
-        if (feedSlot != null) {
-            key(feedSlot.key) {
-                val items = feedSlot.flow.collectAsLazyPagingItems()
-                SourceScopeFeedList(
-                    sourceId = feedSlot.sourceId,
-                    items = items,
-                    viewLayout = state.viewLayout,
-                    inLibrary = inLibrary,
-                    hasActiveFilters = (state.sourceSchema?.activeCount ?: 0) > 0 && !state.filtersPausedForSearch,
-                    hasQuery = state.searchQuery.isNotBlank(),
-                    initialScrollIndex = state.initialScrollIndex,
-                    initialScrollOffset = state.initialScrollOffset,
-                    resetScrollTrigger = resetScrollTrigger,
-                    onScrollSettled = onScrollSettled,
-                    onResetAllFilters = onResetAllFilters,
-                    onClearSearch = onClearSearch,
-                    onOpenItem = onOpenItem,
-                    onQuickPreview = onQuickPreview,
-                    onOpenNavigation = onOpenNavigation,
-                    onOpenWebView = onOpenWebView,
-                    modifier = Modifier.weight(1f),
-                )
+    val headerControls: @Composable (Dp) -> Unit = { horizontalPadding ->
+        Column(Modifier.fillMaxWidth()) {
+            InlineFilterBar(
+                activeGroup = state.activeGroup,
+                activeSource = state.activeSource,
+                browseMode = state.sourceBrowseMode,
+                capabilities = state.sourceCapabilities,
+                schema = state.sourceSchema,
+                viewLayout = state.viewLayout,
+                horizontalPadding = horizontalPadding,
+                onOpenFilters = onOpenFilters,
+                onSelectBrowseMode = onSelectSortMode,
+                onSelectFilterSort = onSelectFilterSort,
+                onSwitchLanguage = onSwitchLanguage,
+                onCycleViewLayout = onCycleViewLayout,
+                onRemoveActiveFilter = onRemoveActiveFilter,
+                onCycleQuickTag = onCycleQuickTag,
+                onResetAllFilters = onResetAllFilters,
+            )
+            if (state.filtersPausedForSearch) {
+                FiltersPausedBanner(onClearSearch = onClearSearch)
             }
-        } else {
+        }
+    }
+
+    if (feedSlot != null) {
+        key(feedSlot.key) {
+            val items = feedSlot.flow.collectAsLazyPagingItems()
+            SourceScopeFeedList(
+                sourceId = feedSlot.sourceId,
+                items = items,
+                viewLayout = state.viewLayout,
+                inLibrary = inLibrary,
+                topInset = topInset,
+                hasActiveFilters = (state.sourceSchema?.activeCount ?: 0) > 0 && !state.filtersPausedForSearch,
+                hasQuery = state.searchQuery.isNotBlank(),
+                initialScrollIndex = state.initialScrollIndex,
+                initialScrollOffset = state.initialScrollOffset,
+                resetScrollTrigger = resetScrollTrigger,
+                cachedItems = cachedItems,
+                sourceWebUrl = sourceWebUrl,
+                sourceName = sourceName,
+                headerControls = headerControls,
+                onScrollSettled = onScrollSettled,
+                onResetAllFilters = onResetAllFilters,
+                onClearSearch = onClearSearch,
+                onOpenItem = onOpenItem,
+                onQuickPreview = onQuickPreview,
+                onOpenNavigation = onOpenNavigation,
+                onOpenWebView = onOpenWebView,
+                onOpenCachedEntry = onOpenCachedEntry,
+                onOpenSourcesManager = onOpenSourcesManager,
+                onSearchOtherSources = onSearchOtherSources,
+                modifier = modifier.fillMaxSize(),
+            )
+        }
+    } else {
+        Column(modifier = modifier.fillMaxSize().padding(top = topInset)) {
+            headerControls(Dimens.l)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.viewLayout == SourceViewLayout.LIST) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
             }
@@ -185,6 +212,7 @@ private fun InlineFilterBar(
     capabilities: SourceCapabilities?,
     schema: SourceFilterSchema?,
     viewLayout: SourceViewLayout,
+    horizontalPadding: Dp = Dimens.l,
     onOpenFilters: () -> Unit,
     onSelectBrowseMode: (BrowseTab) -> Unit,
     onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
@@ -202,7 +230,7 @@ private fun InlineFilterBar(
 
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = Dimens.xs),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -500,11 +528,16 @@ private fun SourceScopeFeedList(
     items: LazyPagingItems<SItem>,
     viewLayout: SourceViewLayout,
     inLibrary: Set<String>,
+    topInset: Dp,
     hasActiveFilters: Boolean,
     hasQuery: Boolean,
     initialScrollIndex: Int,
     initialScrollOffset: Int,
     resetScrollTrigger: Int,
+    cachedItems: List<CatalogEntry>,
+    sourceWebUrl: String?,
+    sourceName: String,
+    headerControls: @Composable (Dp) -> Unit,
     onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
     onResetAllFilters: () -> Unit,
     onClearSearch: () -> Unit,
@@ -512,6 +545,9 @@ private fun SourceScopeFeedList(
     onQuickPreview: (SItem) -> Unit,
     onOpenNavigation: (Long, String, String) -> Unit,
     onOpenWebView: (String) -> Unit,
+    onOpenCachedEntry: (Long) -> Unit,
+    onOpenSourcesManager: () -> Unit,
+    onSearchOtherSources: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -520,6 +556,7 @@ private fun SourceScopeFeedList(
     val configuration = LocalConfiguration.current
     val refresh = items.loadState.refresh
     val empty = items.itemCount == 0
+    val refreshState = rememberPullToRefreshState()
 
     val gridState = rememberSaveable(sourceId, saver = LazyGridState.Saver) {
         LazyGridState(initialScrollIndex, initialScrollOffset)
@@ -573,35 +610,76 @@ private fun SourceScopeFeedList(
     when {
         empty && refresh is LoadState.Error -> {
             val err = AppError.from(refresh.error)
-            ErrorState(
-                error = err,
-                modifier = modifier.fillMaxSize(),
-                onRetry = { items.retry() },
-                secondaryLabel = if (err is AppError.NeedsWebView) stringResource(CoreR.string.open_webview) else null,
-                onSecondary = if (err is AppError.NeedsWebView) ({ onOpenWebView(err.url) }) else null,
-            )
+            val browserUrl = (err as? AppError.NeedsWebView)?.url ?: sourceWebUrl?.takeIf { it.isNotBlank() }
+            SourceFallbackColumn(
+                topInset = topInset,
+                headerControls = headerControls,
+                cachedItems = cachedItems,
+                modifier = modifier,
+                onOpenCachedEntry = onOpenCachedEntry,
+            ) {
+                SourceUnavailableCard(
+                    title = if (sourceName.isNotBlank()) {
+                        stringResource(R.string.catalog_source_unavailable_title, sourceName)
+                    } else {
+                        stringResource(R.string.catalog_source_unavailable_generic)
+                    },
+                    detail = errorMessage(context, err),
+                    browserLabel = if (browserUrl != null) {
+                        stringResource(if (err is AppError.NeedsWebView) CoreR.string.open_webview else R.string.source_open_browser)
+                    } else {
+                        null
+                    },
+                    onRetry = { items.retry() },
+                    onOpenBrowser = browserUrl?.let { url -> { onOpenWebView(url) } },
+                    onOpenSourcesManager = onOpenSourcesManager,
+                    onSearchOtherSources = if (hasQuery) onSearchOtherSources else null,
+                )
+            }
         }
         empty && refresh is LoadState.NotLoading && items.loadState.append.endOfPaginationReached -> {
-            val actionLabel = when {
-                hasActiveFilters -> stringResource(R.string.chapter_filters_reset)
-                hasQuery -> stringResource(R.string.catalog_clear_search)
-                else -> null
+            if (!hasActiveFilters && !hasQuery) {
+                val browserUrl = sourceWebUrl?.takeIf { it.isNotBlank() }
+                SourceFallbackColumn(
+                    topInset = topInset,
+                    headerControls = headerControls,
+                    cachedItems = cachedItems,
+                    modifier = modifier,
+                    onOpenCachedEntry = onOpenCachedEntry,
+                ) {
+                    SourceUnavailableCard(
+                        title = stringResource(R.string.catalog_source_no_results),
+                        detail = stringResource(R.string.catalog_source_empty_fallback_hint),
+                        isError = false,
+                        browserLabel = if (browserUrl != null) stringResource(R.string.source_open_browser) else null,
+                        onRetry = { items.retry() },
+                        onOpenBrowser = browserUrl?.let { url -> { onOpenWebView(url) } },
+                        onOpenSourcesManager = onOpenSourcesManager,
+                        onSearchOtherSources = null,
+                    )
+                }
+            } else {
+                val actionLabel = if (hasActiveFilters) stringResource(R.string.chapter_filters_reset) else stringResource(R.string.catalog_clear_search)
+                val onAction = if (hasActiveFilters) onResetAllFilters else onClearSearch
+                Column(modifier.fillMaxSize().padding(top = topInset)) {
+                    headerControls(Dimens.l)
+                    EmptyState(
+                        title = stringResource(R.string.catalog_source_no_results),
+                        icon = Icons.Outlined.SearchOff,
+                        actionLabel = actionLabel,
+                        onAction = onAction,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
             }
-            val onAction: (() -> Unit)? = when {
-                hasActiveFilters -> onResetAllFilters
-                hasQuery -> onClearSearch
-                else -> null
-            }
-            EmptyState(
-                title = stringResource(R.string.catalog_source_no_results),
-                icon = Icons.Outlined.SearchOff,
-                actionLabel = actionLabel,
-                onAction = onAction,
-                modifier = modifier.fillMaxSize(),
-            )
         }
         empty -> {
-            if (viewLayout == SourceViewLayout.LIST) SkeletonList(modifier.fillMaxSize()) else SkeletonGrid(modifier.fillMaxSize())
+            Column(modifier.fillMaxSize().padding(top = topInset)) {
+                headerControls(Dimens.l)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (viewLayout == SourceViewLayout.LIST) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
+                }
+            }
         }
         else -> PullToRefreshBox(
             isRefreshing = settled && refresh is LoadState.Loading,
@@ -609,14 +687,23 @@ private fun SourceScopeFeedList(
                 CoverCache.refresh(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
                 items.refresh()
             },
+            state = refreshState,
+            indicator = {
+                PullToRefreshDefaults.Indicator(
+                    state = refreshState,
+                    isRefreshing = settled && refresh is LoadState.Loading,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
+                )
+            },
             modifier = modifier.fillMaxSize(),
         ) {
             if (viewLayout == SourceViewLayout.LIST) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(top = Dimens.xs, bottom = navBarBottomPadding(Dimens.xl)),
+                    contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
                 ) {
+                    item(key = "filter-bar") { headerControls(Dimens.l) }
                     items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
@@ -656,7 +743,7 @@ private fun SourceScopeFeedList(
                     state = gridState,
                     contentPadding = PaddingValues(
                         start = Dimens.m,
-                        top = Dimens.s,
+                        top = topInset,
                         end = Dimens.m,
                         bottom = navBarBottomPadding(Dimens.xl),
                     ),
@@ -664,6 +751,7 @@ private fun SourceScopeFeedList(
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                     modifier = Modifier.fillMaxSize(),
                 ) {
+                    item(key = "filter-bar", span = { GridItemSpan(maxLineSpan) }) { headerControls(Dimens.xxs) }
                     items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
@@ -712,5 +800,111 @@ private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
             }
         }
         else -> Spacer(Modifier.size(Dimens.xs))
+    }
+}
+
+@Composable
+private fun SourceFallbackColumn(
+    topInset: Dp,
+    headerControls: @Composable (Dp) -> Unit,
+    cachedItems: List<CatalogEntry>,
+    onOpenCachedEntry: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    fallbackCard: @Composable () -> Unit,
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
+        verticalArrangement = Arrangement.spacedBy(Dimens.s),
+    ) {
+        item(key = "filter-bar") { headerControls(Dimens.l) }
+        item(key = "fallback-card") {
+            Box(Modifier.padding(horizontal = Dimens.l)) {
+                fallbackCard()
+            }
+        }
+        if (cachedItems.isNotEmpty()) {
+            item(key = "cached-header") {
+                Text(
+                    text = stringResource(R.string.catalog_source_cached_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                )
+            }
+            items(cachedItems, key = { "cached-${it.id}" }) { entry ->
+                BookListItem(
+                    title = entry.title,
+                    subtitle = entry.author,
+                    cover = entry.coverUrl,
+                    progress = 0f,
+                    meta = if (entry.favorite) stringResource(R.string.in_library) else "",
+                    onClick = { onOpenCachedEntry(entry.id) },
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SourceUnavailableCard(
+    title: String,
+    detail: String,
+    browserLabel: String?,
+    onRetry: () -> Unit,
+    onOpenBrowser: (() -> Unit)?,
+    onOpenSourcesManager: () -> Unit,
+    onSearchOtherSources: (() -> Unit)?,
+    isError: Boolean = true,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                Button(onClick = onRetry) {
+                    Text(stringResource(CoreR.string.retry))
+                }
+                if (browserLabel != null && onOpenBrowser != null) {
+                    OutlinedButton(onClick = onOpenBrowser) {
+                        Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
+                        Spacer(Modifier.size(6.dp))
+                        Text(browserLabel)
+                    }
+                }
+                OutlinedButton(onClick = onOpenSourcesManager) {
+                    Text(stringResource(R.string.catalog_other_sources))
+                }
+                if (onSearchOtherSources != null) {
+                    TextButton(onClick = onSearchOtherSources) {
+                        Text(stringResource(R.string.catalog_search_all_sources))
+                    }
+                }
+            }
+        }
     }
 }

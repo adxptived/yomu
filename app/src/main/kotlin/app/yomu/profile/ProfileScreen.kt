@@ -8,9 +8,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,18 +22,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.SpaceDashboard
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -58,11 +63,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,8 +84,6 @@ import app.yomu.R
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
-import app.yomu.core.ui.components.PillTab
-import app.yomu.core.ui.components.PillTabRow
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -116,7 +128,7 @@ private val AVATARS =
 
 /**
  * The Activity hub (formerly the "Journal" / "Profile" tab): a universal Bento dashboard with live metrics,
- * downloads/storage, notes & quotes and tracking sync, paired with one-tap PillTabRow switching to full panes.
+ * downloads/storage, notes & quotes and tracking sync, paired with compact section-bar switching to full panes.
  */
 @Composable
 fun ProfileScreen(
@@ -238,43 +250,37 @@ fun ProfileScreen(
                     )
                     if (!(page == ActivitySection.HISTORY && searching)) {
                         val tabs = listOf(
-                            PillTab(
-                                ActivitySection.OVERVIEW.name,
-                                stringResource(R.string.profile_tab_overview),
-                                icon = Icons.Outlined.SpaceDashboard,
+                            ActivityTabItem(
+                                section = ActivitySection.OVERVIEW,
+                                label = stringResource(R.string.profile_tab_overview),
                             ),
-                            PillTab(
-                                ActivitySection.HISTORY.name,
-                                stringResource(R.string.profile_tab_history),
-                                icon = Icons.Outlined.History,
+                            ActivityTabItem(
+                                section = ActivitySection.HISTORY,
+                                label = stringResource(R.string.profile_tab_history),
                             ),
-                            PillTab(
-                                ActivitySection.DOWNLOADS.name,
-                                stringResource(R.string.profile_tab_downloads),
+                            ActivityTabItem(
+                                section = ActivitySection.DOWNLOADS,
+                                label = stringResource(R.string.profile_tab_downloads),
                                 count = hub.downloadSummary.remaining.takeIf { it > 0 },
-                                icon = Icons.Outlined.Download,
                             ),
-                            PillTab(
-                                ActivitySection.STATS.name,
-                                stringResource(R.string.profile_tab_stats),
-                                icon = Icons.Outlined.Insights,
+                            ActivityTabItem(
+                                section = ActivitySection.STATS,
+                                label = stringResource(R.string.profile_tab_stats),
                             ),
-                            PillTab(
-                                ActivitySection.TRACKING.name,
-                                stringResource(R.string.profile_tab_tracking),
+                            ActivityTabItem(
+                                section = ActivitySection.TRACKING,
+                                label = stringResource(R.string.profile_tab_tracking),
                                 count = hub.pendingTracksCount.takeIf { it > 0 },
-                                icon = Icons.Outlined.Sync,
                             ),
                         )
-                        PillTabRow(
+                        ActivitySectionBar(
                             tabs = tabs,
-                            selected = page.name,
-                            onSelect = { key ->
-                                val target = ActivitySection.entries.firstOrNull { it.name == key } ?: ActivitySection.OVERVIEW
+                            selected = page,
+                            onSelect = { target ->
                                 if (target != ActivitySection.HISTORY) searching = false
                                 open(target)
                             },
-                            modifier = Modifier.padding(bottom = Dimens.s),
+                            modifier = Modifier.padding(bottom = 2.dp),
                         )
                     }
                 }
@@ -611,5 +617,139 @@ private fun AvatarChoice(text: String, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, fontSize = 22.sp)
+    }
+}
+
+private data class ActivityTabItem(
+    val section: ActivitySection,
+    val label: String,
+    val count: Int? = null,
+)
+
+/**
+ * Compact segmented bar for switching Activity sections: slim 38dp tonal track with 48dp accessible touch targets,
+ * label-only tabs and optional compact counters so all sections stay visually clean and unobtrusive.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ActivitySectionBar(
+    tabs: List<ActivityTabItem>,
+    selected: ActivitySection,
+    onSelect: (ActivitySection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedRequester = remember(selected) { BringIntoViewRequester() }
+    var selectedPlaced by remember(selected) { mutableStateOf(false) }
+    LaunchedEffect(selectedRequester, selectedPlaced) {
+        if (selectedPlaced) selectedRequester.bringIntoView()
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l)
+            .heightIn(min = Dimens.touch),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Surface(
+            modifier = Modifier.matchParentSize().padding(vertical = 5.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+            content = {},
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { tab ->
+                val isSelected = tab.section == selected
+                val reveal = if (isSelected) {
+                    Modifier.bringIntoViewRequester(selectedRequester).onPlaced { selectedPlaced = true }
+                } else {
+                    Modifier
+                }
+                ActivitySectionTab(
+                    tab = tab,
+                    selected = isSelected,
+                    onClick = { onSelect(tab.section) },
+                    modifier = reveal,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivitySectionTab(
+    tab: ActivityTabItem,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spoken = tab.count?.let { "${tab.label} ($it)" } ?: tab.label
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val pillBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
+    Box(
+        modifier = modifier
+            .heightIn(min = Dimens.touch)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .clearAndSetSemantics {
+                text = AnnotatedString(spoken)
+                role = Role.Tab
+                this.selected = selected
+                onClick {
+                    onClick()
+                    true
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(vertical = 8.dp)
+                .heightIn(min = 32.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(pillBg)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(
+                text = tab.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 160.dp),
+            )
+            tab.count?.let { count ->
+                val badgeBg = if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                val badgeFg = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                }
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeFg,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
+        }
     }
 }
