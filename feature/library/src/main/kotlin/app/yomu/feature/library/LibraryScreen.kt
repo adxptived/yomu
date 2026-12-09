@@ -83,8 +83,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -175,8 +173,13 @@ import app.yomu.core.ui.components.glassTopBarColors
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.components.WheelLayout
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuFab
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.asFastScrollTarget
 import app.yomu.core.ui.components.errorMessage
@@ -420,13 +423,13 @@ fun LibraryScreen(
     val booksLoading = items.loadState.refresh is LoadState.Loading && items.itemCount == 0
     val noBooksAtAll = total == 0
     val onlineLoaded = onlineCount >= 0
-    // The optional shelf is a shortcut. The full set of matching online titles stays in the main results.
     val inTab = filter.collectionId != null
-    val onlineTiles = if (inOnline) emptyList() else onlineShown
-    // "From the catalog": shown above the books, moved under them, or hidden from its own menu.
-    val shelfShown = !inOnline && !inTab && !filtered && !selecting && onlineShown.isNotEmpty() && !shelfHidden
+    // "From the catalog": shown as a horizontal shelf when local books exist; when empty or hidden, online titles
+    // stay in the main grid once so there is never a duplicate section and every title beyond 30 remains reachable.
+    val shelfShown = !inOnline && !inTab && !filtered && !selecting && !noBooksAtAll && onlineShown.isNotEmpty() && !shelfHidden
     val shelf = shelfShown && !shelfBelow
     val shelfBottom = shelfShown && shelfBelow
+    val onlineTiles = if (inOnline || shelfShown) emptyList() else onlineShown
     val bookCount = if (showBooks) items.itemCount else 0
     // "All" without books: a compact card offers the import instead of the full-screen empty state.
     val noBooksCard = !inOnline && !inTab && !filtered && noBooksAtAll && onlineCount > 0
@@ -520,48 +523,48 @@ fun LibraryScreen(
                     ) {
                         Box {
                             IconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_import)) },
-                                    leadingIcon = { Icon(Icons.Default.LibraryAdd, null) },
+                            YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_import),
+                                    icon = Icons.Default.LibraryAdd,
                                     onClick = { showMenu = false; showImport = true },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_sources)) },
-                                    leadingIcon = { Icon(Icons.Default.TravelExplore, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_sources),
+                                    icon = Icons.Default.TravelExplore,
                                     onClick = { showMenu = false; onOpenSources() },
                                 )
                                 HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_select_mode)) },
-                                    leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_select_mode),
+                                    icon = Icons.Outlined.Checklist,
                                     onClick = { showMenu = false; haptic.tick(); bulkSelect = true },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_downloads)) },
-                                    leadingIcon = { Icon(Icons.Default.Download, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_downloads),
+                                    icon = Icons.Default.Download,
                                     onClick = { showMenu = false; onOpenDownloads() },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_new_collection)) },
-                                    leadingIcon = { Icon(Icons.Default.CreateNewFolder, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_new_collection),
+                                    icon = Icons.Default.CreateNewFolder,
                                     onClick = { showMenu = false; newTab = true },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.library_rescan)) },
-                                    leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.library_rescan),
+                                    icon = Icons.Default.Refresh,
                                     onClick = { showMenu = false; viewModel.rescan() },
                                 )
                                 HorizontalDivider()
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(CoreR.string.incognito_mode)) },
-                                    leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
-                                    trailingIcon = { Switch(checked = incognito, onCheckedChange = null, modifier = Modifier.scale(0.8f)) },
+                                YomuMenuItem(
+                                    text = stringResource(CoreR.string.incognito_mode),
+                                    icon = Icons.Outlined.VisibilityOff,
+                                    trailing = { Switch(checked = incognito, onCheckedChange = null, modifier = Modifier.scale(0.8f)) },
                                     onClick = { showMenu = false; viewModel.setIncognito(!incognito) },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(CoreR.string.settings)) },
-                                    leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                YomuMenuItem(
+                                    text = stringResource(CoreR.string.settings),
+                                    icon = Icons.Default.Settings,
                                     onClick = { showMenu = false; onOpenSettings() },
                                 )
                             }
@@ -645,35 +648,38 @@ fun LibraryScreen(
                     BulkActionLabeled(Icons.Default.DoneAll, stringResource(R.string.library_status), Modifier.weight(1f)) { bulkStatus = true }
                     Box(Modifier.weight(1f)) {
                         BulkActionLabeled(Icons.Default.MoreVert, stringResource(CoreR.string.more), Modifier.fillMaxWidth()) { bulkMenu = true }
-                        DropdownMenu(expanded = bulkMenu, onDismissRequest = { bulkMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_add_favorite)) },
-                                leadingIcon = { Icon(Icons.Default.Star, null) },
+                        YomuDropdownMenu(expanded = bulkMenu, onDismissRequest = { bulkMenu = false }) {
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_add_favorite),
+                                icon = Icons.Default.Star,
                                 onClick = { bulkMenu = false; viewModel.setFavorite(selection, true) },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_add_tag)) },
-                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_add_tag),
+                                icon = Icons.AutoMirrored.Filled.Label,
                                 onClick = { bulkMenu = false; tagDialog = selection },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_edit_metadata)) },
-                                leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_edit_metadata),
+                                icon = Icons.Outlined.Edit,
                                 onClick = { bulkMenu = false; viewModel.openBatchEdit(selection) },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_action_rate)) },
-                                leadingIcon = { Icon(Icons.Default.Star, null) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_action_rate),
+                                icon = Icons.Default.Star,
                                 onClick = { bulkMenu = false; ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_remove_book)) },
-                                leadingIcon = { Icon(Icons.Default.Delete, null) },
+                            HorizontalDivider()
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_remove_book),
+                                icon = Icons.Default.Delete,
+                                destructive = true,
                                 onClick = { bulkMenu = false; viewModel.requestDelete(selection) },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.library_delete_files)) },
-                                leadingIcon = { Icon(Icons.Default.DeleteForever, null) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.library_delete_files),
+                                icon = Icons.Default.DeleteForever,
+                                destructive = true,
                                 onClick = { bulkMenu = false; deleteFilesDialog = selection },
                             )
                         }
@@ -782,7 +788,7 @@ fun LibraryScreen(
                                     )
                                 }
                             },
-                            sectionLabels = onlineTiles.isNotEmpty() && bookCount > 0,
+                            sectionLabels = (onlineTiles.isNotEmpty() || shelfShown) && bookCount > 0,
                             // While selecting, an online tile toggles its own key: the same controller serves local
                             // books and online entries, so both can be selected at once.
                             onOpenTitle = { id -> if (selecting) { haptic.tick(); viewModel.toggleSelectOnline(id) } else onOpenTitle(id) },
@@ -1259,6 +1265,7 @@ private fun ContinueReading(
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = yomuCardBorder(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.xs)
                 .clip(MaterialTheme.shapes.large)
                 .combinedClickable(
@@ -1369,31 +1376,33 @@ private fun OnlineShelf(
 ) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = Dimens.s)) {
-        SectionLabel(stringResource(R.string.library_section_online), count, Icons.Outlined.Public) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onShowAll) {
-                    Text(stringResource(R.string.library_all))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.padding(start = Dimens.xs).size(18.dp))
-                }
+        YomuSectionHeader(
+            title = stringResource(R.string.library_section_online),
+            icon = Icons.Outlined.Public,
+            count = count,
+            actionLabel = stringResource(R.string.library_all),
+            onAction = onShowAll,
+            contentPadding = PaddingValues(start = Dimens.l, end = Dimens.xs),
+            trailing = {
                 Box {
                     IconButton(onClick = { menu = true }) {
                         Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more), Modifier.size(20.dp))
                     }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (below) R.string.library_shelf_above else R.string.library_shelf_below)) },
-                            leadingIcon = { Icon(Icons.Default.SwapVert, null) },
+                    YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        YomuMenuItem(
+                            text = stringResource(if (below) R.string.library_shelf_above else R.string.library_shelf_below),
+                            icon = Icons.Default.SwapVert,
                             onClick = { menu = false; onMove() },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.library_shelf_hide)) },
-                            leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                        YomuMenuItem(
+                            text = stringResource(R.string.library_shelf_hide),
+                            icon = Icons.Outlined.VisibilityOff,
                             onClick = { menu = false; onHide() },
                         )
                     }
                 }
-            }
-        }
+            },
+        )
         LazyRow(contentPadding = PaddingValues(horizontal = Dimens.s), horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             items(entries.take(SHELF_MAX), key = { LibraryProjectionKey.Online(it.id).key }) { e ->
                 OnlineTile(e, Modifier.width(Dimens.coverWidth), onOpen, onLongPress)
@@ -1426,25 +1435,8 @@ private fun OnlineTile(
 }
 
 @Composable
-private fun SectionLabel(text: String, count: Int?, icon: ImageVector?, trailing: @Composable () -> Unit = {}) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = Dimens.l, end = Dimens.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-    ) {
-        icon?.let { Icon(it, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) }
-        Text(text, style = MaterialTheme.typography.titleMedium)
-        Text(count?.toString().orEmpty(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        trailing()
-    }
-}
-
-/** "No books from the device yet": a compact card with the import, under the online titles. */
-@Composable
 private fun NoBooksCard(onImport: () -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+    YomuCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.s),
     ) {
         Row(Modifier.padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.l), verticalAlignment = Alignment.CenterVertically) {
@@ -1586,9 +1578,13 @@ private fun LibraryGrid(
             ) {
                 item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") { Column { header() } }
                 if (onlineTiles.isNotEmpty()) {
-                    if (sectionLabels) {
+                    if (sectionLabels || bookCount == 0) {
                         item(key = "online-label", span = { GridItemSpan(maxLineSpan) }) {
-                            SectionLabel(stringResource(R.string.library_section_online), onlineTiles.size, Icons.Outlined.Public)
+                            YomuSectionHeader(
+                                title = stringResource(R.string.library_section_online),
+                                icon = Icons.Outlined.Public,
+                                count = onlineTiles.size,
+                            )
                         }
                     }
                     items(onlineTiles.size, key = { onlineTiles.getOrNull(it)?.let { e -> LibraryProjectionKey.Online(e.id).key } ?: "empty-online-$it" }, contentType = { "online" }) { i ->
@@ -1602,7 +1598,10 @@ private fun LibraryGrid(
                 }
                 if (sectionLabels && bookCount > 0) {
                     item(key = "books-label", span = { GridItemSpan(maxLineSpan) }) {
-                        SectionLabel(stringResource(R.string.library_section_books), null, Icons.Outlined.AutoStories)
+                        YomuSectionHeader(
+                            title = stringResource(R.string.library_section_books),
+                            icon = Icons.Outlined.AutoStories,
+                        )
                     }
                 }
                 items(bookCount, key = { index -> books.stableKey(index) }, contentType = { "book" }) { index ->
@@ -1645,8 +1644,14 @@ private fun LibraryGrid(
             LazyColumn(state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp)), modifier = Modifier.fillMaxSize()) {
                 item(key = "header", contentType = "header") { Column { header() } }
                 if (onlineTiles.isNotEmpty()) {
-                    if (sectionLabels) {
-                        item(key = "online-label") { SectionLabel(stringResource(R.string.library_section_online), onlineTiles.size, Icons.Outlined.Public) }
+                    if (sectionLabels || bookCount == 0) {
+                        item(key = "online-label") {
+                            YomuSectionHeader(
+                                title = stringResource(R.string.library_section_online),
+                                icon = Icons.Outlined.Public,
+                                count = onlineTiles.size,
+                            )
+                        }
                     }
                     items(onlineTiles, key = { LibraryProjectionKey.Online(it.id).key }, contentType = { "online" }) { e ->
                         BookListItem(
@@ -1665,7 +1670,12 @@ private fun LibraryGrid(
                     }
                 }
                 if (sectionLabels && bookCount > 0) {
-                    item(key = "books-label") { SectionLabel(stringResource(R.string.library_section_books), null, Icons.Outlined.AutoStories) }
+                    item(key = "books-label") {
+                        YomuSectionHeader(
+                            title = stringResource(R.string.library_section_books),
+                            icon = Icons.Outlined.AutoStories,
+                        )
+                    }
                 }
                 items(bookCount, key = { index -> books.stableKey(index) }, contentType = { "book" }) { index ->
                     // items[index] (not peek) reports the access to Paging so the next page is requested; the index is

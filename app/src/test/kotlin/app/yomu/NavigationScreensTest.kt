@@ -266,6 +266,55 @@ class NavigationScreensTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    fun mixedLibraryShowsCatalogSectionOnce() {
+        val koin = GlobalContext.get()
+        val settings = koin.get<AppSettings>()
+        val wasShelfHidden = runBlocking { settings.libraryShelfHidden.get() }
+        runBlocking {
+            settings.libraryShelfHidden.set(false)
+            importBook("Local Reader Book", "mixed-local.epub")
+            koin.get<app.yomu.core.database.YomuDatabase>().catalog().insert(
+                app.yomu.core.database.CatalogItemEntity(
+                    sourceId = 424_242L,
+                    url = "/mixed/catalog-entry",
+                    title = "Unique Catalog Title",
+                    author = "Catalog Author",
+                    artist = null,
+                    description = null,
+                    genres = "Drama",
+                    status = 1,
+                    coverUrl = null,
+                    type = "MANGA",
+                    favorite = true,
+                    categoryId = null,
+                    addedAt = System.currentTimeMillis(),
+                    lastUpdateAt = 0,
+                    initialized = true,
+                ),
+            )
+        }
+        try {
+            settle()
+            awaitText("Unique Catalog Title")
+            awaitText("Local Reader Book")
+            compose.runOnIdle {
+                assertTrue(
+                    "From the catalog section must render only once when both local books and catalog entries exist",
+                    compose.onAllNodesWithText("From the catalog").fetchSemanticsNodes().size == 1,
+                )
+                assertTrue(
+                    "Catalog item must not be duplicated in the All tab",
+                    compose.onAllNodesWithText("Unique Catalog Title").fetchSemanticsNodes().size == 1,
+                )
+            }
+        } finally {
+            runBlocking { settings.libraryShelfHidden.set(wasShelfHidden) }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
     fun detailsPaneHighlightsTheOpenBook() {
         importBook("The Tide Archive", "pane-tide.epub")
