@@ -394,11 +394,15 @@ fun DownloadsContent(
     val audio by viewModel.audio.collectAsStateWithLifecycle()
     var confirmClearCache by remember { mutableStateOf(false) }
     val s = sections
+    val effectiveSummary = remember(summary, s) {
+        if (summary.visible || s == null) summary
+        else DownloadSummary.of((s.running + s.queued + s.failed + s.finished).mapNotNull(TaskProgress::of))
+    }
     LaunchedEffect(s?.finished?.size) { viewModel.refreshUsage() }
 
     CompositionLocalProvider(LocalNetworkWait provides wait) {
         LazyColumn(modifier, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-            if (summary.visible) item(key = "summary") { QueueSummary(summary, wait, viewModel) }
+            if (effectiveSummary.visible) item(key = "summary") { QueueSummary(effectiveSummary, wait, viewModel) }
             if (s == null) {
                 item(key = "loading") { SkeletonList(Modifier.fillMaxWidth()) }
                 return@LazyColumn
