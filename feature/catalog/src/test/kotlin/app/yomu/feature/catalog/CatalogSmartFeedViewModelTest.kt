@@ -18,6 +18,7 @@ import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ChapterInfo
+import app.yomu.domain.model.ContentType
 import app.yomu.source.CatalogSource
 import app.yomu.source.Filter
 import app.yomu.source.FilterList
@@ -26,6 +27,7 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
 import app.yomu.source.SourceContent
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -298,6 +300,95 @@ class CatalogSmartFeedViewModelTest {
         vm.submitSearch()
         assertEquals(listOf("public"), searchHistoryFlow.value)
         collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `empty catalogLanguages uses effective device and english defaults`() = runTest(dispatcher) {
+        catalogLangsFlow.value = emptySet()
+        infosFlow.value = listOf(
+            sourceInfo(1L, "English Source", lang = "en", pinned = true),
+            sourceInfo(2L, "Turkish Source", lang = "tr", pinned = false),
+        )
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.languages.collect {} }
+
+        val langs = vm.languages.first { SourceManager.ALL_LANGUAGES !in it && it.isNotEmpty() }
+        assertTrue("en" in langs)
+        assertFalse("tr" in langs && java.util.Locale.getDefault().language != "tr")
+        collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `source hub loads source previews lazily and falls back to cached room items on error`() = runTest(dispatcher) {
+        val onlineInfo = sourceInfo(40L, "LiveManga", pinned = true)
+        val offlineInfo = sourceInfo(41L, "CachedManga", pinned = false)
+        infosFlow.value = listOf(onlineInfo, offlineInfo)
+        val cachedEntry = CatalogEntry(
+            id = 5L,
+            sourceId = 41L,
+            url = "/cached/1",
+            title = "Offline Stored Series",
+            type = ContentType.MANGA,
+        )
+        every { catalog.observeBySource(41L, any()) } returns MutableStateFlow(listOf(cachedEntry))
+        coEvery { catalog.browsePreview(40L, any()) } returns ItemsPage(
+            listOf(SItem(url = "/live/1", title = "Live Hero Title", thumbnailUrl = "https://img/1.jpg")),
+            hasNextPage = false,
+        )
+        coEvery { catalog.browsePreview(41L, any()) } throws RuntimeException("offline")
+
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
+
+        val sections = vm.sourceHubSections.first { list -> list.size == 2 && list.none { it.loading } }
+        assertEquals(listOf("Live Hero Title"), sections[0].items.map { it.title })
+        assertFalse(sections[0].fromCache)
+        assertEquals(listOf("Offline Stored Series"), sections[1].items.map { it.title })
+        assertTrue(sections[1].fromCache)
+
+        val slides = vm.heroSlides.first { it.isNotEmpty() }
+        assertEquals("Live Hero Title", slides.first().item.title)
+
+        heroCollector.cancel()
+        collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `global search does not query network until explicit submit and supports cancel`() = runTest(dispatcher) {
+        val info = sourceInfo(50L, "SearchSource", pinned = true)
+        infosFlow.value = listOf(info)
+        coEvery { catalog.globalSearch("chainsaw", any(), any(), any(), any(), any(), any()) } returns MutableStateFlow(emptyList())
+
+        val vm = createVm()
+        val uiCollector = backgroundScope.launch { vm.uiState.collect {} }
+        val searchCollector = backgroundScope.launch { vm.globalSearchResults.collect {} }
+        val instantCollector = backgroundScope.launch { vm.instantSourceMatches.collect {} }
+
+        vm.uiState.first { it.ready }
+        vm.setSearchActive(true)
+        vm.setSearchQuery("Search")
+        val matches = vm.instantSourceMatches.first { it.isNotEmpty() }
+        assertEquals(listOf("SearchSource"), matches.map { it.title })
+
+        vm.setSearchQuery("chainsaw")
+        advanceTimeBy(500)
+        assertEquals("", vm.submittedGlobalQuery.value)
+        coVerify(exactly = 0) { catalog.globalSearch(any(), any(), any(), any(), any(), any(), any()) }
+
+        vm.submitGlobalSearch()
+        assertEquals("chainsaw", vm.submittedGlobalQuery.value)
+        coVerify(exactly = 1) { catalog.globalSearch("chainsaw", any(), any(), any(), any(), true, 12_000L) }
+
+        vm.cancelGlobalSearch()
+        assertEquals("", vm.submittedGlobalQuery.value)
+
+        instantCollector.cancel()
+        searchCollector.cancel()
+        uiCollector.cancel()
         vm.clearAndAwaitForTest()
     }
 }

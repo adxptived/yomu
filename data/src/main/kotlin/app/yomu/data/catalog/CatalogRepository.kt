@@ -558,9 +558,10 @@ class CatalogRepository(
     }
 
     /** Sources asked by global search, in the order of the source list: pinned, recently used, then by name. */
-    private fun searchTargets(onlyContent: SourceContent?, langs: Set<String>): List<SourceInfo> {
+    private fun searchTargets(onlyContent: SourceContent?, langs: Set<String>, pinnedOnly: Boolean = false): List<SourceInfo> {
         return sources.infos.value.filter { info ->
             info.enabled && !info.hidden && info.capabilities.search && sources.isShown(info, langs) &&
+                (!pinnedOnly || info.pinned) &&
                 (onlyContent == null || info.content == onlyContent) &&
                 (info.kind != SourceInfo.Kind.LOCAL || sources.local.isConfigured)
         }.sortedWith(compareByDescending<SourceInfo> { it.pinned }.thenByDescending { it.lastUsedAt }.thenBy { it.name.lowercase() })
@@ -573,6 +574,13 @@ class CatalogRepository(
         return SearchRanking.rank(page.items.distinctBy { it.url }, query)
     }
 
+    /** Fast first-page search with a shorter timeout and single attempt for responsive catalog search. */
+    suspend fun searchSourceFast(sourceId: Long, query: String, timeoutMs: Long = FAST_TIMEOUT_MS): List<SItem> {
+        val s = source(sourceId)
+        val page = sourceCall(sourceId, timeoutMs, attempts = 1) { s.search(query, s.getFilterList(), 1) }
+        return SearchRanking.rank(page.items.distinctBy { it.url }, query)
+    }
+
     /**
      * Searches all enabled sources in parallel. Rows keep the order of the source list while results arrive (the list
      * does not jump); the screen may hide empty rows.
@@ -581,9 +589,13 @@ class CatalogRepository(
         query: String,
         onlyContent: SourceContent? = null,
         languages: Set<String>? = null,
+        pinnedOnly: Boolean = false,
+        concurrency: Int = 5,
+        fast: Boolean = false,
+        timeoutMs: Long = SourceCalls.SEARCH_TIMEOUT_MS,
     ): Flow<List<GlobalSearchResult>> = channelFlow {
         sources.ready.first { it }
-        val targets = searchTargets(onlyContent, languages ?: sources.languages.value)
+        val targets = searchTargets(onlyContent, languages ?: sources.languages.value, pinnedOnly)
         val results = LinkedHashMap<Long, GlobalSearchResult>()
         targets.forEach { info ->
             val name = info.lang.takeIf { it.isNotBlank() && it != "all" && it != "multi" }
@@ -591,10 +603,14 @@ class CatalogRepository(
             results[info.id] = GlobalSearchResult(info.id, name, emptyList(), loading = true)
         }
         send(results.values.toList())
-        val semaphore = Semaphore(5)
+        val semaphore = Semaphore(concurrency.coerceAtLeast(1))
         targets.forEach { s ->
             launch(Dispatchers.IO) {
-                val r = semaphore.withPermit { runCatching { searchSource(s.id, query) } }
+                val r = semaphore.withPermit {
+                    runCatching {
+                        if (fast) searchSourceFast(s.id, query, timeoutMs) else searchSource(s.id, query)
+                    }
+                }
                 ensureActive() // the search was cancelled (new query, screen closed); otherwise any error belongs to this row
                 synchronized(results) {
                     results[s.id] = results.getValue(s.id).copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)
@@ -603,6 +619,19 @@ class CatalogRepository(
             }
         }
     }.conflate()
+
+    /** Lightweight page-1 preview used to populate Source Hub carousels without mutating source usage order. */
+    suspend fun browsePreview(sourceId: Long, mode: BrowseMode): ItemsPage {
+        val s = source(sourceId)
+        return sourceCall(sourceId, timeoutMs = FAST_TIMEOUT_MS, attempts = 1) {
+            when (mode) {
+                BrowseMode.POPULAR -> s.getPopular(1)
+                BrowseMode.LATEST -> s.getLatest(1)
+                BrowseMode.SEARCH -> s.search("", s.getFilterList(), 1)
+                BrowseMode.NAVIGATE -> s.browse("", 1)
+            }
+        }
+    }
 
     suspend fun browse(sourceId: Long, mode: BrowseMode, page: Int, query: String = "", filters: app.yomu.source.FilterList? = null, url: String? = null): ItemsPage {
         val s = source(sourceId)
@@ -887,6 +916,7 @@ class CatalogRepository(
         private val MIGRATION_JSON = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         /** Pause between two titles of the same source during the update check. */
         const val UPDATE_PAUSE_MS = 400L
+        private const val FAST_TIMEOUT_MS = 12_000L
     }
 }
 

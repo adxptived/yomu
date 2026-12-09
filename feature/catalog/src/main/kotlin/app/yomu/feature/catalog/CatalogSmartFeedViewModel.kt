@@ -9,9 +9,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
-import app.yomu.core.common.AppError
 import app.yomu.core.common.ScreenErrors
-import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
@@ -30,7 +28,6 @@ import app.yomu.data.source.SourceManager
 import app.yomu.data.work.UpdateWorker
 import app.yomu.domain.catalog.CatalogSearchScope
 import app.yomu.domain.catalog.ContentPreference
-import app.yomu.domain.catalog.DiscoverFilters
 import app.yomu.domain.catalog.NaturalOrder
 import app.yomu.domain.catalog.SourceGroupInput
 import app.yomu.domain.catalog.SourceGrouping
@@ -38,13 +35,14 @@ import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
-import app.yomu.domain.model.ExternalMetadata
+import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.source.FilterList
 import app.yomu.source.ItemsPage
 import app.yomu.source.ProbeResult
 import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
+import app.yomu.source.SourceContent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -64,8 +62,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -76,10 +74,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /** Deduplicated source group binding [SourceInfo] instances for UI rendering and language switching. */
 data class GroupedSource(
@@ -127,6 +129,49 @@ data class SourceFeedSlot(
     val key: Int,
     val sourceId: Long,
     val flow: Flow<PagingData<SItem>>,
+)
+
+/** One enabled source feed preview rendered on the Source Hub tab. */
+data class SourceFeedSection(
+    val group: GroupedSource,
+    val source: SourceInfo,
+    val browseTab: BrowseTab,
+    val items: List<SItem>,
+    val loading: Boolean,
+    val error: Throwable? = null,
+    val fromCache: Boolean = false,
+)
+
+/** Optional background metadata enrichment attached to a Hero Carousel item. */
+data class HeroEnrichment(
+    val year: Int? = null,
+    val description: String? = null,
+    val genres: List<String> = emptyList(),
+)
+
+/** Featured carousel slide built strictly from active [CatalogSource] items. */
+data class HeroSlide(
+    val source: SourceInfo,
+    val group: GroupedSource,
+    val item: SItem,
+    val enrichment: HeroEnrichment? = null,
+)
+
+private data class HubCacheEntry(
+    val items: List<SItem>,
+    val browseTab: BrowseTab,
+    val fetchedAtMs: Long,
+    val error: Throwable? = null,
+    val fromCache: Boolean = false,
+)
+
+private data class SearchExecutionSpec(
+    val enabled: Boolean,
+    val query: String,
+    val languages: Set<String>,
+    val onlyContent: SourceContent?,
+    val pinnedOnly: Boolean,
+    val nonce: Int,
 )
 
 /** Unified immutable UI state of the Smart Feed + Source Scope catalog hub. */
@@ -234,8 +279,12 @@ class CatalogSmartFeedViewModel(
     val sourceGrid: StateFlow<Boolean> = settings.catalogSourcesGrid.stateIn(viewModelScope)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
 
-    private val catalogLanguagesFlow = settings.catalogLanguages.flow
-        .map { it.ifEmpty { setOf(SourceManager.ALL_LANGUAGES) } }
+    private val catalogLanguagesFlow = combine(
+        settings.catalogLanguages.flow,
+        sources.infos,
+    ) { stored, list ->
+        SourceManager.effectiveLanguages(stored, list.map { it.lang })
+    }
     val languages: StateFlow<Set<String>> = catalogLanguagesFlow
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), setOf(SourceManager.ALL_LANGUAGES))
@@ -608,70 +657,192 @@ class CatalogSmartFeedViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    // region Omnisearch
+    // region Source Hub + Omnisearch
+
+    private val _hubContentFilter = MutableStateFlow<SourceContent?>(null)
+    val hubContentFilter: StateFlow<SourceContent?> = _hubContentFilter.asStateFlow()
+    private val _hubRefreshing = MutableStateFlow(false)
+    val hubRefreshing: StateFlow<Boolean> = _hubRefreshing.asStateFlow()
+    private val hubSectionCache = ConcurrentHashMap<Long, HubCacheEntry>()
+    private val hubSectionCacheVersion = MutableStateFlow(0)
+    private val hubReloadNonce = MutableStateFlow(0)
+    private val hubLoadSemaphore = Semaphore(HUB_LOAD_CONCURRENCY)
+    private val hubLoadJobs = ConcurrentHashMap<Long, Job>()
+
+    private val heroEnrichmentCache = ConcurrentHashMap<String, HeroEnrichment>()
+    private val heroEnrichmentAttempted = ConcurrentHashMap.newKeySet<String>()
+    private val heroEnrichmentVersion = MutableStateFlow(0)
+    private val heroEnrichSemaphore = Semaphore(2)
+
+    private val eligibleHubGroups: StateFlow<List<GroupedSource>> = combine(
+        allUnfilteredGroups,
+        catalogLanguagesFlow,
+        prefsSnapshot,
+    ) { groups, langs, prefs ->
+        val hideNsfw = prefs.contentPreference == ContentPreference.SAFE || prefs.hideNsfwInFeed
+        groups.filter { group ->
+            val s = group.active
+            s.enabled && !s.hidden &&
+                (!hideNsfw || !group.isNsfw) &&
+                (s.kind != SourceInfo.Kind.LOCAL || sources.local.isConfigured) &&
+                (s.pinned || sources.isShown(s, langs)) &&
+                (s.capabilities.popular || s.capabilities.latest)
+        }.sortedWith(
+            compareByDescending<GroupedSource> { it.pinned }
+                .thenByDescending { it.lastUsedAt }
+                .thenBy(NaturalOrder) { it.title },
+        )
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val availableHubTypes: StateFlow<List<SourceContent>> = eligibleHubGroups
+        .map { groups ->
+            val present = groups.mapTo(HashSet()) { it.active.content }
+            SourceContent.entries.filter { it in present }
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val hubTargetGroups: StateFlow<List<GroupedSource>> = combine(
+        eligibleHubGroups,
+        _hubContentFilter,
+        availableHubTypes,
+    ) { groups, filter, available ->
+        val effectiveFilter = filter?.takeIf { it in available }
+        groups.filter { effectiveFilter == null || it.active.content == effectiveFilter }
+            .take(HUB_MAX_SECTIONS)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val sourceHubSections: StateFlow<List<SourceFeedSection>> = combine(
+        hubTargetGroups,
+        hubSectionCacheVersion,
+    ) { targets, _ ->
+        targets.map { group ->
+            val src = group.active
+            val defaultTab = defaultBrowseMode(src.capabilities)
+            val cached = hubSectionCache[src.id]
+            if (cached == null) {
+                SourceFeedSection(
+                    group = group,
+                    source = src,
+                    browseTab = defaultTab,
+                    items = emptyList(),
+                    loading = true,
+                )
+            } else {
+                SourceFeedSection(
+                    group = group,
+                    source = src,
+                    browseTab = cached.browseTab,
+                    items = cached.items,
+                    loading = hubLoadJobs[src.id]?.isActive == true,
+                    error = cached.error,
+                    fromCache = cached.fromCache,
+                )
+            }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val heroSlidesBase: StateFlow<List<HeroSlide>> = sourceHubSections
+        .map { sections -> buildHeroSlides(sections) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val heroSlides: StateFlow<List<HeroSlide>> = combine(
+        heroSlidesBase,
+        heroEnrichmentVersion,
+    ) { slides, _ ->
+        slides.map { slide ->
+            val enrichment = heroEnrichmentCache[heroKey(slide.source.id, slide.item.url)]
+            slide.copy(enrichment = enrichment)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val debouncedQuery = _searchQuery
         .map { it.trim() }
         .debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
 
-    private val discoverSearchRetry = MutableStateFlow(0)
+    private val _submittedGlobalSpec = MutableStateFlow("" to 0)
+    private val _submittedGlobalQuery = MutableStateFlow("")
+    val submittedGlobalQuery: StateFlow<String> = _submittedGlobalQuery.asStateFlow()
+    private val _searchContentFilter = MutableStateFlow<SourceContent?>(null)
+    val searchContentFilter: StateFlow<SourceContent?> = _searchContentFilter.asStateFlow()
+    private val _searchPinnedOnly = MutableStateFlow(false)
+    val searchPinnedOnly: StateFlow<Boolean> = _searchPinnedOnly.asStateFlow()
+
     private val globalRetries = MutableStateFlow<Map<Long, GlobalSearchResult>>(emptyMap())
     private val globalRetryJobs = mutableListOf<Job>()
 
+    val instantSourceMatches: StateFlow<List<GroupedSource>> = combine(
+        _searchQuery,
+        eligibleHubGroups,
+        allUnfilteredGroups,
+        prefsSnapshot,
+        _searchContentFilter,
+    ) { q, _, all, prefs, contentFilter ->
+        val needle = q.trim()
+        if (needle.isEmpty()) return@combine emptyList()
+        val hideNsfw = prefs.contentPreference == ContentPreference.SAFE || prefs.hideNsfwInFeed
+        all.filter { group ->
+            val s = group.active
+            s.enabled && !s.hidden &&
+                (!hideNsfw || !group.isNsfw) &&
+                (contentFilter == null || s.content == contentFilter) &&
+                (group.title.contains(needle, ignoreCase = true) ||
+                    group.variants.any { languageName(it.lang).contains(needle, ignoreCase = true) })
+        }.sortedWith(compareByDescending<GroupedSource> { it.pinned }.thenBy(NaturalOrder) { it.title })
+            .take(INSTANT_SOURCE_LIMIT)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val instantLocalTitleMatches: StateFlow<List<CatalogEntry>> = combine(
+        _searchQuery,
+        favorites,
+        _searchContentFilter,
+    ) { q, favs, contentFilter ->
+        val needle = q.trim()
+        if (needle.isEmpty()) return@combine emptyList()
+        favs.filter { entry ->
+            (contentFilter == null || entry.type.matches(contentFilter)) &&
+                (entry.title.contains(needle, ignoreCase = true) ||
+                    entry.author?.contains(needle, ignoreCase = true) == true)
+        }.take(INSTANT_TITLE_LIMIT)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val globalSearchResults: StateFlow<List<GlobalSearchResult>> = combine(
         _mode,
-        debouncedQuery,
+        _submittedGlobalSpec,
         _searchScope,
         catalogLanguagesFlow,
-    ) { mode, q, scope, langs ->
-        Triple(mode is CatalogMode.Discover && scope == CatalogSearchScope.GLOBAL, q, langs)
-    }.flatMapLatest { (enabled, q, langs) ->
-        if (!enabled || q.isBlank()) {
+        combine(_searchContentFilter, _searchPinnedOnly) { c, p -> c to p },
+    ) { mode, submitted, scope, langs, opts ->
+        SearchExecutionSpec(
+            enabled = mode is CatalogMode.Discover && scope == CatalogSearchScope.GLOBAL && submitted.first.isNotBlank(),
+            query = submitted.first,
+            languages = langs,
+            onlyContent = opts.first,
+            pinnedOnly = opts.second,
+            nonce = submitted.second,
+        )
+    }.distinctUntilChanged().flatMapLatest { spec ->
+        if (!spec.enabled) {
             flowOf(emptyList())
         } else {
             clearGlobalRetries()
-            catalog.globalSearch(q, languages = langs)
+            catalog.globalSearch(
+                query = spec.query,
+                onlyContent = spec.onlyContent,
+                languages = spec.languages,
+                pinnedOnly = spec.pinnedOnly,
+                concurrency = GLOBAL_SEARCH_CONCURRENCY,
+                fast = true,
+                timeoutMs = FAST_SEARCH_TIMEOUT_MS,
+            )
         }
     }.let { base ->
         combine(base, globalRetries) { list, overrides ->
             list.map { overrides[it.sourceId] ?: it }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val discoverSearchResults: StateFlow<UiState<List<ExternalMetadata>>?> = combine(
-        _mode,
-        debouncedQuery,
-        _searchScope,
-        discoverSearchRetry,
-        combine(settings.contentPreference.flow, settings.hideNsfwInCatalogFeed.flow) { pref, hide ->
-            pref != ContentPreference.SAFE && !hide
-        },
-    ) { mode, q, scope, _, allowAdult ->
-        Triple(mode is CatalogMode.Discover && scope == CatalogSearchScope.DISCOVER, q, allowAdult)
-    }.flatMapLatest { (enabled, q, allowAdult) ->
-        if (!enabled || q.isBlank()) {
-            flowOf<UiState<List<ExternalMetadata>>?>(null)
-        } else {
-            flow<UiState<List<ExternalMetadata>>?> {
-                emit(UiState.Loading)
-                val result = try {
-                    val hits = metadata.search(q, MetadataProvider.ANILIST, limit = DISCOVER_SEARCH_LIMIT)
-                    val filtered = if (allowAdult) {
-                        hits
-                    } else {
-                        hits.filter { DiscoverFilters(hideAdult = true).accepts(it.tags.toSet()) }
-                    }
-                    if (filtered.isEmpty()) UiState.Empty else UiState.Data(filtered)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    UiState.Error(AppError.from(e))
-                }
-                emit(result)
-            }
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val localHistorySearchResults: StateFlow<List<HistoryEntry>> = combine(
         _mode,
@@ -710,6 +881,51 @@ class CatalogSmartFeedViewModel(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
+        viewModelScope.launch {
+            combine(
+                hubTargetGroups.map { list -> list.map { it.active.id to it.active.capabilities } }.distinctUntilChanged(),
+                hubReloadNonce,
+            ) { targets, _ -> targets }
+                .collect { targets ->
+                    val now = System.currentTimeMillis()
+                    val jobs = targets.mapNotNull { (sourceId, caps) ->
+                        val cached = hubSectionCache[sourceId]
+                        val fresh = cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
+                        if (fresh) null else scheduleHubSectionLoad(sourceId, caps, force = false)
+                    }
+                    if (_hubRefreshing.value && jobs.isEmpty()) _hubRefreshing.value = false
+                    if (jobs.isNotEmpty()) {
+                        jobs.forEach { it.join() }
+                        _hubRefreshing.value = false
+                    }
+                }
+        }
+        viewModelScope.launch {
+            combine(
+                heroSlidesBase,
+                prefsSnapshot.map { it.isIncognito }.distinctUntilChanged(),
+                network.online,
+            ) { slides, incognito, online ->
+                Triple(slides, incognito, online)
+            }.collect { (slides, incognito, online) ->
+                if (incognito || !online || slides.isEmpty()) return@collect
+                slides.forEach { slide ->
+                    val key = heroKey(slide.source.id, slide.item.url)
+                    if (slide.source.content != SourceContent.MANGA && slide.source.content != SourceContent.NOVEL) return@forEach
+                    if (!heroEnrichmentAttempted.add(key)) return@forEach
+                    launch(Dispatchers.IO) {
+                        val contentType = if (slide.source.content == SourceContent.NOVEL) ContentType.NOVEL else ContentType.MANGA
+                        val enrichment = heroEnrichSemaphore.withPermit {
+                            fetchHeroEnrichment(slide.item.title, contentType)
+                        }
+                        if (enrichment != null) {
+                            heroEnrichmentCache[key] = enrichment
+                            heroEnrichmentVersion.update { it + 1 }
+                        }
+                    }
+                }
+            }
+        }
         viewModelScope.launch {
             debouncedQuery.collect { q ->
                 val scopeMode = _mode.value as? CatalogMode.SourceScope ?: return@collect
@@ -928,10 +1144,34 @@ class CatalogSmartFeedViewModel(
 
     // endregion
 
-    // region Omnisearch Actions
+    // region Source Hub Actions & Omnisearch Actions
+
+    fun setHubContentFilter(content: SourceContent?) {
+        _hubContentFilter.value = content
+    }
+
+    fun retryHubSection(sourceId: Long) {
+        val src = hubTargetGroups.value.firstOrNull { it.active.id == sourceId }?.active ?: return
+        hubSectionCache.remove(sourceId)
+        hubSectionCacheVersion.update { it + 1 }
+        scheduleHubSectionLoad(sourceId, src.capabilities, force = true)
+    }
+
+    fun refreshHub() {
+        _hubRefreshing.value = true
+        hubSectionCache.clear()
+        hubReloadNonce.update { it + 1 }
+        if (!uiState.value.isOnlineLibraryEmpty && uiState.value.isOnline) {
+            checkUpdates(showMessage = false)
+        }
+    }
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
+        if (query.isBlank() && _mode.value is CatalogMode.Discover) {
+            _submittedGlobalQuery.value = ""
+            _submittedGlobalSpec.update { "" to it.second }
+        }
     }
 
     fun setSearchScope(scope: CatalogSearchScope) {
@@ -942,9 +1182,20 @@ class CatalogSmartFeedViewModel(
         _searchActive.value = active
     }
 
+    fun setSearchContentFilter(content: SourceContent?) {
+        _searchContentFilter.value = content
+    }
+
+    fun setSearchPinnedOnly(pinnedOnly: Boolean) {
+        _searchPinnedOnly.value = pinnedOnly
+    }
+
     fun clearSearch() {
         _searchQuery.value = ""
+        _submittedGlobalQuery.value = ""
+        _submittedGlobalSpec.update { "" to it.second }
         _searchActive.value = false
+        clearGlobalRetries()
         val scopeMode = _mode.value as? CatalogMode.SourceScope ?: return
         if (committedSourceSearch.isNotEmpty()) {
             committedSourceSearch = ""
@@ -963,8 +1214,31 @@ class CatalogSmartFeedViewModel(
             }
         } else {
             _searchActive.value = true
-            if (trimmed.isNotEmpty()) rememberSearch(trimmed)
+            if (trimmed.isNotEmpty()) {
+                rememberSearch(trimmed)
+                _submittedGlobalQuery.value = trimmed
+                _submittedGlobalSpec.update { trimmed to (it.second + 1) }
+            }
         }
+    }
+
+    fun submitGlobalSearch(query: String? = null) {
+        val targetQuery = (query ?: _searchQuery.value).trim()
+        if (_mode.value !is CatalogMode.Discover) returnToDiscover()
+        _searchScope.value = CatalogSearchScope.GLOBAL
+        _searchQuery.value = targetQuery
+        _searchActive.value = true
+        if (targetQuery.isNotEmpty()) {
+            rememberSearch(targetQuery)
+            _submittedGlobalQuery.value = targetQuery
+            _submittedGlobalSpec.update { targetQuery to (it.second + 1) }
+        }
+    }
+
+    fun cancelGlobalSearch() {
+        _submittedGlobalQuery.value = ""
+        _submittedGlobalSpec.update { "" to it.second }
+        clearGlobalRetries()
     }
 
     fun searchFromHistory(q: String) {
@@ -976,18 +1250,14 @@ class CatalogSmartFeedViewModel(
         viewModelScope.launch(ScreenErrors) { settings.sourceSearchHistory.set(emptyList()) }
     }
 
-    fun retryDiscoverSearch() {
-        discoverSearchRetry.update { it + 1 }
-    }
-
     fun retryGlobalSearchSource(sourceId: Long) {
-        val q = _searchQuery.value.trim()
+        val q = submittedGlobalQuery.value.ifBlank { _searchQuery.value.trim() }
         val row = globalSearchResults.value.firstOrNull { it.sourceId == sourceId } ?: return
         if (q.isBlank() || row.loading) return
         globalRetryJobs += viewModelScope.launch(ScreenErrors) {
             globalRetries.update { it + (sourceId to row.copy(items = emptyList(), error = null, loading = true)) }
             val result = try {
-                Result.success(catalog.searchSource(sourceId, q))
+                Result.success(catalog.searchSourceFast(sourceId, q, FAST_SEARCH_TIMEOUT_MS))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1472,6 +1742,112 @@ class CatalogSmartFeedViewModel(
 
     // endregion
 
+    private fun scheduleHubSectionLoad(sourceId: Long, caps: SourceCapabilities, force: Boolean): Job? {
+        if (!force && hubLoadJobs[sourceId]?.isActive == true) return hubLoadJobs[sourceId]
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            val browseTab = defaultBrowseMode(caps)
+            val browseMode = if (browseTab == BrowseTab.LATEST && caps.latest) BrowseMode.LATEST else BrowseMode.POPULAR
+            val result = hubLoadSemaphore.withPermit {
+                runCatching { catalog.browsePreview(sourceId, browseMode) }
+            }
+            val now = System.currentTimeMillis()
+            val entry = result.fold(
+                onSuccess = { page ->
+                    val items = page.items.distinctBy { it.url }.take(HUB_SECTION_ITEMS)
+                    HubCacheEntry(items = items, browseTab = browseTab, fetchedAtMs = now, error = null, fromCache = false)
+                },
+                onFailure = { err ->
+                    if (err is CancellationException) throw err
+                    val cachedDb = runCatching { catalog.observeBySource(sourceId, HUB_SECTION_ITEMS).first() }
+                        .getOrDefault(emptyList())
+                        .map { it.toHubSItem() }
+                    if (cachedDb.isNotEmpty()) {
+                        HubCacheEntry(items = cachedDb, browseTab = browseTab, fetchedAtMs = now, error = null, fromCache = true)
+                    } else {
+                        HubCacheEntry(items = emptyList(), browseTab = browseTab, fetchedAtMs = now, error = err, fromCache = false)
+                    }
+                },
+            )
+            hubSectionCache[sourceId] = entry
+            hubSectionCacheVersion.update { it + 1 }
+        }
+        hubLoadJobs[sourceId] = job
+        return job
+    }
+
+    private fun buildHeroSlides(sections: List<SourceFeedSection>): List<HeroSlide> {
+        val populated = sections.filter { it.items.isNotEmpty() }
+        if (populated.isEmpty()) return emptyList()
+        val withCovers = mutableListOf<HeroSlide>()
+        val fallback = mutableListOf<HeroSlide>()
+        val seenKeys = HashSet<String>()
+        val maxDepth = populated.maxOf { it.items.size }
+        for (depth in 0 until maxDepth) {
+            for (section in populated) {
+                val item = section.items.getOrNull(depth) ?: continue
+                val key = heroKey(section.source.id, item.url)
+                if (!seenKeys.add(key)) continue
+                val slide = HeroSlide(section.source, section.group, item)
+                if (!item.thumbnailUrl.isNullOrBlank()) withCovers += slide else fallback += slide
+                if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+            }
+        }
+        return (withCovers + fallback).take(HERO_MAX_SLIDES)
+    }
+
+    private suspend fun fetchHeroEnrichment(title: String, type: ContentType): HeroEnrichment? {
+        val hits = runCatching { metadata.search(title, MetadataProvider.ANILIST, type, limit = 3) }.getOrNull().orEmpty()
+        val best = hits.firstOrNull { isTitleCloseMatch(title, it.title, it.altTitle) } ?: return null
+        if (best.year == null && best.description.isNullOrBlank() && best.tags.isEmpty()) return null
+        return HeroEnrichment(year = best.year, description = best.description, genres = best.tags.take(3))
+    }
+
+    private fun heroKey(sourceId: Long, url: String) = "$sourceId:$url"
+
+    private fun isTitleCloseMatch(query: String, title: String, altTitle: String?): Boolean {
+        val qNorm = normalizeTitle(query)
+        if (qNorm.isBlank()) return false
+        return listOfNotNull(title, altTitle).any { cand ->
+            val cNorm = normalizeTitle(cand)
+            if (cNorm == qNorm) return@any true
+            val qTokens = qNorm.split(' ').filter { it.isNotBlank() }.toSet()
+            val cTokens = cNorm.split(' ').filter { it.isNotBlank() }.toSet()
+            if (qTokens.isEmpty() || cTokens.isEmpty()) return@any false
+            val inter = qTokens.intersect(cTokens).size
+            (2.0 * inter) / (qTokens.size + cTokens.size) >= HERO_MATCH_THRESHOLD
+        }
+    }
+
+    private fun normalizeTitle(raw: String): String {
+        val nfd = Normalizer.normalize(raw, Normalizer.Form.NFKD)
+        val ascii = nfd.replace(Regex("\\p{Mn}+"), "")
+        return ascii.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{Nd}]+"), " ").trim()
+    }
+
+    private fun CatalogEntry.toHubSItem() = SItem(
+        url = url,
+        title = title,
+        author = author,
+        artist = artist,
+        description = description,
+        genres = genres,
+        status = status,
+        thumbnailUrl = coverUrl,
+        type = when (type) {
+            ContentType.MANGA -> SourceContent.MANGA
+            ContentType.NOVEL -> SourceContent.NOVEL
+            ContentType.BOOK -> SourceContent.BOOK
+            ContentType.AUDIO -> SourceContent.AUDIO
+        },
+    )
+
+    private fun ContentType.matches(content: SourceContent): Boolean = when (this) {
+        ContentType.MANGA -> content == SourceContent.MANGA
+        ContentType.NOVEL -> content == SourceContent.NOVEL
+        ContentType.BOOK -> content == SourceContent.BOOK
+        ContentType.AUDIO -> content == SourceContent.AUDIO
+    }
+
     internal suspend fun clearAndAwaitForTest() {
         onCleared()
         viewModelScope.coroutineContext[Job]?.cancelAndJoin()
@@ -1479,6 +1855,8 @@ class CatalogSmartFeedViewModel(
 
     override fun onCleared() {
         filterJob?.cancel()
+        hubLoadJobs.values.forEach { it.cancel() }
+        hubLoadJobs.clear()
         clearGlobalRetries()
         contextCache.clear()
         super.onCleared()
@@ -1486,10 +1864,19 @@ class CatalogSmartFeedViewModel(
 
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 350L
+        private const val FAST_SEARCH_TIMEOUT_MS = 12_000L
+        private const val GLOBAL_SEARCH_CONCURRENCY = 8
+        private const val INSTANT_SOURCE_LIMIT = 6
+        private const val INSTANT_TITLE_LIMIT = 8
+        private const val HUB_MAX_SECTIONS = 8
+        private const val HUB_SECTION_ITEMS = 12
+        private const val HUB_LOAD_CONCURRENCY = 4
+        private const val HUB_CACHE_TTL_MS = 300_000L
+        private const val HERO_MAX_SLIDES = 6
+        private const val HERO_MATCH_THRESHOLD = 0.80
         private const val FALLBACK_RAIL_LIMIT = 6
         private const val SEARCH_HISTORY_MAX = 10
         private const val MAX_TEMPLATE_NAME = 40
-        private const val DISCOVER_SEARCH_LIMIT = 25
         private const val HISTORY_SEARCH_LIMIT = 30
         private const val CHECK_INDICATOR_MS = 1_500L
         private const val MAX_CACHED_SOURCE_ITEMS = 30

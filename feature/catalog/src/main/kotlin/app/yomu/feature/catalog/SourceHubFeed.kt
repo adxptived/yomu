@@ -1,0 +1,271 @@
+package app.yomu.feature.catalog
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.BookGridItem
+import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.YomuCompactCard
+import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.theme.Dimens
+import app.yomu.data.source.SourceInfo
+import app.yomu.source.SItem
+import app.yomu.source.SourceContent
+import app.yomu.core.ui.R as CoreR
+
+/**
+ * Source-only Catalog Hub (`All` mode): top auto-rotating Hero Carousel, optional Concept A content-type pill bar,
+ * and feed sections sourced strictly from active [CatalogSource] instances.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SourceHubFeed(
+    ready: Boolean,
+    heroSlides: List<HeroSlide>,
+    sections: List<SourceFeedSection>,
+    availableTypes: List<SourceContent>,
+    selectedType: SourceContent?,
+    refreshing: Boolean,
+    topInset: Dp,
+    listState: LazyListState = rememberLazyListState(),
+    onRefresh: () -> Unit,
+    onSelectType: (SourceContent?) -> Unit,
+    onOpenHeroSlide: (HeroSlide) -> Unit,
+    onOpenSource: (GroupedSource, Long) -> Unit,
+    onOpenItem: (Long, SItem) -> Unit,
+    onQuickPreview: (SourceInfo, SItem) -> Unit,
+    onRetrySection: (Long) -> Unit,
+    onOpenSources: () -> Unit,
+    onAddSource: () -> Unit,
+    headerItems: (LazyListScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            if (heroSlides.isNotEmpty()) {
+                item(key = "hero-carousel") {
+                    CatalogHeroCarousel(
+                        slides = heroSlides,
+                        onOpenSlide = onOpenHeroSlide,
+                    )
+                }
+            }
+
+            if (availableTypes.size >= 2) {
+                item(key = "content-types") {
+                    ContentTypePillRow(
+                        types = availableTypes,
+                        selected = selectedType,
+                        onSelect = onSelectType,
+                    )
+                }
+            }
+
+            headerItems?.invoke(this)
+
+            when {
+                !ready && sections.isEmpty() -> {
+                    item(key = "hub-loading") {
+                        SkeletonList(Modifier.fillMaxWidth())
+                    }
+                }
+                sections.isEmpty() -> {
+                    item(key = "hub-empty") {
+                        EmptyState(
+                            title = stringResource(R.string.catalog_hub_empty_title),
+                            message = stringResource(R.string.catalog_hub_empty_hint),
+                            icon = Icons.Outlined.Explore,
+                            actionLabel = stringResource(R.string.catalog_tab_sources),
+                            onAction = onOpenSources,
+                            secondaryActionLabel = stringResource(R.string.connection_title),
+                            onSecondaryAction = onAddSource,
+                            modifier = Modifier.fillParentMaxWidth(),
+                        )
+                    }
+                }
+                else -> {
+                    items(sections, key = { "src-${it.source.id}" }) { section ->
+                        SourceFeedSectionBlock(
+                            section = section,
+                            onOpenSource = { onOpenSource(section.group, section.source.id) },
+                            onOpenItem = { item -> onOpenItem(section.source.id, item) },
+                            onQuickPreview = { item -> onQuickPreview(section.source, item) },
+                            onRetry = { onRetrySection(section.source.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContentTypePillRow(
+    types: List<SourceContent>,
+    selected: SourceContent?,
+    onSelect: (SourceContent?) -> Unit,
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item(key = "type-all") {
+            FilterChip(
+                selected = selected == null || selected !in types,
+                onClick = { onSelect(null) },
+                shape = CircleShape,
+                modifier = Modifier.heightIn(min = Dimens.touch),
+                label = { Text(stringResource(R.string.catalog_all)) },
+            )
+        }
+        items(types, key = { it.name }) { type ->
+            FilterChip(
+                selected = selected == type,
+                onClick = { onSelect(if (selected == type) null else type) },
+                shape = CircleShape,
+                modifier = Modifier.heightIn(min = Dimens.touch),
+                label = { Text(stringResource(type.hubLabelRes())) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceFeedSectionBlock(
+    section: SourceFeedSection,
+    onOpenSource: () -> Unit,
+    onOpenItem: (SItem) -> Unit,
+    onQuickPreview: (SItem) -> Unit,
+    onRetry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        YomuSectionHeader(
+            title = section.group.title,
+            modifier = Modifier.testTag("hub-section-header-${section.source.id}"),
+            leading = { SourceIcon(section.source, size = 24.dp) },
+            countLabel = if (section.fromCache) stringResource(R.string.catalog_cached_badge) else null,
+            actionLabel = stringResource(R.string.catalog_all),
+            onAction = onOpenSource,
+        )
+
+        when {
+            section.loading && section.items.isEmpty() -> {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    userScrollEnabled = false,
+                ) {
+                    items(4) {
+                        SkeletonBox(Modifier.width(112.dp).aspectRatio(2f / 3f))
+                    }
+                }
+            }
+            section.error != null && section.items.isEmpty() -> {
+                YomuCompactCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = Dimens.m, end = Dimens.s, top = Dimens.s, bottom = Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    ) {
+                        Text(
+                            text = errorMessage(section.error),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRetry) {
+                            Text(stringResource(CoreR.string.retry))
+                        }
+                    }
+                }
+            }
+            section.items.isEmpty() -> {
+                Text(
+                    text = stringResource(R.string.catalog_hub_section_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                )
+            }
+            else -> {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                ) {
+                    items(section.items, key = { "${section.source.id}:${it.url}" }) { item ->
+                        Box(Modifier.width(112.dp)) {
+                            BookGridItem(
+                                title = item.title,
+                                subtitle = item.author,
+                                cover = item.thumbnailUrl,
+                                progress = 0f,
+                                onClick = { onOpenItem(item) },
+                                onLongClick = { onQuickPreview(item) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun SourceContent.hubLabelRes(): Int = when (this) {
+    SourceContent.MANGA -> R.string.catalog_type_manga
+    SourceContent.NOVEL -> R.string.catalog_type_novels
+    SourceContent.BOOK -> R.string.catalog_type_books
+    SourceContent.AUDIO -> R.string.catalog_type_audio
+}

@@ -4,7 +4,7 @@ package app.yomu.domain.catalog
 enum class SourceViewLayout { GRID_3, GRID_2, LIST }
 
 /** Target scope for Omnisearch while viewing the global catalog feed. */
-enum class CatalogSearchScope { GLOBAL, DISCOVER, SOURCES, HISTORY_LIBRARY }
+enum class CatalogSearchScope { GLOBAL, SOURCES, HISTORY_LIBRARY }
 
 /** Pure representation of an installed or built-in source for language deduplication. */
 data class SourceGroupInput(

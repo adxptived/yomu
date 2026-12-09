@@ -874,4 +874,18 @@
     <string name="catalog_source_cached_title">Сохранённое из этого источника</string>
     <string name="catalog_other_sources">Другие источники</string>
     <string name="catalog_search_all_sources">Искать везде</string>
+    <string name="catalog_type_manga">Манга</string>
+    <string name="catalog_type_novels">Новеллы</string>
+    <string name="catalog_type_books">Книги</string>
+    <string name="catalog_type_audio">Аудио</string>
+    <string name="catalog_cached_badge">Кэш</string>
+    <string name="catalog_hub_empty_title">Нет активных источников</string>
+    <string name="catalog_hub_empty_hint">Включите или добавьте источник, чтобы видеть произведения.</string>
+    <string name="catalog_hub_section_empty">В этом источнике пока ничего не загружено</string>
+    <string name="catalog_search_pinned_only">Закреплённые</string>
+    <string name="catalog_search_run_global">Искать «%1$s» во всех источниках</string>
+    <string name="catalog_search_progress">Поиск: %1$d из %2$d источников…</string>
+    <string name="catalog_search_cancel">Остановить</string>
+    <string name="catalog_search_other_empty_failed">Без результатов или с ошибкой (%1$d)</string>
+    <string name="catalog_search_no_matches_global">В опрошенных источниках совпадений не найдено</string>
 </resources>

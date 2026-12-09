@@ -4,14 +4,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
@@ -187,16 +190,18 @@ class CatalogSmartFeedScreensTest {
             }
         }
 
-        // Starts in Discover (All) mode with Pinned Sources Rail and empty library banner
+        // Starts in Discover (All) mode with Pinned Sources Rail, Source Hub & Hero Carousel, and empty library banner
         awaitText("All")
+        awaitText("Updates")
         awaitText("AsmMulti")
+        awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
 
         // Tap pinned source in Pinned Sources Rail -> enters Source Scope seamlessly
-        compose.onNode(hasText("AsmMulti") and hasClickAction()).performClick()
-        awaitText("Fixture Horizon")
+        compose.onNode(hasText("AsmMulti") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Filters")
         awaitText("Action")
+        awaitText("Fixture Horizon")
 
         // Long press item -> opens QuickPreviewSheet
         compose.onNodeWithText("Fixture Horizon").performTouchInput { longClick() }
@@ -209,7 +214,15 @@ class CatalogSmartFeedScreensTest {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Add to library").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNode(hasText("All") and hasClickAction()).performClick()
+        compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
+        awaitText("Your online library is empty")
+
+        // Tap section "All" button in Source Hub -> also enters Source Scope
+        compose.onNode(
+            hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("hub-section-header-900001")),
+        ).performClick()
+        awaitText("Filters")
+        compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Your online library is empty")
     }
 
@@ -310,16 +323,25 @@ class CatalogSmartFeedScreensTest {
         awaitText("Recent Test Manga")
         assertEquals(1, updatesAck)
 
-        // Dismiss UpdatesSheet and open RecentHistorySheet
+        // Dismiss UpdatesSheet and re-open it from the Updates pill in PinnedSourcesRail
         dialogBack()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Check for updates").fetchSemanticsNodes().isEmpty()
         }
-        val historyBtn = hasContentDescription("All history") and hasClickAction()
-        compose.awaitNode(historyBtn)
-        compose.onNode(historyBtn).performClick()
-        awaitText("Clear list")
+        compose.onNode(hasText("Updates") and hasClickAction()).performClick()
+        awaitText("Check for updates")
         awaitText("Recent Test Manga")
+        dialogBack()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Check for updates").fetchSemanticsNodes().isEmpty()
+        }
+
+        // Instant local matches + explicit-submit global search CTA
+        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Fixture")
+        awaitText("Search all sources for \"Fixture\"")
+        compose.onNode(hasText("Search all sources for \"Fixture\"") and hasClickAction()).performClick()
+        awaitText("Fixture Horizon")
     }
 
     @Test
@@ -395,7 +417,7 @@ class CatalogSmartFeedScreensTest {
         }
 
         awaitText("DownSource")
-        compose.onNode(hasText("DownSource") and hasClickAction()).performClick()
+        compose.onNode(hasText("DownSource") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Couldn't load DownSource")
         awaitText("Retry")
         awaitText("Open in browser")
