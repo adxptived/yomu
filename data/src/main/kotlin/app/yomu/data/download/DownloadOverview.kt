@@ -33,9 +33,13 @@ class DownloadOverview(
         list.map { AudioDownload(it, titles.getOrPut(it.bookId) { books.getBook(it.bookId)?.title.orEmpty() }) }
     }
 
-    val summary: Flow<DownloadSummary> = combine(repo.observe(), audio.queue()) { items, audioItems ->
+    val summary: Flow<DownloadSummary> = combine(repo.observe(), audio.queue(), audio.pausedQueue) { items, audioItems, pausedAudio ->
         val now = System.currentTimeMillis()
-        DownloadSummary.of(items.mapNotNull(TaskProgress::of) + audioItems.map { audioTask(it, now) })
+        val activeIds = audioItems.mapTo(HashSet()) { it.bookId }
+        val pausedAudioTasks = pausedAudio
+            .filterNot { it in activeIds }
+            .map { TaskProgress(TaskProgress.State.PAUSED, null, now, now) }
+        DownloadSummary.of(items.mapNotNull(TaskProgress::of) + audioItems.map { audioTask(it, now) } + pausedAudioTasks)
     }.distinctUntilChanged()
 
     /** Why waiting downloads do not move: no connection, or "Wi-Fi only" while on mobile data. */

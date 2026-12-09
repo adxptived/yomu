@@ -441,6 +441,9 @@
         <item quantity="many">%1$d произведений</item>
         <item quantity="other">%1$d произведения</item>
     </plurals>
+    <string name="stats_pair">%1$s · %2$s</string>
+    <string name="stats_streak_line">%1$s: %2$s</string>
+    <string name="stats_best_day_value">%1$s\n%2$s</string>
     <!-- Page position -->
     <string name="reader_preparing_pages">Раскладываем страницы…</string>
     <string name="reader_page_short">Стр. %1$d из %2$s</string>

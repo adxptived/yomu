@@ -2,9 +2,9 @@ package app.yomu
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
@@ -79,7 +79,7 @@ class JournalMotionFramesTest {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(1_000)
         captureScreenRoboImage("build/outputs/roborazzi/journal_motion/00_start.png")
-        compose.onAllNodesWithContentDescription("History")[0].performClick()
+        compose.onNode(hasText("History") and hasClickAction()).performClick()
         var frame = 1
         repeat(11) {
             compose.mainClock.advanceTimeByFrame()
@@ -93,7 +93,7 @@ class JournalMotionFramesTest {
         frame++
         compose.mainClock.autoAdvance = false
         // And back: the pop transition is shorter; ten frames cover it.
-        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+        compose.onNode(hasText("Overview") and hasClickAction()).performClick()
         repeat(10) {
             compose.mainClock.advanceTimeByFrame()
             captureScreenRoboImage("build/outputs/roborazzi/journal_motion/${frame.toString().padStart(2, '0')}_back.png")

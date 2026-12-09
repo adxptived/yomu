@@ -344,6 +344,8 @@ class DiscoverAndTrackingUiTest {
             }
         }
 
+        awaitText("Time read")
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Favorite genres"))
         awaitText("Favorite genres")
         awaitText("Cyberpunk")
     }

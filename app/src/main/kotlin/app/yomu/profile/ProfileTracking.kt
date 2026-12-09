@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
@@ -27,7 +28,6 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +62,8 @@ import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
@@ -84,6 +87,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import app.yomu.feature.catalog.R as CatalogR
@@ -134,10 +138,15 @@ class ProfileTrackingViewModel(
 ) : ViewModel() {
     private val effectiveSynchronizer: TrackerSynchronizer by lazy { synchronizer ?: TrackerSynchronizer(db, trackers) }
     private val fetchedRemoteGroups = MutableStateFlow<List<TrackerLibraryGroup>>(emptyList())
+    private val sharedTracks = db.tracks().observeWithItems()
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), replay = 1)
 
-    val state: StateFlow<TrackingUi?> = combine(db.tracks().observeWithItems(), trackers.store.version) { rows, _ ->
+    val state: StateFlow<TrackingUi?> = combine(sharedTracks, trackers.store.version) { rows, _ ->
         val accounts = trackers.trackers.map { t -> TrackerAccount(t.service, t.loggedIn(), t.userName()) }
-        val titles = rows.groupBy { it.isBook to (it.track.bookId ?: it.track.itemId!!) }.map { (key, list) ->
+        val titles = rows.mapNotNull { row ->
+            val id = row.track.bookId ?: row.track.itemId ?: return@mapNotNull null
+            (row.isBook to id) to row
+        }.groupBy({ it.first }, { it.second }).map { (key, list) ->
             val first = list.first()
             TrackedTitle(key.second, first.itemTitle, first.itemCover, list.map { it.track }.sortedBy { it.service }, list.maxOf { it.track.updatedAt }, key.first)
         }.sortedByDescending { it.updatedAt }
@@ -147,7 +156,7 @@ class ProfileTrackingViewModel(
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
 
     val mergedByTitleKey: StateFlow<Map<String, TrackedMergeInfo>> = combine(
-        db.tracks().observeWithItems(),
+        sharedTracks,
         trackers.store.version,
         fetchedRemoteGroups,
     ) { rows, _, remoteGroups ->
@@ -179,7 +188,7 @@ class ProfileTrackingViewModel(
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyMap())
 
     val remoteGroups: StateFlow<List<TrackerLibraryGroup>> = combine(
-        db.tracks().observeWithItems(),
+        sharedTracks,
         fetchedRemoteGroups,
     ) { rows, groups ->
         val localRemotePairs = rows.map { it.track.service to it.track.remoteId }.toSet()
@@ -255,6 +264,7 @@ fun TrackingPane(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTrackerPage: ((TrackService, Long) -> Unit)? = null,
+    topInset: Dp = 0.dp,
 ) {
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -265,19 +275,22 @@ fun TrackingPane(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { e -> snackbar.showSnackbar(eventMessage(context, e)) }
     }
-    val s = state ?: return
+    val s = state
+    if (s == null) {
+        SkeletonList(modifier.padding(top = topInset))
+        return
+    }
     val shown = remember(s, filter) { filter?.let { f -> s.titles.filter { it.has(f) } } ?: s.titles }
 
     LazyColumn(
         modifier,
-        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
+        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         item(key = "accounts") {
             AccountsCard(
                 s = s,
                 busy = busy,
-                onOpenSettings = onOpenSettings,
                 onSend = viewModel::sendPending,
                 onSyncAll = viewModel::syncLibrary,
             )
@@ -290,7 +303,7 @@ fun TrackingPane(
                     icon = Icons.Outlined.TrackChanges,
                     actionLabel = if (s.anySignedIn) null else stringResource(R.string.profile_track_sign_in),
                     onAction = if (s.anySignedIn) null else onOpenSettings,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillParentMaxWidth(),
                 )
             }
             return@LazyColumn
@@ -299,11 +312,17 @@ fun TrackingPane(
         if (statuses.size > 1 || filter != null) {
             item(key = "filters") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text(stringResource(R.string.profile_track_all, s.titles.size)) })
+                    FilterChip(
+                        selected = filter == null,
+                        onClick = { filter = null },
+                        shape = CircleShape,
+                        label = { Text(stringResource(R.string.profile_track_all, s.titles.size)) },
+                    )
                     statuses.forEach { (status, n) ->
                         FilterChip(
                             selected = filter == status,
                             onClick = { filter = if (filter == status) null else status },
+                            shape = CircleShape,
                             label = { Text("${status.label()} · $n") },
                         )
                     }
@@ -346,16 +365,16 @@ fun TrackingPane(
 private fun AccountsCard(
     s: TrackingUi,
     busy: Boolean,
-    onOpenSettings: () -> Unit,
     onSend: () -> Unit,
     onSyncAll: () -> Unit,
 ) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
+    YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = Dimens.m)) {
-            Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.profile_track_accounts), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.profile_track_manage)) }
-            }
+            Text(
+                stringResource(R.string.profile_track_accounts),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+            )
             s.accounts.forEach { a ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = Dimens.l),
@@ -414,7 +433,7 @@ private fun TrackedTitleCard(
     onSync: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
-    ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    YomuCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(Dimens.m), verticalAlignment = Alignment.Top) {
             CoverImage(t.cover, t.title, Modifier.width(48.dp))
             Spacer(Modifier.width(Dimens.m))
@@ -448,7 +467,7 @@ private fun RemoteMergedGroupCard(
     onSync: () -> Unit,
     onOpenTrackerPage: ((TrackService, Long) -> Unit)?,
 ) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
+    YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(group.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             group.entries.forEach { entry ->
@@ -456,7 +475,8 @@ private fun RemoteMergedGroupCard(
                     { onOpenTrackerPage(entry.service, entry.remoteId) }
                 } else null
                 Row(
-                    modifier = if (open == null) Modifier else Modifier.clickable(onClick = open).padding(vertical = Dimens.xs),
+                    modifier = if (open == null) Modifier.padding(vertical = Dimens.xs)
+                    else Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = open).padding(vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(entry.service.displayName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -549,8 +569,8 @@ private fun EntryLine(service: String, e: TrackEntity, signedIn: Boolean, onOpen
     val read = e.lastChapterRead.toInt()
     val chapters = if (e.totalChapters > 0) stringResource(CatalogR.string.track_chapters_of, read, e.totalChapters) else stringResource(CatalogR.string.track_chapters, read)
     Row(
-        modifier = if (onOpenPage == null) Modifier else Modifier.clickable(onClick = onOpenPage)
-            .padding(vertical = Dimens.xs),
+        modifier = if (onOpenPage == null) Modifier.padding(vertical = Dimens.xs)
+        else Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = onOpenPage).padding(vertical = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(service, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

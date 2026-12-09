@@ -28,6 +28,7 @@
     <string name="storage_converted">Converted books</string>
     <string name="storage_covers">Covers</string>
     <string name="storage_cache">Cache</string>
+    <string name="storage_usage_entry">%1$s: %2$s</string>
     <string name="downloads_retry_failed">Retry failed downloads</string>
     <string name="downloads_retry_all">Retry all</string>
     <string name="downloads_clear_queue">Clear queue</string>

@@ -37,12 +37,9 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -78,15 +76,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.Files
 import app.yomu.core.common.Share
 import app.yomu.core.ui.components.CoverImage
-import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
@@ -111,8 +113,6 @@ import app.yomu.feature.library.R as LibraryR
 @Composable
 internal fun ActivityOverviewPane(
     state: ProfileUi?,
-    hub: ActivityHubSummary,
-    syncBusy: Boolean,
     recent: List<ReadingHistoryItem>,
     listState: LazyListState,
     snackbar: SnackbarHostState,
@@ -134,7 +134,12 @@ internal fun ActivityOverviewPane(
     onReadChapter: (Long) -> Unit,
     onOpenTitle: (Long) -> Unit,
     onOpenBackup: () -> Unit,
+    topInset: Dp = 0.dp,
 ) {
+    val hub by viewModel.hubSummary.collectAsStateWithLifecycle()
+    val syncBusy by viewModel.syncBusy.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.refreshStorage() }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -189,16 +194,45 @@ internal fun ActivityOverviewPane(
         }
     }
 
+    val isFreshStart = state != null &&
+        state.sessions == 0 &&
+        recent.isEmpty() &&
+        !hub.downloadSummary.visible &&
+        hub.annotationsCount == 0 &&
+        hub.trackedTitlesCount == 0 &&
+        hub.signedInAccounts.isEmpty()
+
     LazyColumn(
         Modifier.fillMaxSize(),
         state = listState,
-        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
+        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        if (hub.incognito) {
-            item(key = "incognito") {
-                ActivityIncognitoBanner(onDisable = { viewModel.setIncognito(false) })
+        if (isFreshStart) {
+            if (showRecent) {
+                item(key = "continue") {
+                    StartReadingCard(onOpenLibrary, onOpenCatalog)
+                }
             }
+            item(key = "actions-dock") {
+                QuickActionsDockCard(
+                    state = state,
+                    busy = busy,
+                    showShare = showShare,
+                    onEdit = onEdit,
+                    onOpenBackup = onOpenBackup,
+                    onShareCard = {
+                        val content = cardContent(context, state)
+                        shareFile("image/png") { dir ->
+                            withContext(Dispatchers.Default) { ProfileCard.render(File(dir, "yomu_profile.png"), content, palette) }
+                        }
+                    },
+                    onShareText = { Share.shareText(context, shareText(context, state)) },
+                    onShareHistory = { shareFile("text/csv") { dir -> viewModel.exportHistoryCsv(dir) } },
+                    onShareBackup = { shareFile("application/octet-stream") { dir -> viewModel.createBackup(dir) } },
+                )
+            }
+            return@LazyColumn
         }
         if (showRecent) {
             item(key = "continue") {
@@ -269,23 +303,12 @@ internal fun ActivityOverviewPane(
                 onSyncNow = viewModel::pushPendingTracks,
             )
         }
-        if (state != null && !showStats) {
-            item(key = "stats-fallback") {
-                Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-                    PreferenceItem(
-                        stringResource(R.string.profile_tool_statistics),
-                        stringResource(R.string.profile_tool_statistics_sum),
-                        icon = Icons.Outlined.Insights,
-                        onClick = onOpenStats,
-                    )
-                }
-            }
-        }
-        if (state != null && showShare) {
+        if (state != null) {
             item(key = "actions-dock") {
                 QuickActionsDockCard(
                     state = state,
                     busy = busy,
+                    showShare = showShare,
                     onEdit = onEdit,
                     onOpenBackup = onOpenBackup,
                     onShareCard = {
@@ -331,41 +354,6 @@ internal fun BentoPairRow(
 }
 
 @Composable
-private fun ActivityIncognitoBanner(onDisable: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = colors.tertiaryContainer,
-        contentColor = colors.onTertiaryContainer,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-        ) {
-            Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.activity_incognito_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    stringResource(R.string.activity_incognito_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            TextButton(
-                onClick = onDisable,
-                colors = ButtonDefaults.textButtonColors(contentColor = colors.onTertiaryContainer),
-            ) {
-                Text(stringResource(R.string.activity_incognito_off))
-            }
-        }
-    }
-}
-
-@Composable
 private fun ContinueAndRecentCard(
     recent: List<ReadingHistoryItem>,
     place: String?,
@@ -392,9 +380,9 @@ private fun ContinueAndRecentCard(
         }
         if (primary.bookId == null) primary.sourceName?.takeIf { it.isNotBlank() }?.let(::add)
     }.joinToString(" · ")
-    val extraRecent = recent.drop(1).take(5)
+    val extraRecent = recent.drop(1).take(7)
 
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+    YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier
@@ -489,10 +477,10 @@ private fun TodayGoalBentoCard(state: ProfileUi, onOpenStats: () -> Unit, modifi
     val minutes = (state.todayMs / 60_000).toInt()
     val goal = state.goalMinutes.coerceAtLeast(1)
     val label = stringResource(R.string.profile_open_stats)
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+    YomuCard(
+        onClick = onOpenStats,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onOpenStats),
+        modifier = modifier.semantics { onClick(label = label, action = null) },
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Dimens.l),
@@ -558,10 +546,10 @@ private fun WeekSparklineBentoCard(
     val idle = MaterialTheme.colorScheme.surfaceContainerHighest
     val label = stringResource(R.string.profile_open_stats)
 
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+    YomuCard(
+        onClick = onOpenStats,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.clickable(onClickLabel = label, role = Role.Button, onClick = onOpenStats),
+        modifier = modifier.semantics { onClick(label = label, action = null) },
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Dimens.l),
@@ -655,10 +643,10 @@ private fun DownloadsBentoCard(
         summary.active -> colors.primary
         else -> colors.onSurfaceVariant
     }
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+    YomuCard(
+        onClick = onOpen,
         color = colors.surfaceContainer,
-        modifier = modifier.clickable(role = Role.Button, onClick = onOpen),
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Dimens.l),
@@ -676,7 +664,7 @@ private fun DownloadsBentoCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (summary.visible) {
-                    IconButton(onClick = onTogglePause, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onTogglePause) {
                         Icon(
                             if (summary.active) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(
@@ -742,10 +730,10 @@ private fun DownloadsBentoCard(
 @Composable
 private fun NotesBentoCard(count: Int, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+    YomuCard(
+        onClick = onOpen,
         color = colors.surfaceContainer,
-        modifier = modifier.clickable(role = Role.Button, onClick = onOpen),
+        modifier = modifier,
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(Dimens.l),
@@ -796,10 +784,10 @@ private fun TrackingBentoCard(
     onSyncNow: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+    YomuCard(
+        onClick = onOpen,
         color = colors.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
@@ -881,6 +869,7 @@ private fun TonalInfoPill(text: String, containerColor: Color, contentColor: Col
 private fun QuickActionsDockCard(
     state: ProfileUi,
     busy: Boolean,
+    showShare: Boolean,
     onEdit: () -> Unit,
     onOpenBackup: () -> Unit,
     onShareCard: () -> Unit,
@@ -889,15 +878,20 @@ private fun QuickActionsDockCard(
     onShareBackup: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.surfaceContainerLow) {
+    YomuCard(color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
             verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                Icon(Icons.Outlined.Share, null, Modifier.size(18.dp), tint = colors.primary)
+                Icon(
+                    if (showShare) Icons.Outlined.Share else Icons.Outlined.Edit,
+                    null,
+                    Modifier.size(18.dp),
+                    tint = colors.primary,
+                )
                 Text(
-                    stringResource(R.string.profile_share_section),
+                    stringResource(if (showShare) R.string.profile_share_section else R.string.profile_title),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
@@ -917,15 +911,17 @@ private fun QuickActionsDockCard(
                 verticalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
                 ActionDockPill(Icons.Outlined.Backup, stringResource(R.string.activity_action_backup), enabled = true, onClick = onOpenBackup)
-                ActionDockPill(Icons.Outlined.Image, stringResource(R.string.activity_action_card), enabled = !busy, onClick = onShareCard)
-                ActionDockPill(Icons.AutoMirrored.Outlined.ShortText, stringResource(R.string.activity_action_text), enabled = true, onClick = onShareText)
-                ActionDockPill(Icons.Outlined.Description, stringResource(R.string.activity_action_csv), enabled = !busy, onClick = onShareHistory)
-                ActionDockPill(
-                    icon = Icons.AutoMirrored.Outlined.SendToMobile,
-                    label = stringResource(R.string.activity_action_send_backup),
-                    enabled = !busy,
-                    onClick = onShareBackup,
-                )
+                if (showShare) {
+                    ActionDockPill(Icons.Outlined.Image, stringResource(R.string.activity_action_card), enabled = !busy, onClick = onShareCard)
+                    ActionDockPill(Icons.AutoMirrored.Outlined.ShortText, stringResource(R.string.activity_action_text), enabled = true, onClick = onShareText)
+                    ActionDockPill(Icons.Outlined.Description, stringResource(R.string.activity_action_csv), enabled = !busy, onClick = onShareHistory)
+                    ActionDockPill(
+                        icon = Icons.AutoMirrored.Outlined.SendToMobile,
+                        label = stringResource(R.string.activity_action_send_backup),
+                        enabled = !busy,
+                        onClick = onShareBackup,
+                    )
+                }
                 ActionDockPill(Icons.Outlined.Edit, stringResource(R.string.activity_action_profile), enabled = true, onClick = onEdit)
             }
         }

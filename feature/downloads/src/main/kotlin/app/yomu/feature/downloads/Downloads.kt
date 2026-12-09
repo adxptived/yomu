@@ -43,10 +43,6 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -88,17 +84,22 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
-import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.TopLevelBody
-import app.yomu.core.ui.components.barBackdrop
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.topLevelContentInsets
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import app.yomu.core.ui.components.topLevelContentInsets
-import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.audio.AudiobookDownloader
 import app.yomu.data.download.AudioDownload
@@ -119,6 +120,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -184,6 +186,7 @@ class DownloadsViewModel(
     private val audioDownloader: AudiobookDownloader,
 ) : ViewModel() {
     private val titles = MutableStateFlow<Map<Long, String>>(emptyMap())
+    private var lastUsageRefreshMs = 0L
 
     /** Titles of the catalog entries in the queue, by entry id ("" when the entry is gone). */
     val entryTitles: StateFlow<Map<Long, String>> = titles
@@ -192,7 +195,9 @@ class DownloadsViewModel(
             loadTitles(list)
             DownloadSections.of(list)
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    val summary: StateFlow<DownloadSummary> = overview.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
     val usage = MutableStateFlow<StorageUsage?>(null)
     val maxRetries: StateFlow<Int> = settings.downloadRetries.stateIn(viewModelScope)
     val networkWait: StateFlow<NetworkWait> = overview.networkWait.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NetworkWait.NONE)
@@ -200,7 +205,7 @@ class DownloadsViewModel(
     private val _events = MutableSharedFlow<DownloadsEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<DownloadsEvent> = _events.asSharedFlow()
 
-    init { refreshUsage() }
+    init { refreshUsage(force = true) }
 
     private suspend fun loadTitles(list: List<DownloadItem>) {
         val known = titles.value
@@ -210,7 +215,12 @@ class DownloadsViewModel(
         titles.update { it + missing.associateWith { id -> found[id].orEmpty() } }
     }
 
-    fun refreshUsage() = viewModelScope.launch(ScreenErrors) { usage.value = withContext(Dispatchers.IO) { repo.storageUsage() } }
+    fun refreshUsage(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && usage.value != null && now - lastUsageRefreshMs < USAGE_CACHE_MS) return
+        lastUsageRefreshMs = now
+        viewModelScope.launch(ScreenErrors) { usage.value = withContext(Dispatchers.IO) { repo.storageUsage() } }
+    }
     fun pause(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.pause(items.map { it.id }) }
     fun resume(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.resume(items.map { it.id }) }
     fun resumeIds(ids: List<Long>) = viewModelScope.launch(ScreenErrors) { repo.resume(ids) }
@@ -221,13 +231,23 @@ class DownloadsViewModel(
     }
     fun moveToTop(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.moveToTop(items.map { it.id }) }
     fun remove(item: DownloadItem) = viewModelScope.launch(ScreenErrors) { repo.remove(listOf(item.id)) }
-    fun pauseAll() = viewModelScope.launch(ScreenErrors) { repo.pauseAll() }
+    fun pauseAll() = viewModelScope.launch(ScreenErrors) {
+        repo.pauseAll()
+        audioDownloader.pauseAll()
+    }
     fun resumePaused() = viewModelScope.launch(ScreenErrors) {
         val paused = sections.value?.queued.orEmpty().filter { it.status == DownloadStatus.PAUSED }
         if (paused.isNotEmpty()) repo.resume(paused.map { it.id })
+        audioDownloader.resumePaused(settings.downloadWifiOnly.get())
     }
-    fun retryFailed() = viewModelScope.launch(ScreenErrors) { repo.retryFailed() }
-    fun clearQueue() = viewModelScope.launch(ScreenErrors) { repo.clearQueue() }
+    fun retryFailed() = viewModelScope.launch(ScreenErrors) {
+        repo.retryFailed()
+        audioDownloader.retryFailed(settings.downloadWifiOnly.get())
+    }
+    fun clearQueue() = viewModelScope.launch(ScreenErrors) {
+        repo.clearQueue()
+        audio.value.forEach { audioDownloader.cancel(it.entry.bookId) }
+    }
     fun clearFinished() = viewModelScope.launch(ScreenErrors) {
         repo.clearFinished()
         audioDownloader.dismissFinished()
@@ -236,7 +256,11 @@ class DownloadsViewModel(
     fun cancelAudio(bookId: Long) = audioDownloader.cancel(bookId)
     fun clearCache() = viewModelScope.launch(ScreenErrors) {
         withContext(Dispatchers.IO) { repo.clearCache() }
-        refreshUsage()
+        refreshUsage(force = true)
+    }
+
+    private companion object {
+        const val USAGE_CACHE_MS = 30_000L
     }
 
     /** Saves one finished comic chapter to the file the user picked in the system dialog. */
@@ -285,16 +309,14 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
-            TopAppBar(
-                modifier = Modifier.barBackdrop(backdrop).pointerInput(Unit) {
-                    // Rows passing underneath must not receive taps through the toolbar.
-                    awaitPointerEventScope { while (true) awaitPointerEvent() }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                title = { Text(stringResource(R.string.downloads_title)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
-                actions = { DownloadsActions(viewModel) },
-            )
+            GlassTopBarBackground(backdrop) {
+                TopAppBar(
+                    colors = glassTopBarColors(),
+                    title = { Text(stringResource(R.string.downloads_title)) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    actions = { DownloadsActions(viewModel) },
+                )
+            }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
@@ -313,24 +335,28 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
 @Composable
 fun DownloadsActions(viewModel: DownloadsViewModel) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val summary by viewModel.summary.collectAsStateWithLifecycle()
     var showMenu by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
-    val s = sections ?: return
-    if (s.hasPending || s.finished.isNotEmpty()) {
+    val s = sections
+    val hasPending = (s?.hasPending == true) || summary.visible
+    val hasFinished = s?.finished?.isNotEmpty() == true
+    if (hasPending || hasFinished) {
         Box {
             IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-            DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
-                if (s.finished.isNotEmpty()) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.downloads_clear_finished)) },
-                        leadingIcon = { Icon(Icons.Filled.DeleteSweep, null) },
+            YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                if (hasFinished) {
+                    YomuMenuItem(
+                        text = stringResource(R.string.downloads_clear_finished),
+                        icon = Icons.Filled.DeleteSweep,
                         onClick = { showMenu = false; viewModel.clearFinished() },
                     )
                 }
-                if (s.hasPending) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.downloads_clear_queue)) },
-                        leadingIcon = { Icon(Icons.Filled.ClearAll, null) },
+                if (hasPending) {
+                    YomuMenuItem(
+                        text = stringResource(R.string.downloads_clear_queue),
+                        icon = Icons.Filled.ClearAll,
+                        destructive = true,
                         onClick = { showMenu = false; confirmClearQueue = true },
                     )
                 }
@@ -360,6 +386,7 @@ fun DownloadsContent(
     topInset: Dp = 0.dp,
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val summary by viewModel.summary.collectAsStateWithLifecycle()
     val usage by viewModel.usage.collectAsStateWithLifecycle()
     val titles by viewModel.entryTitles.collectAsStateWithLifecycle()
     val maxRetries by viewModel.maxRetries.collectAsStateWithLifecycle()
@@ -367,29 +394,29 @@ fun DownloadsContent(
     val audio by viewModel.audio.collectAsStateWithLifecycle()
     var confirmClearCache by remember { mutableStateOf(false) }
     val s = sections
-    val summary = remember(s) {
-        s?.let { DownloadSummary.of((it.running + it.queued + it.failed + it.finished).mapNotNull(TaskProgress::of)) }
-    }
     LaunchedEffect(s?.finished?.size) { viewModel.refreshUsage() }
 
     CompositionLocalProvider(LocalNetworkWait provides wait) {
         LazyColumn(modifier, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-            if (summary?.visible == true) item(key = "summary") { QueueSummary(summary, wait, viewModel) }
-            if (s == null) return@LazyColumn
+            if (summary.visible) item(key = "summary") { QueueSummary(summary, wait, viewModel) }
+            if (s == null) {
+                item(key = "loading") { SkeletonList(Modifier.fillMaxWidth()) }
+                return@LazyColumn
+            }
             if (s.isEmpty && audio.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
                         title = stringResource(R.string.downloads_empty),
                         message = stringResource(R.string.downloads_empty_hint),
                         icon = Icons.Outlined.CloudDownload,
-                        modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl),
+                        modifier = Modifier.fillParentMaxWidth().padding(vertical = Dimens.xl),
                     )
                 }
             }
             section(R.string.downloads_running, s.running, viewModel, onOpenTitle, maxRetries)
             audioSection(audio, viewModel)
             if (s.queued.isNotEmpty()) {
-                item(key = "h-queued") { SectionHeader("${stringResource(R.string.downloads_queued)} (${s.queued.size})") }
+                item(key = "h-queued") { SectionHeader(R.string.downloads_queued, s.queued.size) }
                 s.queueGroups.forEach { group ->
                     val title = group.entryId?.let { titles[it] }?.takeIf { it.isNotEmpty() }
                     if (title != null && group.items.size > 1) {
@@ -426,14 +453,18 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
 ) {
     if (list.isEmpty()) return
     item(key = "h-$title") {
-        SectionHeader("${stringResource(title)} (${list.size})")
+        SectionHeader(title, list.size)
     }
     items(list, key = { it.id }) { d -> DownloadRow(d, vm, d.title, maxRetries, onOpenTitle, motionItem()) }
 }
 
 @Composable
-private fun SectionHeader(text: String) {
-    PreferenceHeader(text)
+private fun SectionHeader(titleRes: Int, count: Int) {
+    YomuSectionHeader(
+        title = stringResource(titleRes),
+        count = count,
+        modifier = Modifier.padding(top = Dimens.s),
+    )
 }
 
 /** Header of the waiting chapters of one title: move them to the top of the queue, pause, resume or cancel them. */
@@ -449,18 +480,18 @@ private fun GroupHeader(title: String, items: List<DownloadItem>, vm: DownloadsV
         IconButton(onClick = { vm.moveToTop(items) }) { Icon(Icons.Filled.VerticalAlignTop, stringResource(R.string.downloads_move_to_top)) }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-            DropdownMenu(menu, onDismissRequest = { menu = false }) {
+            YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
                 if (items.any { it.status == DownloadStatus.QUEUED }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.downloads_pause)) }, leadingIcon = { Icon(Icons.Filled.Pause, null) }, onClick = {
+                    YomuMenuItem(text = stringResource(R.string.downloads_pause), icon = Icons.Filled.Pause, onClick = {
                         menu = false; vm.pause(items.filter { it.status == DownloadStatus.QUEUED })
                     })
                 }
                 if (items.any { it.status == DownloadStatus.PAUSED }) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.downloads_resume)) }, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = {
+                    YomuMenuItem(text = stringResource(R.string.downloads_resume), icon = Icons.Filled.PlayArrow, onClick = {
                         menu = false; vm.resume(items.filter { it.status == DownloadStatus.PAUSED })
                     })
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.downloads_cancel)) }, leadingIcon = { Icon(Icons.Filled.Close, null) }, onClick = {
+                YomuMenuItem(text = stringResource(R.string.downloads_cancel), icon = Icons.Filled.Close, destructive = true, onClick = {
                     menu = false; vm.cancel(items)
                 })
             }
@@ -472,7 +503,7 @@ private fun GroupHeader(title: String, items: List<DownloadItem>, vm: DownloadsV
 @Composable
 private fun UsageCard(u: StorageUsage?, onClearCache: () -> Unit) {
     fun size(bytes: Long?) = bytes?.let(Files::humanSize) ?: "…"
-    Card(Modifier.fillMaxWidth().padding(Dimens.l)) {
+    YomuCard(Modifier.fillMaxWidth().padding(Dimens.l)) {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(stringResource(R.string.storage_total, size(u?.total)), style = MaterialTheme.typography.titleMedium)
             UsageLine(R.string.storage_books, size(u?.books))
@@ -481,7 +512,7 @@ private fun UsageCard(u: StorageUsage?, onClearCache: () -> Unit) {
             UsageLine(R.string.storage_covers, size(u?.covers))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    stringResource(R.string.storage_cache) + ": " + size(u?.cache),
+                    stringResource(R.string.storage_usage_entry, stringResource(R.string.storage_cache), size(u?.cache)),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
@@ -493,7 +524,11 @@ private fun UsageCard(u: StorageUsage?, onClearCache: () -> Unit) {
 
 @Composable
 private fun UsageLine(label: Int, size: String) {
-    Text(stringResource(label) + ": " + size, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        stringResource(R.string.storage_usage_entry, stringResource(label), size),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -599,15 +634,16 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                             IconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
                         DownloadStatus.QUEUED, DownloadStatus.PAUSED -> Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                            DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.downloads_move_to_top)) },
-                                    leadingIcon = { Icon(Icons.Filled.VerticalAlignTop, null) },
+                            YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.downloads_move_to_top),
+                                    icon = Icons.Filled.VerticalAlignTop,
                                     onClick = { menu = false; vm.moveToTop(listOf(item)) },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.downloads_cancel)) },
-                                    leadingIcon = { Icon(Icons.Filled.Close, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.downloads_cancel),
+                                    icon = Icons.Filled.Close,
+                                    destructive = true,
                                     onClick = { menu = false; vm.cancel(listOf(item)) },
                                 )
                             }
@@ -653,9 +689,10 @@ private fun StateLine(state: RowState) {
 @Composable
 private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsViewModel) {
     val problem = !s.active && s.failed > 0
-    Card(
-        Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.l),
-        colors = CardDefaults.cardColors(containerColor = if (problem) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer),
+    YomuCard(
+        modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.l),
+        color = if (problem) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = if (problem) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             val headline = listOfNotNull(
@@ -704,7 +741,7 @@ private fun ButtonLabel(icon: ImageVector, text: Int) {
 
 private fun androidx.compose.foundation.lazy.LazyListScope.audioSection(list: List<AudioDownload>, vm: DownloadsViewModel) {
     if (list.isEmpty()) return
-    item(key = "h-audio") { SectionHeader("${stringResource(R.string.downloads_audiobooks)} (${list.size})") }
+    item(key = "h-audio") { SectionHeader(R.string.downloads_audiobooks, list.size) }
     items(list, key = { "audio-${it.entry.bookId}" }) { AudioRow(it, vm, motionItem()) }
 }
 

@@ -7,8 +7,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,8 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -27,11 +26,7 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -65,6 +60,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,10 +73,19 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.StateContent
+import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuAlertDialog
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuCompactCard
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.repository.ReadingHistoryRepository
@@ -156,16 +161,21 @@ class ReadingStatsViewModel(
 fun ReadingStatsScreen(viewModel: ReadingStatsViewModel, onBack: () -> Unit) {
     val topBarBackdrop = rememberHazeState()
     Scaffold(
+        contentWindowInsets = topLevelContentInsets(),
         topBar = {
-            GlassTopBarBackground(topBarBackdrop) { TopAppBar(
-                colors = glassTopBarColors(),
-                title = { Text(stringResource(R.string.stats_title)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
-                actions = { ReadingStatsActions(viewModel) },
-            ) }
+            GlassTopBarBackground(topBarBackdrop) {
+                TopAppBar(
+                    colors = glassTopBarColors(),
+                    title = { Text(stringResource(R.string.stats_title)) },
+                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    actions = { ReadingStatsActions(viewModel) },
+                )
+            }
         },
     ) { padding ->
-        ReadingStatsPane(viewModel, Modifier.padding(padding).hazeSource(topBarBackdrop))
+        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
+            ReadingStatsPane(viewModel, Modifier.fillMaxSize(), topInset = padding.calculateTopPadding())
+        }
     }
 }
 
@@ -179,10 +189,11 @@ fun ReadingStatsActions(viewModel: ReadingStatsViewModel) {
     IconButton(onClick = { goalDialog = true }) { Icon(Icons.Outlined.Flag, stringResource(R.string.stats_goal)) }
     Box {
         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.stats_reset)) },
-                leadingIcon = { Icon(Icons.Outlined.RestartAlt, null) },
+        YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            YomuMenuItem(
+                text = stringResource(R.string.stats_reset),
+                icon = Icons.Outlined.RestartAlt,
+                destructive = true,
                 onClick = { menu = false; resetDialog = true },
             )
         }
@@ -213,7 +224,8 @@ fun ReadingStatsPane(
     /** Most read titles are a journal block of their own and can be hidden in Settings. */
     showTopTitles: Boolean = true,
     /** Milestones (achievements) come from the journal, which owns the profile settings. */
-    achievements: (@Composable ColumnScope.() -> Unit)? = null,
+    achievements: (@Composable () -> Unit)? = null,
+    topInset: Dp = 0.dp,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val period by viewModel.period.collectAsStateWithLifecycle()
@@ -221,15 +233,16 @@ fun ReadingStatsPane(
         state = state,
         modifier = modifier,
         onRetry = {},
+        loading = { SkeletonList(modifier.padding(top = topInset)) },
         empty = {
             EmptyState(
                 title = stringResource(R.string.stats_empty),
                 message = stringResource(R.string.stats_empty_text),
                 icon = Icons.Outlined.QueryStats,
-                modifier = modifier,
+                modifier = modifier.padding(top = topInset),
             )
         },
-    ) { s -> StatsContent(s, period, { viewModel.period.value = it }, modifier, showTopTitles, achievements) }
+    ) { s -> StatsContent(s, period, { viewModel.period.value = it }, modifier, showTopTitles, achievements, topInset) }
 }
 
 @Composable
@@ -239,136 +252,172 @@ private fun StatsContent(
     onPeriod: (StatsPeriod) -> Unit,
     modifier: Modifier,
     showTopTitles: Boolean,
-    achievements: (@Composable ColumnScope.() -> Unit)?,
+    achievements: (@Composable () -> Unit)?,
+    topInset: Dp,
 ) {
     val s = ui.summary
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = navBarBottomPadding(8.dp)),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.l)),
+        verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            val options =
-                listOf(StatsPeriod.WEEK to R.string.stats_week, StatsPeriod.MONTH to R.string.stats_month, StatsPeriod.YEAR to R.string.stats_year, StatsPeriod.ALL to R.string.stats_all)
-            options.forEachIndexed { i, (p, label) ->
-                SegmentedButton(selected = period == p, onClick = { onPeriod(p) }, shape = SegmentedButtonDefaults.itemShape(i, options.size)) {
-                    Text(stringResource(label), maxLines = 1)
+        item(key = "period") {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                val options =
+                    listOf(StatsPeriod.WEEK to R.string.stats_week, StatsPeriod.MONTH to R.string.stats_month, StatsPeriod.YEAR to R.string.stats_year, StatsPeriod.ALL to R.string.stats_all)
+                options.forEachIndexed { i, (p, label) ->
+                    SegmentedButton(selected = period == p, onClick = { onPeriod(p) }, shape = SegmentedButtonDefaults.itemShape(i, options.size)) {
+                        Text(stringResource(label), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
 
-        TodayCard(s, ui.goalMinutes)
+        item(key = "today") {
+            TodayCard(s, ui.goalMinutes)
+        }
 
         // Hero: time in the period and the change against the previous one.
-        ElevatedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                // The all-time total stays visible next to a shorter period, so the journal's brief card leads here.
-                if (period != StatsPeriod.ALL && ui.allTimeMs > s.totalMs) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.stats_all), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                        Text(duration(ui.allTimeMs), style = MaterialTheme.typography.titleSmall)
+        item(key = "hero") {
+            YomuCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(Dimens.l)) {
+                    // The all-time total stays visible next to a shorter period, so the journal's brief card leads here.
+                    if (period != StatsPeriod.ALL && ui.allTimeMs > s.totalMs) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(R.string.stats_all), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text(duration(ui.allTimeMs), style = MaterialTheme.typography.titleSmall)
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.stats_total), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(duration(s.totalMs), style = MaterialTheme.typography.displaySmall)
+                    if (period != StatsPeriod.ALL && s.previousTotalMs > 0) {
+                        val change = ((s.totalMs - s.previousTotalMs) * 100 / s.previousTotalMs).toInt()
+                        val color = if (change >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        Text(
+                            stringResource(if (change >= 0) R.string.stats_more_than_before else R.string.stats_less_than_before, kotlin.math.abs(change)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = color,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    ActivityChart(s, ui.goalMinutes)
                 }
-                Text(stringResource(R.string.stats_total), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(duration(s.totalMs), style = MaterialTheme.typography.displaySmall)
-                if (period != StatsPeriod.ALL && s.previousTotalMs > 0) {
-                    val change = ((s.totalMs - s.previousTotalMs) * 100 / s.previousTotalMs).toInt()
-                    val color = if (change >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    Text(
-                        stringResource(if (change >= 0) R.string.stats_more_than_before else R.string.stats_less_than_before, kotlin.math.abs(change)),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = color,
+            }
+        }
+
+        item(key = "metrics") {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+                maxItemsInEachRow = 2,
+            ) {
+                val cell = Modifier.weight(1f)
+                StatCard(stringResource(R.string.stats_avg_day), duration(s.avgPerDayMs), cell)
+                StatCard(stringResource(R.string.stats_active_days), s.activeDays.toString(), cell)
+                StatCard(stringResource(R.string.stats_sessions), s.sessions.toString(), cell)
+                StatCard(stringResource(R.string.stats_avg_session), duration(s.avgSessionMs), cell)
+                StatCard(stringResource(R.string.stats_pages), s.pages.toString(), cell)
+                StatCard(
+                    stringResource(R.string.stats_speed),
+                    if (s.chars > 0) stringResource(R.string.stats_cpm, s.charsPerMinute) else stringResource(R.string.stats_pph, s.pagesPerHour),
+                    cell,
+                )
+                StatCard(stringResource(R.string.stats_longest), duration(s.longestSessionMs), cell)
+                StatCard(stringResource(R.string.stats_finished), ui.finished.toString(), cell)
+                s.bestDay?.let { d ->
+                    StatCard(
+                        stringResource(R.string.stats_best_day),
+                        stringResource(R.string.stats_best_day_value, duration(s.bestDayMs), shortDate(d)),
+                        cell,
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                ActivityChart(s, ui.goalMinutes)
+                StatCard(stringResource(R.string.stats_best), pluralStringResource(R.plurals.stats_days, s.bestStreak, s.bestStreak), cell)
             }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), maxItemsInEachRow = 2) {
-            val cell = Modifier.weight(1f)
-            StatCard(stringResource(R.string.stats_avg_day), duration(s.avgPerDayMs), cell)
-            StatCard(stringResource(R.string.stats_active_days), s.activeDays.toString(), cell)
-            StatCard(stringResource(R.string.stats_sessions), s.sessions.toString(), cell)
-            StatCard(stringResource(R.string.stats_avg_session), duration(s.avgSessionMs), cell)
-            StatCard(stringResource(R.string.stats_pages), s.pages.toString(), cell)
-            StatCard(
-                stringResource(R.string.stats_speed),
-                if (s.chars > 0) stringResource(R.string.stats_cpm, s.charsPerMinute) else stringResource(R.string.stats_pph, s.pagesPerHour),
-                cell,
-            )
-            StatCard(stringResource(R.string.stats_longest), duration(s.longestSessionMs), cell)
-            StatCard(stringResource(R.string.stats_finished), ui.finished.toString(), cell)
-            s.bestDay?.let { d ->
-                StatCard(stringResource(R.string.stats_best_day), duration(s.bestDayMs) + "\n" + shortDate(d), cell)
+        if (achievements != null) {
+            item(key = "achievements") {
+                achievements()
             }
-            StatCard(stringResource(R.string.stats_best), pluralStringResource(R.plurals.stats_days, s.bestStreak, s.bestStreak), cell)
         }
-
-        achievements?.invoke(this)
 
         if (showTopTitles && s.topTitles.isNotEmpty()) {
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(R.string.stats_top_titles), style = MaterialTheme.typography.titleMedium)
-                    val max = s.topTitles.maxOf { it.ms }.coerceAtLeast(1)
-                    s.topTitles.forEach { t ->
-                        val info = ui.titles[t.key]
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            val cover: Any? = info?.cover?.let { c -> if (t.key.startsWith("b:")) File(c) else c }
-                            CoverImage(cover, info?.title ?: "?", Modifier.width(40.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(info?.title ?: stringResource(R.string.stats_deleted_title), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(duration(t.ms) + " · " + pluralStringResource(R.plurals.stats_sessions_count, t.sessions, t.sessions),
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                LinearProgressIndicator(progress = { t.ms.toFloat() / max }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp))
+            item(key = "top_titles") {
+                YomuCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.stats_top_titles), style = MaterialTheme.typography.titleMedium)
+                        val max = s.topTitles.maxOf { it.ms }.coerceAtLeast(1)
+                        s.topTitles.forEach { t ->
+                            val info = ui.titles[t.key]
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val cover: Any? = info?.cover?.let { c -> if (t.key.startsWith("b:")) File(c) else c }
+                                CoverImage(cover, info?.title ?: "?", Modifier.width(40.dp))
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(info?.title ?: stringResource(R.string.stats_deleted_title), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        stringResource(R.string.stats_pair, duration(t.ms), pluralStringResource(R.plurals.stats_sessions_count, t.sessions, t.sessions)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    LinearProgressIndicator(progress = { t.ms.toFloat() / max }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp))
+                                }
                             }
                         }
-                    }
-                    if (s.titlesCount > s.topTitles.size) {
-                        Text(pluralStringResource(R.plurals.stats_titles_total, s.titlesCount, s.titlesCount), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (s.titlesCount > s.topTitles.size) {
+                            Text(
+                                pluralStringResource(R.plurals.stats_titles_total, s.titlesCount, s.titlesCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
         }
 
         if (ui.favoriteGenres.isNotEmpty()) {
-            FavoriteGenresCard(ui.favoriteGenres)
+            item(key = "genres") {
+                FavoriteGenresCard(ui.favoriteGenres)
+            }
         }
 
-        ElevatedCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.stats_heatmap), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                Heatmap(s)
+        item(key = "heatmap") {
+            YomuCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(Dimens.l)) {
+                    Text(stringResource(R.string.stats_heatmap), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Heatmap(s)
+                }
             }
         }
 
         if (s.totalMs > 0) {
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.stats_by_hour), style = MaterialTheme.typography.titleMedium)
-                    val peak = s.byHour.indices.maxBy { s.byHour[it] }
-                    Text(stringResource(R.string.stats_peak_hour, partOfDay(peak)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(8.dp))
-                    SimpleBars(s.byHour, labels = (0..23).map { if (it % 6 == 0) "$it" else "" }, height = 96)
-                    Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.stats_by_weekday), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    SimpleBars(s.byWeekday, labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }, height = 96)
+            item(key = "time_distribution") {
+                YomuCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Dimens.l)) {
+                        Text(stringResource(R.string.stats_by_hour), style = MaterialTheme.typography.titleMedium)
+                        val peak = s.byHour.indices.maxBy { s.byHour[it] }
+                        Text(stringResource(R.string.stats_peak_hour, partOfDay(peak)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        SimpleBars(s.byHour, labels = (0..23).map { if (it % 6 == 0) "$it" else "" }, height = 96)
+                        Spacer(Modifier.height(16.dp))
+                        Text(stringResource(R.string.stats_by_weekday), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(8.dp))
+                        SimpleBars(s.byWeekday, labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }, height = 96)
+                    }
                 }
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
 private fun FavoriteGenresCard(genres: List<GenreReading>) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    YomuCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.stats_favorite_genres), style = MaterialTheme.typography.titleMedium)
             val maxMs = genres.maxOf { it.readingMs }.coerceAtLeast(1L)
             genres.forEach { genre ->
@@ -382,8 +431,11 @@ private fun FavoriteGenresCard(genres: List<GenreReading>) {
                             modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = pluralStringResource(R.plurals.stats_genre_titles, genre.titleCount, genre.titleCount) +
-                                " · " + duration(genre.readingMs),
+                            text = stringResource(
+                                R.string.stats_pair,
+                                pluralStringResource(R.plurals.stats_genre_titles, genre.titleCount, genre.titleCount),
+                                duration(genre.readingMs),
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -402,8 +454,8 @@ private fun FavoriteGenresCard(genres: List<GenreReading>) {
 private fun TodayCard(s: StatsSummary, goalMinutes: Int) {
     val minutes = (s.todayMs / 60_000).toInt()
     val goal = goalMinutes.coerceAtLeast(1)
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    YomuCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(Dimens.l), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(
                     progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
@@ -424,7 +476,11 @@ private fun TodayCard(s: StatsSummary, goalMinutes: Int) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Icon(Icons.Default.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
                     Text(
-                        stringResource(R.string.stats_streak) + ": " + pluralStringResource(R.plurals.stats_days, s.streakDays, s.streakDays),
+                        stringResource(
+                            R.string.stats_streak_line,
+                            stringResource(R.string.stats_streak),
+                            pluralStringResource(R.plurals.stats_days, s.streakDays, s.streakDays),
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.padding(start = 4.dp),
@@ -553,9 +609,15 @@ private fun SimpleBars(values: List<Long>, labels: List<String>, height: Int) {
 @Composable
 private fun GoalDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
     var value by remember { mutableFloatStateOf(current.toFloat()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.stats_goal)) },
+    YomuAlertDialog(
+        title = stringResource(R.string.stats_goal),
+        onDismiss = onDismiss,
+        confirmButton = { requestClose ->
+            TextButton(onClick = { requestClose { onSave(value.toInt().coerceAtLeast(5)) } }) { Text(stringResource(CoreR.string.save)) }
+        },
+        dismissButton = { requestClose ->
+            TextButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
+        },
         text = {
             Column {
                 Text(stringResource(R.string.stats_goal_minutes, value.toInt()), style = MaterialTheme.typography.headlineSmall)
@@ -563,14 +625,12 @@ private fun GoalDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Uni
                 Text(stringResource(R.string.stats_goal_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(value.toInt().coerceAtLeast(5)) }) { Text(stringResource(CoreR.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
 @Composable
 private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
-    ElevatedCard(modifier.widthIn(min = 140.dp)) {
+    YomuCompactCard(modifier.widthIn(min = 140.dp)) {
         Column(Modifier.padding(14.dp)) {
             Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(4.dp))

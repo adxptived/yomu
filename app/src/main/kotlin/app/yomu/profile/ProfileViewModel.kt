@@ -6,6 +6,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.audio.AudiobookDownloader
 import app.yomu.data.backup.BackupManager
 import app.yomu.data.download.DownloadOverview
 import app.yomu.data.download.DownloadRepository
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -88,6 +90,12 @@ data class ActivityHubSummary(
     val incognito: Boolean = false,
 )
 
+/** Lightweight badge counters for Activity section tabs so tick-level download progress never recomposes the root chrome. */
+data class ActivityNavBadges(
+    val downloads: Int = 0,
+    val pendingTracks: Int = 0,
+)
+
 sealed interface ActivityHubEvent {
     data class TracksSynced(val left: Int) : ActivityHubEvent
 }
@@ -140,6 +148,7 @@ class ProfileViewModel(
     downloadOverview: DownloadOverview,
     db: YomuDatabase,
     private val trackers: TrackerManager,
+    private val audioDownloader: AudiobookDownloader,
 ) : ViewModel() {
 
     private val who = combine(settings.profileName.flow, settings.profileAvatar.flow) { n, a -> n to a }
@@ -201,6 +210,7 @@ class ProfileViewModel(
     )
 
     private val storageBytes = MutableStateFlow<Long?>(null)
+    private var lastStorageRefreshMs: Long = 0L
     private val _syncBusy = MutableStateFlow(false)
     val syncBusy: StateFlow<Boolean> = _syncBusy.asStateFlow()
     private val _hubEvents = Channel<ActivityHubEvent>(Channel.BUFFERED)
@@ -221,6 +231,13 @@ class ProfileViewModel(
         val pendingTracksCount = rows.count { it.track.pending && it.track.service in signedInIds }
         TrackSnapshot(signedInAccounts, trackedTitlesCount, pendingTracksCount)
     }.flowOn(Dispatchers.IO)
+
+    val navBadges: StateFlow<ActivityNavBadges> = combine(downloadOverview.summary, trackSnapshot) { summary, trackSnap ->
+        ActivityNavBadges(
+            downloads = summary.remaining + summary.failed,
+            pendingTracks = trackSnap.pendingTracksCount,
+        )
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityNavBadges())
 
     val hubSummary: StateFlow<ActivityHubSummary> = combine(
         downloadOverview.summary,
@@ -244,21 +261,32 @@ class ProfileViewModel(
         refreshStorage()
     }
 
-    fun refreshStorage() = viewModelScope.launch(ScreenErrors) {
-        storageBytes.value = withContext(Dispatchers.IO) { runCatching { downloads.storageUsage().total }.getOrNull() }
+    fun refreshStorage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
+        val now = System.currentTimeMillis()
+        if (!force && storageBytes.value != null && now - lastStorageRefreshMs < STORAGE_TTL_MS) return@launch
+        val total = withContext(Dispatchers.IO) { runCatching { downloads.storageUsage().total }.getOrNull() }
+        if (total != null) {
+            storageBytes.value = total
+            lastStorageRefreshMs = System.currentTimeMillis()
+        }
     }
 
     fun toggleDownloadsPause() = viewModelScope.launch(ScreenErrors) {
         if (hubSummary.value.downloadSummary.active) {
             downloads.pauseAll()
+            audioDownloader.pauseAll()
             return@launch
         }
+        val wifiOnly = settings.downloadWifiOnly.get()
         val items = downloads.observe().first()
         val pausedIds = items.filter { it.status == DownloadStatus.PAUSED }.map { it.id }
-        if (pausedIds.isNotEmpty()) {
-            downloads.resume(pausedIds)
-        } else if (items.any { it.status == DownloadStatus.FAILED }) {
-            downloads.retryFailed()
+        val pausedAudio = audioDownloader.pausedQueue.first()
+        if (pausedIds.isNotEmpty() || pausedAudio.isNotEmpty()) {
+            if (pausedIds.isNotEmpty()) downloads.resume(pausedIds)
+            if (pausedAudio.isNotEmpty()) audioDownloader.resumePaused(wifiOnly)
+        } else {
+            if (items.any { it.status == DownloadStatus.FAILED }) downloads.retryFailed()
+            audioDownloader.retryFailed(wifiOnly)
         }
     }
 
@@ -332,6 +360,7 @@ class ProfileViewModel(
 
     companion object {
         const val MAX_NAME = 40
+        private const val STORAGE_TTL_MS = 30_000L
 
         /** One CSV cell: quoted when it holds a comma, a quote or a line break; formulas are defused for spreadsheets. */
         internal fun csv(value: String): String {

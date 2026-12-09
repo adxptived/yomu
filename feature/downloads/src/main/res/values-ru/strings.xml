@@ -28,6 +28,7 @@
     <string name="storage_converted">Сконвертированные книги</string>
     <string name="storage_covers">Обложки</string>
     <string name="storage_cache">Кэш</string>
+    <string name="storage_usage_entry">%1$s: %2$s</string>
     <string name="downloads_retry_failed">Повторить неудачные загрузки</string>
     <string name="downloads_retry_all">Повторить все</string>
     <string name="downloads_clear_queue">Очистить очередь</string>

@@ -8,11 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,35 +20,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,23 +46,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +63,10 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuAlertDialog
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -148,21 +130,21 @@ fun ProfileScreen(
 ) {
     var page by rememberSaveable { mutableStateOf(ActivitySection.OVERVIEW) }
     var statsReturn by rememberSaveable { mutableStateOf(ActivitySection.OVERVIEW) }
-    var downloadsOpened by remember { mutableStateOf(false) }
+    var downloadsOpened by rememberSaveable { mutableStateOf(false) }
     val downloadsViewModel: DownloadsViewModel? = if (downloadsOpened || page == ActivitySection.DOWNLOADS) koinViewModel() else null
-    var trackingOpened by remember { mutableStateOf(false) }
+    var trackingOpened by rememberSaveable { mutableStateOf(false) }
     val trackingViewModel: ProfileTrackingViewModel? = if (trackingOpened || page == ActivitySection.TRACKING) koinViewModel() else null
     var searching by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val hub by viewModel.hubSummary.collectAsStateWithLifecycle()
-    val syncBusy by viewModel.syncBusy.collectAsStateWithLifecycle()
+    val navBadges by viewModel.navBadges.collectAsStateWithLifecycle()
     val recent by historyViewModel.recent.collectAsStateWithLifecycle()
     val reduce = LocalReduceMotion.current
     val resources = LocalResources.current
     val overviewList = rememberLazyListState()
     val historyList = rememberLazyListState()
+    val stateHolder = rememberSaveableStateHolder()
     downloadsViewModel?.let { DownloadsEventsEffect(it, snackbar) }
     LaunchedEffect(viewModel) {
         viewModel.hubEvents.collect { event ->
@@ -178,9 +160,6 @@ fun ProfileScreen(
             }
         }
     }
-    LaunchedEffect(page) {
-        if (page == ActivitySection.OVERVIEW) viewModel.refreshStorage()
-    }
 
     fun open(target: ActivitySection) {
         if (target == ActivitySection.STATS && page != ActivitySection.STATS) statsReturn = page
@@ -190,6 +169,7 @@ fun ProfileScreen(
     }
 
     fun back() {
+        searching = false
         page = when (page) {
             ActivitySection.STATS -> statsReturn
             else -> ActivitySection.OVERVIEW
@@ -222,140 +202,147 @@ fun ProfileScreen(
                     TopAppBar(
                         colors = glassTopBarColors(),
                         title = { Text(stringResource(R.string.profile_title)) },
-                        navigationIcon = {
-                            if (page != ActivitySection.OVERVIEW) {
-                                IconButton(onClick = ::back) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                        actions = {
+                            val renderActions: @Composable (ActivitySection) -> Unit = { currentPage ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    when (currentPage) {
+                                        ActivitySection.OVERVIEW -> Unit
+                                        ActivitySection.HISTORY -> HistoryActions(
+                                            historyViewModel,
+                                            searching,
+                                            onSearching = { searching = it },
+                                        )
+                                        ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
+                                        ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
+                                        ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                                            TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
+                                        }
+                                    }
                                 }
                             }
-                        },
-                        actions = {
-                            when (page) {
-                                ActivitySection.OVERVIEW -> IconButton(onClick = { open(ActivitySection.HISTORY) }) {
-                                    Icon(Icons.Outlined.History, stringResource(R.string.profile_tab_history))
-                                }
-                                ActivitySection.HISTORY -> {
-                                    IconButton(onClick = { open(ActivitySection.STATS) }) {
-                                        Icon(Icons.Outlined.Insights, stringResource(R.string.profile_open_stats))
-                                    }
-                                    HistoryActions(historyViewModel, searching, onSearching = { searching = it })
-                                }
-                                ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
-                                ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
-                                ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                                    TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
-                                }
+                            if (reduce) {
+                                renderActions(page)
+                            } else {
+                                AnimatedContent(
+                                    targetState = page,
+                                    transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+                                    label = "activity-actions",
+                                ) { currentPage -> renderActions(currentPage) }
                             }
                         },
                     )
-                    if (!(page == ActivitySection.HISTORY && searching)) {
-                        val tabs = listOf(
-                            ActivityTabItem(
-                                section = ActivitySection.OVERVIEW,
-                                label = stringResource(R.string.profile_tab_overview),
-                            ),
-                            ActivityTabItem(
-                                section = ActivitySection.HISTORY,
-                                label = stringResource(R.string.profile_tab_history),
-                            ),
-                            ActivityTabItem(
-                                section = ActivitySection.DOWNLOADS,
-                                label = stringResource(R.string.profile_tab_downloads),
-                                count = hub.downloadSummary.remaining.takeIf { it > 0 },
-                            ),
-                            ActivityTabItem(
-                                section = ActivitySection.STATS,
-                                label = stringResource(R.string.profile_tab_stats),
-                            ),
-                            ActivityTabItem(
-                                section = ActivitySection.TRACKING,
-                                label = stringResource(R.string.profile_tab_tracking),
-                                count = hub.pendingTracksCount.takeIf { it > 0 },
-                            ),
-                        )
-                        ActivitySectionBar(
-                            tabs = tabs,
-                            selected = page,
-                            onSelect = { target ->
-                                if (target != ActivitySection.HISTORY) searching = false
-                                open(target)
-                            },
-                            modifier = Modifier.padding(bottom = 2.dp),
-                        )
-                    }
+                    val tabs = listOf(
+                        YomuSegmentedTab(
+                            key = ActivitySection.OVERVIEW.name,
+                            label = stringResource(R.string.profile_tab_overview),
+                        ),
+                        YomuSegmentedTab(
+                            key = ActivitySection.HISTORY.name,
+                            label = stringResource(R.string.profile_tab_history),
+                        ),
+                        YomuSegmentedTab(
+                            key = ActivitySection.DOWNLOADS.name,
+                            label = stringResource(R.string.profile_tab_downloads),
+                            count = navBadges.downloads.takeIf { it > 0 },
+                        ),
+                        YomuSegmentedTab(
+                            key = ActivitySection.STATS.name,
+                            label = stringResource(R.string.profile_tab_stats),
+                        ),
+                        YomuSegmentedTab(
+                            key = ActivitySection.TRACKING.name,
+                            label = stringResource(R.string.profile_tab_tracking),
+                            count = navBadges.pendingTracks.takeIf { it > 0 },
+                        ),
+                    )
+                    YomuSegmentedTabs(
+                        tabs = tabs,
+                        selectedKey = page.name,
+                        onSelect = { key ->
+                            val target = ActivitySection.valueOf(key)
+                            if (target != ActivitySection.HISTORY) searching = false
+                            open(target)
+                        },
+                        modifier = Modifier.padding(bottom = Dimens.xs),
+                    )
                 }
             }
         },
     ) { padding ->
-        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop)) {
+        val topInset = padding.calculateTopPadding()
+        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             val content: @Composable (ActivitySection) -> Unit = { p ->
-                when (p) {
-                    ActivitySection.OVERVIEW -> ActivityOverviewPane(
-                        state = state,
-                        hub = hub,
-                        syncBusy = syncBusy,
-                        recent = recent,
-                        listState = overviewList,
-                        snackbar = snackbar,
-                        viewModel = viewModel,
-                        historyViewModel = historyViewModel,
-                        showStats = showStats,
-                        showMilestones = showMilestones,
-                        showRecent = showRecent,
-                        showShare = showShare,
-                        onEdit = { editing = true },
-                        onOpenStats = { open(ActivitySection.STATS) },
-                        onOpenHistory = { open(ActivitySection.HISTORY) },
-                        onOpenDownloadsTab = { open(ActivitySection.DOWNLOADS) },
-                        onOpenTracking = { open(ActivitySection.TRACKING) },
-                        onOpenNotes = onOpenNotes,
-                        onOpenLibrary = onOpenLibrary,
-                        onOpenCatalog = onOpenCatalog,
-                        onOpenBook = onOpenBook,
-                        onReadChapter = onReadChapter,
-                        onOpenTitle = onOpenTitle,
-                        onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
-                    )
-                    ActivitySection.HISTORY -> HistoryPane(
-                        viewModel = historyViewModel,
-                        searching = searching,
-                        onSearching = { searching = it },
-                        snackbar = snackbar,
-                        onOpenBook = onOpenBook,
-                        onBookDetails = onBookDetails,
-                        onReadChapter = onReadChapter,
-                        onOpenTitle = onOpenTitle,
-                        onOpenStats = { open(ActivitySection.STATS) },
-                        modifier = Modifier.fillMaxSize(),
-                        showToday = false,
-                        listState = historyList,
-                    )
-                    ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
-                        DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = 0.dp)
-                    }
-                    ActivitySection.STATS -> {
-                        val ui = state
-                        ReadingStatsPane(
-                            statsViewModel,
-                            Modifier.fillMaxSize(),
-                            showTopTitles = showTop,
-                            achievements = if (showMilestones && ui != null) {
-                                { MilestonesCard(ui.milestones) }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                    ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                        TrackingPane(
-                            viewModel = vm,
+                stateHolder.SaveableStateProvider(p.name) {
+                    when (p) {
+                        ActivitySection.OVERVIEW -> ActivityOverviewPane(
+                            state = state,
+                            recent = recent,
+                            listState = overviewList,
                             snackbar = snackbar,
+                            viewModel = viewModel,
+                            historyViewModel = historyViewModel,
+                            showStats = showStats,
+                            showMilestones = showMilestones,
+                            showRecent = showRecent,
+                            showShare = showShare,
+                            onEdit = { editing = true },
+                            onOpenStats = { open(ActivitySection.STATS) },
+                            onOpenHistory = { open(ActivitySection.HISTORY) },
+                            onOpenDownloadsTab = { open(ActivitySection.DOWNLOADS) },
+                            onOpenTracking = { open(ActivitySection.TRACKING) },
+                            onOpenNotes = onOpenNotes,
+                            onOpenLibrary = onOpenLibrary,
+                            onOpenCatalog = onOpenCatalog,
+                            onOpenBook = onOpenBook,
+                            onReadChapter = onReadChapter,
                             onOpenTitle = onOpenTitle,
-                            onBookDetails = onBookDetails,
-                            onOpenTrackerPage = onOpenTrackerPage,
-                            onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
-                            modifier = Modifier.fillMaxSize(),
+                            onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
+                            topInset = topInset,
                         )
+                        ActivitySection.HISTORY -> HistoryPane(
+                            viewModel = historyViewModel,
+                            searching = searching,
+                            onSearching = { searching = it },
+                            snackbar = snackbar,
+                            onOpenBook = onOpenBook,
+                            onBookDetails = onBookDetails,
+                            onReadChapter = onReadChapter,
+                            onOpenTitle = onOpenTitle,
+                            onOpenStats = { open(ActivitySection.STATS) },
+                            modifier = Modifier.fillMaxSize(),
+                            showToday = false,
+                            listState = historyList,
+                            topInset = topInset,
+                        )
+                        ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
+                            DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = topInset)
+                        }
+                        ActivitySection.STATS -> {
+                            val ui = state
+                            ReadingStatsPane(
+                                statsViewModel,
+                                Modifier.fillMaxSize(),
+                                showTopTitles = showTop,
+                                achievements = if (showMilestones && ui != null) {
+                                    { MilestonesCard(ui.milestones) }
+                                } else {
+                                    null
+                                },
+                                topInset = topInset,
+                            )
+                        }
+                        ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                            TrackingPane(
+                                viewModel = vm,
+                                snackbar = snackbar,
+                                onOpenTitle = onOpenTitle,
+                                onBookDetails = onBookDetails,
+                                onOpenTrackerPage = onOpenTrackerPage,
+                                onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
+                                modifier = Modifier.fillMaxSize(),
+                                topInset = topInset,
+                            )
+                        }
                     }
                 }
             }
@@ -390,11 +377,7 @@ fun ProfileScreen(
 /** The height of the continue card: the brief block keeps its place while the data loads. */
 @Composable
 internal fun ContinuePlaceholder() {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().height(88.dp),
-    ) {
+    YomuCard(modifier = Modifier.fillMaxWidth().height(88.dp)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
         }
@@ -404,7 +387,12 @@ internal fun ContinuePlaceholder() {
 @Composable
 internal fun StartReadingCard(onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
+    YomuCard(
+        modifier = Modifier.fillMaxWidth(),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = null,
+    ) {
         Column(Modifier.fillMaxWidth().padding(Dimens.l)) {
             Text(stringResource(R.string.profile_start_reading), style = MaterialTheme.typography.titleLarge)
             Text(
@@ -424,7 +412,7 @@ internal fun StartReadingCard(onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -
 /** Past sessions but no history entry: offer the library and the catalog without pretending it is the first launch. */
 @Composable
 internal fun ChooseBookCard(hint: String, onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -> Unit)?) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+    YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(Dimens.l)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary)
@@ -452,7 +440,7 @@ private fun initial(name: String): String =
 
 @Composable
 private fun MilestonesCard(milestones: List<Milestone>) {
-    ElevatedCard(Modifier.fillMaxWidth()) {
+    YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
@@ -580,9 +568,15 @@ internal fun cardContent(context: Context, s: ProfileUi): ProfileCard.Content = 
 private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var n by rememberSaveable { mutableStateOf(name) }
     var a by rememberSaveable { mutableStateOf(avatar) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.profile_edit)) },
+    YomuAlertDialog(
+        title = stringResource(R.string.profile_edit),
+        onDismiss = onDismiss,
+        confirmButton = { requestClose ->
+            TextButton(onClick = { requestClose { onSave(n, a) } }) { Text(stringResource(CoreR.string.save)) }
+        },
+        dismissButton = { requestClose ->
+            TextButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
                 OutlinedTextField(
@@ -600,8 +594,6 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(n, a) }) { Text(stringResource(CoreR.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -617,139 +609,5 @@ private fun AvatarChoice(text: String, selected: Boolean, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text, fontSize = 22.sp)
-    }
-}
-
-private data class ActivityTabItem(
-    val section: ActivitySection,
-    val label: String,
-    val count: Int? = null,
-)
-
-/**
- * Compact segmented bar for switching Activity sections: slim 38dp tonal track with 48dp accessible touch targets,
- * label-only tabs and optional compact counters so all sections stay visually clean and unobtrusive.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ActivitySectionBar(
-    tabs: List<ActivityTabItem>,
-    selected: ActivitySection,
-    onSelect: (ActivitySection) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val selectedRequester = remember(selected) { BringIntoViewRequester() }
-    var selectedPlaced by remember(selected) { mutableStateOf(false) }
-    LaunchedEffect(selectedRequester, selectedPlaced) {
-        if (selectedPlaced) selectedRequester.bringIntoView()
-    }
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = Dimens.l)
-            .heightIn(min = Dimens.touch),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Surface(
-            modifier = Modifier.matchParentSize().padding(vertical = 5.dp),
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-            content = {},
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEach { tab ->
-                val isSelected = tab.section == selected
-                val reveal = if (isSelected) {
-                    Modifier.bringIntoViewRequester(selectedRequester).onPlaced { selectedPlaced = true }
-                } else {
-                    Modifier
-                }
-                ActivitySectionTab(
-                    tab = tab,
-                    selected = isSelected,
-                    onClick = { onSelect(tab.section) },
-                    modifier = reveal,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActivitySectionTab(
-    tab: ActivityTabItem,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val spoken = tab.count?.let { "${tab.label} ($it)" } ?: tab.label
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    val pillBg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-    Box(
-        modifier = modifier
-            .heightIn(min = Dimens.touch)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .clearAndSetSemantics {
-                text = AnnotatedString(spoken)
-                role = Role.Tab
-                this.selected = selected
-                onClick {
-                    onClick()
-                    true
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(vertical = 8.dp)
-                .heightIn(min = 32.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(pillBg)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(
-                text = tab.label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = fg,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 160.dp),
-            )
-            tab.count?.let { count ->
-                val badgeBg = if (selected) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                }
-                val badgeFg = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onPrimary
-                }
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    fontWeight = FontWeight.SemiBold,
-                    color = badgeFg,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(badgeBg)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
-            }
-        }
     }
 }

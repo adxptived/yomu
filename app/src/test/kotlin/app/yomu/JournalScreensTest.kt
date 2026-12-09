@@ -15,9 +15,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -189,11 +187,11 @@ class JournalScreensTest {
         }
         setJournal()
         awaitText("Notes and quotes")
-        // Hidden blocks are gone, but Downloads/Notes/Statistics stay reachable and Tracking remains visible.
+        // Hidden blocks are gone, while Downloads/Notes/Tracking remain visible and Statistics stays reachable via the tab bar.
         assertTrue(compose.onAllNodes(hasText("Today")).fetchSemanticsNodes().isEmpty())
-        compose.onNode(hasText("Total time, the week and achievements") and hasClickAction()).performClick()
+        compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
         awaitText("Time read")
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNode(hasText("Overview") and hasClickAction()).performClick()
         awaitText("Notes and quotes")
         shot("242_journal_hidden_blocks")
     }
@@ -245,19 +243,19 @@ class JournalScreensTest {
         seedSession(bookId)
         setJournal()
         awaitText("Notes and quotes")
-        compose.onAllNodesWithContentDescription("History")[0].performClick()
+        compose.onNode(hasText("History") and hasClickAction()).performClick()
         compose.awaitNode(hasText("History") and isSelected())
         assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
         awaitText("Blue Lock")
         shot("243_journal_history")
-        // Statistics opened from the history come back to the history, not to the overview.
-        compose.onNodeWithContentDescription("Statistics").performClick()
+        // Statistics opened from the history come back to the history on back navigation, not to the overview.
+        compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
         awaitText("Time read")
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.awaitNode(hasText("History") and isSelected())
         // The statistics returned to the history, not to the overview.
         assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         awaitText("Notes and quotes")
     }
 
@@ -274,10 +272,10 @@ class JournalScreensTest {
         assertTrue(book.fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density)
         // The book row merges its cover, title and meta into one spoken label with a "Continue reading" action.
         assertTrue(book.fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick))
-        compose.onNodeWithContentDescription("History").assertExists()
-        compose.onNodeWithContentDescription("History").performClick()
-        awaitText("History")
-        compose.onNodeWithContentDescription("Back").assertExists()
+        compose.onNode(hasText("History") and hasClickAction()).assertExists()
+        compose.onNode(hasText("History") and hasClickAction()).performClick()
+        compose.awaitNode(hasText("History") and isSelected())
+        compose.onNode(hasText("Overview") and hasClickAction()).assertExists()
     }
 
     @Test
@@ -332,7 +330,7 @@ class JournalScreensTest {
         compose.mainClock.autoAdvance = false
         try {
             compose.mainClock.advanceTimeBy(1_000)
-            compose.onNodeWithContentDescription("History").performClick()
+            compose.onNode(hasText("History") and hasClickAction()).performClick()
             compose.runOnIdle { Snapshot.sendApplyNotifications() }
             repeat(3) { compose.mainClock.advanceTimeByFrame() }
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
@@ -438,12 +436,16 @@ class JournalScreensTest {
     }
 
     @Test
-    fun activityHubShowsIncognitoBannerAndTurnsItOff() {
+    fun activityHubDoesNotDuplicateGlobalIncognitoBanner() {
+        val bookId = seedBook("Blue Lock")
+        seedSession(bookId)
         runBlocking { settings.incognito.set(true) }
         try {
             setJournal()
-            awaitText("Incognito is on")
-            compose.onNode(hasText("Turn off") and hasClickAction()).performClick()
+            awaitText("Blue Lock")
+            assertTrue(compose.onAllNodesWithText("Incognito is on").fetchSemanticsNodes().isEmpty())
+            val vm: ProfileViewModel = GlobalContext.get().get()
+            vm.setIncognito(false)
             compose.waitUntil(5_000) { runBlocking { !settings.incognito.get() } }
             assertTrue(!runBlocking { settings.incognito.get() })
         } finally {

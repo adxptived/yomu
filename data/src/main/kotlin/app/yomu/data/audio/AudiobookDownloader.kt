@@ -27,10 +27,14 @@ import app.yomu.domain.repository.BookRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -96,6 +100,8 @@ class AudiobookDownloader(
     private val client: () -> OkHttpClient,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
+    private val pausedBooks = MutableStateFlow<Set<Long>>(emptySet())
+    val pausedQueue: Flow<Set<Long>> = pausedBooks.asStateFlow()
 
     /** Null when [book] is not an online audiobook (its files are already on the device). */
     fun state(book: Book): AudioDownloadState? {
@@ -379,6 +385,7 @@ class AudiobookDownloader(
     // ---------------------------------------------------------------- work
 
     fun start(bookId: Long, wifiOnly: Boolean, plan: AudioOfflinePlan = AudioOfflinePlan.All, fromTrack: Int = 0) {
+        pausedBooks.update { it - bookId }
         val request = OneTimeWorkRequestBuilder<AudiobookDownloadWorker>()
             .setInputData(
                 workDataOf(
@@ -401,7 +408,32 @@ class AudiobookDownloader(
     }
 
     fun cancel(bookId: Long) {
+        pausedBooks.update { it - bookId }
         WorkManager.getInstance(context).cancelUniqueWork(workName(bookId))
+    }
+
+    /** Pauses every active/queued audiobook download by cancelling WorkManager work while keeping its book id to resume. */
+    suspend fun pauseAll() {
+        val active = runCatching { queue().first() }.getOrDefault(emptyList())
+            .filter { it.progress.error == null }
+            .mapTo(mutableSetOf()) { it.bookId }
+        if (active.isEmpty()) return
+        pausedBooks.update { it + active }
+        active.forEach { WorkManager.getInstance(context).cancelUniqueWork(workName(it)) }
+    }
+
+    fun resumePaused(wifiOnly: Boolean) {
+        val toResume = pausedBooks.value
+        if (toResume.isEmpty()) return
+        pausedBooks.value = emptySet()
+        toResume.forEach { start(it, wifiOnly) }
+    }
+
+    suspend fun retryFailed(wifiOnly: Boolean) {
+        val failed = runCatching { queue().first() }.getOrDefault(emptyList())
+            .filter { it.progress.error != null }
+            .map { it.bookId }
+        failed.forEach { start(it, wifiOnly) }
     }
 
     /** The download of [bookId] while it is queued or running, then its last result (null when there is none). */

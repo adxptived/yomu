@@ -22,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -31,11 +30,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,13 +67,20 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
+import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.topLevelContentInsets
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.theme.Dimens
@@ -116,7 +119,7 @@ class HistoryViewModel(
     private val entries = history.observe().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     val recent: StateFlow<List<ReadingHistoryItem>> = entries.map { items ->
-        items.asSequence().distinctBy { it.bookId to it.catalogItemId }.take(3).toList()
+        items.asSequence().distinctBy { it.bookId to it.catalogItemId }.take(8).toList()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** null while loading. */
@@ -163,6 +166,7 @@ fun HistoryScreen(
     val topBarBackdrop = rememberHazeState()
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        contentWindowInsets = topLevelContentInsets(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
@@ -176,18 +180,21 @@ fun HistoryScreen(
             ) }
         },
     ) { padding ->
-        HistoryPane(
-            viewModel = viewModel,
-            searching = searching,
-            onSearching = { searching = it },
-            snackbar = snackbar,
-            onOpenBook = onOpenBook,
-            onBookDetails = onBookDetails,
-            onReadChapter = onReadChapter,
-            onOpenTitle = onOpenTitle,
-            onOpenStats = onOpenStats,
-            modifier = Modifier.padding(padding).hazeSource(topBarBackdrop),
-        )
+        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
+            HistoryPane(
+                viewModel = viewModel,
+                searching = searching,
+                onSearching = { searching = it },
+                snackbar = snackbar,
+                onOpenBook = onOpenBook,
+                onBookDetails = onBookDetails,
+                onReadChapter = onReadChapter,
+                onOpenTitle = onOpenTitle,
+                onOpenStats = onOpenStats,
+                modifier = Modifier.fillMaxSize(),
+                topInset = padding.calculateTopPadding(),
+            )
+        }
     }
 }
 
@@ -201,10 +208,11 @@ fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching:
     IconButton(onClick = { onSearching(true) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
     Box {
         IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.history_clear_all)) },
-                leadingIcon = { Icon(Icons.Outlined.DeleteSweep, null) },
+        YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            YomuMenuItem(
+                text = stringResource(R.string.history_clear_all),
+                icon = Icons.Outlined.DeleteSweep,
+                destructive = true,
                 enabled = !days.isNullOrEmpty(),
                 onClick = { menu = false; confirmClear = true },
             )
@@ -241,9 +249,10 @@ fun HistoryPane(
     showToday: Boolean = true,
     /** The list state of the host screen: the journal keeps the place while statistics open on top. */
     listState: LazyListState = rememberLazyListState(),
+    topInset: Dp = 0.dp,
 ) {
     val days by viewModel.days.collectAsStateWithLifecycle()
-    val today by viewModel.today.collectAsStateWithLifecycle()
+    val today = if (showToday) viewModel.today.collectAsStateWithLifecycle().value else null
     val query by viewModel.query.collectAsStateWithLifecycle()
     val timeFormat by viewModel.timeFormat.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -274,7 +283,7 @@ fun HistoryPane(
     LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
 
     Column(modifier.fillMaxSize()) {
-        if (searching) {
+        ExpandVisibility(searching) {
             SearchField(
                 query = query,
                 onQueryChange = { viewModel.query.value = it },
@@ -283,27 +292,30 @@ fun HistoryPane(
                 trailing = {
                     IconButton(onClick = closeSearch) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
                 },
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = Dimens.s),
             )
         }
         val list = days
+        val contentTop = if (searching) 0.dp else topInset
         when {
-            list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            list == null -> SkeletonList(Modifier.padding(top = contentTop))
             list.isEmpty() && query.isBlank() -> EmptyState(
                 title = stringResource(R.string.history_empty_title),
                 message = stringResource(R.string.history_empty_text),
                 icon = Icons.Outlined.History,
+                modifier = Modifier.padding(top = contentTop),
             )
             list.isEmpty() -> EmptyState(
                 title = stringResource(R.string.history_nothing_found),
                 icon = Icons.Default.Search,
                 actionLabel = stringResource(R.string.library_clear_search),
                 onAction = { viewModel.query.value = "" },
+                modifier = Modifier.padding(top = contentTop),
             )
             else -> LazyColumn(
                 Modifier.fillMaxSize(),
                 state = listState,
-                contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl)),
+                contentPadding = PaddingValues(top = contentTop, bottom = navBarBottomPadding(Dimens.xl)),
             ) {
                 if (showToday) {
                     today?.takeIf { query.isBlank() }?.let { t ->
@@ -337,7 +349,7 @@ fun HistoryPane(
 private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
     val minutes = (t.todayMs / 60_000).toInt()
     val goal = t.goalMinutes.coerceAtLeast(1)
-    ElevatedCard(
+    YomuCard(
         onClick = onOpenStats,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
     ) {
@@ -376,7 +388,7 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
 @Composable
 private fun DayHeader(day: HistoryDay) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(dayLabel(day.day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
@@ -412,22 +424,20 @@ private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () 
         onLongClick = { menu = true },
         modifier = modifier,
         trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = onOpen) { Icon(Icons.Default.PlayArrow, stringResource(R.string.history_continue)) }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(if (item.bookId != null) R.string.history_book_details else R.string.history_open_title)) },
-                            leadingIcon = { Icon(Icons.Outlined.Info, null) },
-                            onClick = { menu = false; onDetails() },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.history_remove)) },
-                            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null) },
-                            onClick = { menu = false; onRemove() },
-                        )
-                    }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+                YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    YomuMenuItem(
+                        text = stringResource(if (item.bookId != null) R.string.history_book_details else R.string.history_open_title),
+                        icon = Icons.Outlined.Info,
+                        onClick = { menu = false; onDetails() },
+                    )
+                    YomuMenuItem(
+                        text = stringResource(R.string.history_remove),
+                        icon = Icons.Outlined.DeleteOutline,
+                        destructive = true,
+                        onClick = { menu = false; onRemove() },
+                    )
                 }
             }
         },
