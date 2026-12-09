@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +32,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -44,9 +42,12 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,11 +60,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import kotlinx.coroutines.launch
 
 @Composable
 fun SearchField(
@@ -121,12 +122,35 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
     }
 }
 
+/** Animated dismiss action provided inside [YomuSheet] so buttons smoothly slide the sheet away. */
+val LocalSheetDismiss = compositionLocalOf<(() -> Unit)?> { null }
+
 /** Bottom sheet used instead of centred dialogs (one-handed use). */
 @Composable
 fun YomuSheet(onDismiss: () -> Unit, skipPartial: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartial)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Dimens.l), content = content)
+    val scope = rememberCoroutineScope()
+    val dismiss = remember(state, onDismiss) {
+        {
+            scope.launch {
+                try {
+                    state.hide()
+                } finally {
+                    onDismiss()
+                }
+            }
+            Unit
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = state,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        CompositionLocalProvider(LocalSheetDismiss provides dismiss) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Dimens.l), content = content)
+        }
     }
 }
 
@@ -150,12 +174,16 @@ fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, 
 
 @Composable
 fun ConfirmDialog(title: String, text: String?, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = text?.let { { Text(it) } },
-        confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirmLabel) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    YomuAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
+        text = text?.let { body -> { Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+        confirmButton = { requestClose ->
+            TextButton(onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
+        },
+        dismissButton = { requestClose ->
+            TextButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }
 
@@ -170,9 +198,9 @@ fun TextInputDialog(
     onDismiss: () -> Unit,
 ) {
     var value by rememberSaveable { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
+    YomuAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             OutlinedTextField(
                 value = value,
@@ -184,16 +212,20 @@ fun TextInputDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(value.trim()); onDismiss() }, enabled = value.isNotBlank()) { Text(stringResource(R.string.ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = { requestClose ->
+            TextButton(onClick = { requestClose { onConfirm(value.trim()) } }, enabled = value.isNotBlank()) { Text(stringResource(R.string.ok)) }
+        },
+        dismissButton = { requestClose ->
+            TextButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
+        },
     )
 }
 
 @Composable
 fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit, onDismiss: () -> Unit, message: String? = null) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
+    YomuAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             Column {
                 if (message != null) {
@@ -220,7 +252,9 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
+        confirmButton = { requestClose ->
+            TextButton(onClick = { requestClose(null) }) { Text(stringResource(R.string.close)) }
+        },
     )
 }
 

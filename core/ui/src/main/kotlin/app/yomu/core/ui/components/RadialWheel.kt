@@ -1,7 +1,9 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +38,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +69,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.ui.R
+import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -184,22 +189,41 @@ fun RadialMenu(
 
     // A tic per sector: the finger feels the wheel change before the eye catches it.
     LaunchedEffect(state.active) { if (state.active != null) haptic.tick() }
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    val progress by animateFloatAsState(if (shown) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "radialWheel")
+    val reduce = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(reduce) {
+        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 580f))
+    }
+    val dismissLatest by rememberUpdatedState(onDismiss)
+    val chosenLatest by rememberUpdatedState(onActionChosen)
+    fun closeWith(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        if (reduce) {
+            after()
+            return
+        }
+        scope.launch {
+            progress.animateTo(0f, tween(110))
+            after()
+        }
+    }
     val cancelLabel = stringResource(R.string.close)
 
     Popup(
         popupPositionProvider = WheelOrigin,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeWith(dismissLatest) },
         // While the finger that opened the wheel is down, the wheel must not take the touch stream away from it.
         // The window must be the whole screen: with the platform's default width the anchor (window coordinates)
         // lands outside the popup, and the ring shows up somewhere far from the finger.
         properties = PopupProperties(focusable = tappable, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
+        val p = progress.value
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f * progress))
+                .background(Color.Black.copy(alpha = 0.45f * p))
                 // Steering: press the scrim (not a button) and slide — the sector under the finger highlights and
                 // lifting the finger runs it; a plain tap on the scrim still closes the wheel. While an external
                 // gesture (the long press that opened the wheel) owns the stream, this does nothing: that finger
@@ -220,16 +244,18 @@ fun RadialMenu(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
                                     when (val index = state.active) {
-                                        null -> onDismiss()
+                                        null -> closeWith(dismissLatest)
                                         else -> {
                                             if (WheelLayout.isMore(actions.size, index)) {
                                                 // The ring stays open and swaps itself for the list of the rest.
                                                 state.overflow = true
                                             } else {
                                                 ringActions.getOrNull(index)?.let { action ->
-                                                    onActionChosen()
-                                                    action.onClick()
-                                                } ?: onDismiss()
+                                                    closeWith {
+                                                        chosenLatest()
+                                                        action.onClick()
+                                                    }
+                                                } ?: closeWith(dismissLatest)
                                             }
                                         }
                                     }
@@ -281,7 +307,7 @@ fun RadialMenu(
                 Box(
                     Modifier.offset { IntOffset((center.x - disc).roundToInt(), (center.y - disc).roundToInt()) }
                         .size(with(density) { disc.toDp() } * 2)
-                        .alpha(progress)
+                        .alpha(p)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f), CircleShape)
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
                 )
@@ -290,12 +316,17 @@ fun RadialMenu(
                     val x = center.x + radiusPx * cos(angle).toFloat()
                     val y = center.y + radiusPx * sin(angle).toFloat()
                     val active = state.active == index
+                    val sectorScale by animateFloatAsState(
+                        targetValue = if (active) 1.1f else 1f,
+                        animationSpec = motionSpec(spring(dampingRatio = 0.75f, stiffness = 520f)),
+                        label = "radial-sector-scale",
+                    )
                     Column(
                         Modifier
                             .offset { IntOffset((x - itemW / 2).roundToInt(), (y - buttonPx / 2).roundToInt()) }
                             .width(item)
-                            .alpha(progress * if (state.active == null || active) 1f else 0.55f)
-                            .scale(if (active) 1.1f else 1f)
+                            .alpha(p * if (state.active == null || active) 1f else 0.55f)
+                            .scale(sectorScale)
                             // The whole item (button and label) is the touch target once the finger is up, so a tap
                             // on the name works as well as a tap on the icon — and TalkBack sees one button.
                             .then(
@@ -305,8 +336,10 @@ fun RadialMenu(
                                         if (WheelLayout.isMore(actions.size, index)) {
                                             state.overflow = true
                                         } else {
-                                            onActionChosen()
-                                            action.onClick()
+                                            closeWith {
+                                                chosenLatest()
+                                                action.onClick()
+                                            }
                                         }
                                     }
                                 } else {
@@ -338,8 +371,8 @@ fun RadialMenu(
                     modifier = Modifier
                         .offset { IntOffset((center.x - centerPx / 2).roundToInt(), (center.y - centerPx / 2).roundToInt()) }
                         .size(RADIAL_CENTER_DP)
-                        .alpha(progress)
-                        .then(if (tappable) Modifier.clickable { onDismiss() } else Modifier)
+                        .alpha(p)
+                        .then(if (tappable) Modifier.clickable { closeWith(dismissLatest) } else Modifier)
                         .semantics { contentDescription = if (over != null) over.label else cancelLabel },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -363,7 +396,7 @@ fun RadialMenu(
                                     )
                                 }
                                 .widthIn(max = 180.dp)
-                                .alpha(progress),
+                                .alpha(p),
                         ) {
                             Text(
                                 label,
@@ -391,7 +424,7 @@ fun RadialMenu(
                                 )
                             }
                             .width(220.dp)
-                            .alpha(progress),
+                            .alpha(p),
                     )
                 }
                 // "More" replaces the ring with a scrollable list of the same buttons, so every action stays one
@@ -423,7 +456,15 @@ fun RadialMenu(
                                 )
                             }
                             rest.forEach { action ->
-                                Surface(onClick = { onActionChosen(); action.onClick() }, color = Color.Transparent) {
+                                Surface(
+                                    onClick = {
+                                        closeWith {
+                                            chosenLatest()
+                                            action.onClick()
+                                        }
+                                    },
+                                    color = Color.Transparent,
+                                ) {
                                     Row(
                                         Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,

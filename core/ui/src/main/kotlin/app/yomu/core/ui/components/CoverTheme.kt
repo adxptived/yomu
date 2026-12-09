@@ -26,7 +26,13 @@ fun CoverTheme(seed: Color?, content: @Composable () -> Unit) {
         val (hue, sat) = seed?.let { hueSaturation(it.toArgb().toLong() and 0xFFFFFFFFL) } ?: (0f to 0f)
         if (seed == null || sat < 0.12f) base else accentScheme(hue, sat.coerceIn(0.25f, 0.7f), dark, amoled)
     }
-    MaterialTheme(colorScheme = animated(target), typography = MaterialTheme.typography, shapes = MaterialTheme.shapes, content = content)
+    val resolved = if (LocalReduceMotion.current) target else animated(target)
+    MaterialTheme(
+        colorScheme = resolved,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+        content = content,
+    )
 }
 
 @Composable

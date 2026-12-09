@@ -1,12 +1,20 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -274,7 +282,12 @@ fun ErrorState(
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {
                     Text(stringResource(if (expanded) R.string.error_hide_details else R.string.error_details))
                 }
-                AnimatedVisibility(expanded) {
+                val reduce = LocalReduceMotion.current
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = if (reduce) EnterTransition.None else expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(180)),
+                    exit = if (reduce) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(140)),
+                ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -358,7 +371,7 @@ fun SkeletonList(modifier: Modifier = Modifier, count: Int = 8) {
     }
 }
 
-/** Renders the four canonical states of a screen. */
+/** Renders the four canonical states of a screen with smooth state-kind transitions. */
 @Composable
 fun <T> StateContent(
     state: UiState<T>,
@@ -368,11 +381,28 @@ fun <T> StateContent(
     empty: @Composable () -> Unit = { EmptyState(stringResource(R.string.empty_generic), modifier) },
     content: @Composable (T) -> Unit,
 ) {
-    when (state) {
-        UiState.Loading -> loading()
-        UiState.Empty -> empty()
-        is UiState.Error -> ErrorState(state.error, modifier, onRetry)
-        is UiState.Data -> content(state.value)
+    val reduce = LocalReduceMotion.current
+    if (reduce) {
+        when (state) {
+            UiState.Loading -> loading()
+            UiState.Empty -> empty()
+            is UiState.Error -> ErrorState(state.error, modifier, onRetry)
+            is UiState.Data -> content(state.value)
+        }
+    } else {
+        AnimatedContent(
+            targetState = state,
+            contentKey = { it::class },
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            label = "state-content",
+        ) { current ->
+            when (current) {
+                UiState.Loading -> loading()
+                UiState.Empty -> empty()
+                is UiState.Error -> ErrorState(current.error, modifier, onRetry)
+                is UiState.Data -> content(current.value)
+            }
+        }
     }
 }
 

@@ -1,8 +1,8 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -24,20 +24,20 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** One entry of a long-press menu. */
@@ -83,34 +84,57 @@ fun QuickActionMenu(
         RadialMenu(state = state, dragSelect = false, onDismiss = onDismiss, onActionChosen = onActionChosen)
         return
     }
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { shown = true }
-    // Reduced motion: the menu is there at once; the items are tappable from the first frame either way.
     val reduce = LocalReduceMotion.current
-    val progress by animateFloatAsState(
-        if (shown) 1f else 0f,
-        if (reduce) snap() else spring(dampingRatio = 0.7f, stiffness = 500f),
-        label = "quickMenu",
-    )
-    // The popup must cover the whole window: [anchor] is in window coordinates and the list is placed from it.
+    val scope = rememberCoroutineScope()
+    val progress = remember { Animatable(0f) }
+    var closing by remember { mutableStateOf(false) }
+    LaunchedEffect(reduce) {
+        if (reduce) progress.snapTo(1f) else progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 520f))
+    }
     val dismiss by rememberUpdatedState(onDismiss)
+    val chosen by rememberUpdatedState(onActionChosen)
+    fun closeWith(after: () -> Unit) {
+        if (closing) return
+        closing = true
+        if (reduce) {
+            after()
+            return
+        }
+        scope.launch {
+            progress.animateTo(0f, tween(110))
+            after()
+        }
+    }
+    // The popup must cover the whole window: [anchor] is in window coordinates and the list is placed from it.
     Popup(
         popupPositionProvider = WindowOrigin,
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeWith(dismiss) },
         properties = PopupProperties(focusable = true, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
+        val p = progress.value
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.12f * progress))
-                .pointerInput(Unit) { detectTapGestures { dismiss() } },
+                .background(Color.Black.copy(alpha = 0.14f * p))
+                .pointerInput(Unit) { detectTapGestures { closeWith(dismiss) } },
         ) {
-            ListMenu(anchor, items, progress, title, onActionChosen)
+            ListMenu(anchor, items, p, title) { runAction ->
+                closeWith {
+                    chosen()
+                    runAction()
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ListMenu(anchor: Offset, items: List<QuickMenuItem>, progress: Float, title: String?, onActionChosen: () -> Unit) {
+private fun ListMenu(
+    anchor: Offset,
+    items: List<QuickMenuItem>,
+    progress: Float,
+    title: String?,
+    onSelect: (() -> Unit) -> Unit,
+) {
     val margin = with(LocalDensity.current) { 12.dp.roundToPx() }
     Layout(
         content = {
@@ -125,7 +149,7 @@ private fun ListMenu(anchor: Offset, items: List<QuickMenuItem>, progress: Float
                         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                     items.forEach { item ->
-                        Surface(onClick = { onActionChosen(); item.onClick() }, color = Color.Transparent) {
+                        Surface(onClick = { onSelect(item.onClick) }, color = Color.Transparent) {
                             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 Icon(item.icon, null, tint = item.tint ?: MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(item.label, style = MaterialTheme.typography.bodyLarge)

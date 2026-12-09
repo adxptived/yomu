@@ -1,6 +1,8 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -117,10 +119,12 @@ fun FastScroller(
 
     val startLabel = stringResource(R.string.fast_scroll_start)
     val endLabel = stringResource(R.string.fast_scroll_end)
+    val reduce = LocalReduceMotion.current
     Box(modifier.fillMaxHeight().onSizeChanged { trackPx = it.height }) {
         AnimatedVisibility(
             visible = long && (shown || dragging),
-            enter = fadeIn(), exit = fadeOut(),
+            enter = if (reduce) EnterTransition.None else fadeIn(),
+            exit = if (reduce) ExitTransition.None else fadeOut(),
             modifier = Modifier.align(Alignment.TopEnd),
         ) {
             Row(

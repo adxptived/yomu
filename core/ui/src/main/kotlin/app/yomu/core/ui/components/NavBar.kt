@@ -1,10 +1,20 @@
 package app.yomu.core.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -192,7 +202,16 @@ fun FloatingNavBar(
                         .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
                 )
             }
-            resume?.let { NavResumeButton(it, backdrop = backdrop) }
+            var lastResume by remember { mutableStateOf(resume) }
+            if (resume != null) lastResume = resume
+            val reduce = LocalReduceMotion.current
+            AnimatedVisibility(
+                visible = resume != null,
+                enter = if (reduce) EnterTransition.None else fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.85f) + expandHorizontally(expandFrom = Alignment.End),
+                exit = if (reduce) ExitTransition.None else fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f) + shrinkHorizontally(shrinkTowards = Alignment.End),
+            ) {
+                lastResume?.let { NavResumeButton(it, backdrop = backdrop) }
+            }
         }
     }
 }

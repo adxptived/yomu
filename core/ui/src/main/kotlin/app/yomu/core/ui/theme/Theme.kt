@@ -13,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -210,6 +211,9 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
     ThemeMode.DARK -> true
 }
 
+/** True when the active theme is pure-black AMOLED dark mode, so cards can draw a subtle outline. */
+val LocalIsAmoled = compositionLocalOf { false }
+
 @Composable
 fun YomuTheme(
     config: ThemeConfig = ThemeConfig(),
@@ -218,11 +222,12 @@ fun YomuTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = forceDark ?: isDark(config.mode)
+    val amoled = dark && config.amoled
     val context = LocalContext.current
     val scheme = remember(config, dark) {
         when {
             config.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).let { if (dark && config.amoled) it.amoled() else it }
+                (if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).let { if (amoled) it.amoled() else it }
             else -> schemeFor(config.accent, dark, config.amoled, config.customColor)
         }
     }
@@ -231,7 +236,11 @@ fun YomuTheme(
         if (config.paperPressEnabled) PaperPressIndication(scheme.primary, reduceMotion) else null
     }
     MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
-        CompositionLocalProvider(LocalIndication provides (indication ?: LocalIndication.current), content = content)
+        CompositionLocalProvider(
+            LocalIsAmoled provides amoled,
+            LocalIndication provides (indication ?: LocalIndication.current),
+            content = content,
+        )
     }
 }
 

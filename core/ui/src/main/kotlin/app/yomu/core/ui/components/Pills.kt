@@ -1,5 +1,7 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -95,8 +97,16 @@ fun PillTabRow(
     ) {
         tabs.forEach { tab ->
             val isSelected = tab.key == selected
-            val bg = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh
-            val fg = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            val bg by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                animationSpec = motionSpec(tween(180)),
+                label = "pill-tab-bg",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = motionSpec(tween(180)),
+                label = "pill-tab-fg",
+            )
             val longPress = onLongPress?.let { { it(tab.key) } }
             val spoken = tab.count?.let { "${tab.label} ($it)" } ?: tab.label
             val reveal = if (isSelected) {
@@ -237,6 +247,7 @@ fun TabsPickerSheet(
 ) {
     var creating by remember { mutableStateOf(false) }
     YomuSheet(onDismiss = onDismiss) {
+        val sheetDismiss = LocalSheetDismiss.current ?: onDismiss
         SheetTitle(title)
         subtitle?.let {
             Text(
@@ -269,7 +280,7 @@ fun TabsPickerSheet(
         }
         SheetAction(Icons.Filled.Add, stringResource(R.string.tabs_new)) { creating = true }
         Button(
-            onClick = { (onConfirm ?: onDismiss)() },
+            onClick = { onConfirm?.invoke() ?: sheetDismiss() },
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.s).heightIn(min = Dimens.touch),
         ) { Text(confirmLabel ?: stringResource(R.string.done)) }
     }
@@ -296,11 +307,13 @@ fun TabActionsSheet(
 ) {
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var dismissSheet: () -> Unit = onDismiss
     YomuSheet(onDismiss = onDismiss) {
+        dismissSheet = LocalSheetDismiss.current ?: onDismiss
         SheetTitle(name)
         SheetAction(Icons.Filled.Edit, stringResource(R.string.rename)) { renaming = true }
-        if (canMoveLeft) SheetAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.tabs_move_left)) { onMove(-1); onDismiss() }
-        if (canMoveRight) SheetAction(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.tabs_move_right)) { onMove(1); onDismiss() }
+        if (canMoveLeft) SheetAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }
+        if (canMoveRight) SheetAction(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.tabs_move_right)) { onMove(1); dismissSheet() }
         SheetAction(Icons.Filled.Delete, stringResource(R.string.tabs_delete), destructive = true) { deleting = true }
     }
     if (renaming) {
@@ -308,7 +321,7 @@ fun TabActionsSheet(
             title = stringResource(R.string.rename),
             initial = name,
             label = stringResource(R.string.tabs_name),
-            onConfirm = { onRename(it); onDismiss() },
+            onConfirm = { onRename(it); dismissSheet() },
             onDismiss = { renaming = false },
         )
     }
@@ -317,7 +330,7 @@ fun TabActionsSheet(
             title = stringResource(R.string.tabs_delete),
             text = stringResource(R.string.tabs_delete_text, name),
             confirmLabel = stringResource(R.string.delete),
-            onConfirm = { onDelete(); onDismiss() },
+            onConfirm = { onDelete(); dismissSheet() },
             onDismiss = { deleting = false },
         )
     }
