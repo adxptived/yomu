@@ -36,7 +36,6 @@ import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
-import app.yomu.domain.model.MetadataProvider
 import app.yomu.source.FilterList
 import app.yomu.source.ItemsPage
 import app.yomu.source.ProbeResult
@@ -79,7 +78,6 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
-import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -1796,33 +1794,12 @@ class CatalogSmartFeedViewModel(
     }
 
     private suspend fun fetchHeroEnrichment(title: String, type: ContentType): HeroEnrichment? {
-        val hits = runCatching { metadata.search(title, MetadataProvider.ANILIST, type, limit = 3) }.getOrNull().orEmpty()
-        val best = hits.firstOrNull { isTitleCloseMatch(title, it.title, it.altTitle) } ?: return null
+        val best = runCatching { metadata.autoMatch(title, type) }.getOrNull() ?: return null
         if (best.year == null && best.description.isNullOrBlank() && best.tags.isEmpty()) return null
         return HeroEnrichment(year = best.year, description = best.description, genres = best.tags.take(3))
     }
 
     private fun heroKey(sourceId: Long, url: String) = "$sourceId:$url"
-
-    private fun isTitleCloseMatch(query: String, title: String, altTitle: String?): Boolean {
-        val qNorm = normalizeTitle(query)
-        if (qNorm.isBlank()) return false
-        return listOfNotNull(title, altTitle).any { cand ->
-            val cNorm = normalizeTitle(cand)
-            if (cNorm == qNorm) return@any true
-            val qTokens = qNorm.split(' ').filter { it.isNotBlank() }.toSet()
-            val cTokens = cNorm.split(' ').filter { it.isNotBlank() }.toSet()
-            if (qTokens.isEmpty() || cTokens.isEmpty()) return@any false
-            val inter = qTokens.intersect(cTokens).size
-            (2.0 * inter) / (qTokens.size + cTokens.size) >= HERO_MATCH_THRESHOLD
-        }
-    }
-
-    private fun normalizeTitle(raw: String): String {
-        val nfd = Normalizer.normalize(raw, Normalizer.Form.NFKD)
-        val ascii = nfd.replace(Regex("\\p{Mn}+"), "")
-        return ascii.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{Nd}]+"), " ").trim()
-    }
 
     private fun CatalogEntry.toHubSItem() = SItem(
         url = url,
@@ -1873,7 +1850,6 @@ class CatalogSmartFeedViewModel(
         private const val HUB_LOAD_CONCURRENCY = 4
         private const val HUB_CACHE_TTL_MS = 300_000L
         private const val HERO_MAX_SLIDES = 6
-        private const val HERO_MATCH_THRESHOLD = 0.80
         private const val FALLBACK_RAIL_LIMIT = 6
         private const val SEARCH_HISTORY_MAX = 10
         private const val MAX_TEMPLATE_NAME = 40

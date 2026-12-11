@@ -8,6 +8,7 @@ import java.io.IOException
  */
 enum class MetadataProvider(val key: String, val displayName: String) {
     ANILIST("anilist", "AniList"),
+    SHIKIMORI("shikimori", "Shikimori"),
     MYANIMELIST("mal", "MyAnimeList"),
     MANGABAKA("mangabaka", "MangaBaka"),
     ;
@@ -54,7 +55,7 @@ object MetadataProviders {
      * reader in Settings → Trackers; without it the provider is listed as unavailable, not hidden.
      */
     fun state(provider: MetadataProvider, malConfigured: Boolean): MetadataAvailability = when (provider) {
-        MetadataProvider.ANILIST, MetadataProvider.MANGABAKA -> MetadataAvailability.READY
+        MetadataProvider.ANILIST, MetadataProvider.SHIKIMORI, MetadataProvider.MANGABAKA -> MetadataAvailability.READY
         MetadataProvider.MYANIMELIST -> if (malConfigured) MetadataAvailability.READY else MetadataAvailability.NEEDS_CLIENT_ID
     }
 }

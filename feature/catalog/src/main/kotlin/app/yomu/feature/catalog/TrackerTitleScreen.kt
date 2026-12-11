@@ -468,7 +468,7 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun PeopleRow(
+internal fun PeopleRow(
     state: TrackerSectionState<TrackerPerson>,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
@@ -517,11 +517,12 @@ private fun PeopleRow(
 }
 
 @Composable
-private fun RecommendationsRow(
+internal fun RecommendationsRow(
     state: TrackerSectionState<TrackerRecommendation>,
     onOpen: (Long) -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
+    onOpenRecommendationItem: ((TrackerRecommendation) -> Unit)? = null,
 ) {
     when (state) {
         TrackerSectionState.Loading -> SectionLoading()
@@ -537,7 +538,15 @@ private fun RecommendationsRow(
                 ) {
                     items(state.items, key = { it.id }) { item ->
                         Column(
-                            Modifier.width(112.dp).clickable { onOpen(item.id) },
+                            Modifier
+                                .width(112.dp)
+                                .clickable {
+                                    if (onOpenRecommendationItem != null) {
+                                        onOpenRecommendationItem(item)
+                                    } else {
+                                        onOpen(item.id)
+                                    }
+                                },
                             verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
                         ) {
                             CoverImage(item.coverUrl, item.title, Modifier.width(112.dp))
@@ -602,7 +611,7 @@ private fun InlineLoadMoreCard(
 }
 
 @Composable
-private fun TrackerSectionSheet(
+internal fun TrackerSectionSheet(
     section: TrackerSection,
     title: String,
     characters: TrackerSectionState<TrackerPerson>,
@@ -612,6 +621,7 @@ private fun TrackerSectionSheet(
     onRetry: () -> Unit,
     onOpenRecommendation: (Long) -> Unit,
     onDismiss: () -> Unit,
+    onOpenRecommendationItem: ((TrackerRecommendation) -> Unit)? = null,
 ) {
     val activeReady: TrackerSectionState.Ready<*>? = when (section) {
         TrackerSection.CHARACTERS -> characters as? TrackerSectionState.Ready
@@ -649,6 +659,7 @@ private fun TrackerSectionSheet(
                 onRetry = onRetry,
                 onLoadMore = onLoadMore,
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+                onOpenRecommendationItem = onOpenRecommendationItem,
             )
         }
     }
@@ -755,6 +766,7 @@ private fun RecommendationsGridSheetBody(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenRecommendationItem: ((TrackerRecommendation) -> Unit)? = null,
 ) {
     when (state) {
         TrackerSectionState.Loading -> SectionLoading()
@@ -771,7 +783,15 @@ private fun RecommendationsGridSheetBody(
             ) {
                 items(state.items, key = { it.id }) { item ->
                     Column(
-                        Modifier.fillMaxWidth().clickable { onOpen(item.id) },
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (onOpenRecommendationItem != null) {
+                                    onOpenRecommendationItem(item)
+                                } else {
+                                    onOpen(item.id)
+                                }
+                            },
                         verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
                     ) {
                         CoverImage(item.coverUrl, item.title, Modifier.fillMaxWidth())
@@ -802,7 +822,7 @@ private fun SheetLoadMoreFooter(loading: Boolean, error: Throwable?, onLoadMore:
 }
 
 @Composable
-private fun PersonAvatar(imageUrl: String?, name: String, modifier: Modifier = Modifier) {
+internal fun PersonAvatar(imageUrl: String?, name: String, modifier: Modifier = Modifier) {
     if (imageUrl != null && !LocalHideCovers.current) {
         CoverImage(imageUrl, name, modifier.clip(MaterialTheme.shapes.medium))
     } else {
@@ -842,7 +862,7 @@ private fun personInitials(name: String): String {
 }
 
 @Composable
-private fun formatRole(role: String): String = when (role.trim().uppercase()) {
+internal fun formatRole(role: String): String = when (role.trim().uppercase()) {
     "MAIN" -> stringResource(R.string.tracker_role_main)
     "SUPPORTING" -> stringResource(R.string.tracker_role_supporting)
     "BACKGROUND" -> stringResource(R.string.tracker_role_background)

@@ -18,6 +18,7 @@ import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
+import app.yomu.core.network.NetworkMonitor
 import app.yomu.data.audio.AudiobookStore
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.catalog.CatalogRepository.BrowseMode
@@ -57,6 +58,11 @@ import app.yomu.domain.model.DownloadItem
 import app.yomu.domain.model.DownloadStatus
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.RelatedTitle
+import app.yomu.domain.model.TrackerPage
+import app.yomu.domain.model.TrackerPerson
+import app.yomu.domain.model.TrackerRecommendation
+import app.yomu.domain.model.TrackerSection
+import app.yomu.domain.model.TrackerTitleDetails
 import app.yomu.domain.tracking.TrackEntry
 import app.yomu.domain.tracking.TrackMatcher
 import app.yomu.domain.tracking.TrackPrompt
@@ -82,13 +88,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1249,6 +1258,7 @@ class TitleViewModel(
     /** The global update period must follow a title's own interval shortened below it. */
     private val scheduler: WorkScheduler,
     private val metadata: MetadataRepository,
+    private val network: NetworkMonitor,
 ) : ViewModel(), TrackingViewModel {
     val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, null)
     val sourceHealth = catalog.health
@@ -1312,6 +1322,8 @@ class TitleViewModel(
 
     fun linkMetadata(found: ExternalMetadata?) = viewModelScope.launch(ScreenErrors) {
         closeMetadataSearch()
+        val key = entryId.toString()
+        settings.metadataAutoMatchDismissed.update { if (found == null) it + key else it - key }
         metadata.setLink(entryId, found)
     }
 
@@ -1319,12 +1331,121 @@ class TitleViewModel(
     private val _related = MutableStateFlow<List<RelatedTitle>>(emptyList())
     val related: StateFlow<List<RelatedTitle>> = _related
 
-    init {
-        viewModelScope.launch(ScreenErrors) {
-            externalMetadata.collect { meta ->
-                _related.value = if (meta == null) emptyList() else metadata.related(meta)
+    private val _trackerDetails = MutableStateFlow<TrackerTitleDetails?>(null)
+    val trackerDetails: StateFlow<TrackerTitleDetails?> = _trackerDetails.asStateFlow()
+
+    private val _trackerCharacters = MutableStateFlow<TrackerSectionState<TrackerPerson>?>(null)
+    val trackerCharacters: StateFlow<TrackerSectionState<TrackerPerson>?> = _trackerCharacters.asStateFlow()
+
+    private val _trackerStaff = MutableStateFlow<TrackerSectionState<TrackerPerson>?>(null)
+    val trackerStaff: StateFlow<TrackerSectionState<TrackerPerson>?> = _trackerStaff.asStateFlow()
+
+    private val _trackerRecommendations = MutableStateFlow<TrackerSectionState<TrackerRecommendation>?>(null)
+    val trackerRecommendations: StateFlow<TrackerSectionState<TrackerRecommendation>?> = _trackerRecommendations.asStateFlow()
+
+    private val trackerSectionJobs = mutableMapOf<TrackerSection, Job>()
+    private var autoMatchAttempted = false
+
+    fun loadMoreTrackerSection(section: TrackerSection) {
+        val meta = externalMetadata.value ?: return
+        val service = MetadataRepository.trackServiceOf(meta.providerKind) ?: return
+        fetchTrackerSection(service, meta.id, section, append = true)
+    }
+
+    fun retryTrackerSection(section: TrackerSection) {
+        val meta = externalMetadata.value ?: return
+        val service = MetadataRepository.trackServiceOf(meta.providerKind) ?: return
+        fetchTrackerSection(service, meta.id, section, append = false)
+    }
+
+    private suspend fun resolveAutoMatch(e: CatalogEntry, trackList: List<TrackEntity>): ExternalMetadata? {
+        val supported = listOf(TrackService.ANILIST, TrackService.SHIKIMORI, TrackService.MYANIMELIST)
+        for (svc in supported) {
+            val linked = trackList.firstOrNull { TrackService.of(it.service) == svc } ?: continue
+            val details = runCatchingTracker { metadata.trackerTitle(svc, linked.remoteId) }
+            if (details != null) return details.toExternalMetadata()
+        }
+        return runCatchingTracker { metadata.autoMatch(e.title, e.type) }
+    }
+
+    private fun fetchTrackerSection(service: TrackService, remoteId: Long, section: TrackerSection, append: Boolean) {
+        when (section) {
+            TrackerSection.CHARACTERS ->
+                fetchTrackerSectionPage(_trackerCharacters, section, append, { it.id }) { p ->
+                    metadata.trackerPeople(service, remoteId, section, p)
+                }
+            TrackerSection.STAFF ->
+                fetchTrackerSectionPage(_trackerStaff, section, append, { it.id }) { p ->
+                    metadata.trackerPeople(service, remoteId, section, p)
+                }
+            TrackerSection.RECOMMENDATIONS ->
+                fetchTrackerSectionPage(_trackerRecommendations, section, append, { it.id }) { p ->
+                    metadata.trackerRecommendations(service, remoteId, p)
+                }
+        }
+    }
+
+    private fun <T> fetchTrackerSectionPage(
+        state: MutableStateFlow<TrackerSectionState<T>?>,
+        section: TrackerSection,
+        append: Boolean,
+        keyOf: (T) -> Long,
+        request: suspend (Int) -> TrackerPage<T>,
+    ) {
+        val shown = if (append) state.value as? TrackerSectionState.Ready ?: return else null
+        if (shown != null && (!shown.hasMore || shown.loadingMore)) return
+        val page = (shown?.page ?: 0) + 1
+        state.value = shown?.copy(loadingMore = true, moreError = null) ?: TrackerSectionState.Loading
+        trackerSectionJobs.remove(section)?.cancel()
+        trackerSectionJobs[section] = viewModelScope.launch(ScreenErrors) {
+            state.value = try {
+                val result = request(page)
+                val existing = shown?.items.orEmpty()
+                val merged = (existing + result.items).distinctBy(keyOf)
+                val hasMore = result.hasMore && (existing.isEmpty() || merged.size > existing.size)
+                TrackerSectionState.Ready(merged, page, hasMore)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                shown?.copy(loadingMore = false, moreError = e) ?: TrackerSectionState.Failed(e)
             }
         }
+    }
+
+    private suspend inline fun <T> runCatchingTracker(block: () -> T?): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun TrackerTitleDetails.toExternalMetadata(): ExternalMetadata {
+        val providerName = when (service) {
+            TrackService.ANILIST -> MetadataProvider.ANILIST.displayName
+            TrackService.SHIKIMORI -> MetadataProvider.SHIKIMORI.displayName
+            else -> service.displayName
+        }
+        return ExternalMetadata(
+            provider = providerName,
+            id = id,
+            title = title,
+            altTitle = altTitles.firstOrNull { it.isNotBlank() && it != title },
+            coverUrl = coverUrl,
+            description = description,
+            url = url,
+            year = year,
+            format = format,
+            contentType = format?.lowercase(),
+            tags = tags,
+            provenance = listOfNotNull(
+                "title",
+                "cover".takeIf { !coverUrl.isNullOrBlank() },
+                "description".takeIf { !description.isNullOrBlank() },
+                "year".takeIf { year != null },
+                "format".takeIf { !format.isNullOrBlank() },
+            ),
+        )
     }
 
     data class EditionComparison(
@@ -1573,6 +1694,63 @@ class TitleViewModel(
             if (e.type == ContentType.BOOK || e.type == ContentType.AUDIO) loadLinks() else if (catalog.chapters(entryId).isEmpty()) refresh() else refreshDetailsQuietly()
             catalog.clearNew(entryId)
         }
+        viewModelScope.launch(ScreenErrors) {
+            externalMetadata.collectLatest { meta ->
+                trackerSectionJobs.values.forEach { it.cancel() }
+                trackerSectionJobs.clear()
+                _related.value = emptyList()
+                _trackerDetails.value = null
+                _trackerCharacters.value = null
+                _trackerStaff.value = null
+                _trackerRecommendations.value = null
+                if (meta == null || !network.online.value) return@collectLatest
+                val service = MetadataRepository.trackServiceOf(meta.providerKind)
+                coroutineScope {
+                    launch { _related.value = metadata.related(meta) }
+                    if (service != null) {
+                        launch {
+                            val details = runCatchingTracker { metadata.trackerTitle(service, meta.id) }
+                            if (details != null) {
+                                _trackerDetails.value = details
+                                details.sections.forEach { section ->
+                                    fetchTrackerSection(service, meta.id, section, append = false)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        viewModelScope.launch(ScreenErrors) {
+            combine(
+                combine(entry, externalMetadata, tracks) { e, meta, list -> Triple(e, meta, list) },
+                combine(
+                    settings.incognito.flow,
+                    settings.metadataAutoMatchDismissed.flow,
+                    network.online,
+                ) { incognito, dismissed, online -> Triple(incognito, dismissed, online) },
+            ) { (e, meta, trackList), (incognito, dismissed, online) ->
+                if (autoMatchAttempted || !online || e == null || meta != null || incognito) return@combine null
+                if (entryId.toString() in dismissed) return@combine null
+                if (e.type != ContentType.MANGA && e.type != ContentType.NOVEL) return@combine null
+                if (e.title.isBlank()) return@combine null
+                e to trackList
+            }.collect { candidate ->
+                val (e, trackList) = candidate ?: return@collect
+                if (autoMatchAttempted) return@collect
+                if (settings.incognito.get()) return@collect
+                if (settings.metadataLinks.get()[entryId] != null) return@collect
+                if (entryId.toString() in settings.metadataAutoMatchDismissed.get()) return@collect
+                autoMatchAttempted = true
+                val matched = resolveAutoMatch(e, trackList) ?: return@collect
+                if (!settings.incognito.get() &&
+                    settings.metadataLinks.get()[entryId] == null &&
+                    entryId.toString() !in settings.metadataAutoMatchDismissed.get()
+                ) {
+                    metadata.setLink(entryId, matched)
+                }
+            }
+        }
     }
 
     private suspend fun refreshDetailsQuietly() {
@@ -1766,6 +1944,12 @@ class TitleViewModel(
             downloads.enqueueBook(e.title, link.url, link.mimeType, e.sourceId, headers, entryId = e.id)
         }.onSuccess { _events.send(CatalogEvent.Message(R.string.title_book_queued)) }
             .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    internal suspend fun clearAndAwaitForTest() {
+        trackerSectionJobs.values.forEach { it.cancel() }
+        trackerSectionJobs.clear()
+        viewModelScope.coroutineContext[Job]?.cancelAndJoin()
     }
 }
 

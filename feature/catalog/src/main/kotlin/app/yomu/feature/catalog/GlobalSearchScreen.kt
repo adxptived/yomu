@@ -221,6 +221,7 @@ fun GlobalSearchScreen(
                             onOpen = {
                                 val service = when (item.providerKind) {
                                     MetadataProvider.ANILIST -> TrackService.ANILIST
+                                    MetadataProvider.SHIKIMORI -> TrackService.SHIKIMORI
                                     MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
                                     else -> null
                                 }

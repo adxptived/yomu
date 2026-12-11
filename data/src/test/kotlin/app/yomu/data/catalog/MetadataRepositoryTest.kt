@@ -1,8 +1,18 @@
 package app.yomu.data.catalog
 
+import app.yomu.core.datastore.AppSettings
+import app.yomu.data.tracking.Tracker
+import app.yomu.data.tracking.TrackerManager
+import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.tracking.TrackSearchResult
+import app.yomu.domain.tracking.TrackService
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,5 +80,68 @@ class MetadataRepositoryTest {
     fun aMatchWithoutACoverDoesNotClaimOne() {
         val metadata = TrackSearchResult(remoteId = 1, title = "One", url = "u").toExternalMetadata()
         assertEquals(listOf("title"), metadata.provenance)
+    }
+
+    @Test
+    fun searchesShikimoriAndResolvesTrackService() = runBlocking {
+        val shikiTracker = mockk<Tracker>()
+        val malTracker = mockk<Tracker> { every { configured() } returns false }
+        val trackers = mockk<TrackerManager> {
+            every { tracker(TrackService.SHIKIMORI) } returns shikiTracker
+            every { tracker(TrackService.MYANIMELIST) } returns malTracker
+        }
+        coEvery { shikiTracker.search("Chainsaw Man") } returns listOf(
+            TrackSearchResult(
+                remoteId = 116778,
+                title = "Человек-бензопила",
+                altTitle = "Chainsaw Man",
+                url = "https://shikimori.one/mangas/116778",
+                year = 2018,
+            ),
+        )
+        val repo = MetadataRepository(trackers, mockk<AppSettings>(relaxed = true))
+
+        val results = repo.search("Chainsaw Man", MetadataProvider.SHIKIMORI)
+        assertEquals(1, results.size)
+        assertEquals(MetadataProvider.SHIKIMORI, results.single().providerKind)
+        assertEquals(TrackService.SHIKIMORI, MetadataRepository.trackServiceOf(MetadataProvider.SHIKIMORI))
+        assertNull(MetadataRepository.trackServiceOf(MetadataProvider.MANGABAKA))
+    }
+
+    @Test
+    fun autoMatchPrefersAniListFallsBackToShikimoriAndRejectsWeakMatches() = runBlocking {
+        val aniList = mockk<Tracker>()
+        val shiki = mockk<Tracker>()
+        val mal = mockk<Tracker> { every { configured() } returns false }
+        val trackers = mockk<TrackerManager> {
+            every { tracker(TrackService.ANILIST) } returns aniList
+            every { tracker(TrackService.SHIKIMORI) } returns shiki
+            every { tracker(TrackService.MYANIMELIST) } returns mal
+        }
+        coEvery { aniList.search("Dandadan") } returns listOf(
+            TrackSearchResult(remoteId = 132029, title = "Dandadan", url = "https://anilist.co/manga/132029"),
+        )
+        coEvery { aniList.search("Chainsaw Man") } throws IllegalStateException("offline")
+        coEvery { shiki.search("Chainsaw Man") } returns listOf(
+            TrackSearchResult(remoteId = 116778, title = "Chainsaw Man", url = "https://shikimori.one/mangas/116778"),
+        )
+        coEvery { aniList.search("One") } returns listOf(
+            TrackSearchResult(remoteId = 30013, title = "One Piece", url = "https://anilist.co/manga/30013"),
+        )
+        coEvery { shiki.search("One") } returns emptyList()
+
+        val repo = MetadataRepository(trackers, mockk<AppSettings>(relaxed = true))
+
+        val confident = repo.autoMatch("Dandadan", ContentType.MANGA)
+        assertEquals(MetadataProvider.ANILIST, confident?.providerKind)
+
+        val fallback = repo.autoMatch("Chainsaw Man", ContentType.MANGA)
+        assertEquals(MetadataProvider.SHIKIMORI, fallback?.providerKind)
+
+        val ambiguous = repo.autoMatch("One", ContentType.MANGA)
+        assertNull(ambiguous)
+
+        val ignoredBook = repo.autoMatch("Dandadan", ContentType.BOOK)
+        assertNull(ignoredBook)
     }
 }

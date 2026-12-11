@@ -1,0 +1,271 @@
+package app.yomu.feature.catalog
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuCompactCard
+import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.theme.Dimens
+import app.yomu.domain.model.ExternalMetadata
+import app.yomu.domain.model.RelatedTitle
+import app.yomu.domain.model.TrackerPerson
+import app.yomu.domain.model.TrackerRecommendation
+import app.yomu.domain.model.TrackerTitleDetails
+
+private const val SECTION_PREVIEW_COUNT = 4
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MetadataSummaryCard(
+    meta: ExternalMetadata,
+    details: TrackerTitleDetails?,
+    onChange: () -> Unit,
+    onReset: () -> Unit,
+    onOpenTrackerPage: (() -> Unit)?,
+) {
+    YomuCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+    ) {
+        Column(
+            modifier = Modifier.padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.metadata_external_title, meta.provider),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                details?.score?.let { score ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "${score.toInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+            Text(meta.title, style = MaterialTheme.typography.bodyMedium)
+            val subtitle = details?.let { d ->
+                listOfNotNull(
+                    meta.provider,
+                    d.year?.toString() ?: meta.year?.toString(),
+                    d.format ?: meta.format,
+                    d.status?.let { trackerStatusLabel(it) },
+                ).joinToString(" · ")
+            } ?: meta.subtitle
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                TextButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
+                TextButton(onClick = onReset) { Text(stringResource(R.string.metadata_reset)) }
+                if (onOpenTrackerPage != null) {
+                    TextButton(onClick = onOpenTrackerPage) {
+                        Text(stringResource(R.string.tracker_page_open))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TitlePeopleSection(
+    title: String,
+    state: TrackerSectionState<TrackerPerson>?,
+    onMore: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    if (state == null) return
+    val ready = state as? TrackerSectionState.Ready
+    if (ready != null && ready.items.isEmpty()) return
+
+    val countLabel = ready?.let { if (it.hasMore) "${it.items.size}+" else it.items.size.toString() }
+    val showMore = ready != null && (ready.hasMore || ready.items.size > SECTION_PREVIEW_COUNT)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Dimens.s),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        YomuSectionHeader(
+            title = title,
+            countLabel = countLabel,
+            actionLabel = if (showMore) stringResource(R.string.tracker_page_more) else null,
+            onAction = if (showMore) onMore else null,
+        )
+        PeopleRow(
+            state = state,
+            onRetry = onRetry,
+            onLoadMore = onLoadMore,
+        )
+    }
+}
+
+@Composable
+internal fun TitleRelatedSection(
+    related: List<RelatedTitle>,
+    onFindInSources: (RelatedTitle) -> Unit,
+) {
+    if (related.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Dimens.s),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        YomuSectionHeader(
+            title = stringResource(R.string.metadata_related),
+            count = related.size,
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Dimens.l),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            items(related, key = { "${it.relation}:${it.id}" }) { item ->
+                YomuCompactCard(
+                    onClick = { onFindInSources(item) },
+                    modifier = Modifier.width(124.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(Dimens.s),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        CoverImage(
+                            model = item.coverUrl,
+                            title = item.title,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(2f / 3f),
+                        )
+                        Text(
+                            text = relationLabel(item.relation),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TitleRecommendationsSection(
+    state: TrackerSectionState<TrackerRecommendation>?,
+    onFindInSources: (TrackerRecommendation) -> Unit,
+    onMore: () -> Unit,
+    onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    if (state == null) return
+    val ready = state as? TrackerSectionState.Ready
+    if (ready != null && ready.items.isEmpty()) return
+
+    val countLabel = ready?.let { if (it.hasMore) "${it.items.size}+" else it.items.size.toString() }
+    val showMore = ready != null && (ready.hasMore || ready.items.size > SECTION_PREVIEW_COUNT)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Dimens.s),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        YomuSectionHeader(
+            title = stringResource(R.string.tracker_page_recommendations),
+            countLabel = countLabel,
+            actionLabel = if (showMore) stringResource(R.string.tracker_page_more) else null,
+            onAction = if (showMore) onMore else null,
+        )
+        RecommendationsRow(
+            state = state,
+            onOpen = {},
+            onRetry = onRetry,
+            onLoadMore = onLoadMore,
+            onOpenRecommendationItem = onFindInSources,
+        )
+    }
+}
+
+@Composable
+internal fun relationLabel(relation: String): String = stringResource(
+    when (relation) {
+        "SEQUEL" -> R.string.relation_sequel
+        "PREQUEL" -> R.string.relation_prequel
+        "SIDE_STORY" -> R.string.relation_side_story
+        "SPIN_OFF" -> R.string.relation_spin_off
+        "ALTERNATIVE" -> R.string.relation_alternative
+        "ADAPTATION" -> R.string.relation_adaptation
+        "SUMMARY" -> R.string.relation_summary
+        "CHARACTER" -> R.string.relation_character
+        else -> R.string.relation_other
+    },
+)
+
+@Composable
+private fun trackerStatusLabel(status: String): String = when (status.uppercase()) {
+    "RELEASING", "CURRENTLY_PUBLISHING" -> stringResource(R.string.status_ongoing)
+    "FINISHED", "FINISHED_PUBLISHING" -> stringResource(R.string.status_completed)
+    "HIATUS", "ON_HIATUS" -> stringResource(R.string.status_hiatus)
+    "NOT_YET_RELEASED", "NOT_YET_PUBLISHED" -> stringResource(R.string.tracker_status_announced)
+    "CANCELLED", "DISCONTINUED" -> stringResource(R.string.tracker_status_discontinued)
+    else -> status.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
+}

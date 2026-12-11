@@ -24,8 +24,9 @@ class MetadataProviderTest {
     }
 
     @Test
-    fun animeListAndMangaBakaNeedNoKey() {
+    fun animeListShikimoriAndMangaBakaNeedNoKey() {
         assertEquals(MetadataAvailability.READY, MetadataProviders.state(MetadataProvider.ANILIST, malConfigured = false))
+        assertEquals(MetadataAvailability.READY, MetadataProviders.state(MetadataProvider.SHIKIMORI, malConfigured = false))
         assertEquals(MetadataAvailability.READY, MetadataProviders.state(MetadataProvider.MANGABAKA, malConfigured = false))
     }
 
@@ -38,9 +39,12 @@ class MetadataProviderTest {
     @Test
     fun oldSavedLinksStillResolveTheirProvider() {
         val anilist = ExternalMetadata(provider = "AniList", id = 1, title = "One")
+        val shiki = ExternalMetadata(provider = "Shikimori", id = 5, title = "Five")
         val mal = ExternalMetadata(provider = "MyAnimeList", id = 2, title = "Two")
         val baka = ExternalMetadata(provider = "MangaBaka", id = 3, title = "Three")
         assertEquals(MetadataProvider.ANILIST, anilist.providerKind)
+        assertEquals(MetadataProvider.SHIKIMORI, shiki.providerKind)
+        assertEquals(MetadataProvider.SHIKIMORI, MetadataProvider.of("shikimori"))
         assertEquals(MetadataProvider.MYANIMELIST, mal.providerKind)
         assertEquals(MetadataProvider.MANGABAKA, baka.providerKind)
         assertNull(ExternalMetadata(provider = "Somewhere", id = 4, title = "X").providerKind)

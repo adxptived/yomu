@@ -97,8 +97,6 @@ import androidx.compose.material3.BottomAppBar
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -178,6 +176,8 @@ import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TabOption
 import app.yomu.core.ui.components.TabsPickerSheet
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.pressPulse
@@ -190,6 +190,7 @@ import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.data.catalog.MetadataRepository
 import app.yomu.domain.catalog.ChapterDisplay
 import app.yomu.domain.catalog.ChapterSortMode
 import app.yomu.domain.model.CatalogEntry
@@ -197,7 +198,7 @@ import app.yomu.domain.model.ChapterInfo
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.DownloadItem
 import app.yomu.domain.model.DownloadStatus
-import app.yomu.domain.model.RelatedTitle
+import app.yomu.domain.model.TrackerSection
 import app.yomu.source.SBookLink
 import app.yomu.source.Status
 import coil3.compose.AsyncImage
@@ -227,11 +228,26 @@ fun TitleScreen(
     onReplaceSavedEdition: ((Long, Long) -> Unit)? = null,
     /** C3: opens the tracking service's own page for a linked title. */
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
+    onFindInSources: ((String) -> Unit)? = null,
 ) {
     val cover by viewModel.entry.collectAsStateWithLifecycle()
     val external by viewModel.externalMetadata.collectAsStateWithLifecycle()
     CoverTheme(rememberCoverColor(external?.coverUrl ?: cover?.coverUrl)) {
-        TitleContent(viewModel, onBack, onReadChapter, onMigrate, onOpenWebView, onOpenDownloads, inPane, onOpenBook, onPreviewChapter, onOpenSavedEdition, onReplaceSavedEdition, onOpenTrackerPage)
+        TitleContent(
+            viewModel = viewModel,
+            onBack = onBack,
+            onReadChapter = onReadChapter,
+            onMigrate = onMigrate,
+            onOpenWebView = onOpenWebView,
+            onOpenDownloads = onOpenDownloads,
+            inPane = inPane,
+            onOpenBook = onOpenBook,
+            onPreviewChapter = onPreviewChapter,
+            onOpenSavedEdition = onOpenSavedEdition,
+            onReplaceSavedEdition = onReplaceSavedEdition,
+            onOpenTrackerPage = onOpenTrackerPage,
+            onFindInSources = onFindInSources,
+        )
     }
 }
 
@@ -250,12 +266,17 @@ private fun TitleContent(
     onOpenSavedEdition: ((Long) -> Unit)?,
     onReplaceSavedEdition: ((Long, Long) -> Unit)?,
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
+    onFindInSources: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val entry by viewModel.entry.collectAsStateWithLifecycle()
     val externalMetadata by viewModel.externalMetadata.collectAsStateWithLifecycle()
     val metadataSearch by viewModel.metadataSearch.collectAsStateWithLifecycle()
     val related by viewModel.related.collectAsStateWithLifecycle()
+    val trackerDetails by viewModel.trackerDetails.collectAsStateWithLifecycle()
+    val trackerCharacters by viewModel.trackerCharacters.collectAsStateWithLifecycle()
+    val trackerStaff by viewModel.trackerStaff.collectAsStateWithLifecycle()
+    val trackerRecommendations by viewModel.trackerRecommendations.collectAsStateWithLifecycle()
     val chapters by viewModel.chapters.collectAsStateWithLifecycle()
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val entryTabs by viewModel.entryTabs.collectAsStateWithLifecycle()
@@ -299,6 +320,7 @@ private fun TitleContent(
     var updateSchedule by remember { mutableStateOf(false) }
     var showTracking by remember { mutableStateOf(false) }
     var matchingMetadata by remember { mutableStateOf(false) }
+    var expandedSection by remember { mutableStateOf<TrackerSection?>(null) }
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val trackPromptState by viewModel.trackPromptState.collectAsStateWithLifecycle()
     val trackerVersion by viewModel.trackerVersion.collectAsStateWithLifecycle()
@@ -311,9 +333,12 @@ private fun TitleContent(
     val numberWidth = rememberNumberWidth(chapters, stats.total)
 
     val e = entry
-    // A confirmed AniList match replaces only what is shown; the source keeps the id, chapters and progress.
+    // A confirmed external match enriches cover and description; the source keeps the id, chapters and progress.
     val displayCover = externalMetadata?.coverUrl ?: e?.coverUrl
-    val displayDescription = externalMetadata?.description ?: e?.description
+    val displayDescription =
+        trackerDetails?.description?.takeIf { it.isNotBlank() }
+            ?: externalMetadata?.description?.takeIf { it.isNotBlank() }
+            ?: e?.description
     val isBook = e?.type == ContentType.BOOK || e?.type == ContentType.AUDIO
     // A refresh re-reads the title and asks for its cover again: a source may have replaced the picture.
     val refreshTitle: () -> Unit = {
@@ -377,16 +402,16 @@ private fun TitleContent(
                         IconButton(onClick = viewModel::invertSelection) { Icon(Icons.Filled.FlipToBack, stringResource(R.string.select_invert)) }
                         Box {
                             IconButton(onClick = { showSelectMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                            DropdownMenu(showSelectMenu, onDismissRequest = { showSelectMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.select_range)) },
-                                    leadingIcon = { Icon(Icons.Outlined.UnfoldMore, null) },
+                            YomuDropdownMenu(showSelectMenu, onDismissRequest = { showSelectMenu = false }) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.select_range),
+                                    icon = Icons.Outlined.UnfoldMore,
                                     enabled = selection.size >= 2,
                                     onClick = { showSelectMenu = false; viewModel.selectRange() },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.select_unread)) },
-                                    leadingIcon = { Icon(Icons.Filled.RemoveDone, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.select_unread),
+                                    icon = Icons.Filled.RemoveDone,
                                     onClick = { showSelectMenu = false; viewModel.selectUnread() },
                                 )
                             }
@@ -422,44 +447,46 @@ private fun TitleContent(
                         if (!isBook) {
                             Box {
                                 IconButton(onClick = { showDownloadMenu = true }) { Icon(Icons.Filled.Download, stringResource(R.string.download)) }
-                                DropdownMenu(showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
+                                YomuDropdownMenu(showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
                                     listOf(1, 5, 10, 25).forEach { n ->
-                                        DropdownMenuItem(
-                                            text = { Text(pluralStringResource(R.plurals.download_next, n, n)) },
-                                            leadingIcon = { Icon(if (n == 1) Icons.Filled.Download else Icons.Outlined.FastForward, null) },
+                                        YomuMenuItem(
+                                            text = pluralStringResource(R.plurals.download_next, n, n),
+                                            icon = if (n == 1) Icons.Filled.Download else Icons.Outlined.FastForward,
                                             onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.downloadNext(n) },
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.download_custom)) },
-                                        leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.download_custom),
+                                        icon = Icons.Outlined.Edit,
                                         onClick = { showDownloadMenu = false; askCount = true },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.download_unread)) },
-                                        leadingIcon = { Icon(Icons.Filled.RemoveDone, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.download_unread),
+                                        icon = Icons.Filled.RemoveDone,
                                         onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.downloadUnread() },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.download_all)) },
-                                        leadingIcon = { Icon(Icons.Outlined.CloudDownload, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.download_all),
+                                        icon = Icons.Outlined.CloudDownload,
                                         onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.downloadAll() },
                                     )
                                     HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.download_delete_read)) },
-                                        leadingIcon = { Icon(Icons.Filled.DeleteSweep, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.download_delete_read),
+                                        icon = Icons.Filled.DeleteSweep,
+                                        destructive = true,
                                         onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.deleteReadDownloads() },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.download_delete_all)) },
-                                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.download_delete_all),
+                                        icon = Icons.Filled.Delete,
+                                        destructive = true,
                                         onClick = { showDownloadMenu = false; confirmDeleteAll = true },
                                     )
                                     HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.catalog_downloads)) },
-                                        leadingIcon = { Icon(Icons.Filled.Downloading, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.catalog_downloads),
+                                        icon = Icons.Filled.Downloading,
                                         onClick = { showDownloadMenu = false; onOpenDownloads() },
                                     )
                                 }
@@ -467,45 +494,45 @@ private fun TitleContent(
                         }
                         Box {
                             IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                            DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.title_refresh)) },
-                                    leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                            YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.title_refresh),
+                                    icon = Icons.Filled.Refresh,
                                     onClick = { showMenu = false; refreshTitle() },
                                 )
                                 viewModel.webUrl()?.let { url ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(CoreR.string.open_webview)) },
-                                        leadingIcon = { Icon(Icons.Filled.Public, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(CoreR.string.open_webview),
+                                        icon = Icons.Filled.Public,
                                         onClick = { showMenu = false; onOpenWebView(url) },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.title_open_browser)) },
-                                        leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.title_open_browser),
+                                        icon = Icons.Filled.OpenInBrowser,
                                         onClick = { showMenu = false; Share.openUrl(context, url) },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(CoreR.string.share)) },
-                                        leadingIcon = { Icon(Icons.Filled.Share, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(CoreR.string.share),
+                                        icon = Icons.Filled.Share,
                                         onClick = { showMenu = false; Share.shareText(context, "${e?.title.orEmpty()}\n$url") },
                                     )
                                 }
                                 if (e?.favorite == true) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.title_update_schedule)) },
-                                        leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.title_update_schedule),
+                                        icon = Icons.Filled.Refresh,
                                         onClick = { showMenu = false; updateSchedule = true },
                                     )
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.tabs_action)) },
-                                        leadingIcon = { Icon(Icons.Filled.Bookmarks, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.tabs_action),
+                                        icon = Icons.Filled.Bookmarks,
                                         onClick = { showMenu = false; editTabs = true },
                                     )
                                 }
                                 if (e != null && !isBook) {
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.migrate)) },
-                                        leadingIcon = { Icon(Icons.Filled.SwapHoriz, null) },
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.migrate),
+                                        icon = Icons.Filled.SwapHoriz,
                                         onClick = { showMenu = false; onMigrate(e.id, e.title) },
                                     )
                                 }
@@ -667,42 +694,71 @@ private fun TitleContent(
                 }
                 externalMetadata?.let { meta ->
                     item(key = "metadata") {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                        ) {
-                            Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                                Text(stringResource(R.string.metadata_external_title, meta.provider), style = MaterialTheme.typography.titleSmall)
-                                Text(meta.title, style = MaterialTheme.typography.bodyMedium)
-                                Text(meta.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                                    TextButton(onClick = { matchingMetadata = true; viewModel.openMetadataSearch() }) {
-                                        Text(stringResource(R.string.metadata_change))
-                                    }
-                                    TextButton(onClick = { viewModel.linkMetadata(null) }) {
-                                        Text(stringResource(R.string.metadata_reset))
-                                    }
-                                }
-                            }
+                        val trackerService = MetadataRepository.trackServiceOf(meta.providerKind)
+                        val openTrackerPage = trackerService?.let { svc ->
+                            onOpenTrackerPage?.let { open -> { open(svc, meta.id) } }
                         }
+                        MetadataSummaryCard(
+                            meta = meta,
+                            details = trackerDetails,
+                            onChange = { matchingMetadata = true; viewModel.openMetadataSearch() },
+                            onReset = { viewModel.linkMetadata(null) },
+                            onOpenTrackerPage = openTrackerPage,
+                        )
+                    }
+                }
+                if (trackerCharacters != null) {
+                    item(key = "tracker-characters") {
+                        TitlePeopleSection(
+                            title = stringResource(R.string.tracker_page_characters),
+                            state = trackerCharacters,
+                            onMore = { expandedSection = TrackerSection.CHARACTERS },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.CHARACTERS) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.CHARACTERS) },
+                        )
+                    }
+                }
+                if (trackerStaff != null) {
+                    item(key = "tracker-staff") {
+                        TitlePeopleSection(
+                            title = stringResource(R.string.tracker_page_staff),
+                            state = trackerStaff,
+                            onMore = { expandedSection = TrackerSection.STAFF },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.STAFF) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.STAFF) },
+                        )
                     }
                 }
                 if (related.isNotEmpty()) {
                     item(key = "related") {
-                        Column {
-                            Text(
-                                stringResource(R.string.metadata_related),
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.padding(start = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
-                            )
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                            ) {
-                                related.forEach { item -> RelatedCard(item) { onOpenWebView(item.url) } }
-                            }
-                        }
+                        TitleRelatedSection(
+                            related = related,
+                            onFindInSources = { item ->
+                                if (onFindInSources != null) onFindInSources(item.title) else onOpenWebView(item.url)
+                            },
+                        )
+                    }
+                }
+                if (trackerRecommendations != null) {
+                    item(key = "tracker-recommendations") {
+                        TitleRecommendationsSection(
+                            state = trackerRecommendations,
+                            onFindInSources = { rec ->
+                                if (onFindInSources != null) {
+                                    onFindInSources(rec.title)
+                                } else {
+                                    val svc = MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
+                                    if (svc != null && onOpenTrackerPage != null) {
+                                        onOpenTrackerPage(svc, rec.id)
+                                    } else {
+                                        onOpenWebView(rec.url)
+                                    }
+                                }
+                            },
+                            onMore = { expandedSection = TrackerSection.RECOMMENDATIONS },
+                            onRetry = { viewModel.retryTrackerSection(TrackerSection.RECOMMENDATIONS) },
+                            onLoadMore = { viewModel.loadMoreTrackerSection(TrackerSection.RECOMMENDATIONS) },
+                        )
                     }
                 }
                 if (e.genres.isNotEmpty()) item(key = "genres") { Genres(e.genres) }
@@ -891,6 +947,38 @@ private fun TitleContent(
             onPick = { viewModel.linkMetadata(it) },
             onUseSource = { viewModel.linkMetadata(null); matchingMetadata = false },
             onDismiss = { matchingMetadata = false; viewModel.closeMetadataSearch() },
+        )
+    }
+    expandedSection?.let { section ->
+        val sectionTitle = when (section) {
+            TrackerSection.CHARACTERS -> stringResource(R.string.tracker_page_characters)
+            TrackerSection.STAFF -> stringResource(R.string.tracker_page_staff)
+            TrackerSection.RECOMMENDATIONS -> stringResource(R.string.tracker_page_recommendations)
+        }
+        val svc = MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
+        TrackerSectionSheet(
+            section = section,
+            title = sectionTitle,
+            characters = trackerCharacters ?: TrackerSectionState.Loading,
+            staff = trackerStaff ?: TrackerSectionState.Loading,
+            recommendations = trackerRecommendations ?: TrackerSectionState.Loading,
+            onLoadMore = { viewModel.loadMoreTrackerSection(section) },
+            onRetry = { viewModel.retryTrackerSection(section) },
+            onOpenRecommendation = { id ->
+                expandedSection = null
+                if (svc != null && onOpenTrackerPage != null) onOpenTrackerPage(svc, id)
+            },
+            onOpenRecommendationItem = { rec ->
+                expandedSection = null
+                if (onFindInSources != null) {
+                    onFindInSources(rec.title)
+                } else if (svc != null && onOpenTrackerPage != null) {
+                    onOpenTrackerPage(svc, rec.id)
+                } else {
+                    onOpenWebView(rec.url)
+                }
+            },
+            onDismiss = { expandedSection = null },
         )
     }
     if (pickTabs) {
@@ -1107,6 +1195,7 @@ private fun ChapterDisplaySheet(
                         FilterChip(
                             selected = name !in display.excludedScanlators,
                             onClick = { onToggleScanlator(name) },
+                            shape = CircleShape,
                             label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
@@ -1279,42 +1368,6 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
     }
 }
 
-/** One explicit relation of the matched title: a cover, what it is and its name. A tap opens its AniList page. */
-@Composable
-private fun RelatedCard(related: RelatedTitle, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.width(140.dp),
-    ) {
-        Column(Modifier.padding(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-            CoverImage(related.coverUrl, related.title, Modifier.fillMaxWidth().height(120.dp))
-            Text(
-                relationLabel(related.relation),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(related.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun relationLabel(relation: String): String = stringResource(
-    when (relation) {
-        "SEQUEL" -> R.string.relation_sequel
-        "PREQUEL" -> R.string.relation_prequel
-        "SIDE_STORY" -> R.string.relation_side_story
-        "SPIN_OFF" -> R.string.relation_spin_off
-        "ALTERNATIVE" -> R.string.relation_alternative
-        "ADAPTATION" -> R.string.relation_adaptation
-        "SUMMARY" -> R.string.relation_summary
-        "CHARACTER" -> R.string.relation_character
-        else -> R.string.relation_other
-    },
-)
-
 @Composable
 private fun Description(text: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -1340,7 +1393,7 @@ private fun Description(text: String) {
 @Composable
 private fun Genres(genres: List<String>) {
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-        genres.forEach { g -> SuggestionChip(onClick = {}, label = { Text(g) }) }
+        genres.forEach { g -> SuggestionChip(onClick = {}, shape = CircleShape, label = { Text(g) }) }
     }
 }
 

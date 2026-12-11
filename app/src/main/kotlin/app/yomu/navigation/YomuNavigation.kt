@@ -629,6 +629,8 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                                 inPane = true,
                                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
+                                onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
+                                onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
                             )
                         }
                     }
@@ -677,6 +679,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
+                onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
             )
         }
         // C3: a tracker title opens in Yomu too. A confirmed local link goes to its card; otherwise the reader can

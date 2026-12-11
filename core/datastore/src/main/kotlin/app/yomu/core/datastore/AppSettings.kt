@@ -478,6 +478,9 @@ class AppSettings(
         MapSerializer(Long.serializer(), ExternalMetadata.serializer()),
     )
 
+    /** Source entries where the user explicitly reset or dismissed external metadata auto-matching. */
+    val metadataAutoMatchDismissed = stringSet("metadata_auto_match_dismissed", emptySet())
+
     /** Preferred metadata provider for manga and for novels (C1); both default to AniList as before. */
     val metadataProviderManga = enum("metadata_provider_manga", MetadataProvider.ANILIST)
     val metadataProviderNovel = enum("metadata_provider_novel", MetadataProvider.ANILIST)

@@ -6,6 +6,7 @@ import app.yomu.data.tracking.AniListTracker
 import app.yomu.data.tracking.MyAnimeListTracker
 import app.yomu.data.tracking.ShikimoriTracker
 import app.yomu.data.tracking.TrackerManager
+import app.yomu.domain.catalog.TitleMatcher
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
@@ -78,11 +79,41 @@ class MetadataRepository(
             MetadataProvider.ANILIST -> trackers.tracker(TrackService.ANILIST).search(clean)
                 .take(limit).map { it.toExternalMetadata(MetadataProvider.ANILIST) }
 
+            MetadataProvider.SHIKIMORI -> trackers.tracker(TrackService.SHIKIMORI).search(clean)
+                .take(limit).map { it.toExternalMetadata(MetadataProvider.SHIKIMORI) }
+
             MetadataProvider.MYANIMELIST -> trackers.tracker(TrackService.MYANIMELIST).search(clean)
                 .take(limit).map { it.toExternalMetadata(MetadataProvider.MYANIMELIST) }
 
             MetadataProvider.MANGABAKA -> (mangaBakaSearch ?: { q, n -> MangaBakaClient.search(q, n, client) })(clean, limit)
         }
+    }
+
+    /**
+     * Silently finds a high-confidence metadata match for [title] using AniList first and falling
+     * back to Shikimori. Returns null for books/audio or when no candidate clears [TitleMatcher].
+     */
+    suspend fun autoMatch(title: String, type: ContentType = ContentType.MANGA): ExternalMetadata? {
+        if (title.isBlank() || (type != ContentType.MANGA && type != ContentType.NOVEL)) return null
+        return findBestMatch(title, type, MetadataProvider.ANILIST)
+            ?: findBestMatch(title, type, MetadataProvider.SHIKIMORI)
+    }
+
+    private suspend fun findBestMatch(
+        title: String,
+        type: ContentType,
+        provider: MetadataProvider,
+    ): ExternalMetadata? {
+        val hits = try {
+            search(title, provider, type, limit = AUTO_MATCH_LIMIT)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w(e, "Auto-match search failed on %s", provider.displayName)
+            emptyList()
+        }
+        val best = hits.maxByOrNull { TitleMatcher.score(title, it.title, it.altTitle) } ?: return null
+        return best.takeIf { TitleMatcher.isConfidentMatch(title, it.title, it.altTitle) }
     }
 
     suspend fun browseDiscover(order: app.yomu.domain.catalog.DiscoverOrder, allowAdult: Boolean = false): List<TrackSearchResult> =
@@ -171,6 +202,17 @@ class MetadataRepository(
     suspend fun setLink(entryId: Long, metadata: ExternalMetadata?) {
         settings.metadataLinks.update { links ->
             if (metadata == null) links - entryId else links + (entryId to metadata)
+        }
+    }
+
+    companion object {
+        private const val AUTO_MATCH_LIMIT = 5
+
+        fun trackServiceOf(provider: MetadataProvider?): TrackService? = when (provider) {
+            MetadataProvider.ANILIST -> TrackService.ANILIST
+            MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
+            MetadataProvider.SHIKIMORI -> TrackService.SHIKIMORI
+            MetadataProvider.MANGABAKA, null -> null
         }
     }
 }
