@@ -35,8 +35,8 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Cleartext traffic is allowed (`network_security_config`)** — home OPDS servers (Calibre, Kavita, Komga) often run plain `http://` on the LAN.
 - **Cloudflare/captcha — through the built-in WebView**: a source throws `WebViewRequiredException`, the WebView screen saves cookies for OkHttp.
 - **LNReader JavaScript plugins run in a dedicated single-thread QuickJS host (`wang.harlon.quickjs:wrapper-android` in `:data`) with a Jsoup DOM bridge and restricted HTTP/filesystem capabilities** — `compat:tachiyomi` keeps its existing QuickJS artifact untouched for ABI compatibility, while LNReader plugins use a separate evaluator with Promise job draining, atomic revision installs/rollbacks, and isolated plugin storage/settings.
-- **Catalog defaults to the unified Smart Feed + Source Scope hub (`catalog_smart_feed_enabled`, with legacy 5-tab `CatalogScreen` preserved behind the flag)** — multilingual sources deduplicate via pure `SourceGrouping`, dynamic filters map through `SourceFilterSchema` with a 5-entry LRU `SourceContextCache`, and `SourceCapabilities.combinedSearchAndFilters` gates simultaneous search and filters without breaking `compat:tachiyomi`.
-- **Smart Feed header collapses on scroll and Catalog falls back across AniList → Shikimori → cached local items** — `CatalogSmartFeedScreen` pairs a compact search-and-rail header with nested scroll collapsing, while Discover and Source Scope surface cached `catalog_items`, alternate provider results and browser/source recovery actions when a site fails.
+- **The catalog always opens the source showcase** — Popular and Latest shelves use the respective source feeds; trackers enrich matched source titles but do not supply standalone catalog results.
+- **Source shortcuts restore browsing context; shelf actions open that exact feed from its beginning** — an old search or scroll position must not replace the selected collection.
 
 ## The DOCX page layout
 

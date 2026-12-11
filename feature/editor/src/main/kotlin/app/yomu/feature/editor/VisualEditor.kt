@@ -57,7 +57,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscript
 import androidx.compose.material.icons.filled.Superscript
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -228,7 +228,7 @@ internal fun VisualEditorScreen(
                                 Text(blockLabel(format.block), maxLines = 1)
                                 Icon(Icons.Default.ArrowDropDown, null)
                             }
-                            DropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
+                            YomuDropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
                                 BLOCKS.forEach { tag ->
                                     DropdownMenuItem(
                                         text = { Text(blockLabel(tag), style = blockStyle(tag)) },

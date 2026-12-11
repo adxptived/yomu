@@ -860,4 +860,6 @@
     <string name="catalog_search_cancel">Stop</string>
     <string name="catalog_search_other_empty_failed">Empty or failed sources (%1$d)</string>
     <string name="catalog_search_no_matches_global">No matches found in searched sources</string>
+    <string name="catalog_source_shelf">%1$s · %2$s</string>
+    <string name="catalog_shelf_filter">Filter by format</string>
 </resources>

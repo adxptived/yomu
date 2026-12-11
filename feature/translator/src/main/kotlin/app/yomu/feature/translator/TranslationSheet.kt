@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -189,7 +189,7 @@ private fun LanguageButton(label: String, options: List<String?>, onSelect: (Str
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, modifier = Modifier.fillMaxWidth())
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+        YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             val auto = stringResource(R.string.tr_auto)
             options.forEach { code ->
                 DropdownMenuItem(text = { Text(code?.let { Languages.name(it) } ?: auto) }, onClick = { open = false; onSelect(code) })

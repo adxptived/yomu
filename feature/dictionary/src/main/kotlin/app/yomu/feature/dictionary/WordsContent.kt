@@ -33,7 +33,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -164,7 +164,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                     SearchField(query, { viewModel.query.value = it }, stringResource(R.string.words_search), Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s))
                     Box {
                         IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.words_filter_book)) }
-                        DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.words_all_books)) },
                                 leadingIcon = { if (bookFilter == null) Icon(Icons.Default.CheckCircle, null) else Icon(Icons.Outlined.Circle, null) },
@@ -181,7 +181,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                     }
                     Box {
                         IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.words_sort)) }
-                        DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        YomuDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             WordSort.entries.forEach { s ->
                                 DropdownMenuItem(
                                     text = { Text(stringResource(s.label())) },
@@ -193,7 +193,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.words_export)) }, leadingIcon = { Icon(Icons.Default.FileDownload, null) }, onClick = { menu = false; exportDialog = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.words_send_ankidroid)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menu = false; viewModel.sendToAnkiDroid() })
                             DropdownMenuItem(text = { Text(stringResource(R.string.words_import_csv)) }, leadingIcon = { Icon(Icons.Default.FileUpload, null) }, onClick = { menu = false; importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) })

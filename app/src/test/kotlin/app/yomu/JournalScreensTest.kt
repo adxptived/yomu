@@ -157,6 +157,17 @@ class JournalScreensTest {
     }
 
     @Test
+    fun updatesAndHistoryStayInsideActivity() {
+        setJournal(reduceMotion = true)
+        compose.onNode(hasText("Updates") and hasClickAction()).performClick()
+        awaitText("Check for updates")
+        compose.onNode(hasText("Updates") and isSelected()).assertExists()
+        compose.onNode(hasText("History") and hasClickAction()).performClick()
+        compose.onNode(hasText("History") and isSelected()).assertExists()
+        compose.onNode(hasText("Check for updates")).assertDoesNotExist()
+    }
+
+    @Test
     fun pastSessionsWithoutHistoryKeepTheNumbers() {
         // A session of a book that is gone: the statistics exist, the history entry cannot be shown.
         seedSession(bookId = 424242L, minutes = 37)

@@ -220,6 +220,13 @@ class CatalogSmartFeedViewModelTest {
         vm.selectSource(group)
         val restored = vm.uiState.first { it.mode is CatalogMode.SourceScope && it.sourceSchema?.activeCount == 1 }
         assertEquals(1, restored.sourceSchema?.activeCount)
+
+        vm.returnToDiscover()
+        vm.selectSource(group, initialTab = BrowseTab.LATEST)
+        val shelf = vm.uiState.first {
+            it.mode is CatalogMode.SourceScope && it.sourceBrowseMode == BrowseTab.LATEST && it.sourceSchema?.activeCount == 0
+        }
+        assertEquals("", shelf.searchQuery)
         collector.cancel()
         vm.clearAndAwaitForTest()
     }
@@ -337,17 +344,21 @@ class CatalogSmartFeedViewModelTest {
             listOf(SItem(url = "/live/1", title = "Live Hero Title", thumbnailUrl = "https://img/1.jpg")),
             hasNextPage = false,
         )
+        coEvery { catalog.browsePreview(40L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(
+            listOf(SItem(url = "/latest/1", title = "New arrival")), hasNextPage = false,
+        )
         coEvery { catalog.browsePreview(41L, any()) } throws RuntimeException("offline")
 
         val vm = createVm()
         val collector = backgroundScope.launch { vm.sourceHubSections.collect {} }
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
-        val sections = vm.sourceHubSections.first { list -> list.size == 2 && list.none { it.loading } }
+        val sections = vm.sourceHubSections.first { list -> list.size == 3 && list.none { it.loading } }
         assertEquals(listOf("Live Hero Title"), sections[0].items.map { it.title })
         assertFalse(sections[0].fromCache)
-        assertEquals(listOf("Offline Stored Series"), sections[1].items.map { it.title })
-        assertTrue(sections[1].fromCache)
+        assertEquals(listOf(BrowseTab.POPULAR, BrowseTab.LATEST), sections.take(2).map { it.browseTab })
+        assertEquals(listOf("Offline Stored Series"), sections[2].items.map { it.title })
+        assertTrue(sections[2].fromCache)
 
         val slides = vm.heroSlides.first { it.isNotEmpty() }
         assertEquals("Live Hero Title", slides.first().item.title)

@@ -58,7 +58,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -559,7 +559,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
                     Text(f.values.getOrElse(f.state) { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
                     Icon(Icons.Filled.ArrowDropDown, null)
                 }
-                DropdownMenu(open, onDismissRequest = { open = false }) {
+                YomuDropdownMenu(open, onDismissRequest = { open = false }) {
                     f.values.forEachIndexed { i, v ->
                         DropdownMenuItem(
                             text = { Text(v) },

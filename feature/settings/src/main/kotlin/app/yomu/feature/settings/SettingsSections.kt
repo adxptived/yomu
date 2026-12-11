@@ -1325,7 +1325,6 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
     )
     SwitchPref(vm, s.hideNsfwInCatalogFeed, R.string.set_catalog_hide_nsfw_feed, R.string.set_catalog_hide_nsfw_feed_sum)
     SwitchPref(vm, s.incognito, R.string.set_incognito, R.string.set_incognito_sum)
-    SwitchPref(vm, s.catalogSmartFeedEnabled, R.string.set_catalog_smart_feed, R.string.set_catalog_smart_feed_sum)
     PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
     val hiddenSources by s.hiddenSources.state()
     val hiddenExtensions by s.hiddenExtensions.state()

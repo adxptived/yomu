@@ -155,6 +155,13 @@ data class HeroSlide(
     val enrichment: HeroEnrichment? = null,
 )
 
+private data class ShelfKey(val sourceId: Long, val tab: BrowseTab)
+
+private fun GroupedSource.shelfKeys() = buildList {
+    if (active.capabilities.popular) add(ShelfKey(active.id, BrowseTab.POPULAR))
+    if (active.capabilities.latest) add(ShelfKey(active.id, BrowseTab.LATEST))
+}
+
 private data class HubCacheEntry(
     val items: List<SItem>,
     val browseTab: BrowseTab,
@@ -661,11 +668,11 @@ class CatalogSmartFeedViewModel(
     val hubContentFilter: StateFlow<SourceContent?> = _hubContentFilter.asStateFlow()
     private val _hubRefreshing = MutableStateFlow(false)
     val hubRefreshing: StateFlow<Boolean> = _hubRefreshing.asStateFlow()
-    private val hubSectionCache = ConcurrentHashMap<Long, HubCacheEntry>()
+    private val hubSectionCache = ConcurrentHashMap<ShelfKey, HubCacheEntry>()
     private val hubSectionCacheVersion = MutableStateFlow(0)
     private val hubReloadNonce = MutableStateFlow(0)
     private val hubLoadSemaphore = Semaphore(HUB_LOAD_CONCURRENCY)
-    private val hubLoadJobs = ConcurrentHashMap<Long, Job>()
+    private val hubLoadJobs = ConcurrentHashMap<ShelfKey, Job>()
 
     private val heroEnrichmentCache = ConcurrentHashMap<String, HeroEnrichment>()
     private val heroEnrichmentAttempted = ConcurrentHashMap.newKeySet<String>()
@@ -714,28 +721,21 @@ class CatalogSmartFeedViewModel(
         hubTargetGroups,
         hubSectionCacheVersion,
     ) { targets, _ ->
-        targets.map { group ->
-            val src = group.active
-            val defaultTab = defaultBrowseMode(src.capabilities)
-            val cached = hubSectionCache[src.id]
-            if (cached == null) {
+        targets.flatMap { group ->
+            group.shelfKeys().map { key ->
+                val cached = hubSectionCache[key]
                 SourceFeedSection(
                     group = group,
-                    source = src,
-                    browseTab = defaultTab,
-                    items = emptyList(),
-                    loading = true,
+                    source = group.active,
+                    browseTab = key.tab,
+                    items = cached?.items.orEmpty(),
+                    loading = cached == null,
+                    error = cached?.error,
+                    fromCache = cached?.fromCache == true,
                 )
-            } else {
-                SourceFeedSection(
-                    group = group,
-                    source = src,
-                    browseTab = cached.browseTab,
-                    items = cached.items,
-                    loading = hubLoadJobs[src.id]?.isActive == true,
-                    error = cached.error,
-                    fromCache = cached.fromCache,
-                )
+            }.distinctBy { section ->
+                // Some sources implement both feeds with the same list; show that shelf only once.
+                if (section.items.isEmpty()) section.browseTab else section.items.map { it.url }
             }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -881,15 +881,15 @@ class CatalogSmartFeedViewModel(
     init {
         viewModelScope.launch {
             combine(
-                hubTargetGroups.map { list -> list.map { it.active.id to it.active.capabilities } }.distinctUntilChanged(),
+                hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),
                 hubReloadNonce,
             ) { targets, _ -> targets }
                 .collect { targets ->
                     val now = System.currentTimeMillis()
-                    val jobs = targets.mapNotNull { (sourceId, caps) ->
-                        val cached = hubSectionCache[sourceId]
+                    val jobs = targets.mapNotNull { key ->
+                        val cached = hubSectionCache[key]
                         val fresh = cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
-                        if (fresh) null else scheduleHubSectionLoad(sourceId, caps, force = false)
+                        if (fresh) null else scheduleHubSectionLoad(key)
                     }
                     if (_hubRefreshing.value && jobs.isEmpty()) _hubRefreshing.value = false
                     if (jobs.isNotEmpty()) {
@@ -943,6 +943,7 @@ class CatalogSmartFeedViewModel(
         group: GroupedSource,
         overrideSourceId: Long? = null,
         initialQuery: String? = null,
+        initialTab: BrowseTab? = null,
     ) {
         val targetInfo = overrideSourceId?.let { id -> group.variants.firstOrNull { it.id == id } } ?: group.active
         if (targetInfo.kind == SourceInfo.Kind.LOCAL && !sources.local.isConfigured) {
@@ -952,11 +953,11 @@ class CatalogSmartFeedViewModel(
         saveCurrentScopeToCache()
         _activeSheet.value = CatalogSheet.None
 
-        val cached = if (initialQuery == null) contextCache.get(targetInfo.id) else null
+        val cached = if (initialQuery == null && initialTab == null) contextCache.get(targetInfo.id) else null
         val source = sources.get(targetInfo.id)
         val caps = source?.let(sources::capabilitiesOf) ?: SourceCapabilities()
         val restoredQuery = initialQuery ?: cached?.searchQuery.orEmpty()
-        val restoredBrowse = cached?.browseMode ?: defaultBrowseMode(caps)
+        val restoredBrowse = initialTab ?: cached?.browseMode ?: defaultBrowseMode(caps)
         val scroll = if (cached != null) cached.scrollIndex to cached.scrollOffset else 0 to 0
 
         committedSourceSearch = restoredQuery.trim()
@@ -967,7 +968,7 @@ class CatalogSmartFeedViewModel(
         _initialScroll.value = scroll
         _mode.value = CatalogMode.SourceScope(group.groupKey, targetInfo.id, targetInfo.lang)
 
-        loadSourceFiltersAndTemplates(targetInfo.id, cached?.savedFiltersJson)
+        loadSourceFiltersAndTemplates(targetInfo.id, cached?.savedFiltersJson, restoreSaved = initialTab == null)
 
         val cachedPaging = cached?.pagingFlow
         if (cachedPaging != null && cached.pagingScope?.isActive == true) {
@@ -1148,11 +1149,11 @@ class CatalogSmartFeedViewModel(
         _hubContentFilter.value = content
     }
 
-    fun retryHubSection(sourceId: Long) {
-        val src = hubTargetGroups.value.firstOrNull { it.active.id == sourceId }?.active ?: return
-        hubSectionCache.remove(sourceId)
+    fun retryHubSection(section: SourceFeedSection) {
+        val key = ShelfKey(section.source.id, section.browseTab)
+        hubSectionCache.remove(key)
         hubSectionCacheVersion.update { it + 1 }
-        scheduleHubSectionLoad(sourceId, src.capabilities, force = true)
+        scheduleHubSectionLoad(key)
     }
 
     fun refreshHub() {
@@ -1541,14 +1542,14 @@ class CatalogSmartFeedViewModel(
         }
     }
 
-    private fun loadSourceFiltersAndTemplates(sourceId: Long, cachedSavedJson: String?) {
+    private fun loadSourceFiltersAndTemplates(sourceId: Long, cachedSavedJson: String?, restoreSaved: Boolean = true) {
         val ready = CompletableDeferred<Unit>()
         filtersReady = ready
         filterTask {
             try {
                 val list = freshFilters(sourceId) ?: FilterList()
                 val defaults = list.deepCopy()
-                val restoredJson = cachedSavedJson ?: withContext(Dispatchers.IO) {
+                val restoredJson = if (!restoreSaved) null else cachedSavedJson ?: withContext(Dispatchers.IO) {
                     val file = filtersFile(sourceId)
                     runCatching { if (file.isFile) file.readText() else null }.getOrNull()
                 }
@@ -1740,11 +1741,11 @@ class CatalogSmartFeedViewModel(
 
     // endregion
 
-    private fun scheduleHubSectionLoad(sourceId: Long, caps: SourceCapabilities, force: Boolean): Job? {
-        if (!force && hubLoadJobs[sourceId]?.isActive == true) return hubLoadJobs[sourceId]
+    private fun scheduleHubSectionLoad(key: ShelfKey): Job? {
+        val (sourceId, browseTab) = key
+        if (hubLoadJobs[key]?.isActive == true) return hubLoadJobs[key]
         val job = viewModelScope.launch(Dispatchers.IO) {
-            val browseTab = defaultBrowseMode(caps)
-            val browseMode = if (browseTab == BrowseTab.LATEST && caps.latest) BrowseMode.LATEST else BrowseMode.POPULAR
+            val browseMode = if (browseTab == BrowseTab.LATEST) BrowseMode.LATEST else BrowseMode.POPULAR
             val result = hubLoadSemaphore.withPermit {
                 runCatching { catalog.browsePreview(sourceId, browseMode) }
             }
@@ -1766,10 +1767,10 @@ class CatalogSmartFeedViewModel(
                     }
                 },
             )
-            hubSectionCache[sourceId] = entry
+            hubSectionCache[key] = entry
             hubSectionCacheVersion.update { it + 1 }
         }
-        hubLoadJobs[sourceId] = job
+        hubLoadJobs[key] = job
         return job
     }
 

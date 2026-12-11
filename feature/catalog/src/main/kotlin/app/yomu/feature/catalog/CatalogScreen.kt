@@ -79,7 +79,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
@@ -213,7 +213,6 @@ fun CatalogScreen(
     val health by viewModel.health.collectAsStateWithLifecycle()
     val tabs by viewModel.tabs.collectAsStateWithLifecycle()
     val tabMembers by viewModel.tabMembers.collectAsStateWithLifecycle()
-    val updates by viewModel.updates.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val newCount by viewModel.newCount.collectAsStateWithLifecycle()
     val extensionUpdates by viewModel.extensionUpdates.collectAsStateWithLifecycle()
@@ -251,7 +250,7 @@ fun CatalogScreen(
                         }
                         Box {
                             IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                            DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                            YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(CoreR.string.incognito_mode)) },
                                     leadingIcon = { Icon(if (incognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility, null) },
@@ -358,29 +357,7 @@ fun CatalogScreen(
                     updateBanner = updateBanner,
                 )
                 HomeTab.LIBRARY -> LibraryTab(favorites, libraryTotal, libraryDisplay, tabs, tabMembers, viewModel, onOpenTitle, onBrowse = { tab = 0 }, topInset = padding.calculateTopPadding())
-                HomeTab.UPDATES -> {
-                    var filter by remember { mutableStateOf(app.yomu.domain.catalog.HistoryFilter()) }
-                    val shown = remember(updates, filter) { updates.filter { filter.matches(it.toViewItem()) } }
-                    FeedTab(
-                        entries = shown,
-                        emptyTitle = stringResource(R.string.updates_empty),
-                        emptyIcon = Icons.Outlined.NewReleases,
-                        topInset = padding.calculateTopPadding(),
-                        header = { hasEntries ->
-                            OutlinedButton(onClick = viewModel::checkUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-                                Icon(Icons.Filled.Refresh, null)
-                                Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
-                            }
-                            if (hasEntries) HistoryFilterRow(filter) { filter = it }
-                        },
-                        onClick = { onReadChapter(it.chapter.id) },
-                        onOpenTitle = { onOpenTitle(it.chapter.entryId) },
-                        onRemove = null,
-                        onMarkRead = viewModel::setChaptersRead,
-                        onDownload = viewModel::downloadChapters,
-                        onRemoveSelected = null,
-                    )
-                }
+                HomeTab.UPDATES -> UpdatesFeedPane(viewModel, onReadChapter, onOpenTitle, padding.calculateTopPadding())
                 HomeTab.HISTORY -> {
                     var confirmClear by remember { mutableStateOf(false) }
                     var filter by remember { mutableStateOf(app.yomu.domain.catalog.HistoryFilter()) }
@@ -1537,4 +1514,46 @@ internal fun HistoryFilterRow(filter: app.yomu.domain.catalog.HistoryFilter, onC
             label = { Text(stringResource(R.string.hist_filter_bookmarked)) },
         )
     }
+}
+
+@Composable
+private fun UpdatesFeedPane(
+    viewModel: CatalogHomeViewModel,
+    onReadChapter: (Long) -> Unit,
+    onOpenTitle: (Long) -> Unit,
+    topInset: androidx.compose.ui.unit.Dp,
+) {
+    val updates by viewModel.updates.collectAsStateWithLifecycle()
+    var filter by remember { mutableStateOf(app.yomu.domain.catalog.HistoryFilter()) }
+    val shown = remember(updates, filter) { updates.filter { filter.matches(it.toViewItem()) } }
+    FeedTab(
+        entries = shown,
+        emptyTitle = stringResource(R.string.updates_empty),
+        emptyIcon = Icons.Outlined.NewReleases,
+        topInset = topInset,
+        header = {
+            OutlinedButton(onClick = viewModel::checkUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+                Icon(Icons.Filled.Refresh, null)
+                Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
+            }
+            if (updates.isNotEmpty()) HistoryFilterRow(filter) { filter = it }
+        },
+        onClick = { onReadChapter(it.chapter.id) },
+        onOpenTitle = { onOpenTitle(it.chapter.entryId) },
+        onRemove = null,
+        onMarkRead = viewModel::setChaptersRead,
+        onDownload = viewModel::downloadChapters,
+        onRemoveSelected = null,
+    )
+}
+
+@Composable
+fun ActivityUpdatesPane(
+    viewModel: CatalogHomeViewModel,
+    snackbar: SnackbarHostState,
+    onReadChapter: (Long) -> Unit,
+    onOpenTitle: (Long) -> Unit,
+) {
+    CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
+    UpdatesFeedPane(viewModel, onReadChapter, onOpenTitle, 0.dp)
 }

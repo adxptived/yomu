@@ -58,7 +58,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -209,7 +209,7 @@ fun ExtensionsScreen(
                             IconButton(onClick = { viewModel.refresh() }, enabled = !refreshing) { Icon(Icons.Filled.Refresh, stringResource(R.string.ext_refresh)) }
                         }
                         IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                        DropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
+                        YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.ext_languages)) },
                                 leadingIcon = { Icon(Icons.Filled.Translate, null) },
@@ -1087,7 +1087,7 @@ private fun ExtensionSourceRow(
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 Box {
                     IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         if (info.hasSettings) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.ext_source_settings)) },

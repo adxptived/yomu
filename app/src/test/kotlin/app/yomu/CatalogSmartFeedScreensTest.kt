@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -69,8 +70,8 @@ class CatalogSmartFeedScreensTest {
         runBlocking {
             settings.catalogLanguages.set(setOf(SourceManager.ALL_LANGUAGES))
             settings.incognito.set(false)
-            settings.contentPreference.set(ContentPreference.MIXED)
-            settings.hideNsfwInCatalogFeed.set(false)
+            settings.contentPreference.set(ContentPreference.SAFE)
+            settings.hideNsfwInCatalogFeed.set(true)
         }
     }
 
@@ -98,9 +99,9 @@ class CatalogSmartFeedScreensTest {
             sourceManager.ready.first { it }
         }
 
-        val multiEn = object : CatalogSource by OpdsSource("AsmMulti", "https://fixture.invalid/asm-en", "en") {
+        val multiEn = object : CatalogSource by OpdsSource("Fixture Books", "https://fixture.invalid/asm-en", "en") {
             override val id: Long = 900_001L
-            override val name: String = "AsmMulti"
+            override val name: String = "Fixture Books"
             override val lang: String = "en"
             override fun getFilterList(): FilterList = FilterList(Filter.TriState("Action"), Filter.CheckBox("Completed"))
             override suspend fun getPopular(page: Int): ItemsPage = ItemsPage(
@@ -116,19 +117,14 @@ class CatalogSmartFeedScreensTest {
                 ),
                 hasNextPage = false,
             )
+            override suspend fun getLatest(page: Int): ItemsPage = getPopular(page)
             override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = getPopular(page)
         }
 
-        val multiJp = object : CatalogSource by OpdsSource("AsmMulti", "https://fixture.invalid/asm-jp", "ja") {
+        val multiJp = object : CatalogSource by OpdsSource("Fixture Books", "https://fixture.invalid/asm-jp", "ja") {
             override val id: Long = 900_002L
-            override val name: String = "AsmMulti"
+            override val name: String = "Fixture Books"
             override val lang: String = "ja"
-        }
-
-        val adultSrc = object : CatalogSource by OpdsSource("AdultShelf", "https://fixture.invalid/adult", "en") {
-            override val id: Long = 900_003L
-            override val name: String = "AdultShelf"
-            override val lang: String = "en"
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -137,7 +133,7 @@ class CatalogSmartFeedScreensTest {
         installed.value += listOf(
             InstalledExtension(
                 pkg = "app.yomu.fixture.multi",
-                name = "AsmMulti Ext",
+                name = "Fixture Books Ext",
                 versionName = "1.0",
                 versionCode = 1,
                 format = ExtensionFormat.YOMU,
@@ -150,27 +146,11 @@ class CatalogSmartFeedScreensTest {
                 status = ExtensionStatus.LOADED,
                 sources = listOf(multiEn, multiJp),
             ),
-            InstalledExtension(
-                pkg = "app.yomu.fixture.adult",
-                name = "Adult Ext",
-                versionName = "1.0",
-                versionCode = 1,
-                format = ExtensionFormat.YOMU,
-                libVersion = null,
-                lang = "en",
-                contentWarning = ContentWarning.NSFW,
-                signatures = listOf("fixture"),
-                isPrivate = true,
-                isBundled = false,
-                status = ExtensionStatus.LOADED,
-                sources = listOf(adultSrc),
-            ),
         )
         runBlocking {
             sourceManager.setPinned(900_001L, true)
-            sourceManager.setPinned(900_003L, true)
         }
-        return listOf(multiEn, multiJp, adultSrc)
+        return listOf(multiEn, multiJp)
     }
 
     @Test
@@ -192,13 +172,13 @@ class CatalogSmartFeedScreensTest {
 
         // Starts in Discover (All) mode with Pinned Sources Rail, Source Hub & Hero Carousel, and empty library banner
         awaitText("All")
-        awaitText("Updates")
-        awaitText("AsmMulti")
+        compose.onNode(hasText("Updates") and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).assertDoesNotExist()
+        awaitText("Fixture Books")
         awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
 
         // Tap pinned source in Pinned Sources Rail -> enters Source Scope seamlessly
-        compose.onNode(hasText("AsmMulti") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
+        compose.onNode(hasText("Fixture Books") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Filters")
         awaitText("Action")
         awaitText("Fixture Horizon")
@@ -219,7 +199,7 @@ class CatalogSmartFeedScreensTest {
 
         // Tap section "All" button in Source Hub -> also enters Source Scope
         compose.onNode(
-            hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("hub-section-header-900001")),
+            hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("hub-section-header-900001-POPULAR")),
         ).performClick()
         awaitText("Filters")
         compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
@@ -227,7 +207,7 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
-    fun sourcesManagerDeduplicatesGroupsAndTogglesNsfwHide() {
+    fun sourcesManagerDeduplicatesGroupsWithSafeContentOnly() {
         seedSources()
         compose.setContent {
             YomuTheme {
@@ -245,12 +225,10 @@ class CatalogSmartFeedScreensTest {
 
         awaitText("Sources")
         compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
-        awaitText("Hide 18+ in Pinned Rail & Discover")
         awaitText("2 languages")
+        compose.onNodeWithText("Hide 18+ in Pinned Rail & Discover").assertDoesNotExist()
 
-        // Enabling Hide 18+ persists setting and hides AdultShelf from Pinned Rail
-        compose.onNode(hasText("Hide 18+ in Pinned Rail & Discover") and hasClickAction()).performClick()
-        compose.waitUntil(5_000) { runBlocking { settings.hideNsfwInCatalogFeed.get() } }
+        assertEquals(ContentPreference.SAFE, runBlocking { settings.contentPreference.get() })
         assertTrue(runBlocking { settings.hideNsfwInCatalogFeed.get() })
     }
 
@@ -323,11 +301,12 @@ class CatalogSmartFeedScreensTest {
         awaitText("Recent Test Manga")
         assertEquals(1, updatesAck)
 
-        // Dismiss UpdatesSheet and re-open it from the Updates pill in PinnedSourcesRail
+        // Dismiss UpdatesSheet and re-open it from the overflow menu
         dialogBack()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithText("Check for updates").fetchSemanticsNodes().isEmpty()
         }
+        compose.onNodeWithContentDescription("More").performClick()
         compose.onNode(hasText("Updates") and hasClickAction()).performClick()
         awaitText("Check for updates")
         awaitText("Recent Test Manga")

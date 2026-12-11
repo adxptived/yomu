@@ -90,7 +90,6 @@ import app.yomu.feature.audio.AudioPlayerScreen
 import app.yomu.feature.audio.NowPlayingBar
 import app.yomu.feature.catalog.BrowseArgs
 import app.yomu.feature.catalog.CatalogHomeViewModel
-import app.yomu.feature.catalog.CatalogScreen
 import app.yomu.feature.catalog.CatalogSmartFeedScreen
 import app.yomu.feature.catalog.ExtensionsScreen
 import app.yomu.feature.catalog.GlobalSearchScreen
@@ -389,54 +388,30 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                             onOpenCatalog = { tabs.select(TopLevel.CATALOG) },
                         )
                         TopLevel.CATALOG -> {
-                            val smartFeed by main.settings.catalogSmartFeedEnabled.flow.collectAsStateWithLifecycle(initialValue = true)
-                            if (smartFeed) {
-                                CatalogSmartFeedScreen(
-                                    viewModel = koinViewModel(),
-                                    updateBanner = { CatalogUpdateBanner(koinInject<AppUpdates>()) },
-                                    openUpdatesTab = openUpdates,
-                                    onUpdatesTabOpened = main::updatesOpened,
-                                    onOpenNavigation = { sourceId, url, title ->
-                                        nav.navigate(SourceRoute(sourceId, navUrl = url, navTitle = title))
-                                    },
-                                    onOpenTitle = { nav.navigate(TitleRoute(it)) },
-                                    onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
-                                    onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
-                                    onOpenDownloads = { nav.navigate(DownloadsRoute) },
-                                    onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
-                                    onOpenWebView = { nav.navigate(WebViewRoute(it)) },
-                                    onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
-                                    onAddSource = { nav.navigate(SourceConnectionRoute()) },
-                                    onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
-                                    onOpenDiscoverTitle = { id ->
-                                        nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id))
-                                    },
-                                    onOpenTrackerTitle = { service, id ->
-                                        nav.navigate(TrackerTitleRoute(service.id, id))
-                                    },
-                                )
-                            } else {
-                                CatalogScreen(
-                                    viewModel = koinViewModel(),
-                                    updateBanner = { CatalogUpdateBanner(koinInject<AppUpdates>()) },
-                                    openUpdatesTab = openUpdates,
-                                    onUpdatesTabOpened = main::updatesOpened,
-                                    onOpenSource = { nav.navigate(SourceRoute(it)) },
-                                    onOpenTitle = { nav.navigate(TitleRoute(it)) },
-                                    onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
-                                    onGlobalSearch = { nav.navigate(GlobalSearchRoute()) },
-                                    onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
-                                    onOpenDownloads = { nav.navigate(DownloadsRoute) },
-                                    onOpenWebView = { nav.navigate(WebViewRoute(it)) },
-                                    onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
-                                    onAddSource = { nav.navigate(SourceConnectionRoute()) },
-                                    onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
-                                    onOpenDiscoverTitle = { id ->
-                                        nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id))
-                                    },
-                                    onSearchDiscoverQuery = { q -> nav.navigate(GlobalSearchRoute(query = q)) },
-                                )
-                            }
+                            CatalogSmartFeedScreen(
+                                viewModel = koinViewModel(),
+                                updateBanner = { CatalogUpdateBanner(koinInject<AppUpdates>()) },
+                                openUpdatesTab = openUpdates,
+                                onUpdatesTabOpened = main::updatesOpened,
+                                onOpenNavigation = { sourceId, url, title ->
+                                    nav.navigate(SourceRoute(sourceId, navUrl = url, navTitle = title))
+                                },
+                                onOpenTitle = { nav.navigate(TitleRoute(it)) },
+                                onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
+                                onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
+                                onOpenDownloads = { nav.navigate(DownloadsRoute) },
+                                onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
+                                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                                onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
+                                onAddSource = { nav.navigate(SourceConnectionRoute()) },
+                                onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
+                                onOpenDiscoverTitle = { id ->
+                                    nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id))
+                                },
+                                onOpenTrackerTitle = { service, id ->
+                                    nav.navigate(TrackerTitleRoute(service.id, id))
+                                },
+                            )
                         }
                         TopLevel.DICTIONARY -> DictionaryScreen(
                             viewModel = koinViewModel(),

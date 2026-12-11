@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,8 +64,9 @@ internal fun CatalogHeroCarousel(
     val pagerState = rememberPagerState(pageCount = { slides.size })
     val reduceMotion = LocalReduceMotion.current
 
-    LaunchedEffect(slides.size, pagerState.isScrollInProgress, reduceMotion) {
-        if (!reduceMotion && slides.size > 1 && !pagerState.isScrollInProgress) {
+    val dragging by pagerState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(slides.size, dragging, reduceMotion) {
+        if (!reduceMotion && slides.size > 1 && !dragging) {
             while (true) {
                 delay(HERO_AUTO_ADVANCE_MS)
                 val next = (pagerState.currentPage + 1) % slides.size
@@ -181,6 +183,7 @@ private fun HeroSlideCard(
                     model = slide.item.thumbnailUrl,
                     title = slide.item.title,
                     modifier = Modifier.width(108.dp),
+                    contentScale = ContentScale.Fit,
                 )
 
                 Column(

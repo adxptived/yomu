@@ -57,7 +57,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
@@ -746,7 +746,7 @@ private fun LanguageSwitch(variants: List<SourceVariant>, current: Long, onPick:
             Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
             Text(code, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             variants.forEach { v ->
                 val selected = v.sourceId == current
                 DropdownMenuItem(

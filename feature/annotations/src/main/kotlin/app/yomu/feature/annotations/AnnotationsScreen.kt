@@ -46,7 +46,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -229,7 +229,7 @@ fun AnnotationsScreen(
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.annotations_export)) },
                                 leadingIcon = { Icon(Icons.Default.FileDownload, null) },
@@ -243,7 +243,7 @@ fun AnnotationsScreen(
                                 )
                             }
                         }
-                        DropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                        YomuDropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                             AnnotationFormat.entries.forEach { f ->
                                 DropdownMenuItem(text = { Text(stringResource(f.label())) }, onClick = {
                                     exportMenu = false

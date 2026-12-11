@@ -19,7 +19,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -136,7 +136,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                             label = { Text(stringResource(status?.label() ?: R.string.library_batch_keep)) },
                             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
                         )
-                        DropdownMenu(expanded = statusOpen, onDismissRequest = { statusOpen = false }) {
+                        YomuDropdownMenu(expanded = statusOpen, onDismissRequest = { statusOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.library_batch_keep)) },
                                 leadingIcon = { if (status == null) Icon(Icons.Filled.Check, null) else Spacer(Modifier.width(24.dp)) },

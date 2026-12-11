@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -130,7 +130,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                     )
                     Box {
                         IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book)) }
-                        DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.gloss_all_books)) },
                                 onClick = { bookMenu = false; viewModel.bookFilter.value = null },
@@ -148,7 +148,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         IconButton(onClick = { moreMenu = true }) {
                             Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
                         }
-                        DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.gloss_export_json)) },
                                 onClick = {
@@ -416,7 +416,7 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
                         trailingIcon = { IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.KeyboardArrowDown, null) } },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    DropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                    YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.gloss_no_book)) },
                             onClick = { bookMenu = false; bookId = null },

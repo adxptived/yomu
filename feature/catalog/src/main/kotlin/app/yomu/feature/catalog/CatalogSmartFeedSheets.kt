@@ -67,8 +67,8 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -577,12 +577,12 @@ private fun GroupedSourceRow(
                                 label = { Text(shortLanguageCode(s.lang), maxLines = 1) },
                                 trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
                             )
-                            DropdownMenu(expanded = langMenuOpen, onDismissRequest = { langMenuOpen = false }) {
+                            YomuDropdownMenu(expanded = langMenuOpen, onDismissRequest = { langMenuOpen = false }) {
                                 group.variants.forEach { variant ->
                                     val isSelected = variant.id == s.id
-                                    DropdownMenuItem(
-                                        text = { Text(langLabel(variant.lang, single = true)) },
-                                        trailingIcon = if (isSelected) {
+                                    YomuMenuItem(
+                                        text = langLabel(variant.lang, single = true),
+                                        trailing = if (isSelected) {
                                             { Icon(Icons.Filled.Check, null) }
                                         } else {
                                             null

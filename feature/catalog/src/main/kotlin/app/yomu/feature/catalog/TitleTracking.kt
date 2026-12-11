@@ -33,7 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -342,7 +342,7 @@ private fun TrackCard(
             } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(end = Dimens.m)) {
                 Box {
                     AssistChip(onClick = { statusMenu = true }, label = { Text(status.label()) })
-                    DropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                    YomuDropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
                         TrackStatus.entries.forEach { s ->
                             DropdownMenuItem(text = { Text(s.label()) }, onClick = {
                                 statusMenu = false
@@ -367,7 +367,7 @@ private fun TrackCard(
                         label = { Text(if (track.score > 0) formatTrackScore(track.score) else stringResource(R.string.track_no_score)) },
                         leadingIcon = { Icon(Icons.Outlined.Star, null, Modifier.size(18.dp)) },
                     )
-                    DropdownMenu(expanded = scoreMenu, onDismissRequest = { scoreMenu = false }) {
+                    YomuDropdownMenu(expanded = scoreMenu, onDismissRequest = { scoreMenu = false }) {
                         for (n in 10 downTo 0) {
                             DropdownMenuItem(
                                 text = { Text(if (n == 0) stringResource(R.string.track_no_score) else n.toString()) },

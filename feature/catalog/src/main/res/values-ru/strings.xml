@@ -888,4 +888,6 @@
     <string name="catalog_search_cancel">Остановить</string>
     <string name="catalog_search_other_empty_failed">Без результатов или с ошибкой (%1$d)</string>
     <string name="catalog_search_no_matches_global">В опрошенных источниках совпадений не найдено</string>
+    <string name="catalog_source_shelf">%1$s · %2$s</string>
+    <string name="catalog_shelf_filter">Фильтр по формату</string>
 </resources>

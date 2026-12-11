@@ -104,7 +104,7 @@ import androidx.compose.runtime.snapshots.Snapshot
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
 class AppSmokeTest {
     @get:Rule
     val compose = createAndroidComposeRule<YomuActivity>()
@@ -484,7 +484,14 @@ class AppSmokeTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun catalogExtensionsAndManga() {
-        // Settings live in a process-wide DataStore: when another test ran first, onboarding is already done.
+        // This scenario verifies reader controls, not their timeout or the first-use gesture tutorial.
+        runBlocking {
+            val settings = GlobalContext.get().get<AppSettings>()
+            settings.contentPreference.set(app.yomu.domain.catalog.ContentPreference.SAFE)
+            settings.hideNsfwInCatalogFeed.set(true)
+            settings.commonReader.set(settings.commonReader.get().copy(autoHideMenuSeconds = 0))
+            settings.readerHintsShown.set(true)
+        }
         val tab = hasText("Catalog") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
         compose.awaitNode(hasText("Welcome to Yomu", substring = true) or tab)
         if (compose.onAllNodes(hasText("Welcome to Yomu", substring = true)).fetchSemanticsNodes().isNotEmpty()) {
@@ -499,7 +506,7 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("20_catalog_sources")
 
-        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
         val addSource = hasContentDescription("Add a source") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).performClick()
@@ -508,7 +515,7 @@ class AppSmokeTest {
         back()
         awaitText("Internet Archive")
 
-        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
         val extensions = hasContentDescription("Extensions") and hasClickAction()
         compose.awaitNode(extensions)
         compose.onNode(extensions).performClick()

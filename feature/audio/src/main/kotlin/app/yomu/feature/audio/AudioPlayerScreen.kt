@@ -67,7 +67,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -262,7 +262,7 @@ fun AudioPlayerScreen(
                         IconButton(onClick = { more = true }, enabled = player != null) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.audio_more))
                         }
-                        DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.audio_bookmark_add)) },
                                 leadingIcon = { Icon(Icons.Default.BookmarkAdd, null) },

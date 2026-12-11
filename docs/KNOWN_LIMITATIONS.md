@@ -1,5 +1,7 @@
 # Known limitations
 
+- Catalog status shelves collect titles from loaded source previews, not a tracker database. A source that does not supply a publication status cannot contribute to Ongoing or Completed.
+
 An honest list of what is simplified, not done or not verified. Update on every change.
 
 ## Verification

@@ -43,8 +43,8 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -400,11 +400,11 @@ private fun InlineSortPill(
             },
             shape = CircleShape,
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        YomuDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (supportsPopular) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.browse_popular)) },
-                    trailingIcon = if (browseMode == BrowseTab.POPULAR && !hasActiveFilters) {
+                YomuMenuItem(
+                    text = stringResource(R.string.browse_popular),
+                    trailing = if (browseMode == BrowseTab.POPULAR && !hasActiveFilters) {
                         { Icon(Icons.Filled.Check, null) }
                     } else {
                         null
@@ -416,9 +416,9 @@ private fun InlineSortPill(
                 )
             }
             if (supportsLatest) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.browse_latest)) },
-                    trailingIcon = if (browseMode == BrowseTab.LATEST && !hasActiveFilters) {
+                YomuMenuItem(
+                    text = stringResource(R.string.browse_latest),
+                    trailing = if (browseMode == BrowseTab.LATEST && !hasActiveFilters) {
                         { Icon(Icons.Filled.Check, null) }
                     } else {
                         null
@@ -433,9 +433,9 @@ private fun InlineSortPill(
                 sortField.values.forEachIndexed { idx, option ->
                     val current = sortField.selection
                     val isSelected = current?.index == idx
-                    DropdownMenuItem(
-                        text = { Text(option) },
-                        trailingIcon = if (isSelected) {
+                    YomuMenuItem(
+                        text = option,
+                        trailing = if (isSelected) {
                             {
                                 Icon(
                                     if (current.ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward,
@@ -474,12 +474,12 @@ private fun InlineLanguagePill(
             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
             shape = CircleShape,
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             group.variants.forEach { variant ->
                 val selected = variant.id == activeSource.id
-                DropdownMenuItem(
-                    text = { Text(langLabel(variant.lang, single = true)) },
-                    trailingIcon = if (selected) {
+                YomuMenuItem(
+                    text = langLabel(variant.lang, single = true),
+                    trailing = if (selected) {
                         { Icon(Icons.Filled.Check, null) }
                     } else {
                         null

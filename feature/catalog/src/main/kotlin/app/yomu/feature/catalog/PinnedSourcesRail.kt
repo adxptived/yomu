@@ -17,10 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,7 +41,7 @@ import java.util.Locale
 
 /**
  * Slim horizontal quick-access strip under the compact search bar:
- * `[All]` (Source Hub) -> `[Updates]` pill -> pinned or recent [GroupedSource] pills -> `[Sources]` manager sheet trigger.
+ * `[All]` (Source Hub) -> pinned or recent [GroupedSource] pills -> `[Sources]` manager sheet trigger.
  */
 @Composable
 internal fun PinnedSourcesRail(
@@ -55,9 +53,6 @@ internal fun PinnedSourcesRail(
     onOpenSourcesManager: () -> Unit,
     onAddSource: () -> Unit,
     modifier: Modifier = Modifier,
-    unreadUpdatesCount: Int = 0,
-    isCheckingUpdates: Boolean = false,
-    onOpenUpdates: () -> Unit = {},
 ) {
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
     LazyRow(
@@ -72,14 +67,6 @@ internal fun PinnedSourcesRail(
                 label = stringResource(R.string.catalog_all),
                 selected = mode is CatalogMode.Discover,
                 onClick = onSelectAll,
-            )
-        }
-
-        item(key = "updates") {
-            UpdatesRailChip(
-                unreadCount = unreadUpdatesCount,
-                checking = isCheckingUpdates,
-                onClick = onOpenUpdates,
             )
         }
 
@@ -161,53 +148,6 @@ private fun RailActionChip(
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
             Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun UpdatesRailChip(
-    unreadCount: Int,
-    checking: Boolean,
-    onClick: () -> Unit,
-) {
-    val highlighted = unreadCount > 0
-    val container = if (highlighted) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (highlighted) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = container,
-        contentColor = content,
-        modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (checking) {
-                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(Icons.Outlined.NewReleases, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            Text(stringResource(R.string.catalog_tab_updates), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-            if (unreadCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = unreadCount.coerceAtMost(99).toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
     }
 }
