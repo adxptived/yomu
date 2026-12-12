@@ -3,7 +3,6 @@ package app.yomu.feature.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +16,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.yomu.core.network.NetworkClients
 import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.data.backup.GitHubDeviceAuth
 import app.yomu.data.backup.GitHubDeviceCode
 import app.yomu.data.backup.GitHubOAuthConfig
@@ -60,7 +61,7 @@ internal fun GitHubCredentialRow(vm: SettingsViewModel, onChanged: () -> Unit = 
             failed = true
         }
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = { open = false },
         title = { Text(stringResource(R.string.set_github_sign_in)) },
         text = {
@@ -80,6 +81,6 @@ internal fun GitHubCredentialRow(vm: SettingsViewModel, onChanged: () -> Unit = 
                 }) { Text(stringResource(R.string.set_github_open_device_page)) }
             }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = { open = false }) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }

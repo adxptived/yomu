@@ -18,14 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -51,6 +48,7 @@ import androidx.compose.ui.zIndex
 import app.yomu.core.datastore.NavContinueMode
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import kotlinx.coroutines.CoroutineScope
@@ -111,7 +109,8 @@ internal fun NavigationSection(vm: SettingsViewModel) {
     val s = vm.settings
     val order by s.navTabOrder.state()
     val hidden by s.navTabsHidden.state()
-    val rowPx = with(LocalDensity.current) { TabRowHeight.toPx() }
+    val rowHeight = TabRowHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
     val scope = rememberCoroutineScope()
     val drag = remember(rowPx, scope) { TabDragState(NavTab.ordered(order), rowPx, scope) }
     LaunchedEffect(order) { if (drag.dragged == null) drag.tabs = NavTab.ordered(order) }
@@ -149,6 +148,7 @@ internal fun NavigationSection(vm: SettingsViewModel) {
             val moveDown = stringResource(R.string.set_move_down)
             NavTabRow(
                 tab = tab,
+                rowHeight = rowHeight,
                 shown = shownInBar,
                 note = when {
                     tab == firstShown -> stringResource(R.string.set_nav_start)
@@ -206,6 +206,7 @@ internal fun NavigationSection(vm: SettingsViewModel) {
 @Composable
 private fun NavTabRow(
     tab: NavTab,
+    rowHeight: androidx.compose.ui.unit.Dp,
     shown: Boolean,
     note: String?,
     onShownChange: (Boolean) -> Unit,
@@ -215,23 +216,20 @@ private fun NavTabRow(
     val colors = MaterialTheme.colorScheme
     val dim = if (shown) 1f else 0.55f
     Row(
-        modifier.fillMaxWidth().height(TabRowHeight).padding(start = Dimens.xs, end = Dimens.l),
+        modifier.fillMaxWidth().height(rowHeight).padding(horizontal = Dimens.l, vertical = Dimens.xxs)
+            .background(colors.onSurface.copy(alpha = 0.065f), MaterialTheme.shapes.medium)
+            .padding(start = Dimens.xxs, end = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         Box(handle.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.DragIndicator, stringResource(R.string.set_nav_drag), tint = colors.onSurfaceVariant)
         }
-        Box(
-            Modifier.size(36.dp).graphicsLayer { alpha = dim }.clip(CircleShape).background(colors.primary.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(tab.selectedIcon, null, Modifier.size(20.dp), tint = colors.primary)
-        }
+        Box(Modifier.graphicsLayer { alpha = dim }) { SettingsIcon(tab.icon) }
         Column(Modifier.weight(1f).graphicsLayer { alpha = dim }) {
             Text(stringResource(tab.label), style = MaterialTheme.typography.bodyLarge)
             if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
         }
-        Switch(checked = shown, onCheckedChange = onShownChange, enabled = tab.canHide)
+        YomuSwitch(checked = shown, onCheckedChange = onShownChange, enabled = tab.canHide)
     }
 }

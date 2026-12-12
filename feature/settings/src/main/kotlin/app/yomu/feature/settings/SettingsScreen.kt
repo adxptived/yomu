@@ -17,15 +17,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CallToAction
@@ -47,7 +54,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalLibrary
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.SearchOff
@@ -59,17 +65,15 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -85,32 +89,47 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.yomu.data.backup.RestorePhase
-import app.yomu.data.backup.RestoreResult
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.HeaderMotion
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.theme.Dimens
+import app.yomu.data.backup.RestorePhase
+import app.yomu.data.backup.RestoreResult
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import app.yomu.core.ui.theme.Dimens
 import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
 
@@ -212,11 +231,35 @@ fun SettingsScreen(
 
     val current = section
     val topBarBackdrop = rememberHazeState()
+    val rootList = rememberLazyListState()
+    val rootHeader = current == null && onBack == null
+    if (rootHeader) OnTabReselect { reduced ->
+        if (reduced) rootList.scrollToItem(0) else rootList.animateScrollToItem(0)
+    }
+    val titleMotion = remember(rootList) {
+        HeaderMotion {
+            if (rootList.firstVisibleItemIndex > 0) Int.MAX_VALUE else rootList.firstVisibleItemScrollOffset
+        }
+    }.takeIf { rootHeader && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { Column {
-                TopAppBar(
+                if (rootHeader) {
+                    Box(
+                        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            stringResource(CoreR.string.settings),
+                            modifier = titleMotion?.title(translate = false) ?: Modifier,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(current?.title ?: CoreR.string.settings)) },
                     navigationIcon = {
@@ -231,16 +274,24 @@ fun SettingsScreen(
                             })
                             else -> onBack
                         }
-                        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+                        if (back != null) GlassIconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
                     },
                 )
+                if (current == null) {
+                    SearchField(
+                        query = query,
+                        onQueryChange = { query = it },
+                        placeholder = stringResource(R.string.set_search),
+                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                    )
+                }
                 if (busy) LinearProgressIndicator(Modifier.padding(horizontal = Dimens.l))
             } }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         val reduceMotion = app.yomu.core.ui.components.LocalReduceMotion.current
-        TopLevelBody(padding, Modifier.hazeSource(topBarBackdrop)) { CompositionLocalProvider(LocalSettingsFocus provides focus) { AnimatedContent(
+        TopLevelBody(padding, Modifier.hazeSource(topBarBackdrop), drawBehindTopBar = current == null) { CompositionLocalProvider(LocalSettingsFocus provides focus) { AnimatedContent(
             targetState = current,
             transitionSpec = {
                 if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
@@ -251,7 +302,9 @@ fun SettingsScreen(
             if (s == null) {
                 SettingsRoot(
                     query = query,
-                    onQuery = { query = it },
+                    listState = rootList,
+                    settings = viewModel.settings,
+                    topInset = padding.calculateTopPadding(),
                     update = updateAvailable,
                     updateReady = updateReady,
                     onUpdate = {
@@ -267,7 +320,9 @@ fun SettingsScreen(
                     onIncognito = { on -> viewModel.set(viewModel.settings.incognito, on) },
                 )
             } else {
-                SectionContent(s, viewModel, links, onOpen = { section = it })
+                CompositionLocalProvider(app.yomu.core.ui.components.LocalSettingsStyle provides true) {
+                    SectionContent(s, viewModel, links, onOpen = { section = it })
+                }
             }
         } } }
     }
@@ -276,7 +331,7 @@ fun SettingsScreen(
 
     restoreControl?.let { control ->
         val phase by control.phase.collectAsStateWithLifecycle()
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = {},
             title = { Text(stringResource(R.string.set_backup_restore)) },
             text = {
@@ -296,7 +351,7 @@ fun SettingsScreen(
             },
         )
     } ?: restoreResult?.let { result ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { restoreResult = null },
             title = { Text(stringResource(R.string.set_restore_restart_title)) },
             text = {
@@ -317,15 +372,16 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { restoreResult = null; restartApp(context) }, enabled = !busy) { Text(stringResource(R.string.set_restart)) }
             },
-            dismissButton = { TextButton(onClick = { restoreResult = null }) { Text(stringResource(R.string.set_later)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { restoreResult = null }) { Text(stringResource(R.string.set_later)) } },
         )
     }
 }
 
 @Composable
 private fun SettingsRoot(
+    settings: app.yomu.core.datastore.AppSettings,
     query: String,
-    onQuery: (String) -> Unit,
+    listState: LazyListState,
     update: String?,
     updateReady: Boolean,
     onUpdate: () -> Unit,
@@ -339,15 +395,11 @@ private fun SettingsRoot(
     val q = query.trim()
     val results = remember(q, index) { filterSettings(index, q) }
     val root = stringResource(CoreR.string.settings)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-        item(key = "search") {
-            SearchField(
-                query = query,
-                onQueryChange = onQuery,
-                placeholder = stringResource(R.string.set_search),
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-            )
-        }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
+    ) {
         if (q.isNotEmpty()) {
             if (results.isEmpty()) item(key = "none") { EmptyState(stringResource(R.string.set_search_none), Modifier.fillParentMaxHeight(0.6f), icon = Icons.Outlined.SearchOff) }
             if (results.isNotEmpty()) item(key = "results") {
@@ -364,20 +416,18 @@ private fun SettingsRoot(
             }
             if (update != null) item(key = "update") { UpdateCard(update, ready = updateReady, onClick = onUpdate) }
             item(key = "quick") {
-                SettingsGroup {
+                SettingsGroup(active = incognito) {
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 64.dp).toggleable(value = incognito, role = Role.Switch, onValueChange = onIncognito).padding(horizontal = Dimens.l, vertical = Dimens.s),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
                     ) {
-                        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.tertiary)
-                        }
+                        SettingsIcon(Icons.Outlined.VisibilityOff, active = incognito)
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(CoreR.string.incognito_mode), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(CoreR.string.incognito_mode_sum), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                            Text(stringResource(CoreR.string.incognito_mode_sum), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        Switch(checked = incognito, onCheckedChange = null)
+                        YomuSwitch(checked = incognito, onCheckedChange = null)
                     }
                 }
             }
@@ -385,12 +435,19 @@ private fun SettingsRoot(
                 item(key = title) {
                     Text(
                         stringResource(title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(start = Dimens.xl, top = Dimens.m, bottom = Dimens.xxs).semantics { heading() },
                     )
-                    SettingsGroup {
-                        sections.forEach { section ->
+                    if (title == R.string.set_group_appearance && LocalDensity.current.fontScale <= 1.3f) {
+                        PersonalizationCards(settings, sections, onOpen)
+                    } else SettingsGroup {
+                        sections.forEachIndexed { index, section ->
+                            if (index > 0) HorizontalDivider(
+                                modifier = Modifier.padding(start = 68.dp, end = Dimens.l),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                            )
                             SettingsRow(section.icon, stringResource(section.title), stringResource(section.summary)) { onOpen(section) }
                         }
                     }
@@ -420,10 +477,104 @@ private val ROOT_GROUPS = listOf(
 )
 
 @Composable
-private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
+private fun PersonalizationCards(
+    settings: app.yomu.core.datastore.AppSettings,
+    sections: List<SettingsSection>,
+    onOpen: (SettingsSection) -> Unit,
+) {
+    val order by settings.navTabOrder.state()
+    val hidden by settings.navTabsHidden.state()
+    val tabs = remember(order, hidden) { NavTab.visible(order, hidden) }
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s).height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+    ) {
+        sections.forEach { section ->
+            val appearance = section == SettingsSection.APPEARANCE
+            val accent = if (appearance) colors.primary else colors.secondary
+            Surface(
+                onClick = { onOpen(section) },
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = Color.Transparent,
+            ) {
+                Column(
+                    Modifier.glassFinish(GlassFinishRole.Tool, MaterialTheme.shapes.extraLarge)
+                        .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.14f), Color.Transparent)))
+                        .padding(Dimens.m),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.m),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.CenterStart) {
+                        if (appearance) {
+                            Row(horizontalArrangement = Arrangement.spacedBy((-7).dp)) {
+                                listOf(colors.primary, colors.secondary, colors.tertiary, colors.surface).forEach { swatch ->
+                                    Box(
+                                        Modifier.size(34.dp).background(colors.onSurface.copy(alpha = 0.16f), CircleShape)
+                                            .padding(1.dp).background(swatch, CircleShape),
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().height(36.dp).glassFinish(GlassFinishRole.Dock, CircleShape)
+                                    .padding(horizontal = Dimens.xs),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                tabs.forEach { tab ->
+                                    val selected = tab == NavTab.SETTINGS
+                                    Box(
+                                        Modifier.weight(1f).height(26.dp).then(
+                                            if (selected) Modifier.background(colors.onSurface.copy(alpha = 0.16f), CircleShape)
+                                            else Modifier,
+                                        ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(if (selected) tab.selectedIcon else tab.icon, null, Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(section.title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.settingsListSurface(): Modifier =
+    padding(horizontal = Dimens.l, vertical = Dimens.xxs)
+        .clip(MaterialTheme.shapes.medium)
+        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f))
+
+@Composable
+internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, Modifier.size(20.dp), tint = if (active) colors.primary else colors.onSurface)
+    }
+}
+
+@Composable
+private fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
     ) {
         Column(Modifier.padding(vertical = Dimens.xs), content = content)
@@ -437,14 +588,12 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-        }
+        SettingsIcon(icon)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

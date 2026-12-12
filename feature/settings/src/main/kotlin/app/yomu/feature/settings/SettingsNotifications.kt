@@ -22,7 +22,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Task
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -111,23 +110,27 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     PreferenceItem(stringResource(R.string.set_notify_system), stringResource(R.string.set_notify_system_sum), icon = Icons.Outlined.Settings, onClick = { openSystem() })
 
     PreferenceHeader(stringResource(R.string.set_notify_kinds))
-    NotifyKind.entries.forEach { k ->
-        PreferenceSwitch(
-            stringResource(k.title()),
-            k.name !in disabled,
-            { on -> vm.set(s.notifyDisabled, if (on) disabled - k.name else disabled + k.name) },
-            stringResource(k.summary()),
-            icon = k.icon(),
-        )
+    SettingsCard {
+        NotifyKind.entries.forEach { k ->
+            PreferenceSwitch(
+                stringResource(k.title()),
+                k.name !in disabled,
+                { on -> vm.set(s.notifyDisabled, if (on) disabled - k.name else disabled + k.name) },
+                stringResource(k.summary()),
+                icon = k.icon(),
+            )
+        }
     }
 
     PreferenceHeader(stringResource(R.string.set_notify_quiet))
-    SwitchPref(vm, s.quietHours, R.string.set_notify_quiet_on, R.string.set_notify_quiet_sum, icon = Icons.Outlined.Bedtime)
-    SwitchPref(vm, s.notifyPrivacy, R.string.set_notify_privacy, R.string.set_notify_privacy_sum)
-    val hours = (0..23).map { it to "%02d:00".format(it) }
-    if (quiet) {
-        ChoicePref(vm, s.quietFrom, R.string.set_notify_quiet_from, hours)
-        ChoicePref(vm, s.quietTo, R.string.set_notify_quiet_to, hours)
+    SettingsCard {
+        SwitchPref(vm, s.quietHours, R.string.set_notify_quiet_on, R.string.set_notify_quiet_sum, icon = Icons.Outlined.Bedtime)
+        SwitchPref(vm, s.notifyPrivacy, R.string.set_notify_privacy, R.string.set_notify_privacy_sum)
+        val hours = (0..23).map { it to "%02d:00".format(it) }
+        if (quiet) {
+            ChoicePref(vm, s.quietFrom, R.string.set_notify_quiet_from, hours)
+            ChoicePref(vm, s.quietTo, R.string.set_notify_quiet_to, hours)
+        }
     }
 
     PreferenceHeader(stringResource(R.string.set_notify_recent))
@@ -142,8 +145,9 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
         recent.take(30).forEach { r ->
             val kind = NotifyKind.entries.firstOrNull { it.name == r.kind } ?: NotifyKind.TASKS
             ListItem(
+                modifier = Modifier.settingsListSurface(),
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(if (r.shown) kind.icon() else Icons.Outlined.NotificationsOff, null, tint = MaterialTheme.colorScheme.primary) },
+                leadingContent = { SettingsIcon(if (r.shown) kind.icon() else Icons.Outlined.NotificationsOff, active = r.shown) },
                 headlineContent = { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     val meta = TimeFormat.formatDateTime(context, timeFormat, r.at) + if (r.shown) "" else " · " + stringResource(R.string.set_notify_muted)

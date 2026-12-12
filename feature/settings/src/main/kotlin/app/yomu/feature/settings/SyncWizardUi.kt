@@ -13,11 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudSync
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +26,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.backup.SyncManager
 import app.yomu.domain.sync.SyncCategory
@@ -51,7 +50,7 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
     val s = vm.settings
     val cloud = org.koin.compose.koinInject<app.yomu.data.backup.AppFolderOAuth>()
 
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = vm::closeSyncWizard,
         title = { Text(stringResource(R.string.set_sync_wizard_title)) },
         text = {
@@ -284,7 +283,7 @@ private fun WizardCheckRow(checked: Boolean, label: String, onClick: () -> Unit)
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        YomuCheckbox(checked = checked, onCheckedChange = null)
         Text(label, Modifier.padding(start = Dimens.s), style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -295,7 +294,7 @@ private fun WizardRadioRow(selected: Boolean, label: String, onClick: () -> Unit
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        YomuRadioButton(selected = selected, onClick = null)
         Text(label, Modifier.padding(start = Dimens.s), style = MaterialTheme.typography.bodyMedium)
     }
 }

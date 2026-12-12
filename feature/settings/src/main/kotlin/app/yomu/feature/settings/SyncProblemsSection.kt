@@ -15,7 +15,6 @@ import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +29,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.backup.SyncProblemInfo
@@ -106,7 +106,7 @@ private fun SyncProblemRow(
 ) {
     val context = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().settingsListSurface().padding(horizontal = Dimens.m, vertical = Dimens.s),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
@@ -152,7 +152,7 @@ private fun SyncProblemRow(
                 }
             }
         }
-        IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.set_sync_problems_dismiss)) }
+        GlassIconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.set_sync_problems_dismiss)) }
     }
 }
 

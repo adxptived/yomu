@@ -158,6 +158,15 @@ internal fun SettingsAnchor(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
+private fun SettingsPreference(title: String, content: @Composable () -> Unit) {
+    if (LocalSettingsCard.current) {
+        SettingsAnchor(title, content)
+    } else {
+        SettingsCard { SettingsAnchor(title, content) }
+    }
+}
+
+@Composable
 internal fun PreferenceItem(
     title: String,
     summary: String? = null,
@@ -165,7 +174,7 @@ internal fun PreferenceItem(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
-) = SettingsAnchor(title) { app.yomu.core.ui.components.PreferenceItem(title, summary, icon, enabled, onClick, trailing) }
+) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceItem(title, summary, icon, enabled, onClick, trailing) }
 
 @Composable
 internal fun PreferenceSwitch(
@@ -175,7 +184,7 @@ internal fun PreferenceSwitch(
     summary: String? = null,
     icon: ImageVector? = null,
     enabled: Boolean = true,
-) = SettingsAnchor(title) { app.yomu.core.ui.components.PreferenceSwitch(title, checked, onCheckedChange, summary, icon, enabled) }
+) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceSwitch(title, checked, onCheckedChange, summary, icon, enabled) }
 
 @Composable
 internal fun <T> PreferenceChoice(
@@ -185,7 +194,7 @@ internal fun <T> PreferenceChoice(
     onSelect: (T) -> Unit,
     icon: ImageVector? = null,
     summary: String? = null,
-) = SettingsAnchor(title) { app.yomu.core.ui.components.PreferenceChoice(title, options, selected, onSelect, icon, summary) }
+) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceChoice(title, options, selected, onSelect, icon, summary) }
 
 @Composable
 internal fun SliderSetting(
@@ -197,4 +206,4 @@ internal fun SliderSetting(
     icon: ImageVector? = null,
     summary: String? = null,
     onCommit: (Float) -> Unit,
-) = SettingsAnchor(title) { SliderSettingRow(title, value, range, steps, label, icon, summary, onCommit) }
+) = SettingsPreference(title) { SliderSettingRow(title, value, range, steps, label, icon, summary, onCommit) }

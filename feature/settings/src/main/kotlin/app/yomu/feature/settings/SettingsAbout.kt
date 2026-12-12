@@ -23,17 +23,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Source
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -55,12 +52,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.theme.Dimens
-import app.yomu.core.common.TimeFormat
 import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
 
@@ -95,28 +96,34 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
 
     PreferenceHeader(stringResource(R.string.set_about_project))
     val timeFormat by vm.settings.timeFormat.state()
-    UpdateItem(vm.updates, version, timeFormat)
-    SwitchPref(vm, vm.settings.updateAutoCheck, R.string.set_update_auto, R.string.set_update_auto_sum)
-    if (skipped.isNotBlank()) {
-        PreferenceItem(
-            stringResource(R.string.set_update_skip_clear),
-            stringResource(R.string.set_update_skipped, skipped),
-            icon = Icons.Outlined.RestartAlt,
-            onClick = vm.updates::clearSkippedVersion,
-        )
+    SettingsCard {
+        UpdateItem(vm.updates, version, timeFormat)
+        SwitchPref(vm, vm.settings.updateAutoCheck, R.string.set_update_auto, R.string.set_update_auto_sum)
+        if (skipped.isNotBlank()) {
+            PreferenceItem(
+                stringResource(R.string.set_update_skip_clear),
+                stringResource(R.string.set_update_skipped, skipped),
+                icon = Icons.Outlined.RestartAlt,
+                onClick = vm.updates::clearSkippedVersion,
+            )
+        }
     }
-    PreferenceItem(stringResource(R.string.set_about_author), "${ProjectLinks.AUTHOR} · github.com/adxptived", icon = Icons.Outlined.Person, onClick = { open(ProjectLinks.AUTHOR_URL) })
-    PreferenceItem(stringResource(R.string.set_about_source), "github.com/adxptived/yomu", icon = Icons.Outlined.Source, onClick = { open(ProjectLinks.REPO_URL) })
-    PreferenceItem(stringResource(R.string.set_about_releases), stringResource(R.string.set_about_releases_sum), icon = Icons.Outlined.NewReleases, onClick = { open(ProjectLinks.RELEASES_URL) })
-    PreferenceItem(stringResource(R.string.set_about_issues), stringResource(R.string.set_about_issues_sum), icon = Icons.Outlined.BugReport, onClick = { open(ProjectLinks.ISSUES_URL) })
+    SettingsCard {
+        PreferenceItem(stringResource(R.string.set_about_author), "${ProjectLinks.AUTHOR} · github.com/adxptived", icon = Icons.Outlined.Person, onClick = { open(ProjectLinks.AUTHOR_URL) })
+        PreferenceItem(stringResource(R.string.set_about_source), "github.com/adxptived/yomu", icon = Icons.Outlined.Source, onClick = { open(ProjectLinks.REPO_URL) })
+        PreferenceItem(stringResource(R.string.set_about_releases), stringResource(R.string.set_about_releases_sum), icon = Icons.Outlined.NewReleases, onClick = { open(ProjectLinks.RELEASES_URL) })
+        PreferenceItem(stringResource(R.string.set_about_issues), stringResource(R.string.set_about_issues_sum), icon = Icons.Outlined.BugReport, onClick = { open(ProjectLinks.ISSUES_URL) })
+    }
 
     PreferenceHeader(stringResource(R.string.set_about_legal))
-    PreferenceItem(stringResource(R.string.set_license), "Apache License 2.0", icon = settingIcon(R.string.set_license))
-    PreferenceItem(stringResource(R.string.set_privacy), stringResource(R.string.set_privacy_text), icon = settingIcon(R.string.set_privacy))
-    PreferenceItem(stringResource(R.string.set_libraries), stringResource(R.string.set_libraries_sum), onClick = { showLibraries = true }, icon = settingIcon(R.string.set_libraries))
+    SettingsCard {
+        PreferenceItem(stringResource(R.string.set_license), "Apache License 2.0", icon = settingIcon(R.string.set_license))
+        PreferenceItem(stringResource(R.string.set_privacy), stringResource(R.string.set_privacy_text), icon = settingIcon(R.string.set_privacy))
+        PreferenceItem(stringResource(R.string.set_libraries), stringResource(R.string.set_libraries_sum), onClick = { showLibraries = true }, icon = settingIcon(R.string.set_libraries))
+    }
     Text(stringResource(R.string.set_disclaimer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
     if (showLibraries) {
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { showLibraries = false },
             title = { Text(stringResource(R.string.set_libraries)) },
             text = {
@@ -127,7 +134,7 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showLibraries = false }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { showLibraries = false }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
 }
@@ -182,7 +189,7 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
             UpdateState.Checking -> ({ CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) })
             is UpdateState.Downloading -> ({
                 // The ring shows the progress; a tap on it cancels the download.
-                IconButton(onClick = updates::cancelDownload) {
+                GlassIconButton(onClick = updates::cancelDownload) {
                     Box(contentAlignment = Alignment.Center) {
                         val p = u.progress
                         if (p != null) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
@@ -192,7 +199,7 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
                 }
             })
             is UpdateState.ReadyToInstall -> ({
-                FilledTonalButton(onClick = { updates.install(u.file) }) { Text(stringResource(R.string.set_update_install)) }
+                YomuSecondaryButton(onClick = { updates.install(u.file) }) { Text(stringResource(R.string.set_update_install)) }
             })
             else -> null
         },
@@ -211,7 +218,7 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val mustAllow = remember {
         Build.VERSION.SDK_INT >= 26 && runCatching { !context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = updates::dismissDialog,
         icon = { Icon(Icons.Outlined.SystemUpdate, null) },
         title = { Text(stringResource(R.string.set_update_dialog_title, release.version)) },
@@ -252,9 +259,9 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
         },
         confirmButton = {
             if (release.apkUrl != null) {
-                Button(onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
+                GlassButton(onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
             } else {
-                Button(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
+                GlassButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
             }
         },
         dismissButton = {
@@ -342,7 +349,7 @@ fun CatalogUpdateBanner(updates: AppUpdates, modifier: Modifier = Modifier) {
                     Text(stringResource(R.string.set_update_banner_action), color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
-            IconButton(onClick = { updates.dismissBanner(shown) }) {
+            GlassIconButton(onClick = { updates.dismissBanner(shown) }) {
                 Icon(
                     Icons.Filled.Close, stringResource(R.string.set_update_banner_dismiss), Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -383,14 +390,24 @@ internal fun AboutHeader(version: String, code: Long, onClick: (() -> Unit)? = n
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                 Text("Yomu", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.set_about_version_line, version, code), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                Text(stringResource(R.string.set_about_tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (onClick == null) Text(stringResource(R.string.set_about_tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(stringResource(R.string.set_about_by, ProjectLinks.AUTHOR), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (onClick != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (onClick != null) {
-        Surface(onClick = onClick, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier) { content() }
+        Surface(
+            onClick = onClick,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surface,
+            modifier = modifier,
+        ) {
+            val colors = MaterialTheme.colorScheme
+            Box(Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.13f), colors.onSurface.copy(alpha = 0.04f))))) {
+                content()
+            }
+        }
     } else {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier) { content() }
     }

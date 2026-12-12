@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,8 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -36,13 +33,7 @@ import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,9 +57,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceHeader
-import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.audio.YouTubeAuth
@@ -133,15 +128,17 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     // B03: one guided path through backend → credentials → probe → categories → schedule → preview, plus a
     // recovery line that says what the last failure actually needs instead of a bare error string.
     SyncRecoveryBanner(vm)
-    PreferenceItem(
-        stringResource(R.string.set_sync_wizard_open),
-        stringResource(R.string.set_sync_wizard_open_sum),
-        icon = Icons.Outlined.Tune,
-        onClick = { vm.openSyncWizard() },
-    )
-    PreferenceSwitch(stringResource(R.string.set_sync), enabled, { v -> vm.set(s.syncEnabled, v) { vm.rescheduleSync() } }, enabled = configured, icon = settingIcon(R.string.set_sync))
-    val last = if (lastSync > 0) TimeFormat.formatDateTime(context, timeFormat, lastSync) else null
-    PreferenceItem(stringResource(R.string.set_sync_now), last?.let { stringResource(R.string.set_last_time, it) }, enabled = configured, onClick = vm::syncNow, icon = settingIcon(R.string.set_sync_now))
+    SettingsCard {
+        PreferenceItem(
+            stringResource(R.string.set_sync_wizard_open),
+            stringResource(R.string.set_sync_wizard_open_sum),
+            icon = Icons.Outlined.Tune,
+            onClick = { vm.openSyncWizard() },
+        )
+        PreferenceSwitch(stringResource(R.string.set_sync), enabled, { v -> vm.set(s.syncEnabled, v) { vm.rescheduleSync() } }, enabled = configured, icon = settingIcon(R.string.set_sync))
+        val last = if (lastSync > 0) TimeFormat.formatDateTime(context, timeFormat, lastSync) else null
+        PreferenceItem(stringResource(R.string.set_sync_now), last?.let { stringResource(R.string.set_last_time, it) }, enabled = configured, onClick = vm::syncNow, icon = settingIcon(R.string.set_sync_now))
+    }
     val summary by vm.syncSummary.collectAsStateWithLifecycle()
     if (summary.hasRun) {
         Hint(
@@ -213,37 +210,43 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     }
 
     PreferenceHeader(stringResource(R.string.set_sync_when))
-    SwitchPref(vm, s.syncOnStart, R.string.set_sync_on_start)
-    SwitchPref(vm, s.syncOnExit, R.string.set_sync_on_exit)
-    ChoicePref(
-        vm, s.syncIntervalHours, R.string.set_sync_interval,
-        listOf(0, 1, 3, 6, 12, 24).map { h -> h to if (h <= 0) stringResource(R.string.set_off) else pluralStringResource(R.plurals.set_every_hours, h, h) },
-        after = { vm.rescheduleSync() },
-    )
-    if (webdav || github || cloudProvider != null) {
-        SwitchPref(vm, s.syncWifiOnly, R.string.set_sync_wifi_only, R.string.set_sync_wifi_only_sum, after = { vm.rescheduleSync() })
+    SettingsCard {
+        SwitchPref(vm, s.syncOnStart, R.string.set_sync_on_start)
+        SwitchPref(vm, s.syncOnExit, R.string.set_sync_on_exit)
+        ChoicePref(
+            vm, s.syncIntervalHours, R.string.set_sync_interval,
+            listOf(0, 1, 3, 6, 12, 24).map { h -> h to if (h <= 0) stringResource(R.string.set_off) else pluralStringResource(R.plurals.set_every_hours, h, h) },
+            after = { vm.rescheduleSync() },
+        )
+        if (webdav || github || cloudProvider != null) {
+            SwitchPref(vm, s.syncWifiOnly, R.string.set_sync_wifi_only, R.string.set_sync_wifi_only_sum, after = { vm.rescheduleSync() })
+        }
     }
 
     PreferenceHeader(stringResource(R.string.set_sync_what))
     Hint(stringResource(R.string.set_sync_what_hint))
-    SwitchPref(vm, s.syncProgress, R.string.set_sync_progress, R.string.set_sync_progress_sum)
-    SwitchPref(vm, s.syncAnnotations, R.string.set_sync_annotations, R.string.set_sync_annotations_sum)
-    SwitchPref(vm, s.syncBookmarks, R.string.set_sync_bookmarks, R.string.set_sync_bookmarks_sum)
-    SwitchPref(vm, s.syncWords, R.string.set_sync_words, R.string.set_sync_words_sum)
-    SwitchPref(vm, s.syncGlossary, R.string.set_sync_glossary, R.string.set_sync_glossary_sum)
-    SwitchPref(vm, s.syncCatalog, R.string.set_sync_catalog, R.string.set_sync_catalog_sum)
-    SwitchPref(vm, s.syncTrackLinks, R.string.set_sync_track_links, R.string.set_sync_track_links_sum)
-    SwitchPref(vm, s.syncBookFiles, R.string.set_sync_book_files, R.string.set_sync_book_files_sum)
-    SwitchPref(vm, s.syncDeletions, R.string.set_sync_deletions, R.string.set_sync_deletions_sum)
+    SettingsCard {
+        SwitchPref(vm, s.syncProgress, R.string.set_sync_progress, R.string.set_sync_progress_sum)
+        SwitchPref(vm, s.syncAnnotations, R.string.set_sync_annotations, R.string.set_sync_annotations_sum)
+        SwitchPref(vm, s.syncBookmarks, R.string.set_sync_bookmarks, R.string.set_sync_bookmarks_sum)
+        SwitchPref(vm, s.syncWords, R.string.set_sync_words, R.string.set_sync_words_sum)
+        SwitchPref(vm, s.syncGlossary, R.string.set_sync_glossary, R.string.set_sync_glossary_sum)
+        SwitchPref(vm, s.syncCatalog, R.string.set_sync_catalog, R.string.set_sync_catalog_sum)
+        SwitchPref(vm, s.syncTrackLinks, R.string.set_sync_track_links, R.string.set_sync_track_links_sum)
+        SwitchPref(vm, s.syncBookFiles, R.string.set_sync_book_files, R.string.set_sync_book_files_sum)
+        SwitchPref(vm, s.syncDeletions, R.string.set_sync_deletions, R.string.set_sync_deletions_sum)
+    }
 
     // Audiobooks are listed separately because their parts do not all travel: a truthful list is better than a switch
     // that looks like it covers bookmarks and files when it does not.
     PreferenceHeader(stringResource(R.string.set_sync_audio))
     Hint(stringResource(R.string.set_sync_audio_hint))
-    PreferenceItem(stringResource(R.string.set_sync_audio_progress), stringResource(R.string.set_sync_audio_progress_sum), icon = Icons.Outlined.Headphones)
-    PreferenceItem(stringResource(R.string.set_sync_audio_bookmarks), stringResource(R.string.set_sync_audio_bookmarks_sum), icon = Icons.Outlined.BookmarkBorder)
-    PreferenceItem(stringResource(R.string.set_sync_audio_player), stringResource(R.string.set_sync_audio_player_sum), icon = Icons.Outlined.Tune)
-    PreferenceItem(stringResource(R.string.set_sync_audio_files), stringResource(R.string.set_sync_audio_files_sum), icon = Icons.Outlined.CloudDownload)
+    SettingsCard {
+        PreferenceItem(stringResource(R.string.set_sync_audio_progress), stringResource(R.string.set_sync_audio_progress_sum), icon = Icons.Outlined.Headphones)
+        PreferenceItem(stringResource(R.string.set_sync_audio_bookmarks), stringResource(R.string.set_sync_audio_bookmarks_sum), icon = Icons.Outlined.BookmarkBorder)
+        PreferenceItem(stringResource(R.string.set_sync_audio_player), stringResource(R.string.set_sync_audio_player_sum), icon = Icons.Outlined.Tune)
+        PreferenceItem(stringResource(R.string.set_sync_audio_files), stringResource(R.string.set_sync_audio_files_sum), icon = Icons.Outlined.CloudDownload)
+    }
     if (webdav) {
         Hint(stringResource(R.string.set_sync_track_links_hint))
         Hint(stringResource(R.string.set_sync_webdav_etag_hint))
@@ -282,29 +285,31 @@ internal fun ColumnScope.YouTubeSection(links: SettingsLinks) {
     }
 
     Hint(stringResource(R.string.set_youtube_hint))
-    PreferenceItem(
-        stringResource(R.string.set_youtube_account),
-        when {
-            signedIn && !accountName.isNullOrBlank() -> stringResource(R.string.set_youtube_signed_in_as, accountName.orEmpty())
-            signedIn -> stringResource(R.string.set_youtube_signed_in)
-            else -> stringResource(R.string.set_youtube_signed_out)
-        },
-        icon = Icons.Outlined.Person,
-    )
-    if (signedIn) {
+    SettingsCard {
         PreferenceItem(
-            stringResource(R.string.set_youtube_sign_out),
-            stringResource(R.string.set_youtube_sign_out_sum),
-            icon = Icons.AutoMirrored.Outlined.Logout,
-            onClick = { confirmSignOut = true },
+            stringResource(R.string.set_youtube_account),
+            when {
+                signedIn && !accountName.isNullOrBlank() -> stringResource(R.string.set_youtube_signed_in_as, accountName.orEmpty())
+                signedIn -> stringResource(R.string.set_youtube_signed_in)
+                else -> stringResource(R.string.set_youtube_signed_out)
+            },
+            icon = Icons.Outlined.Person,
         )
-    } else {
-        PreferenceItem(
-            stringResource(R.string.set_youtube_sign_in),
-            stringResource(R.string.set_youtube_sign_in_sum),
-            icon = Icons.AutoMirrored.Outlined.Login,
-            onClick = links.onOpenYouTubeLogin,
-        )
+        if (signedIn) {
+            PreferenceItem(
+                stringResource(R.string.set_youtube_sign_out),
+                stringResource(R.string.set_youtube_sign_out_sum),
+                icon = Icons.AutoMirrored.Outlined.Logout,
+                onClick = { confirmSignOut = true },
+            )
+        } else {
+            PreferenceItem(
+                stringResource(R.string.set_youtube_sign_in),
+                stringResource(R.string.set_youtube_sign_in_sum),
+                icon = Icons.AutoMirrored.Outlined.Login,
+                onClick = links.onOpenYouTubeLogin,
+            )
+        }
     }
     Hint(stringResource(R.string.set_youtube_cookie_hint))
 
@@ -335,31 +340,35 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
     var passwordService by remember { mutableStateOf<TrackService?>(null) }
 
     Hint(stringResource(R.string.set_tracking_hint))
-    TrackService.entries.forEach { service ->
-        val tracker = remember(version, service) { vm.trackers.tracker(service) }
-        val loggedIn = remember(version, service) { tracker.loggedIn() }
-        val user = remember(version, service) { tracker.userName() }
-        PreferenceItem(
-            service.displayName,
-            when {
-                loggedIn && !user.isNullOrBlank() -> stringResource(R.string.set_track_signed_in, user)
-                loggedIn -> stringResource(R.string.set_track_signed_in_anon)
-                else -> stringResource(R.string.set_track_signed_out)
-            },
-            icon = if (loggedIn) Icons.AutoMirrored.Outlined.Logout else Icons.AutoMirrored.Outlined.Login,
-            onClick = {
+    SettingsCard {
+        TrackService.entries.forEach { service ->
+            val tracker = remember(version, service) { vm.trackers.tracker(service) }
+            val loggedIn = remember(version, service) { tracker.loggedIn() }
+            val user = remember(version, service) { tracker.userName() }
+            PreferenceItem(
+                service.displayName,
                 when {
-                    loggedIn -> signOut = service
-                    tracker.passwordLogin -> passwordService = service
-                    !tracker.configured() -> noKey = service
-                    else -> vm.startTrackerAuth(service) { Share.openUrl(context, it) }
-                }
-            },
-        )
+                    loggedIn && !user.isNullOrBlank() -> stringResource(R.string.set_track_signed_in, user)
+                    loggedIn -> stringResource(R.string.set_track_signed_in_anon)
+                    else -> stringResource(R.string.set_track_signed_out)
+                },
+                icon = if (loggedIn) Icons.AutoMirrored.Outlined.Logout else Icons.AutoMirrored.Outlined.Login,
+                onClick = {
+                    when {
+                        loggedIn -> signOut = service
+                        tracker.passwordLogin -> passwordService = service
+                        !tracker.configured() -> noKey = service
+                        else -> vm.startTrackerAuth(service) { Share.openUrl(context, it) }
+                    }
+                },
+            )
+        }
     }
-    SwitchPref(vm, s.trackAutoUpdate, R.string.set_track_auto, R.string.set_track_auto_sum)
-    SwitchPref(vm, s.trackAlignProgress, R.string.set_track_align, R.string.set_track_align_sum)
-    PreferenceItem(stringResource(R.string.set_track_push), stringResource(R.string.set_track_push_sum), onClick = vm::pushTracking, icon = settingIcon(R.string.set_track_push))
+    SettingsCard {
+        SwitchPref(vm, s.trackAutoUpdate, R.string.set_track_auto, R.string.set_track_auto_sum)
+        SwitchPref(vm, s.trackAlignProgress, R.string.set_track_align, R.string.set_track_align_sum)
+        PreferenceItem(stringResource(R.string.set_track_push), stringResource(R.string.set_track_push_sum), onClick = vm::pushTracking, icon = settingIcon(R.string.set_track_push))
+    }
 
     PreferenceHeader(stringResource(R.string.set_track_keys))
     Hint(stringResource(R.string.set_track_keys_hint))
@@ -388,16 +397,16 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
         var username by remember(service) { mutableStateOf("") }
         var password by remember(service) { mutableStateOf("") }
         fun dismiss() { username = ""; password = ""; passwordService = null }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { dismiss() },
             title = { Text(service.displayName) },
             text = { Column {
                 Text(stringResource(R.string.set_track_password_notice))
-                OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.set_track_email)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.set_track_password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                GlassTextField(username, { username = it }, label = { Text(stringResource(R.string.set_track_email)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+                GlassTextField(password, { password = it }, label = { Text(stringResource(R.string.set_track_password)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
             } },
-            confirmButton = { TextButton(enabled = username.isNotBlank() && password.isNotEmpty(), onClick = { vm.trackerPasswordLogin(service, username, password); dismiss() }) { Text(stringResource(R.string.set_track_sign_in)) } },
-            dismissButton = { TextButton(onClick = { dismiss() }) { Text(stringResource(CoreR.string.cancel)) } },
+            confirmButton = { GlassButton(accent = true, enabled = username.isNotBlank() && password.isNotEmpty(), onClick = { vm.trackerPasswordLogin(service, username, password); dismiss() }) { Text(stringResource(R.string.set_track_sign_in)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { dismiss() }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
     signOut?.let { service ->
@@ -410,12 +419,12 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
         )
     }
     noKey?.let { service ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { noKey = null },
             title = { Text(service.displayName) },
             text = { Text(stringResource(R.string.set_track_no_key, service.displayName, vm.trackers.tracker(service).redirectUri)) },
-            confirmButton = { TextButton(onClick = { noKey = null; editKey = service to false }) { Text(stringResource(R.string.set_track_enter_key)) } },
-            dismissButton = { TextButton(onClick = { noKey = null }) { Text(stringResource(CoreR.string.cancel)) } },
+            confirmButton = { GlassButton(accent = true, onClick = { noKey = null; editKey = service to false }) { Text(stringResource(R.string.set_track_enter_key)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { noKey = null }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
     editKey?.let { (service, secret) ->
@@ -491,17 +500,18 @@ internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> U
         item(key = "page-h") { PreferenceHeader(stringResource(R.string.set_page_actions)) }
         item(key = "page-hint") { Hint(stringResource(R.string.set_page_actions_hint)) }
         itemsIndexed(actions, key = { _, a -> a.action.name }) { i, a ->
-            ListItem(
-                headlineContent = { Text(stringResource(a.action.label())) },
-                leadingContent = { Icon(a.action.icon(), null) },
-                trailingContent = {
-                    Row {
-                        IconButton(onClick = { move(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.ArrowUpward, stringResource(R.string.set_move_up)) }
-                        IconButton(onClick = { move(i, 1) }, enabled = i < actions.lastIndex) { Icon(Icons.Filled.ArrowDownward, stringResource(R.string.set_move_down)) }
-                        Switch(checked = a.enabled, onCheckedChange = { on -> vm.update(s.pageActions) { l -> QuickActions.normalize(l).map { if (it.action == a.action) it.copy(enabled = on) else it } } })
-                    }
-                },
-            )
+            OrderedSetting(
+                title = stringResource(a.action.label()),
+                icon = a.action.icon(),
+                index = i,
+                lastIndex = actions.lastIndex,
+                checked = a.enabled,
+                onMove = { move(i, it) },
+            ) { on ->
+                vm.update(s.pageActions) { l ->
+                    QuickActions.normalize(l).map { if (it.action == a.action) it.copy(enabled = on) else it }
+                }
+            }
         }
         item(key = "page-reset") {
             PreferenceItem(stringResource(R.string.set_page_actions_reset), onClick = { vm.set(s.pageActions, QuickActions.defaultPageActions) }, icon = Icons.Outlined.RestartAlt)
@@ -509,17 +519,18 @@ internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> U
         item(key = "bar-h") { PreferenceHeader(stringResource(R.string.set_reader_bar)) }
         item(key = "bar-hint") { Hint(stringResource(R.string.set_reader_bar_hint)) }
         itemsIndexed(bar, key = { _, a -> "bar-${a.action.name}" }) { i, a ->
-            ListItem(
-                headlineContent = { Text(stringResource(a.action.barLabel())) },
-                leadingContent = { Icon(a.action.barIcon(), null) },
-                trailingContent = {
-                    Row {
-                        IconButton(onClick = { moveBar(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.ArrowUpward, stringResource(R.string.set_move_up)) }
-                        IconButton(onClick = { moveBar(i, 1) }, enabled = i < bar.lastIndex) { Icon(Icons.Filled.ArrowDownward, stringResource(R.string.set_move_down)) }
-                        Switch(checked = a.enabled, onCheckedChange = { on -> vm.update(s.readerBarActions) { l -> ReaderBarActions.normalize(l).map { if (it.action == a.action) it.copy(enabled = on) else it } } })
-                    }
-                },
-            )
+            OrderedSetting(
+                title = stringResource(a.action.barLabel()),
+                icon = a.action.barIcon(),
+                index = i,
+                lastIndex = bar.lastIndex,
+                checked = a.enabled,
+                onMove = { moveBar(i, it) },
+            ) { on ->
+                vm.update(s.readerBarActions) { l ->
+                    ReaderBarActions.normalize(l).map { if (it.action == a.action) it.copy(enabled = on) else it }
+                }
+            }
         }
         item(key = "bar-reset") {
             PreferenceItem(stringResource(R.string.set_reader_bar_reset), onClick = { vm.set(s.readerBarActions, ReaderBarActions.defaults) }, icon = Icons.Outlined.RestartAlt)
@@ -554,7 +565,7 @@ internal fun MihonImportItem(vm: SettingsViewModel) {
     PreferenceItem(stringResource(R.string.set_mihon_import), stringResource(R.string.set_mihon_import_sum), onClick = { open.launch(arrayOf("*/*")) }, icon = settingIcon(R.string.set_mihon_import))
     val result by vm.mihonResult.collectAsStateWithLifecycle()
     result?.let { r ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { vm.mihonResult.value = null },
             title = { Text(stringResource(R.string.set_mihon_done_title)) },
             text = {
@@ -572,7 +583,7 @@ internal fun MihonImportItem(vm: SettingsViewModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { vm.mihonResult.value = null; vm.checkLibraryUpdates() }) { Text(stringResource(R.string.set_mihon_check_updates)) } },
-            dismissButton = { TextButton(onClick = { vm.mihonResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { vm.mihonResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
 }
@@ -606,7 +617,7 @@ internal fun MihonExportItem() {
         icon = settingIcon(R.string.set_mihon_export),
     )
     result?.let { report ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { result = null },
             title = { Text(stringResource(R.string.set_mihon_export_done_title)) },
             text = {
@@ -624,15 +635,15 @@ internal fun MihonExportItem() {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { result = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { result = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
     error?.let { message ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { error = null },
             title = { Text(stringResource(R.string.set_mihon_export)) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = { error = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { error = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
 }
@@ -642,7 +653,8 @@ private fun mihonExportName(): String =
 
 @Composable
 internal fun KotatsuImportItem(vm: SettingsViewModel) {
-    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importKotatsu) }
+    val open =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importKotatsu) }
     PreferenceItem(
         stringResource(R.string.set_kotatsu_import),
         stringResource(R.string.set_kotatsu_import_sum),
@@ -651,7 +663,7 @@ internal fun KotatsuImportItem(vm: SettingsViewModel) {
     )
     val result by vm.kotatsuResult.collectAsStateWithLifecycle()
     result?.let { r ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { vm.kotatsuResult.value = null },
             title = { Text(stringResource(R.string.set_kotatsu_done_title)) },
             text = {
@@ -683,7 +695,7 @@ internal fun KotatsuImportItem(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.kotatsuResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { vm.kotatsuResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
 }
@@ -701,7 +713,7 @@ internal fun KotatsuExportItem(vm: SettingsViewModel) {
     )
     val result by vm.kotatsuExportResult.collectAsStateWithLifecycle()
     result?.let { report ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { vm.kotatsuExportResult.value = null },
             title = { Text(stringResource(R.string.set_kotatsu_export_done_title)) },
             text = {
@@ -727,7 +739,7 @@ internal fun KotatsuExportItem(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.kotatsuExportResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { vm.kotatsuExportResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
 }

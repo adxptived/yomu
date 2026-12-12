@@ -25,45 +25,35 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CollectionsBookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -80,12 +70,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -102,16 +91,24 @@ import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LauncherIcon
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
+import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
-import app.yomu.core.ui.components.PreferenceItem
-import app.yomu.domain.reader.HeaderRedundancy
-import app.yomu.domain.reader.TtsVoiceSlots
-import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuRadioButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.animateMotionFloat
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassSelection
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.Dimens
@@ -128,6 +125,8 @@ import app.yomu.domain.model.ReaderTheme
 import app.yomu.domain.model.ScreenTimeout
 import app.yomu.domain.model.WebSearchEngine
 import app.yomu.domain.model.WordTapGesture
+import app.yomu.domain.reader.HeaderRedundancy
+import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.domain.translation.TranslationMode
 import app.yomu.feature.reader.manga.MangaControlSettings
 import app.yomu.feature.reader.manga.MangaPageSettings
@@ -269,14 +268,16 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
     // Accents first, then the three theme previews on Yomu's own colours: the choice is seen, not read (B2).
     val accentLabel = stringResource(R.string.set_accent)
     SettingsAnchor(accentLabel) { PreferenceHeader(accentLabel) }
-    AccentPicker(
-        selected = yomuAccent,
-        custom = custom,
-        amoled = amoled,
-        dimmed = dynamicOn,
-        onSelect = { vm.set(s.accent, it.name) },
-        onCustom = { vm.set(s.accentCustom, it) },
-    )
+    SettingsCard {
+        AccentPicker(
+            selected = yomuAccent,
+            custom = custom,
+            amoled = amoled,
+            dimmed = dynamicOn,
+            onSelect = { vm.set(s.accent, it.name) },
+            onCustom = { vm.set(s.accentCustom, it) },
+        )
+    }
     val accentHint = when {
         dynamicOn -> R.string.set_accent_dynamic_hint
         accent == Accent.YOMU.name -> R.string.set_accent_yomu_hint
@@ -299,34 +300,38 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
             )
         }
     }
-    ThemePreview(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s))
+    val order by s.navTabOrder.state()
+    val hidden by s.navTabsHidden.state()
+    ThemePreview(NavTab.visible(order, hidden), Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s))
 
     PreferenceHeader(stringResource(R.string.set_interface))
-    SwitchPref(vm, s.amoled, R.string.set_amoled, R.string.set_amoled_sum)
-    if (Build.VERSION.SDK_INT >= 31) SwitchPref(vm, s.dynamicColor, R.string.set_dynamic_color, R.string.set_dynamic_color_sum)
-    var locale by remember { mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags()) }
-    PreferenceChoice(
-        stringResource(R.string.set_language),
-        listOf("" to stringResource(R.string.set_language_system), "en" to "English", "ru" to "Русский"),
-        locale.substringBefore(',').substringBefore('-'),
-        { tag ->
-            locale = tag
-            AppCompatDelegate.setApplicationLocales(if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag))
-        },
-        icon = settingIcon(R.string.set_language),
-    )
-    ChoicePref(
-        vm, s.timeFormat, R.string.set_time_format,
-        listOf(
-            TimeFormat.SYSTEM to stringResource(R.string.set_time_format_system),
-            TimeFormat.HOUR_12 to stringResource(R.string.set_time_format_12),
-            TimeFormat.HOUR_24 to stringResource(R.string.set_time_format_24),
-        ),
-    )
-    SwitchPref(vm, s.haptics, R.string.set_haptics)
-    SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
-    SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
-    SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
+    SettingsCard {
+        SwitchPref(vm, s.amoled, R.string.set_amoled, R.string.set_amoled_sum)
+        if (Build.VERSION.SDK_INT >= 31) SwitchPref(vm, s.dynamicColor, R.string.set_dynamic_color, R.string.set_dynamic_color_sum)
+        var locale by remember { mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags()) }
+        PreferenceChoice(
+            stringResource(R.string.set_language),
+            listOf("" to stringResource(R.string.set_language_system), "en" to "English", "ru" to "Русский"),
+            locale.substringBefore(',').substringBefore('-'),
+            { tag ->
+                locale = tag
+                AppCompatDelegate.setApplicationLocales(if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList() else LocaleListCompat.forLanguageTags(tag))
+            },
+            icon = settingIcon(R.string.set_language),
+        )
+        ChoicePref(
+            vm, s.timeFormat, R.string.set_time_format,
+            listOf(
+                TimeFormat.SYSTEM to stringResource(R.string.set_time_format_system),
+                TimeFormat.HOUR_12 to stringResource(R.string.set_time_format_12),
+                TimeFormat.HOUR_24 to stringResource(R.string.set_time_format_24),
+            ),
+        )
+        SwitchPref(vm, s.haptics, R.string.set_haptics)
+        SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
+        SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
+        SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
+    }
     PreferenceHeader(stringResource(R.string.set_discover_preferences))
     val bannerStyle by s.discoverBannerStyle.state()
     val bannerRotate by s.discoverBannerAutoRotate.state()
@@ -437,7 +442,7 @@ private fun DiscoverCarouselsControls(
         ) {
             items.forEach { (id, labelRes) ->
                 val enabled = !hideAll && id !in disabled
-                FilterChip(
+                YomuFilterChip(
                     selected = enabled,
                     enabled = !hideAll,
                     onClick = {
@@ -479,9 +484,10 @@ private fun ThemeModeCards(selected: String, accent: Accent, custom: Long, amole
                 Modifier.weight(1f)
                     .clip(MaterialTheme.shapes.medium)
                     .pressPulse(interaction, scaleOnPress = true)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f))
                     .border(
-                        if (isSelected) 2.dp else 1.dp,
-                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        if (isSelected) 2.dp else 0.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
                         MaterialTheme.shapes.medium,
                     )
                     .selectable(
@@ -568,8 +574,9 @@ private fun AppIconPicker(icons: List<LauncherIcon>, selected: String, onSelect:
 }
 
 /** A small mock of the library in the current colours: it changes as soon as a theme or an accent is picked. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemePreview(modifier: Modifier = Modifier) {
+private fun ThemePreview(tabs: List<NavTab>, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     Surface(shape = MaterialTheme.shapes.large, color = c.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
@@ -587,23 +594,24 @@ private fun ThemePreview(modifier: Modifier = Modifier) {
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 PreviewPill(stringResource(R.string.set_preview_all), selected = true)
                 PreviewPill(stringResource(R.string.set_preview_manga), selected = false)
                 PreviewPill(stringResource(R.string.set_preview_online), selected = false)
             }
-            Surface(shape = CircleShape, color = c.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(
-                        Modifier.clip(CircleShape).background(c.primary).padding(horizontal = Dimens.m, vertical = Dimens.s),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Row(
+                Modifier.fillMaxWidth().glassFinish(GlassFinishRole.Dock, CircleShape).padding(Dimens.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val current = if (NavTab.LIBRARY in tabs) NavTab.LIBRARY else tabs.first()
+                tabs.forEach { tab ->
+                    val active = current == tab
+                    Box(
+                        Modifier.weight(1f).height(36.dp)
+                            .background(if (active) c.glassSelection() else Color.Transparent, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.CollectionsBookmark, null, Modifier.size(18.dp), tint = c.onPrimary)
-                        Text(stringResource(R.string.set_preview_nav), style = MaterialTheme.typography.labelLarge, color = c.onPrimary)
-                    }
-                    listOf(Icons.Outlined.History, Icons.Outlined.Public, Icons.Outlined.Translate, Icons.Outlined.Settings).forEach {
-                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { Icon(it, null, Modifier.size(20.dp), tint = c.onSurfaceVariant) }
+                        Icon(if (active) tab.selectedIcon else tab.icon, null, Modifier.size(20.dp), tint = c.onSurface)
                     }
                 }
             }
@@ -617,8 +625,8 @@ private fun PreviewPill(text: String, selected: Boolean) {
     Text(
         text,
         style = MaterialTheme.typography.labelLarge,
-        color = if (selected) c.onPrimary else c.onSurfaceVariant,
-        modifier = Modifier.clip(CircleShape).background(if (selected) c.primary else c.surfaceContainerHigh).padding(horizontal = Dimens.m, vertical = 6.dp),
+        color = if (selected) c.onSurface else c.onSurfaceVariant,
+        modifier = Modifier.clip(CircleShape).background(if (selected) c.glassSelection() else c.surfaceContainerHigh).padding(horizontal = Dimens.m, vertical = 6.dp),
     )
 }
 
@@ -634,13 +642,13 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
     var hue by remember(custom) { mutableFloatStateOf(h0) }
     var sat by remember(custom) { mutableFloatStateOf(s0.coerceIn(SAT_MIN, SAT_MAX)) }
     val customArgb = Color.hsl(hue, sat, 0.6f).toArgb().toLong() and 0xFFFFFFFFL
-    val swatchWidth = (90f * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)).dp
+    val swatchWidth = (76f * LocalDensity.current.fontScale.coerceIn(1f, 1.7f)).dp
     val swatches = remember(dark, amoled, customArgb) {
         Accent.entries.associateWith { schemeFor(it, dark, amoled, customArgb).primary }
     }
     FlowRow(
         Modifier.fillMaxWidth().alpha(if (dimmed) 0.45f else 1f).padding(horizontal = Dimens.s),
-        horizontalArrangement = Arrangement.Start,
+        horizontalArrangement = Arrangement.SpaceEvenly,
         verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
         Accent.entries.forEach { a ->
@@ -648,6 +656,7 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
             val name = stringResource(a.label())
             Column(
                 Modifier.width(swatchWidth).clip(MaterialTheme.shapes.medium)
+                    .background(if (isSelected) MaterialTheme.colorScheme.glassSelection() else Color.Transparent)
                     .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(a) })
                     .padding(vertical = Dimens.s),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -762,32 +771,36 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
     var removeFolder by remember { mutableStateOf<String?>(null) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::addScanFolder) }
-    SwitchPref(vm, s.libraryGrid, R.string.set_grid)
-    val auto = stringResource(R.string.set_auto)
-    IntSliderPref(vm, s.gridColumns, R.string.set_columns, 0..6, label = { if (it == 0) auto else it.toString() })
-    SwitchPref(vm, s.showContinueReading, R.string.set_show_continue)
-    // The row itself can be hidden or moved from the library; this is the way back.
-    SwitchPref(vm, s.libraryShelfHidden, R.string.set_catalog_shelf, R.string.set_catalog_shelf_sum, inverted = true)
-    SwitchPref(vm, s.hideCovers, R.string.set_hide_covers, R.string.set_hide_covers_sum)
-    ChoicePref(vm, s.importMode, R.string.set_import_mode, listOf(
-        "COPY" to stringResource(R.string.set_import_copy),
-        "LINK" to stringResource(R.string.set_import_link),
-    ))
-    SwitchPref(vm, s.askDeleteFiles, R.string.set_ask_delete)
-    PreferenceHeader(stringResource(R.string.set_folders))
-    folders.sorted().forEach { f ->
-        PreferenceItem(
-            title = android.net.Uri.decode(f.substringAfterLast("/tree/").substringAfterLast(':').ifBlank { f }),
-            summary = android.net.Uri.decode(f.substringAfterLast("/tree/")),
-            icon = Icons.Filled.Folder,
-            trailing = { IconButton(onClick = { removeFolder = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
-        )
+    SettingsCard {
+        SwitchPref(vm, s.libraryGrid, R.string.set_grid)
+        val auto = stringResource(R.string.set_auto)
+        IntSliderPref(vm, s.gridColumns, R.string.set_columns, 0..6, label = { if (it == 0) auto else it.toString() })
+        SwitchPref(vm, s.showContinueReading, R.string.set_show_continue)
+        // The row itself can be hidden or moved from the library; this is the way back.
+        SwitchPref(vm, s.libraryShelfHidden, R.string.set_catalog_shelf, R.string.set_catalog_shelf_sum, inverted = true)
+        SwitchPref(vm, s.hideCovers, R.string.set_hide_covers, R.string.set_hide_covers_sum)
+        ChoicePref(vm, s.importMode, R.string.set_import_mode, listOf(
+            "COPY" to stringResource(R.string.set_import_copy),
+            "LINK" to stringResource(R.string.set_import_link),
+        ))
+        SwitchPref(vm, s.askDeleteFiles, R.string.set_ask_delete)
     }
-    PreferenceItem(stringResource(R.string.set_add_folder), stringResource(R.string.set_add_folder_sum), settingIcon(R.string.set_add_folder), onClick = { pick.launch(null) })
-    SwitchPref(vm, s.autoScan, R.string.set_auto_scan, R.string.set_auto_scan_sum, after = { vm.rescheduleScan() })
-    val context = LocalContext.current
-    ChoicePref(vm, s.autoScanHours, R.string.set_scan_interval, listOf(1, 6, 12, 24, 48).map { it to hoursLabel(context, it) }, after = { vm.rescheduleScan() })
-    PreferenceItem(stringResource(R.string.set_scan_now), onClick = vm::scanNow, icon = settingIcon(R.string.set_scan_now))
+    PreferenceHeader(stringResource(R.string.set_folders))
+    SettingsCard {
+        folders.sorted().forEach { f ->
+            PreferenceItem(
+                title = android.net.Uri.decode(f.substringAfterLast("/tree/").substringAfterLast(':').ifBlank { f }),
+                summary = android.net.Uri.decode(f.substringAfterLast("/tree/")),
+                icon = Icons.Filled.Folder,
+                trailing = { GlassIconButton(onClick = { removeFolder = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
+            )
+        }
+        PreferenceItem(stringResource(R.string.set_add_folder), stringResource(R.string.set_add_folder_sum), settingIcon(R.string.set_add_folder), onClick = { pick.launch(null) })
+        SwitchPref(vm, s.autoScan, R.string.set_auto_scan, R.string.set_auto_scan_sum, after = { vm.rescheduleScan() })
+        val context = LocalContext.current
+        ChoicePref(vm, s.autoScanHours, R.string.set_scan_interval, listOf(1, 6, 12, 24, 48).map { it to hoursLabel(context, it) }, after = { vm.rescheduleScan() })
+        PreferenceItem(stringResource(R.string.set_scan_now), onClick = vm::scanNow, icon = settingIcon(R.string.set_scan_now))
+    }
     // A missing SAF root is "temporarily unavailable", not "the library is empty": report it and keep every entry.
     val lastScan by vm.lastScan.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadLastScan() }
@@ -818,11 +831,13 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
 internal fun ColumnScope.ProfileSection(vm: SettingsViewModel) {
     val s = vm.settings
     PreferenceHeader(stringResource(R.string.set_profile_blocks))
-    SwitchPref(vm, s.profileShowStats, R.string.set_profile_stats, R.string.set_profile_stats_sum)
-    SwitchPref(vm, s.profileShowMilestones, R.string.set_profile_milestones, R.string.set_profile_milestones_sum)
-    SwitchPref(vm, s.profileShowTop, R.string.set_profile_top, R.string.set_profile_top_sum)
-    SwitchPref(vm, s.profileShowRecent, R.string.set_profile_recent, R.string.set_profile_recent_sum)
-    SwitchPref(vm, s.profileShowShare, R.string.set_profile_share, R.string.set_profile_share_sum)
+    SettingsCard {
+        SwitchPref(vm, s.profileShowStats, R.string.set_profile_stats, R.string.set_profile_stats_sum)
+        SwitchPref(vm, s.profileShowMilestones, R.string.set_profile_milestones, R.string.set_profile_milestones_sum)
+        SwitchPref(vm, s.profileShowTop, R.string.set_profile_top, R.string.set_profile_top_sum)
+        SwitchPref(vm, s.profileShowRecent, R.string.set_profile_recent, R.string.set_profile_recent_sum)
+        SwitchPref(vm, s.profileShowShare, R.string.set_profile_share, R.string.set_profile_share_sum)
+    }
 }
 
 @Composable
@@ -831,136 +846,147 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
     val c by s.commonReader.state()
     val t by s.textSettings.state()
     PreferenceHeader(stringResource(R.string.set_reader_general))
-    PreferenceSwitch(stringResource(R.string.set_fullscreen), c.fullscreen, { v -> vm.update(s.commonReader) { it.copy(fullscreen = v) } }, stringResource(R.string.set_fullscreen_sum), icon = settingIcon(R.string.set_fullscreen))
-    PreferenceSwitch(
-        stringResource(CoreR.string.reader_transparent_bars),
-        c.transparentBars,
-        { enabled -> vm.update(s.commonReader) { it.copy(transparentBars = enabled) } },
-        summary = stringResource(CoreR.string.reader_transparent_bars_summary),
-    )
-    PreferenceSwitch(stringResource(R.string.set_cutout), c.drawUnderCutout, { v -> vm.update(s.commonReader) { it.copy(drawUnderCutout = v) } }, stringResource(R.string.set_cutout_sum), icon = settingIcon(R.string.set_cutout))
-    PreferenceSwitch(stringResource(R.string.set_tap_turn), c.tapToTurn, { v -> vm.update(s.commonReader) { it.copy(tapToTurn = v) } }, stringResource(R.string.set_tap_turn_sum), icon = settingIcon(R.string.set_tap_turn))
-    PreferenceSwitch(stringResource(R.string.set_volume_keys), c.volumeKeys, { v -> vm.update(s.commonReader) { it.copy(volumeKeys = v) } }, stringResource(R.string.set_volume_keys_sum), icon = settingIcon(R.string.set_volume_keys))
-    PreferenceChoice(
-        stringResource(R.string.set_screen_timeout),
-        ScreenTimeout.entries.map { it to timeoutLabel(it) },
-        c.screenTimeout,
-        { v -> vm.update(s.commonReader) { it.copy(screenTimeout = v) } },
-        icon = settingIcon(R.string.set_screen_timeout),
-        summary = stringResource(R.string.set_screen_timeout_sum),
-    )
-    PreferenceChoice(
-        stringResource(R.string.set_orientation),
-        listOf(
-            ReaderOrientation.AUTO to stringResource(R.string.set_orientation_auto),
-            ReaderOrientation.PORTRAIT to stringResource(R.string.set_orientation_portrait),
-            ReaderOrientation.LANDSCAPE to stringResource(R.string.set_orientation_landscape),
-            ReaderOrientation.LOCKED to stringResource(R.string.set_orientation_locked),
-        ),
-        c.orientation,
-        { v -> vm.update(s.commonReader) { it.copy(orientation = v) } },
-        icon = settingIcon(R.string.set_orientation),
-        summary = stringResource(R.string.set_orientation_sum),
-    )
-    val never = stringResource(R.string.set_never)
-    SliderSetting(
-        stringResource(R.string.set_autohide), c.autoHideMenuSeconds.toFloat(), 0f..10f, steps = 9,
-        label = { if (it < 1f) never else "${it.toInt()} s" }, icon = settingIcon(R.string.set_autohide),
-        summary = stringResource(R.string.set_autohide_sum),
-    ) { v ->
-        vm.update(s.commonReader) { it.copy(autoHideMenuSeconds = v.toInt()) }
+    SettingsCard {
+        PreferenceSwitch(stringResource(R.string.set_fullscreen), c.fullscreen, { v -> vm.update(s.commonReader) { it.copy(fullscreen = v) } }, stringResource(R.string.set_fullscreen_sum), icon = settingIcon(R.string.set_fullscreen))
+        PreferenceSwitch(
+            stringResource(CoreR.string.reader_transparent_bars),
+            c.transparentBars,
+            { enabled -> vm.update(s.commonReader) { it.copy(transparentBars = enabled) } },
+            summary = stringResource(CoreR.string.reader_transparent_bars_summary),
+            icon = Icons.Outlined.Layers,
+        )
+        PreferenceSwitch(stringResource(R.string.set_cutout), c.drawUnderCutout, { v -> vm.update(s.commonReader) { it.copy(drawUnderCutout = v) } }, stringResource(R.string.set_cutout_sum), icon = settingIcon(R.string.set_cutout))
+        PreferenceSwitch(stringResource(R.string.set_tap_turn), c.tapToTurn, { v -> vm.update(s.commonReader) { it.copy(tapToTurn = v) } }, stringResource(R.string.set_tap_turn_sum), icon = settingIcon(R.string.set_tap_turn))
+        PreferenceSwitch(stringResource(R.string.set_volume_keys), c.volumeKeys, { v -> vm.update(s.commonReader) { it.copy(volumeKeys = v) } }, stringResource(R.string.set_volume_keys_sum), icon = settingIcon(R.string.set_volume_keys))
+        PreferenceChoice(
+            stringResource(R.string.set_screen_timeout),
+            ScreenTimeout.entries.map { it to timeoutLabel(it) },
+            c.screenTimeout,
+            { v -> vm.update(s.commonReader) { it.copy(screenTimeout = v) } },
+            icon = settingIcon(R.string.set_screen_timeout),
+            summary = stringResource(R.string.set_screen_timeout_sum),
+        )
+        PreferenceChoice(
+            stringResource(R.string.set_orientation),
+            listOf(
+                ReaderOrientation.AUTO to stringResource(R.string.set_orientation_auto),
+                ReaderOrientation.PORTRAIT to stringResource(R.string.set_orientation_portrait),
+                ReaderOrientation.LANDSCAPE to stringResource(R.string.set_orientation_landscape),
+                ReaderOrientation.LOCKED to stringResource(R.string.set_orientation_locked),
+            ),
+            c.orientation,
+            { v -> vm.update(s.commonReader) { it.copy(orientation = v) } },
+            icon = settingIcon(R.string.set_orientation),
+            summary = stringResource(R.string.set_orientation_sum),
+        )
+        val never = stringResource(R.string.set_never)
+        SliderSetting(
+            stringResource(R.string.set_autohide), c.autoHideMenuSeconds.toFloat(), 0f..10f, steps = 9,
+            label = { if (it < 1f) never else "${it.toInt()} s" }, icon = settingIcon(R.string.set_autohide),
+            summary = stringResource(R.string.set_autohide_sum),
+        ) { v ->
+            vm.update(s.commonReader) { it.copy(autoHideMenuSeconds = v.toInt()) }
+        }
+        SwitchPref(vm, s.showReadingStats, R.string.set_reading_stats, R.string.set_reading_stats_sum)
+        PreferenceItem(stringResource(R.string.set_open_stats), onClick = links.onOpenStats, icon = settingIcon(R.string.set_open_stats))
     }
-    SwitchPref(vm, s.showReadingStats, R.string.set_reading_stats, R.string.set_reading_stats_sum)
-    PreferenceItem(stringResource(R.string.set_open_stats), onClick = links.onOpenStats, icon = settingIcon(R.string.set_open_stats))
 
     PreferenceHeader(stringResource(R.string.set_reader_text))
-    SliderSetting(
-        stringResource(R.string.set_font_size), t.fontSizePercent.toFloat(), 50f..250f, steps = 39,
-        label = { "${it.toInt()}%" }, icon = settingIcon(R.string.set_font_size), summary = stringResource(R.string.set_font_size_sum),
-    ) { v ->
-        vm.update(s.textSettings) { it.copy(fontSizePercent = v.toInt()) }
+    SettingsCard {
+        SliderSetting(
+            stringResource(R.string.set_font_size), t.fontSizePercent.toFloat(), 50f..250f, steps = 39,
+            label = { "${it.toInt()}%" }, icon = settingIcon(R.string.set_font_size), summary = stringResource(R.string.set_font_size_sum),
+        ) { v ->
+            vm.update(s.textSettings) { it.copy(fontSizePercent = v.toInt()) }
+        }
+        SliderSetting(
+            stringResource(R.string.set_line_height), t.lineHeight, 1f..2.5f, steps = 14,
+            label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_line_height), summary = stringResource(R.string.set_line_height_sum),
+        ) { v ->
+            vm.update(s.textSettings) { it.copy(lineHeight = v) }
+        }
+        SliderSetting(
+            stringResource(R.string.set_margins), t.marginHorizontal.toFloat(), 0f..80f, steps = 15,
+            label = { "${it.toInt()} dp" }, icon = settingIcon(R.string.set_margins), summary = stringResource(R.string.set_margins_sum),
+        ) { v ->
+            vm.update(s.textSettings) { it.copy(marginHorizontal = v.toInt()) }
+        }
     }
-    SliderSetting(
-        stringResource(R.string.set_line_height), t.lineHeight, 1f..2.5f, steps = 14,
-        label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_line_height), summary = stringResource(R.string.set_line_height_sum),
-    ) { v ->
-        vm.update(s.textSettings) { it.copy(lineHeight = v) }
+    SettingsCard {
+        PreferenceChoice(
+            stringResource(R.string.set_reader_theme),
+            ReaderTheme.entries.filter { it != ReaderTheme.CUSTOM }.map { it to readerThemeLabel(it) },
+            t.theme,
+            { v -> vm.update(s.textSettings) { it.copy(theme = v) } },
+            icon = settingIcon(R.string.set_reader_theme),
+            summary = stringResource(R.string.set_reader_theme_sum),
+        )
+        PreferenceSwitch(stringResource(R.string.set_paged), t.paged, { v -> vm.update(s.textSettings) { it.copy(paged = v) } }, stringResource(R.string.set_paged_sum), icon = settingIcon(R.string.set_paged))
+        PreferenceSwitch(stringResource(R.string.set_chapter_buttons), t.chapterButtons, { v -> vm.update(s.textSettings) { it.copy(chapterButtons = v) } }, stringResource(R.string.set_chapter_buttons_sum), icon = settingIcon(R.string.set_chapter_buttons))
+        PreferenceSwitch(stringResource(R.string.set_overscroll_pull), t.overscrollChapterPull, { v -> vm.update(s.textSettings) { it.copy(overscrollChapterPull = v) } }, stringResource(R.string.set_overscroll_pull_sum), icon = settingIcon(R.string.set_overscroll_pull))
+        SwitchPref(vm, s.docxPageLayout, R.string.set_docx_pages, R.string.set_docx_pages_sum)
+        PreferenceSwitch(stringResource(R.string.set_hyphenation), t.hyphenation, { v -> vm.update(s.textSettings) { it.copy(hyphenation = v) } }, stringResource(R.string.set_hyphenation_sum), icon = settingIcon(R.string.set_hyphenation))
+        PreferenceSwitch(stringResource(R.string.set_bionic_reading), t.bionicReading, { v -> vm.update(s.textSettings) { it.copy(bionicReading = v) } }, stringResource(R.string.set_bionic_reading_sum), icon = settingIcon(R.string.set_bionic_reading))
+        PreferenceChoice(
+            title = stringResource(R.string.set_header_redundancy),
+            options = listOf(
+                HeaderRedundancy.OFF to stringResource(R.string.set_header_redundancy_off),
+                HeaderRedundancy.NUMBER to stringResource(R.string.set_header_redundancy_number),
+                HeaderRedundancy.NAME to stringResource(R.string.set_header_redundancy_name),
+                HeaderRedundancy.BOTH to stringResource(R.string.set_header_redundancy_both),
+            ),
+            selected = t.removeHeaderRedundancy,
+            onSelect = { v -> vm.update(s.textSettings) { it.copy(removeHeaderRedundancy = v) } },
+            icon = settingIcon(R.string.set_header_redundancy),
+        )
+        PreferenceSwitch(stringResource(R.string.set_publisher_styles), t.publisherStyles, { v -> vm.update(s.textSettings) { it.copy(publisherStyles = v) } }, stringResource(R.string.set_publisher_styles_sum), icon = settingIcon(R.string.set_publisher_styles))
+        PreferenceSwitch(stringResource(R.string.set_highlight_words), t.highlightSavedWords, { v -> vm.update(s.textSettings) { it.copy(highlightSavedWords = v) } }, stringResource(R.string.set_highlight_words_sum), icon = settingIcon(R.string.set_highlight_words))
     }
-    SliderSetting(
-        stringResource(R.string.set_margins), t.marginHorizontal.toFloat(), 0f..80f, steps = 15,
-        label = { "${it.toInt()} dp" }, icon = settingIcon(R.string.set_margins), summary = stringResource(R.string.set_margins_sum),
-    ) { v ->
-        vm.update(s.textSettings) { it.copy(marginHorizontal = v.toInt()) }
-    }
-    PreferenceChoice(
-        stringResource(R.string.set_reader_theme),
-        ReaderTheme.entries.filter { it != ReaderTheme.CUSTOM }.map { it to readerThemeLabel(it) },
-        t.theme,
-        { v -> vm.update(s.textSettings) { it.copy(theme = v) } },
-        icon = settingIcon(R.string.set_reader_theme),
-        summary = stringResource(R.string.set_reader_theme_sum),
-    )
-    PreferenceSwitch(stringResource(R.string.set_paged), t.paged, { v -> vm.update(s.textSettings) { it.copy(paged = v) } }, stringResource(R.string.set_paged_sum), icon = settingIcon(R.string.set_paged))
-    PreferenceSwitch(stringResource(R.string.set_chapter_buttons), t.chapterButtons, { v -> vm.update(s.textSettings) { it.copy(chapterButtons = v) } }, stringResource(R.string.set_chapter_buttons_sum), icon = settingIcon(R.string.set_chapter_buttons))
-    PreferenceSwitch(stringResource(R.string.set_overscroll_pull), t.overscrollChapterPull, { v -> vm.update(s.textSettings) { it.copy(overscrollChapterPull = v) } }, stringResource(R.string.set_overscroll_pull_sum), icon = settingIcon(R.string.set_overscroll_pull))
-    SwitchPref(vm, s.docxPageLayout, R.string.set_docx_pages, R.string.set_docx_pages_sum)
-    PreferenceSwitch(stringResource(R.string.set_hyphenation), t.hyphenation, { v -> vm.update(s.textSettings) { it.copy(hyphenation = v) } }, stringResource(R.string.set_hyphenation_sum), icon = settingIcon(R.string.set_hyphenation))
-    PreferenceSwitch(stringResource(R.string.set_bionic_reading), t.bionicReading, { v -> vm.update(s.textSettings) { it.copy(bionicReading = v) } }, stringResource(R.string.set_bionic_reading_sum), icon = settingIcon(R.string.set_bionic_reading))
-    PreferenceChoice(
-        title = stringResource(R.string.set_header_redundancy),
-        options = listOf(
-            HeaderRedundancy.OFF to stringResource(R.string.set_header_redundancy_off),
-            HeaderRedundancy.NUMBER to stringResource(R.string.set_header_redundancy_number),
-            HeaderRedundancy.NAME to stringResource(R.string.set_header_redundancy_name),
-            HeaderRedundancy.BOTH to stringResource(R.string.set_header_redundancy_both),
-        ),
-        selected = t.removeHeaderRedundancy,
-        onSelect = { v -> vm.update(s.textSettings) { it.copy(removeHeaderRedundancy = v) } },
-        icon = settingIcon(R.string.set_header_redundancy),
-    )
-    PreferenceSwitch(stringResource(R.string.set_publisher_styles), t.publisherStyles, { v -> vm.update(s.textSettings) { it.copy(publisherStyles = v) } }, stringResource(R.string.set_publisher_styles_sum), icon = settingIcon(R.string.set_publisher_styles))
-    PreferenceSwitch(stringResource(R.string.set_highlight_words), t.highlightSavedWords, { v -> vm.update(s.textSettings) { it.copy(highlightSavedWords = v) } }, stringResource(R.string.set_highlight_words_sum), icon = settingIcon(R.string.set_highlight_words))
 
     PreferenceHeader(stringResource(R.string.set_reader_gestures))
-    ChoicePref(vm, s.wordTap, R.string.set_word_tap, listOf(
-        WordTapGesture.OFF to stringResource(R.string.set_off),
-        WordTapGesture.SINGLE_TAP to stringResource(R.string.set_single_tap),
-        WordTapGesture.DOUBLE_TAP to stringResource(R.string.set_double_tap),
-    ))
-    val engine by s.webSearch.state()
-    ChoicePref(vm, s.webSearch, R.string.set_web_search, listOf(
-        WebSearchEngine.GOOGLE to "Google",
-        WebSearchEngine.DUCKDUCKGO to "DuckDuckGo",
-        WebSearchEngine.YANDEX to "Yandex",
-        WebSearchEngine.WIKIPEDIA to "Wikipedia",
-        WebSearchEngine.CUSTOM to stringResource(R.string.set_custom),
-    ))
-    if (engine == WebSearchEngine.CUSTOM) TextPref(vm, s.customSearchUrl, R.string.set_custom_search_url, summaryWhenEmpty = R.string.set_custom_search_url_sum)
-    // Selected words can go to an installed dictionary app instead of the in-app dictionary.
-    ChoicePref(
-        vm, s.dictionaryApp, R.string.set_dictionary_app,
-        listOf(
-            DictionaryApp.SYSTEM to stringResource(R.string.set_dictionary_system),
-            DictionaryApp.LINGVO to "Lingvo",
-            DictionaryApp.COLORDICT to "ColorDict",
-            DictionaryApp.GOLDENDICT to "GoldenDict",
-        ),
-    )
+    SettingsCard {
+        ChoicePref(vm, s.wordTap, R.string.set_word_tap, listOf(
+            WordTapGesture.OFF to stringResource(R.string.set_off),
+            WordTapGesture.SINGLE_TAP to stringResource(R.string.set_single_tap),
+            WordTapGesture.DOUBLE_TAP to stringResource(R.string.set_double_tap),
+        ))
+        val engine by s.webSearch.state()
+        ChoicePref(vm, s.webSearch, R.string.set_web_search, listOf(
+            WebSearchEngine.GOOGLE to "Google",
+            WebSearchEngine.DUCKDUCKGO to "DuckDuckGo",
+            WebSearchEngine.YANDEX to "Yandex",
+            WebSearchEngine.WIKIPEDIA to "Wikipedia",
+            WebSearchEngine.CUSTOM to stringResource(R.string.set_custom),
+        ))
+        if (engine == WebSearchEngine.CUSTOM) TextPref(vm, s.customSearchUrl, R.string.set_custom_search_url, summaryWhenEmpty = R.string.set_custom_search_url_sum)
+        // Selected words can go to an installed dictionary app instead of the in-app dictionary.
+        ChoicePref(
+            vm, s.dictionaryApp, R.string.set_dictionary_app,
+            listOf(
+                DictionaryApp.SYSTEM to stringResource(R.string.set_dictionary_system),
+                DictionaryApp.LINGVO to "Lingvo",
+                DictionaryApp.COLORDICT to "ColorDict",
+                DictionaryApp.GOLDENDICT to "GoldenDict",
+            ),
+        )
+    }
 
     PreferenceHeader(stringResource(R.string.set_tts))
-    SliderSetting(
-        stringResource(R.string.set_tts_speed), c.ttsSpeed, 0.5f..2.5f, steps = 19,
-        label = { String.format(Locale.getDefault(), "%.1f×", it) }, icon = settingIcon(R.string.set_tts_speed),
-        summary = stringResource(R.string.set_tts_speed_sum),
-    ) { v ->
-        vm.update(s.commonReader) { it.copy(ttsSpeed = v) }
-    }
-    SliderSetting(
-        stringResource(R.string.set_tts_pitch), c.ttsPitch, 0.5f..2f, steps = 14,
-        label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_tts_pitch),
-        summary = stringResource(R.string.set_tts_pitch_sum),
-    ) { v ->
-        vm.update(s.commonReader) { it.copy(ttsPitch = v) }
+    SettingsCard {
+        SliderSetting(
+            stringResource(R.string.set_tts_speed), c.ttsSpeed, 0.5f..2.5f, steps = 19,
+            label = { String.format(Locale.getDefault(), "%.1f×", it) }, icon = settingIcon(R.string.set_tts_speed),
+            summary = stringResource(R.string.set_tts_speed_sum),
+        ) { v ->
+            vm.update(s.commonReader) { it.copy(ttsSpeed = v) }
+        }
+        SliderSetting(
+            stringResource(R.string.set_tts_pitch), c.ttsPitch, 0.5f..2f, steps = 14,
+            label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_tts_pitch),
+            summary = stringResource(R.string.set_tts_pitch_sum),
+        ) { v ->
+            vm.update(s.commonReader) { it.copy(ttsPitch = v) }
+        }
     }
     val context = LocalContext.current
     val pronRaw by s.ttsPronunciationRulesJson.state()
@@ -973,32 +999,34 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
     var ttsRulesOpen by rememberSaveable { mutableStateOf(false) }
     var ttsVoicesOpen by rememberSaveable { mutableStateOf(false) }
 
-    PreferenceItem(
-        title = stringResource(R.string.set_tts_rules),
-        summary = if (totalRules == 0) {
-            stringResource(R.string.set_tts_rules_sum)
-        } else {
-            pluralStringResource(R.plurals.set_tts_rules_count, totalRules, totalRules)
-        },
-        icon = settingIcon(R.string.set_tts_rules),
-        onClick = { ttsRulesOpen = true },
-    )
-    PreferenceItem(
-        title = stringResource(R.string.set_tts_voices),
-        summary = if (voiceSlots.isEmpty()) {
-            stringResource(R.string.set_tts_voices_sum_default)
-        } else {
-            pluralStringResource(R.plurals.set_tts_voices_count, voiceSlots.size, voiceSlots.size)
-        },
-        icon = settingIcon(R.string.set_tts_voices),
-        onClick = { ttsVoicesOpen = true },
-    )
-    PreferenceItem(
-        title = stringResource(R.string.set_tts_install),
-        summary = stringResource(R.string.set_tts_install_sum),
-        icon = settingIcon(R.string.set_tts_install),
-        onClick = { openSystemTtsVoiceInstall(context) },
-    )
+    SettingsCard {
+        PreferenceItem(
+            title = stringResource(R.string.set_tts_rules),
+            summary = if (totalRules == 0) {
+                stringResource(R.string.set_tts_rules_sum)
+            } else {
+                pluralStringResource(R.plurals.set_tts_rules_count, totalRules, totalRules)
+            },
+            icon = settingIcon(R.string.set_tts_rules),
+            onClick = { ttsRulesOpen = true },
+        )
+        PreferenceItem(
+            title = stringResource(R.string.set_tts_voices),
+            summary = if (voiceSlots.isEmpty()) {
+                stringResource(R.string.set_tts_voices_sum_default)
+            } else {
+                pluralStringResource(R.plurals.set_tts_voices_count, voiceSlots.size, voiceSlots.size)
+            },
+            icon = settingIcon(R.string.set_tts_voices),
+            onClick = { ttsVoicesOpen = true },
+        )
+        PreferenceItem(
+            title = stringResource(R.string.set_tts_install),
+            summary = stringResource(R.string.set_tts_install_sum),
+            icon = settingIcon(R.string.set_tts_install),
+            onClick = { openSystemTtsVoiceInstall(context) },
+        )
+    }
     if (ttsRulesOpen) SettingsTtsRulesDialog(s, onDismiss = { ttsRulesOpen = false })
     if (ttsVoicesOpen) SettingsTtsVoicesDialog(s, onDismiss = { ttsVoicesOpen = false })
 }
@@ -1028,25 +1056,29 @@ internal fun ColumnScope.MangaSection(vm: SettingsViewModel) {
     val m by s.mangaSettings.state()
     val p by s.pdfSettings.state()
     val updateManga: MangaSettingsUpdate = { transform -> vm.update(s.mangaSettings, transform) }
-    MangaPageSettings(m, updateManga)
-    MangaControlSettings(m, updateManga)
-    SwitchPref(vm, s.skipFractionalChapters, R.string.set_skip_fractional_chapters, R.string.set_skip_fractional_chapters_sum)
+    SettingsCard {
+        MangaPageSettings(m, updateManga)
+        MangaControlSettings(m, updateManga)
+        SwitchPref(vm, s.skipFractionalChapters, R.string.set_skip_fractional_chapters, R.string.set_skip_fractional_chapters_sum)
+    }
 
     PreferenceHeader("PDF")
-    PreferenceChoice(
-        stringResource(R.string.set_pdf_mode),
-        listOf(
-            PdfMode.SCROLL to stringResource(R.string.set_pdf_scroll),
-            PdfMode.PAGED to stringResource(R.string.set_pdf_paged),
-            PdfMode.DUAL to stringResource(R.string.set_pdf_dual),
-        ),
-        p.mode,
-        { v -> vm.update(s.pdfSettings) { it.copy(mode = v) } },
-        icon = settingIcon(R.string.set_pdf_mode),
-    )
-    PreferenceSwitch(stringResource(R.string.set_pdf_night), p.night, { v -> vm.update(s.pdfSettings) { it.copy(night = v) } }, icon = settingIcon(R.string.set_pdf_night))
-    PreferenceSwitch(stringResource(R.string.set_pdf_autocrop), p.autoCrop, { v -> vm.update(s.pdfSettings) { it.copy(autoCrop = v) } }, icon = settingIcon(R.string.set_pdf_autocrop))
-    SwitchPref(vm, s.pdfWriteAnnotations, R.string.set_pdf_write_annotations, R.string.set_pdf_write_annotations_sum)
+    SettingsCard {
+        PreferenceChoice(
+            stringResource(R.string.set_pdf_mode),
+            listOf(
+                PdfMode.SCROLL to stringResource(R.string.set_pdf_scroll),
+                PdfMode.PAGED to stringResource(R.string.set_pdf_paged),
+                PdfMode.DUAL to stringResource(R.string.set_pdf_dual),
+            ),
+            p.mode,
+            { v -> vm.update(s.pdfSettings) { it.copy(mode = v) } },
+            icon = settingIcon(R.string.set_pdf_mode),
+        )
+        PreferenceSwitch(stringResource(R.string.set_pdf_night), p.night, { v -> vm.update(s.pdfSettings) { it.copy(night = v) } }, icon = settingIcon(R.string.set_pdf_night))
+        PreferenceSwitch(stringResource(R.string.set_pdf_autocrop), p.autoCrop, { v -> vm.update(s.pdfSettings) { it.copy(autoCrop = v) } }, icon = settingIcon(R.string.set_pdf_autocrop))
+        SwitchPref(vm, s.pdfWriteAnnotations, R.string.set_pdf_write_annotations, R.string.set_pdf_write_annotations_sum)
+    }
 
     PreferenceHeader(stringResource(R.string.set_ocr))
     ChoicePref(vm, s.ocrLanguage, R.string.set_ocr_language, listOf(
@@ -1059,19 +1091,21 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     val s = vm.settings
     val context = LocalContext.current
     val engine by s.onlineEngine.state()
-    ChoicePref(vm, s.translationMode, R.string.set_translation_mode, listOf(
-        TranslationMode.OFFLINE_FIRST to stringResource(R.string.set_mode_offline_first),
-        TranslationMode.OFFLINE_ONLY to stringResource(R.string.set_mode_offline),
-        TranslationMode.ONLINE_ONLY to stringResource(R.string.set_mode_online),
-    ))
-    ChoicePref(vm, s.onlineEngine, R.string.set_engine, listOf(
-        "google" to "Google Translate",
-        "deepl" to "DeepL",
-        "libre" to "LibreTranslate",
-        "llm" to stringResource(R.string.set_engine_llm),
-    ))
-    ChoicePref(vm, s.targetLang, R.string.set_target_lang, languageOptions(context, LANGS, R.string.set_system_language))
-    ChoicePref(vm, s.sourceLang, R.string.set_source_lang, languageOptions(context, LANGS, R.string.set_auto_detect))
+    SettingsCard {
+        ChoicePref(vm, s.translationMode, R.string.set_translation_mode, listOf(
+            TranslationMode.OFFLINE_FIRST to stringResource(R.string.set_mode_offline_first),
+            TranslationMode.OFFLINE_ONLY to stringResource(R.string.set_mode_offline),
+            TranslationMode.ONLINE_ONLY to stringResource(R.string.set_mode_online),
+        ))
+        ChoicePref(vm, s.onlineEngine, R.string.set_engine, listOf(
+            "google" to "Google Translate",
+            "deepl" to "DeepL",
+            "libre" to "LibreTranslate",
+            "llm" to stringResource(R.string.set_engine_llm),
+        ))
+        ChoicePref(vm, s.targetLang, R.string.set_target_lang, languageOptions(context, LANGS, R.string.set_system_language))
+        ChoicePref(vm, s.sourceLang, R.string.set_source_lang, languageOptions(context, LANGS, R.string.set_auto_detect))
+    }
     when (engine) {
         "deepl" -> SecretPrefRow(vm, s.deeplKey, R.string.set_deepl_key)
         "libre" -> {
@@ -1087,53 +1121,61 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     }
     Text(stringResource(R.string.set_online_privacy), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs))
     TranslationConsentSettings()
-    SwitchPref(vm, s.translationCache, R.string.set_translation_cache)
-    SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi)
-    PreferenceItem(stringResource(R.string.set_language_packs), stringResource(R.string.set_language_packs_sum), onClick = links.onOpenLanguagePacks, icon = settingIcon(R.string.set_language_packs))
+    SettingsCard {
+        SwitchPref(vm, s.translationCache, R.string.set_translation_cache)
+        SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi)
+        PreferenceItem(stringResource(R.string.set_language_packs), stringResource(R.string.set_language_packs_sum), onClick = links.onOpenLanguagePacks, icon = settingIcon(R.string.set_language_packs))
+    }
 
     PreferenceHeader(stringResource(R.string.set_dictionary))
-    SwitchPref(vm, s.onlineDictionary, R.string.set_online_dictionary, R.string.set_online_dictionary_sum)
-    ChoicePref(vm, s.dictionaryLang, R.string.set_dictionary_lang, languageOptions(context, LANGS, R.string.set_system_language))
-    PreferenceItem(stringResource(R.string.set_dictionaries), stringResource(R.string.set_dictionaries_sum), onClick = links.onOpenDictionaries, icon = settingIcon(R.string.set_dictionaries))
+    SettingsCard {
+        SwitchPref(vm, s.onlineDictionary, R.string.set_online_dictionary, R.string.set_online_dictionary_sum)
+        ChoicePref(vm, s.dictionaryLang, R.string.set_dictionary_lang, languageOptions(context, LANGS, R.string.set_system_language))
+        PreferenceItem(stringResource(R.string.set_dictionaries), stringResource(R.string.set_dictionaries_sum), onClick = links.onOpenDictionaries, icon = settingIcon(R.string.set_dictionaries))
+    }
 
     // N04: building an index is explicit and off by default; title search stays a title search without it.
     PreferenceHeader(stringResource(R.string.set_text_search))
     SwitchPref(vm, s.fulltextIndex, R.string.set_fulltext_index, R.string.set_fulltext_index_sum)
 
     PreferenceHeader(stringResource(R.string.set_words))
-    IntSliderPref(vm, s.dailyGoal, R.string.set_daily_goal, 5..100, step = 5)
-    val reminder by s.reminderEnabled.state()
-    val hour by s.reminderHour.state()
-    val minute by s.reminderMinute.state()
-    var pickTime by remember { mutableStateOf(false) }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) vm.set(s.reminderEnabled, true) { vm.rescheduleReminder() }
-    }
-    PreferenceSwitch(stringResource(R.string.set_reminder), reminder, { on ->
-        if (on && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else vm.set(s.reminderEnabled, on) { vm.rescheduleReminder() }
-    }, stringResource(R.string.set_reminder_sum), icon = settingIcon(R.string.set_reminder))
-    PreferenceItem(stringResource(R.string.set_reminder_time), String.format(Locale.getDefault(), "%02d:%02d", hour, minute), enabled = reminder, onClick = { pickTime = true }, icon = settingIcon(R.string.set_reminder_time))
-    if (pickTime) {
-        TimeDialog(hour, minute, onDismiss = { pickTime = false }) { h, m ->
-            vm.set(s.reminderHour, h)
-            vm.set(s.reminderMinute, m) { vm.rescheduleReminder() }
-            pickTime = false
+    SettingsCard {
+        IntSliderPref(vm, s.dailyGoal, R.string.set_daily_goal, 5..100, step = 5)
+        val reminder by s.reminderEnabled.state()
+        val hour by s.reminderHour.state()
+        val minute by s.reminderMinute.state()
+        var pickTime by remember { mutableStateOf(false) }
+        val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) vm.set(s.reminderEnabled, true) { vm.rescheduleReminder() }
+        }
+        PreferenceSwitch(stringResource(R.string.set_reminder), reminder, { on ->
+            if (on && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else vm.set(s.reminderEnabled, on) { vm.rescheduleReminder() }
+        }, stringResource(R.string.set_reminder_sum), icon = settingIcon(R.string.set_reminder))
+        PreferenceItem(stringResource(R.string.set_reminder_time), String.format(Locale.getDefault(), "%02d:%02d", hour, minute), enabled = reminder, onClick = { pickTime = true }, icon = settingIcon(R.string.set_reminder_time))
+        if (pickTime) {
+            TimeDialog(hour, minute, onDismiss = { pickTime = false }) { h, m ->
+                vm.set(s.reminderHour, h)
+                vm.set(s.reminderMinute, m) { vm.rescheduleReminder() }
+                pickTime = false
+            }
         }
     }
     val modes by s.reviewModes.state()
     PreferenceHeader(stringResource(R.string.set_review_modes))
-    listOf(
-        "WORD_TO_TRANSLATION" to R.string.set_review_word,
-        "TRANSLATION_TO_WORD" to R.string.set_review_translation,
-        "CLOZE" to R.string.set_review_cloze,
-    ).forEach { (key, label) ->
-        Row(
-            Modifier.fillMaxWidth().clickable { vm.update(s.reviewModes) { if (key in it && it.size > 1) it - key else it + key } }.padding(horizontal = Dimens.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = key in modes, onCheckedChange = null, modifier = Modifier.padding(Dimens.s))
-            Text(stringResource(label))
+    SettingsCard {
+        listOf(
+            "WORD_TO_TRANSLATION" to R.string.set_review_word,
+            "TRANSLATION_TO_WORD" to R.string.set_review_translation,
+            "CLOZE" to R.string.set_review_cloze,
+        ).forEach { (key, label) ->
+            Row(
+                Modifier.fillMaxWidth().clickable { vm.update(s.reviewModes) { if (key in it && it.size > 1) it - key else it + key } }.padding(horizontal = Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                YomuCheckbox(checked = key in modes, onCheckedChange = null, modifier = Modifier.padding(Dimens.s))
+                Text(stringResource(label))
+            }
         }
     }
 }
@@ -1153,16 +1195,28 @@ private fun TranslationConsentSettings() {
     }
 }
 
-/** A rounded card around a few related settings rows (the catalog section groups its schedule and filters). */
+internal val LocalSettingsCard = compositionLocalOf { false }
+
+/** Rows within a group share one surface and one outer inset. */
 @Composable
 internal fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
         modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
-        Column(Modifier.padding(vertical = Dimens.xs), content = content)
+        CompositionLocalProvider(LocalSettingsCard provides true) {
+            Column(Modifier.padding(vertical = Dimens.xs), content = content)
+        }
     }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 60.dp, end = Dimens.m),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+    )
 }
 
 /** One update filter: the condition and what it means, with the whole row as the switch target. */
@@ -1178,7 +1232,7 @@ private fun RestrictionRow(label: String, summary: String, checked: Boolean, onT
             Text(label, style = MaterialTheme.typography.bodyLarge)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Checkbox(checked = checked, onCheckedChange = null)
+        YomuCheckbox(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -1199,7 +1253,8 @@ private fun app.yomu.domain.catalog.UpdateRestriction.summary(): Int = when (thi
 }
 
 @Composable
-internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLinks) {    val s = vm.settings
+internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLinks) {
+    val s = vm.settings
     val context = LocalContext.current
     val trusted by s.trustedExtensions.state()
     var revoke by remember { mutableStateOf(false) }
@@ -1253,7 +1308,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
     )
     if (pickExcludedShelves) {
         var chosen by remember { mutableStateOf(excludedShelves) }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { pickExcludedShelves = false },
             title = { Text(stringResource(R.string.set_update_excluded_title)) },
             text = {
@@ -1275,7 +1330,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
                             }.padding(vertical = Dimens.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = id in chosen, onCheckedChange = null)
+                            YomuCheckbox(checked = id in chosen, onCheckedChange = null)
                             Text(shelf.name, Modifier.padding(start = Dimens.s))
                         }
                     }
@@ -1354,28 +1409,32 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
 @Composable
 internal fun ColumnScope.DownloadsSection(vm: SettingsViewModel, links: SettingsLinks, onOpenStorage: () -> Unit) {
     val s = vm.settings
-    SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
-    IntSliderPref(vm, s.maxParallelDownloads, R.string.set_parallel, 1..5)
-    IntSliderPref(vm, s.pageDownloadThreads, R.string.set_page_threads, 1..6)
-    SwitchPref(vm, s.autoDownloadNew, R.string.set_auto_download_new, R.string.set_auto_download_new_sum)
-    ChoicePref(
-        vm, s.downloadAhead, R.string.set_download_ahead,
-        listOf(0 to stringResource(R.string.set_download_ahead_off)) + listOf(2, 3, 5, 10).map { it to pluralStringResource(R.plurals.set_download_ahead_n, it, it) },
-    )
-    val noRetries = stringResource(R.string.set_download_retries_off)
-    IntSliderPref(vm, s.downloadRetries, R.string.set_download_retries, 0..5, label = { if (it == 0) noRetries else it.toString() })
-    SwitchPref(vm, s.autoDeleteRead, R.string.set_auto_delete, R.string.set_auto_delete_sum)
-    // Retention: the newest chapters of a title and a device-wide cap. Protected shelves are stored but chosen on the
-    // shelf itself, not here.
-    val off = stringResource(R.string.set_off)
-    ChoicePref(
-        vm, s.downloadKeepLast, R.string.set_download_keep_last,
-        listOf(0, 3, 5, 10, 20, 50).map { n -> n to if (n == 0) off else n.toString() },
-    )
-    ChoicePref(
-        vm, s.downloadMaxMb, R.string.set_download_max,
-        listOf(0, 500, 1000, 2000, 5000, 10_000).map { mb -> mb to if (mb == 0) off else "$mb MB" },
-    )
+    SettingsCard {
+        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
+        IntSliderPref(vm, s.maxParallelDownloads, R.string.set_parallel, 1..5)
+        IntSliderPref(vm, s.pageDownloadThreads, R.string.set_page_threads, 1..6)
+        SwitchPref(vm, s.autoDownloadNew, R.string.set_auto_download_new, R.string.set_auto_download_new_sum)
+        ChoicePref(
+            vm, s.downloadAhead, R.string.set_download_ahead,
+            listOf(0 to stringResource(R.string.set_download_ahead_off)) + listOf(2, 3, 5, 10).map { it to pluralStringResource(R.plurals.set_download_ahead_n, it, it) },
+        )
+        val noRetries = stringResource(R.string.set_download_retries_off)
+        IntSliderPref(vm, s.downloadRetries, R.string.set_download_retries, 0..5, label = { if (it == 0) noRetries else it.toString() })
+    }
+    SettingsCard {
+        SwitchPref(vm, s.autoDeleteRead, R.string.set_auto_delete, R.string.set_auto_delete_sum)
+        // Retention: the newest chapters of a title and a device-wide cap. Protected shelves are stored but chosen on the
+        // shelf itself, not here.
+        val off = stringResource(R.string.set_off)
+        ChoicePref(
+            vm, s.downloadKeepLast, R.string.set_download_keep_last,
+            listOf(0, 3, 5, 10, 20, 50).map { n -> n to if (n == 0) off else n.toString() },
+        )
+        ChoicePref(
+            vm, s.downloadMaxMb, R.string.set_download_max,
+            listOf(0, 500, 1000, 2000, 5000, 10_000).map { mb -> mb to if (mb == 0) off else "$mb MB" },
+        )
+    }
     // Protected shelves: a download there is never removed automatically, and "delete read" on the shelf still honours it.
     val shelves by vm.shelves.collectAsStateWithLifecycle()
     val protectedShelves by s.downloadProtectedShelves.state()
@@ -1384,30 +1443,32 @@ internal fun ColumnScope.DownloadsSection(vm: SettingsViewModel, links: Settings
     var pickAuto by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadShelves() }
     fun shelfNames(ids: Set<String>) = shelves.filter { it.id.toString() in ids }.joinToString(", ") { it.name }
-    PreferenceItem(
-        stringResource(R.string.set_download_protected),
-        shelfNames(protectedShelves).ifEmpty { stringResource(R.string.set_download_protected_none) },
-        onClick = { pickProtected = true },
-        icon = settingIcon(R.string.set_download_protected),
-    )
-    PreferenceItem(
-        stringResource(R.string.set_auto_download_shelves),
-        shelfNames(autoShelves).ifEmpty { stringResource(R.string.set_auto_download_shelves_all) },
-        onClick = { pickAuto = true },
-        icon = settingIcon(R.string.set_auto_download_shelves),
-    )
-    PreferenceItem(
-        stringResource(R.string.set_retention_preview),
-        stringResource(R.string.set_retention_preview_sum),
-        onClick = vm::loadRetentionPreview,
-        icon = settingIcon(R.string.set_retention_preview),
-    )
-    PreferenceItem(
-        stringResource(R.string.set_repair_downloads),
-        stringResource(R.string.set_repair_downloads_sum),
-        onClick = vm::repairDownloads,
-        icon = settingIcon(R.string.set_repair_downloads),
-    )
+    SettingsCard {
+        PreferenceItem(
+            stringResource(R.string.set_download_protected),
+            shelfNames(protectedShelves).ifEmpty { stringResource(R.string.set_download_protected_none) },
+            onClick = { pickProtected = true },
+            icon = settingIcon(R.string.set_download_protected),
+        )
+        PreferenceItem(
+            stringResource(R.string.set_auto_download_shelves),
+            shelfNames(autoShelves).ifEmpty { stringResource(R.string.set_auto_download_shelves_all) },
+            onClick = { pickAuto = true },
+            icon = settingIcon(R.string.set_auto_download_shelves),
+        )
+        PreferenceItem(
+            stringResource(R.string.set_retention_preview),
+            stringResource(R.string.set_retention_preview_sum),
+            onClick = vm::loadRetentionPreview,
+            icon = settingIcon(R.string.set_retention_preview),
+        )
+        PreferenceItem(
+            stringResource(R.string.set_repair_downloads),
+            stringResource(R.string.set_repair_downloads_sum),
+            onClick = vm::repairDownloads,
+            icon = settingIcon(R.string.set_repair_downloads),
+        )
+    }
     if (pickProtected) {
         ShelfChoiceDialog(
             title = stringResource(R.string.set_download_protected),
@@ -1432,7 +1493,7 @@ internal fun ColumnScope.DownloadsSection(vm: SettingsViewModel, links: Settings
     }
     val preview by vm.retentionPreview.collectAsStateWithLifecycle()
     preview?.let { p ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = vm::dismissRetentionPreview,
             title = { Text(stringResource(R.string.set_retention_title)) },
             text = {
@@ -1503,7 +1564,7 @@ private fun ShelfChoiceDialog(
     onDismiss: () -> Unit,
 ) {
     var chosen by remember { mutableStateOf(selected) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -1518,7 +1579,7 @@ private fun ShelfChoiceDialog(
                         Modifier.fillMaxWidth().clickable { chosen = if (id in chosen) chosen - id else chosen + id }.padding(vertical = Dimens.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = id in chosen, onCheckedChange = null)
+                        YomuCheckbox(checked = id in chosen, onCheckedChange = null)
                         Text(shelf.name, Modifier.padding(start = Dimens.s))
                     }
                 }
@@ -1537,13 +1598,21 @@ private fun ShelfChoiceDialog(
 internal fun ColumnScope.NetworkSection(vm: SettingsViewModel) {
     val s = vm.settings
     PreferenceHeader(stringResource(R.string.set_wifi_only_header))
-    SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
-    SwitchPref(vm, s.updateWifiOnly, R.string.set_net_update_wifi, after = { vm.rescheduleUpdates() })
-    SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi)
+    SettingsCard {
+        SwitchPref(vm, s.downloadWifiOnly, R.string.set_download_wifi)
+        SettingsDivider()
+        SwitchPref(vm, s.updateWifiOnly, R.string.set_net_update_wifi, after = { vm.rescheduleUpdates() })
+        SettingsDivider()
+        SwitchPref(vm, s.modelsWifiOnly, R.string.set_models_wifi, icon = Icons.Outlined.Translate)
+    }
     PreferenceHeader(stringResource(R.string.set_mobile_header))
-    SwitchPref(vm, s.dataSaver, R.string.set_data_saver, R.string.set_data_saver_sum)
-    SwitchPref(vm, s.coversOnMobile, R.string.set_covers_mobile, R.string.set_covers_mobile_sum)
-    SwitchPref(vm, s.warnMobileReading, R.string.set_warn_mobile, R.string.set_warn_mobile_sum)
+    SettingsCard {
+        SwitchPref(vm, s.dataSaver, R.string.set_data_saver, R.string.set_data_saver_sum)
+        SettingsDivider()
+        SwitchPref(vm, s.coversOnMobile, R.string.set_covers_mobile, R.string.set_covers_mobile_sum)
+        SettingsDivider()
+        SwitchPref(vm, s.warnMobileReading, R.string.set_warn_mobile, R.string.set_warn_mobile_sum)
+    }
     PreferenceHeader(stringResource(R.string.set_site_data))
     ClearSiteDataItem(vm)
     TrafficCounter()
@@ -1561,33 +1630,32 @@ private fun ClearSiteDataItem(vm: SettingsViewModel) {
         onClick = { scope = app.yomu.core.network.ClearScope.HOST },
     )
     scope?.let { chosen ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { scope = null },
             title = { Text(stringResource(R.string.set_clear_site)) },
             text = {
                 Column {
                     Row(
-                        Modifier.fillMaxWidth().selectable(selected = chosen == app.yomu.core.network.ClearScope.HOST, role = Role.RadioButton, onClick = { scope = app.yomu.core.network.ClearScope.HOST }),
+                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).selectable(selected = chosen == app.yomu.core.network.ClearScope.HOST, role = Role.RadioButton, onClick = { scope = app.yomu.core.network.ClearScope.HOST }),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = chosen == app.yomu.core.network.ClearScope.HOST, onClick = null)
+                        YomuRadioButton(selected = chosen == app.yomu.core.network.ClearScope.HOST, onClick = null)
                         Text(stringResource(R.string.set_clear_site_one), Modifier.padding(start = Dimens.s))
                     }
                     if (chosen == app.yomu.core.network.ClearScope.HOST) {
-                        OutlinedTextField(
+                        GlassTextField(
                             value = host,
                             onValueChange = { host = it.trim() },
                             label = { Text(stringResource(R.string.set_clear_site_host)) },
-                            singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                             modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.s),
                         )
                     }
                     Row(
-                        Modifier.fillMaxWidth().selectable(selected = chosen == app.yomu.core.network.ClearScope.ALL, role = Role.RadioButton, onClick = { scope = app.yomu.core.network.ClearScope.ALL }),
+                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).selectable(selected = chosen == app.yomu.core.network.ClearScope.ALL, role = Role.RadioButton, onClick = { scope = app.yomu.core.network.ClearScope.ALL }),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = chosen == app.yomu.core.network.ClearScope.ALL, onClick = null)
+                        YomuRadioButton(selected = chosen == app.yomu.core.network.ClearScope.ALL, onClick = null)
                         Text(stringResource(R.string.set_clear_site_all), Modifier.padding(start = Dimens.s))
                     }
                     // What will actually be removed, before anything is.
@@ -1608,7 +1676,7 @@ private fun ClearSiteDataItem(vm: SettingsViewModel) {
                     onClick = { vm.clearSiteData(chosen, host); scope = null },
                 ) { Text(stringResource(R.string.set_clear_site)) }
             },
-            dismissButton = { TextButton(onClick = { scope = null }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { scope = null }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
         )
     }
 }
@@ -1625,10 +1693,10 @@ private fun TrafficCounter() {
     val mobileColor = MaterialTheme.colorScheme.tertiary
     val wifiColor = MaterialTheme.colorScheme.primary
     PreferenceHeader(stringResource(R.string.set_traffic))
-    OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
+    SettingsCard {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                Icon(Icons.Outlined.DataUsage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                SettingsIcon(Icons.Outlined.DataUsage, active = true)
                 Column(Modifier.weight(1f)) {
                     Text(Files.humanSize(stats.total), style = MaterialTheme.typography.headlineSmall)
                     Text(
@@ -1640,7 +1708,7 @@ private fun TrafficCounter() {
             }
             val share by animateMotionFloat(if (stats.total > 0) stats.mobile.toFloat() / stats.total else 0f, label = "traffic-share")
             Box(
-                Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)
+                Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
                     .background(if (stats.total > 0) wifiColor else MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 if (share > 0f) Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(mobileColor))
@@ -1677,8 +1745,7 @@ private fun TrafficCounter() {
 @Composable
 private fun TrafficLegend(icon: ImageVector, label: String, bytes: Long, color: Color, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
         Column {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(Files.humanSize(bytes), style = MaterialTheme.typography.titleSmall)
@@ -1697,17 +1764,21 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
     if (u == null) {
         PreferenceItem(stringResource(R.string.set_calculating), icon = settingIcon(R.string.set_calculating))
     } else {
-        PreferenceItem(stringResource(R.string.set_storage_total), Files.humanSize(u.total), icon = settingIcon(R.string.set_storage_total))
-        PreferenceItem(stringResource(R.string.set_storage_books), Files.humanSize(u.books), icon = settingIcon(R.string.set_storage_books))
-        PreferenceItem(stringResource(R.string.set_storage_chapters), Files.humanSize(u.chapters), icon = settingIcon(R.string.set_storage_chapters))
-        PreferenceItem(stringResource(R.string.set_storage_converted), Files.humanSize(u.converted), icon = settingIcon(R.string.set_storage_converted))
-        PreferenceItem(stringResource(R.string.set_storage_covers), Files.humanSize(u.covers), icon = settingIcon(R.string.set_storage_covers))
-        PreferenceItem(stringResource(R.string.set_clear_cache), Files.humanSize(u.cache), onClick = { confirm = true }, icon = settingIcon(R.string.set_clear_cache))
-        if (u.converted > 0) {
-            PreferenceItem(stringResource(R.string.set_clear_converted), Files.humanSize(u.converted), onClick = { confirmConverted = true }, icon = settingIcon(R.string.set_clear_converted))
+        SettingsCard {
+            PreferenceItem(stringResource(R.string.set_storage_total), Files.humanSize(u.total), icon = settingIcon(R.string.set_storage_total))
+            PreferenceItem(stringResource(R.string.set_storage_books), Files.humanSize(u.books), icon = settingIcon(R.string.set_storage_books))
+            PreferenceItem(stringResource(R.string.set_storage_chapters), Files.humanSize(u.chapters), icon = settingIcon(R.string.set_storage_chapters))
+            PreferenceItem(stringResource(R.string.set_storage_converted), Files.humanSize(u.converted), icon = settingIcon(R.string.set_storage_converted))
+            PreferenceItem(stringResource(R.string.set_storage_covers), Files.humanSize(u.covers), icon = settingIcon(R.string.set_storage_covers))
         }
-        if (u.chapters > 0) {
-            PreferenceItem(stringResource(R.string.set_clear_chapters), Files.humanSize(u.chapters), onClick = { confirmChapters = true }, icon = settingIcon(R.string.set_clear_chapters))
+        SettingsCard {
+            PreferenceItem(stringResource(R.string.set_clear_cache), Files.humanSize(u.cache), onClick = { confirm = true }, icon = settingIcon(R.string.set_clear_cache))
+            if (u.converted > 0) {
+                PreferenceItem(stringResource(R.string.set_clear_converted), Files.humanSize(u.converted), onClick = { confirmConverted = true }, icon = settingIcon(R.string.set_clear_converted))
+            }
+            if (u.chapters > 0) {
+                PreferenceItem(stringResource(R.string.set_clear_chapters), Files.humanSize(u.chapters), onClick = { confirmChapters = true }, icon = settingIcon(R.string.set_clear_chapters))
+            }
         }
     }
     if (confirm) {
@@ -1752,20 +1823,26 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
     val syncEnabled by s.syncEnabled.state()
     val timeFormat by s.timeFormat.state()
 
-    PreferenceItem(stringResource(R.string.set_backup_create), stringResource(R.string.set_backup_create_sum), onClick = { create.launch(vm.suggestedBackupName()) }, icon = settingIcon(R.string.set_backup_create))
-    PreferenceSwitch(stringResource(R.string.set_backup_files), includeFiles, { includeFiles = it }, stringResource(R.string.set_backup_files_sum), icon = settingIcon(R.string.set_backup_files))
-    Hint(stringResource(R.string.set_backup_scope_hint))
-    PreferenceItem(stringResource(R.string.set_backup_restore), stringResource(R.string.set_backup_restore_sum), onClick = { open.launch(arrayOf("*/*")) }, icon = settingIcon(R.string.set_backup_restore))
-    MihonImportItem(vm)
-    MihonExportItem()
-    KotatsuImportItem(vm)
-    KotatsuExportItem(vm)
+    SettingsCard {
+        PreferenceItem(stringResource(R.string.set_backup_create), stringResource(R.string.set_backup_create_sum), onClick = { create.launch(vm.suggestedBackupName()) }, icon = settingIcon(R.string.set_backup_create))
+        PreferenceSwitch(stringResource(R.string.set_backup_files), includeFiles, { includeFiles = it }, stringResource(R.string.set_backup_files_sum), icon = settingIcon(R.string.set_backup_files))
+        Hint(stringResource(R.string.set_backup_scope_hint))
+        PreferenceItem(stringResource(R.string.set_backup_restore), stringResource(R.string.set_backup_restore_sum), onClick = { open.launch(arrayOf("*/*")) }, icon = settingIcon(R.string.set_backup_restore))
+    }
+    SettingsCard {
+        MihonImportItem(vm)
+        MihonExportItem()
+        KotatsuImportItem(vm)
+        KotatsuExportItem(vm)
+    }
 
     PreferenceHeader(stringResource(R.string.set_auto_backup))
-    ChoicePref(vm, s.autoBackupHours, R.string.set_auto_backup, listOf(0, 12, 24, 72, 168).map { it to hoursLabel(context, it) }, after = { vm.rescheduleBackup() })
-    PreferenceItem(stringResource(R.string.set_backup_folder), backupFolder.takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it.substringAfterLast("/tree/")) } ?: stringResource(R.string.set_not_set), onClick = { backupFolderPick.launch(null) }, icon = settingIcon(R.string.set_backup_folder))
-    IntSliderPref(vm, s.backupKeep, R.string.set_backup_keep, 1..20)
-    PreferenceItem(stringResource(R.string.set_backup_now), formatTime(context, timeFormat, lastBackup)?.let { stringResource(R.string.set_last_time, it) }, enabled = backupFolder.isNotBlank(), onClick = vm::backupNowToFolder, icon = settingIcon(R.string.set_backup_now))
+    SettingsCard {
+        ChoicePref(vm, s.autoBackupHours, R.string.set_auto_backup, listOf(0, 12, 24, 72, 168).map { it to hoursLabel(context, it) }, after = { vm.rescheduleBackup() })
+        PreferenceItem(stringResource(R.string.set_backup_folder), backupFolder.takeIf { it.isNotBlank() }?.let { android.net.Uri.decode(it.substringAfterLast("/tree/")) } ?: stringResource(R.string.set_not_set), onClick = { backupFolderPick.launch(null) }, icon = settingIcon(R.string.set_backup_folder))
+        IntSliderPref(vm, s.backupKeep, R.string.set_backup_keep, 1..20)
+        PreferenceItem(stringResource(R.string.set_backup_now), formatTime(context, timeFormat, lastBackup)?.let { stringResource(R.string.set_last_time, it) }, enabled = backupFolder.isNotBlank(), onClick = vm::backupNowToFolder, icon = settingIcon(R.string.set_backup_now))
+    }
 
     PreferenceHeader(stringResource(R.string.set_sync))
     PreferenceItem(
@@ -1782,7 +1859,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
         val p = selected.manifest
         var replace by remember(selected) { mutableStateOf(false) }
         var chosen by remember(selected) { mutableStateOf(BackupCategory.entries.toSet()) }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = vm::dismissBackupPreview,
             title = { Text(stringResource(R.string.set_restore_preview_title)) },
             text = {
@@ -1816,7 +1893,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(
+                            YomuCheckbox(
                                 checked = category in chosen,
                                 onCheckedChange = null,
                             )
@@ -1830,7 +1907,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                         Modifier.fillMaxWidth().clickable { replace = !replace },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = replace, onCheckedChange = { replace = it })
+                        YomuCheckbox(checked = replace, onCheckedChange = { replace = it })
                         Column(Modifier.padding(start = Dimens.xs)) {
                             Text(stringResource(R.string.set_restore_replace), style = MaterialTheme.typography.bodyMedium)
                             Text(
@@ -1850,7 +1927,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                     Text(stringResource(R.string.set_restore))
                 }
             },
-            dismissButton = { TextButton(onClick = vm::dismissBackupPreview) { Text(stringResource(CoreR.string.cancel)) } },
+            dismissButton = { YomuSecondaryButton(onClick = vm::dismissBackupPreview) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
     if (confirmReset) {
@@ -1873,11 +1950,13 @@ private fun backupCategoryLabel(category: BackupCategory): String = when (catego
 @Composable
 internal fun ColumnScope.AdvancedSection(vm: SettingsViewModel, onOpenLogs: () -> Unit) {
     val s = vm.settings
-    SwitchPref(vm, s.verboseLogging, R.string.set_verbose_logging, R.string.set_verbose_logging_sum)
-    PreferenceItem(stringResource(R.string.set_error_log), stringResource(R.string.set_error_log_sum), onClick = onOpenLogs, icon = settingIcon(R.string.set_error_log))
-    PreferenceItem(stringResource(R.string.set_reset_onboarding), stringResource(R.string.set_reset_onboarding_sum), onClick = { vm.set(s.onboardingDone, false) }, icon = settingIcon(R.string.set_reset_onboarding))
-    PreferenceItem(stringResource(R.string.set_reset_hints), onClick = {
-        vm.set(s.shownHints, emptySet())
-        vm.set(s.readerHintsShown, false)
-    }, icon = settingIcon(R.string.set_reset_hints))
+    SettingsCard {
+        SwitchPref(vm, s.verboseLogging, R.string.set_verbose_logging, R.string.set_verbose_logging_sum)
+        PreferenceItem(stringResource(R.string.set_error_log), stringResource(R.string.set_error_log_sum), onClick = onOpenLogs, icon = settingIcon(R.string.set_error_log))
+        PreferenceItem(stringResource(R.string.set_reset_onboarding), stringResource(R.string.set_reset_onboarding_sum), onClick = { vm.set(s.onboardingDone, false) }, icon = settingIcon(R.string.set_reset_onboarding))
+        PreferenceItem(stringResource(R.string.set_reset_hints), onClick = {
+            vm.set(s.shownHints, emptySet())
+            vm.set(s.readerHintsShown, false)
+        }, icon = settingIcon(R.string.set_reset_hints))
+    }
 }

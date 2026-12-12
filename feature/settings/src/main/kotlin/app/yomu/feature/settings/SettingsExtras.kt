@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,18 +46,12 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.FontDownload
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -77,7 +72,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -98,7 +96,14 @@ import app.yomu.core.datastore.AppSettings.Companion.defaultSelectionActions
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpressiveSlider
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CustomAction
@@ -140,13 +145,20 @@ internal fun SliderSettingRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (icon != null) SettingsIcon(icon)
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Text(label(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
-            Slider(value = local, onValueChange = { local = it }, valueRange = range, steps = steps, onValueChangeFinished = { onCommit(local) })
+            ExpressiveSlider(
+                value = local,
+                onValueChange = { local = it },
+                valueRange = range,
+                valueLabel = label,
+                steps = steps,
+                onValueChangeFinished = { onCommit(local) },
+            )
             if (!summary.isNullOrBlank()) {
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -158,26 +170,25 @@ internal fun SliderSettingRow(
 internal fun SecretInputDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     var text by remember { mutableStateOf(initial) }
     var visible by remember { mutableStateOf(false) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedTextField(
+                GlassTextField(
                     value = text,
                     onValueChange = { text = it },
-                    singleLine = true,
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
-                        IconButton(onClick = { visible = !visible }) { Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, stringResource(if (visible) R.string.set_secret_hide else R.string.set_secret_show)) }
+                        GlassIconButton(onClick = { visible = !visible }) { Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, stringResource(if (visible) R.string.set_secret_hide else R.string.set_secret_show)) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.set_secret_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onConfirm(text) }) { Text(stringResource(CoreR.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onConfirm(text) }) { Text(stringResource(CoreR.string.save)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -186,17 +197,55 @@ internal fun SecretInputDialog(title: String, initial: String, onConfirm: (Strin
 internal fun TimeDialog(hour: Int, minute: Int, onDismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
     val context = LocalContext.current
     val state = rememberTimePickerState(hour, minute, is24Hour = android.text.format.DateFormat.is24HourFormat(context))
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         text = { TimePicker(state) },
-        confirmButton = { TextButton(onClick = { onConfirm(state.hour, state.minute) }) { Text(stringResource(CoreR.string.ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onConfirm(state.hour, state.minute) }) { Text(stringResource(CoreR.string.ok)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
 // endregion
 
 // region Selection actions
+
+@Composable
+internal fun OrderedSetting(
+    title: String,
+    icon: ImageVector,
+    index: Int,
+    lastIndex: Int,
+    checked: Boolean,
+    onMove: (Int) -> Unit,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().settingsListSurface().padding(horizontal = Dimens.m, vertical = Dimens.s)) {
+        val stacked = maxWidth < 310.dp || LocalDensity.current.fontScale > 1.25f
+        val controls: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlassIconButton(onClick = { onMove(-1) }, enabled = index > 0) {
+                    Icon(Icons.Filled.ArrowUpward, stringResource(R.string.set_move_up))
+                }
+                GlassIconButton(onClick = { onMove(1) }, enabled = index < lastIndex) {
+                    Icon(Icons.Filled.ArrowDownward, stringResource(R.string.set_move_down))
+                }
+                YomuSwitch(checked, onCheckedChange, Modifier.semantics { contentDescription = title })
+            }
+        }
+        Column {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SettingsIcon(icon)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (!stacked) controls()
+            }
+            if (stacked) Box(Modifier.align(Alignment.End)) { controls() }
+        }
+    }
+}
 
 @Composable
 internal fun SelectionSection(vm: SettingsViewModel) {
@@ -214,17 +263,18 @@ internal fun SelectionSection(vm: SettingsViewModel) {
             Text(stringResource(R.string.set_selection_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
         }
         itemsIndexed(actions, key = { _, a -> a.action.name }) { i, a ->
-            ListItem(
-                headlineContent = { Text(stringResource(a.action.label())) },
-                leadingContent = { Icon(a.action.icon(), null) },
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = { move(i, -1) }, enabled = i > 0) { Icon(Icons.Filled.ArrowUpward, stringResource(R.string.set_move_up)) }
-                        IconButton(onClick = { move(i, 1) }, enabled = i < actions.lastIndex) { Icon(Icons.Filled.ArrowDownward, stringResource(R.string.set_move_down)) }
-                        Switch(checked = a.enabled, onCheckedChange = { on -> vm.update(s.selectionActions) { l -> l.map { if (it.action == a.action) it.copy(enabled = on) else it } } })
-                    }
-                },
-            )
+            OrderedSetting(
+                title = stringResource(a.action.label()),
+                icon = a.action.icon(),
+                index = i,
+                lastIndex = actions.lastIndex,
+                checked = a.enabled,
+                onMove = { move(i, it) },
+            ) { on ->
+                vm.update(s.selectionActions) { l ->
+                    l.map { if (it.action == a.action) it.copy(enabled = on) else it }
+                }
+            }
         }
         item(key = "reset") { PreferenceItem(stringResource(R.string.set_selection_reset), onClick = { vm.set(s.selectionActions, defaultSelectionActions()) }, icon = settingIcon(R.string.set_selection_reset)) }
         item(key = "custom-h") { PreferenceHeader(stringResource(R.string.set_custom_actions)) }
@@ -233,12 +283,14 @@ internal fun SelectionSection(vm: SettingsViewModel) {
         }
         items(custom, key = { it.id }) { c ->
             ListItem(
+                modifier = Modifier.settingsListSurface(),
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 headlineContent = { Text(c.label) },
                 supportingContent = { Text(c.urlTemplate.ifBlank { c.packageName }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
                     Row {
-                        IconButton(onClick = { editCustom = c }) { Icon(Icons.Filled.Edit, stringResource(CoreR.string.edit)) }
-                        IconButton(onClick = { deleteCustom = c }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) }
+                        GlassIconButton(onClick = { editCustom = c }) { Icon(Icons.Filled.Edit, stringResource(CoreR.string.edit)) }
+                        GlassIconButton(onClick = { deleteCustom = c }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) }
                     }
                 },
             )
@@ -267,15 +319,14 @@ private fun CustomActionDialog(initial: CustomAction, onDismiss: () -> Unit, onS
     var url by rememberSaveable { mutableStateOf(initial.urlTemplate.ifBlank { if (initial.packageName.isBlank()) "https://" else "" }) }
     var pkg by rememberSaveable { mutableStateOf(initial.packageName) }
     val valid = label.isNotBlank() && ((url.startsWith("http") && "{text}" in url) || pkg.isNotBlank())
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.set_custom_actions)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedTextField(label, { label = it }, label = { Text(stringResource(R.string.set_custom_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(url, { url = it }, label = { Text(stringResource(R.string.set_custom_url)) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(pkg, { pkg = it }, label = { Text(stringResource(R.string.set_custom_package)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(label, { label = it }, label = { Text(stringResource(R.string.set_custom_label)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(url, { url = it }, label = { Text(stringResource(R.string.set_custom_url)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                GlassTextField(pkg, { pkg = it }, label = { Text(stringResource(R.string.set_custom_package)) }, modifier = Modifier.fillMaxWidth())
                 Text(stringResource(R.string.set_custom_example), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -284,7 +335,7 @@ private fun CustomActionDialog(initial: CustomAction, onDismiss: () -> Unit, onS
                 onSave(initial.copy(label = label.trim(), urlTemplate = url.trim().takeIf { it.startsWith("http") && "{text}" in it }.orEmpty(), packageName = pkg.trim()))
             }) { Text(stringResource(CoreR.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -309,9 +360,11 @@ internal fun FontsSection(vm: SettingsViewModel) {
             val family =
                 remember(f) { runCatching { FontFamily(Typeface.createFromFile(f)) }.getOrDefault(FontFamily.Default) }
             ListItem(
+                modifier = Modifier.settingsListSurface(),
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 headlineContent = { Text(f.nameWithoutExtension) },
                 supportingContent = { Text(stringResource(R.string.set_font_preview), fontFamily = family, fontSize = 18.sp) },
-                trailingContent = { IconButton(onClick = { delete = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
+                trailingContent = { GlassIconButton(onClick = { delete = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
             )
         }
     }
@@ -342,21 +395,22 @@ internal fun ErrorLogSection(vm: SettingsViewModel) {
         } else {
             item(key = "actions") {
                 Row(Modifier.padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    FilledTonalButton(onClick = { shareLogs(context, logs) }) { Icon(Icons.Filled.Share, null); Text(stringResource(R.string.set_share_all), Modifier.padding(start = Dimens.s)) }
+                    YomuSecondaryButton(onClick = { shareLogs(context, logs) }) { Icon(Icons.Filled.Share, null); Text(stringResource(R.string.set_share_all), Modifier.padding(start = Dimens.s)) }
                     TextButton(onClick = { confirmClear = true }) { Text(stringResource(CoreR.string.clear)) }
                 }
             }
         }
         items(logs, key = { it.name }) { f ->
             ListItem(
+                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 headlineContent = { Text(f.name.substringBefore('_').replaceFirstChar { it.titlecase() }) },
                 supportingContent = { Text(TimeFormat.formatDateTime(context, timeFormat, f.lastModified(), DateFormat.MEDIUM) + " · " + Files.humanSize(f.length())) },
-                modifier = Modifier.clickable { scope.launch(ScreenErrors) { open = f to vm.readLog(f) } },
+                modifier = Modifier.settingsListSurface().clickable { scope.launch(ScreenErrors) { open = f to vm.readLog(f) } },
             )
         }
     }
     open?.let { (f, text) ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { open = null },
             title = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
@@ -365,7 +419,7 @@ internal fun ErrorLogSection(vm: SettingsViewModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) } },
-            dismissButton = { TextButton(onClick = { open = null }) { Text(stringResource(CoreR.string.close)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { open = null }) { Text(stringResource(CoreR.string.close)) } },
         )
     }
     if (confirmClear) {
@@ -443,23 +497,25 @@ internal fun ColumnScope.SecuritySection(vm: SettingsViewModel) {
     val timeout by s.lockTimeoutSeconds.state()
     var setPin by remember { mutableStateOf(false) }
     val canBio = remember { biometricAvailable(context) }
-    PreferenceSwitch(stringResource(R.string.set_app_lock), lock, { on ->
-        if (on && !hasPin) setPin = true else vm.set(s.appLock, on)
-    }, stringResource(R.string.set_app_lock_sum), icon = settingIcon(R.string.set_app_lock))
-    PreferenceItem(stringResource(R.string.set_change_pin), enabled = lock, onClick = { setPin = true }, icon = settingIcon(R.string.set_change_pin))
-    PreferenceSwitch(
-        stringResource(R.string.set_biometric), bio && canBio, { vm.set(s.lockBiometric, it) },
-        if (canBio) null else stringResource(R.string.set_biometric_unavailable), enabled = lock && canBio,
-        icon = settingIcon(R.string.set_biometric),
-    )
-    PreferenceChoice(
-        stringResource(R.string.set_lock_timeout),
-        listOf(0 to stringResource(R.string.set_lock_immediately), 30 to "30 s", 60 to stringResource(R.string.set_minutes, 1), 300 to stringResource(R.string.set_minutes, 5), 900 to stringResource(R.string.set_minutes, 15)),
-        timeout,
-        { vm.set(s.lockTimeoutSeconds, it) },
-        icon = settingIcon(R.string.set_lock_timeout),
-    )
-    SwitchPref(vm, s.secureScreen, R.string.set_secure_screen, R.string.set_secure_screen_sum)
+    SettingsCard {
+        PreferenceSwitch(stringResource(R.string.set_app_lock), lock, { on ->
+            if (on && !hasPin) setPin = true else vm.set(s.appLock, on)
+        }, stringResource(R.string.set_app_lock_sum), icon = settingIcon(R.string.set_app_lock))
+        PreferenceItem(stringResource(R.string.set_change_pin), enabled = lock, onClick = { setPin = true }, icon = settingIcon(R.string.set_change_pin))
+        PreferenceSwitch(
+            stringResource(R.string.set_biometric), bio && canBio, { vm.set(s.lockBiometric, it) },
+            if (canBio) null else stringResource(R.string.set_biometric_unavailable), enabled = lock && canBio,
+            icon = settingIcon(R.string.set_biometric),
+        )
+        PreferenceChoice(
+            stringResource(R.string.set_lock_timeout),
+            listOf(0 to stringResource(R.string.set_lock_immediately), 30 to "30 s", 60 to stringResource(R.string.set_minutes, 1), 300 to stringResource(R.string.set_minutes, 5), 900 to stringResource(R.string.set_minutes, 15)),
+            timeout,
+            { vm.set(s.lockTimeoutSeconds, it) },
+            icon = settingIcon(R.string.set_lock_timeout),
+        )
+        SwitchPref(vm, s.secureScreen, R.string.set_secure_screen, R.string.set_secure_screen_sum)
+    }
     if (setPin) {
         PinSetupDialog(onDismiss = { setPin = false }) { p ->
             // 600 000 PBKDF2 rounds take hundreds of milliseconds: computing them in the click handler froze the UI.
@@ -477,15 +533,13 @@ private fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: suspend (String) ->
     var saving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val valid = first.length >= 6 && first == second
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = { if (!saving) onDismiss() },
         title = { Text(stringResource(R.string.set_pin_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedTextField(first, { v -> first = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_new)) }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(second, { v -> second = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_repeat)) }, singleLine = true,
-                    isError = second.isNotEmpty() && second != first.take(second.length),
+                GlassTextField(first, { v -> first = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_new)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                GlassTextField(second, { v -> second = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_repeat)) }, isError = second.isNotEmpty() && second != first.take(second.length),
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                 if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stringResource(R.string.set_pin_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -506,7 +560,7 @@ private fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: suspend (String) ->
                 },
             ) { Text(stringResource(CoreR.string.save)) }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -626,9 +680,9 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
                     Spacer(Modifier.size(Dimens.l))
                     // A closed Keystore comes back by itself; a lost key does not, so only that offers the reset.
                     if (stored == SecretState.Lost) {
-                        FilledTonalButton(onClick = { confirmReset = true }, enabled = !resetting) { Text(stringResource(R.string.lock_reset)) }
+                        YomuSecondaryButton(onClick = { confirmReset = true }, enabled = !resetting) { Text(stringResource(R.string.lock_reset)) }
                     } else {
-                        FilledTonalButton(onClick = { checkAttempt++ }, enabled = !resetting) { Text(stringResource(R.string.lock_retry)) }
+                        YomuSecondaryButton(onClick = { checkAttempt++ }, enabled = !resetting) { Text(stringResource(R.string.lock_retry)) }
                     }
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {

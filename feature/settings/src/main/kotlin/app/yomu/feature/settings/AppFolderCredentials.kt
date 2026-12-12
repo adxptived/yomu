@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.backup.AppFolderOAuth
 import app.yomu.data.backup.AppFolderProvider
@@ -77,7 +76,11 @@ internal fun CloudAccountCard(
         }
     }
 
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+    ) {
         Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,7 +139,7 @@ internal fun CloudAccountCard(
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 when (status.state) {
                     CloudAccountState.REVOKED -> {
-                        Button(onClick = ::launchSignIn) {
+                        GlassButton(onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_sign_in_again))
                         }
                         TextButton(onClick = { confirmSignOut = true }) {
@@ -144,7 +147,7 @@ internal fun CloudAccountCard(
                         }
                     }
                     CloudAccountState.CONNECTED -> {
-                        OutlinedButton(onClick = ::launchSignIn) {
+                        YomuSecondaryButton(onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_switch_account))
                         }
                         TextButton(onClick = { confirmSignOut = true }) {
@@ -152,12 +155,12 @@ internal fun CloudAccountCard(
                         }
                     }
                     CloudAccountState.SIGNED_OUT -> {
-                        Button(onClick = ::launchSignIn) {
+                        GlassButton(onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_sign_in, provider.label))
                         }
                     }
                     CloudAccountState.KEYSTORE_LOCKED, CloudAccountState.UNAVAILABLE -> {
-                        OutlinedButton(onClick = {}, enabled = false) {
+                        YomuSecondaryButton(onClick = {}, enabled = false) {
                             Text(stringResource(R.string.set_cloud_sign_in, provider.label))
                         }
                     }

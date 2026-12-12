@@ -13,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -220,6 +223,12 @@ class Release140ScreensTest {
         }
         awaitText("Save mobile data")
         compose.mainClock.advanceTimeBy(1_000)
+        val switches = compose.onAllNodes(isToggleable())
+        org.junit.Assert.assertEquals(6, switches.fetchSemanticsNodes().size)
+        val bounds = (0..5).map { switches[it].assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot() }
+        org.junit.Assert.assertTrue(bounds.first().left >= 16.dp)
+        org.junit.Assert.assertTrue(bounds.all { it.left == bounds.first().left && it.right == bounds.first().right })
+        org.junit.Assert.assertTrue(bounds[3].top - bounds[2].bottom > bounds[1].top - bounds[0].bottom)
         shot("45_settings_network")
     }
 

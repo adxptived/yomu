@@ -123,6 +123,40 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 /** Leading icon of a settings row, by the row's title (null for rows without one). */
 internal fun settingIcon(title: Int): ImageVector? = when (title) {
+    R.string.set_nav_continue -> Icons.Outlined.PlayCircle
+    R.string.set_nav_continue_mode -> Icons.Outlined.AutoStories
+    R.string.set_notify_privacy -> Icons.Outlined.PrivacyTip
+    R.string.set_notify_quiet_from -> Icons.Outlined.Schedule
+    R.string.set_notify_quiet_to -> Icons.Outlined.Alarm
+    R.string.set_always_open_browser -> Icons.Outlined.Public
+    R.string.set_catalog_hide_nsfw_feed -> Icons.Outlined.VisibilityOff
+    R.string.set_catalog_shelf -> Icons.Outlined.Collections
+    R.string.set_content_preference -> Icons.Outlined.Tune
+    R.string.set_dictionary_app -> Icons.Outlined.Extension
+    R.string.set_discover_auto_rotate -> Icons.Outlined.Autorenew
+    R.string.set_discover_banner_style -> Icons.Outlined.Style
+    R.string.set_discover_hide_carousels -> Icons.Outlined.HideImage
+    R.string.set_dns_provider -> Icons.Outlined.Dns
+    R.string.set_docx_pages -> Icons.Outlined.DocumentScanner
+    R.string.set_download_keep_last -> Icons.Outlined.Inventory2
+    R.string.set_download_max -> Icons.Outlined.Storage
+    R.string.set_fulltext_index -> Icons.Outlined.TravelExplore
+    R.string.set_libre_url -> Icons.Outlined.Link
+    R.string.set_paper_press -> Icons.Outlined.Gesture
+    R.string.set_profile_milestones -> Icons.Outlined.Flag
+    R.string.set_profile_recent -> Icons.Outlined.History
+    R.string.set_profile_share -> Icons.Outlined.ImportExport
+    R.string.set_profile_stats -> Icons.Outlined.BarChart
+    R.string.set_profile_top -> Icons.Outlined.Insights
+    R.string.set_skip_fractional_chapters -> Icons.Outlined.FastForward
+    R.string.set_time_format -> Icons.Outlined.Schedule
+    R.string.set_user_agent -> Icons.Outlined.Smartphone
+    R.string.set_github_repo -> Icons.Outlined.Code
+    R.string.set_radial_drag -> Icons.Outlined.Gesture
+    R.string.set_sync_book_files -> Icons.Outlined.CloudUpload
+    R.string.set_sync_glossary -> Icons.Outlined.Translate
+    R.string.set_track_align -> Icons.Outlined.Sync
+    R.string.set_webdav_user -> Icons.Outlined.Key
     // Appearance
     R.string.set_theme -> Icons.Outlined.DarkMode
     R.string.set_dynamic_color -> Icons.Outlined.Wallpaper
@@ -131,6 +165,11 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_haptics -> Icons.Outlined.Vibration
     R.string.set_reduce_motion -> Icons.Outlined.Animation
     R.string.set_nav_labels -> Icons.AutoMirrored.Outlined.Label
+    R.string.set_update_excluded_shelves -> Icons.Outlined.VisibilityOff
+    R.string.set_download_protected -> Icons.Outlined.Lock
+    R.string.set_auto_download_shelves -> Icons.Outlined.Collections
+    R.string.set_repair_downloads -> Icons.Outlined.Refresh
+    R.string.set_retention_preview -> Icons.Outlined.Inventory2
     // Library
     R.string.set_grid -> Icons.Outlined.GridView
     R.string.set_widget_shelf -> Icons.Outlined.GridView
@@ -206,7 +245,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_extensions -> Icons.Outlined.Extension
     R.string.set_revoke_trust -> Icons.Outlined.RemoveModerator
     // Downloads and storage
-    R.string.set_download_wifi -> Icons.Outlined.Wifi
+    R.string.set_download_wifi -> Icons.Outlined.CloudDownload
     R.string.set_parallel -> Icons.Outlined.Layers
     R.string.set_page_threads -> Icons.Outlined.Bolt
     R.string.set_auto_download_new -> Icons.Outlined.NewReleases
