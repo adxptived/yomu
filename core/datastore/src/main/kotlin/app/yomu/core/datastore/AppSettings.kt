@@ -481,6 +481,15 @@ class AppSettings(
     /** Source entries where the user explicitly reset or dismissed external metadata auto-matching. */
     val metadataAutoMatchDismissed = stringSet("metadata_auto_match_dismissed", emptySet())
 
+    /** A manual link and its auto-match policy are one write; a failed save changes neither. */
+    suspend fun setManualMetadataLink(entryId: Long, match: ExternalMetadata?) {
+        val key = entryId.toString()
+        store.editOffMain { prefs ->
+            metadataLinks.updateIn(prefs) { if (match == null) it - entryId else it + (entryId to match) }
+            metadataAutoMatchDismissed.updateIn(prefs) { if (match == null) it + key else it - key }
+        }
+    }
+
     /** Preferred metadata provider for manga and for novels (C1); both default to AniList as before. */
     val metadataProviderManga = enum("metadata_provider_manga", MetadataProvider.ANILIST)
     val metadataProviderNovel = enum("metadata_provider_novel", MetadataProvider.ANILIST)

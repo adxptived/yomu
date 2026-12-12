@@ -50,7 +50,7 @@ class MetadataRepository(
         }
     }
 
-    /** The provider the settings pick for this kind of title, used when the dialog opens. */
+    /** The provider the settings pick for this kind of title, used when the matching screen opens. */
     suspend fun preferred(type: ContentType): MetadataProvider = MetadataProviders.preferred(
         type = type,
         manga = settings.metadataProviderManga.get(),
@@ -63,7 +63,7 @@ class MetadataRepository(
 
     /**
      * Search on one provider (null = the preferred one for [type]). A provider that cannot be asked throws
-     * [MetadataUnavailableException] so the dialog can name what is missing; a refused or broken answer is thrown too.
+     * [MetadataUnavailableException] so the matching screen can name what is missing; a refused or broken answer is thrown too.
      */
     suspend fun search(
         query: String,
@@ -204,6 +204,8 @@ class MetadataRepository(
             if (metadata == null) links - entryId else links + (entryId to metadata)
         }
     }
+
+    suspend fun setManualLink(entryId: Long, metadata: ExternalMetadata?) = settings.setManualMetadataLink(entryId, metadata)
 
     companion object {
         private const val AUTO_MATCH_LIMIT = 5

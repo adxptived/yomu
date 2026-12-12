@@ -1,6 +1,7 @@
 package app.yomu.core.datastore
 
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -40,10 +41,12 @@ open class Pref<S, T>(
     }
 
     open suspend fun update(transform: (T) -> T) {
-        store.editOffMain { p ->
-            val current = p[key]?.let { runCatching { decode(it) }.getOrNull() } ?: default
-            p[key] = encode(transform(current))
-        }
+        store.editOffMain { updateIn(it, transform) }
+    }
+
+    internal fun updateIn(prefs: MutablePreferences, transform: (T) -> T) {
+        val current = prefs[key]?.let { runCatching { decode(it) }.getOrNull() } ?: default
+        prefs[key] = encode(transform(current))
     }
 
     suspend fun reset() {
