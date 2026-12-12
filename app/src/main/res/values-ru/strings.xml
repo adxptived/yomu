@@ -258,7 +258,7 @@
     </string-array>
     <!-- Журнал чтения (2.20.0, бывшая вкладка «Профиль») -->
     <string name="profile_title">Активность</string>
-    <string name="profile_tab_overview">Обзор</string>
+    <string name="activity_sections_title">Разделы активности</string>
     <string name="profile_tab_stats">Статистика</string>
     <string name="profile_stats_summary">Прочитано: %1$s · страниц: %2$s · серия: %3$s дн.</string>
     <string name="profile_tab_history">История</string>

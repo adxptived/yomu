@@ -257,7 +257,7 @@
     </string-array>
     <!-- Reading journal (2.20.0, formerly the profile tab) -->
     <string name="profile_title">Activity</string>
-    <string name="profile_tab_overview">Overview</string>
+    <string name="activity_sections_title">Activity sections</string>
     <string name="profile_tab_stats">Statistics</string>
     <string name="profile_stats_summary">Finished: %1$s · pages: %2$s · streak: %3$s</string>
     <string name="profile_tab_history">History</string>

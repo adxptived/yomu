@@ -28,12 +28,10 @@ import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,6 +60,7 @@ import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
@@ -250,9 +249,9 @@ fun RowScope.TrackingActions(viewModel: ProfileTrackingViewModel, onOpenSettings
     if (busy) {
         CircularProgressIndicator(Modifier.padding(horizontal = Dimens.m).size(20.dp).align(Alignment.CenterVertically), strokeWidth = 2.dp)
     } else {
-        IconButton(onClick = viewModel::refreshAll) { Icon(Icons.Outlined.Refresh, stringResource(R.string.profile_track_refresh)) }
+        GlassIconButton(onClick = viewModel::refreshAll) { Icon(Icons.Outlined.Refresh, stringResource(R.string.profile_track_refresh)) }
     }
-    IconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.profile_track_settings)) }
+    GlassIconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.profile_track_settings)) }
 }
 
 @Composable
@@ -312,14 +311,14 @@ fun TrackingPane(
         if (statuses.size > 1 || filter != null) {
             item(key = "filters") {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    FilterChip(
+                    YomuFilterChip(
                         selected = filter == null,
                         onClick = { filter = null },
                         shape = CircleShape,
                         label = { Text(stringResource(R.string.profile_track_all, s.titles.size)) },
                     )
                     statuses.forEach { (status, n) ->
-                        FilterChip(
+                        YomuFilterChip(
                             selected = filter == status,
                             onClick = { filter = if (filter == status) null else status },
                             shape = CircleShape,
@@ -400,7 +399,7 @@ private fun AccountsCard(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(onClick = onSyncAll, enabled = !busy) {
+                    YomuSecondaryButton(onClick = onSyncAll, enabled = !busy) {
                         Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(Dimens.xs))
                         Text(stringResource(R.string.profile_track_sync_all))
@@ -416,7 +415,7 @@ private fun AccountsCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    FilledTonalButton(onClick = onSend, enabled = !busy && s.anySignedIn) { Text(stringResource(R.string.profile_track_send)) }
+                    YomuSecondaryButton(onClick = onSend, enabled = !busy && s.anySignedIn) { Text(stringResource(R.string.profile_track_send)) }
                 }
             }
         }

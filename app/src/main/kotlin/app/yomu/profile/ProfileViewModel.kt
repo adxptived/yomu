@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -88,12 +87,6 @@ data class ActivityHubSummary(
     val trackedTitlesCount: Int = 0,
     val pendingTracksCount: Int = 0,
     val incognito: Boolean = false,
-)
-
-/** Lightweight badge counters for Activity section tabs so tick-level download progress never recomposes the root chrome. */
-data class ActivityNavBadges(
-    val downloads: Int = 0,
-    val pendingTracks: Int = 0,
 )
 
 sealed interface ActivityHubEvent {
@@ -231,13 +224,6 @@ class ProfileViewModel(
         val pendingTracksCount = rows.count { it.track.pending && it.track.service in signedInIds }
         TrackSnapshot(signedInAccounts, trackedTitlesCount, pendingTracksCount)
     }.flowOn(Dispatchers.IO)
-
-    val navBadges: StateFlow<ActivityNavBadges> = combine(downloadOverview.summary, trackSnapshot) { summary, trackSnap ->
-        ActivityNavBadges(
-            downloads = summary.remaining + summary.failed,
-            pendingTracks = trackSnap.pendingTracksCount,
-        )
-    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityNavBadges())
 
     val hubSummary: StateFlow<ActivityHubSummary> = combine(
         downloadOverview.summary,

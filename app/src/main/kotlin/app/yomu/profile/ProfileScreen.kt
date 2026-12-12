@@ -22,10 +22,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
@@ -33,7 +36,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -60,16 +63,19 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuAlertDialog
 import app.yomu.core.ui.components.YomuCard
-import app.yomu.core.ui.components.YomuSegmentedTab
-import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.feature.catalog.ActivityUpdatesPane
+import app.yomu.feature.catalog.CatalogHomeViewModel
 import app.yomu.feature.downloads.DownloadsActions
 import app.yomu.feature.downloads.DownloadsContent
 import app.yomu.feature.downloads.DownloadsEventsEffect
@@ -93,11 +99,10 @@ import java.util.Locale
 import app.yomu.core.ui.R as CoreR
 
 /**
- * Sections of the Activity hub: the live Bento overview first, followed by full History,
- * embedded Downloads, Statistics and Tracking panes.
+ * Sections opened from the Activity overview.
  */
 private enum class ActivitySection(@StringRes val title: Int) {
-    OVERVIEW(R.string.profile_tab_overview),
+    OVERVIEW(R.string.profile_title),
     HISTORY(R.string.profile_tab_history),
     UPDATES(app.yomu.feature.catalog.R.string.catalog_tab_updates),
     DOWNLOADS(R.string.profile_tab_downloads),
@@ -111,7 +116,7 @@ private val AVATARS =
 
 /**
  * The Activity hub (formerly the "Journal" / "Profile" tab): a universal Bento dashboard with live metrics,
- * downloads/storage, notes & quotes and tracking sync, paired with compact section-bar switching to full panes.
+ * downloads/storage, notes & quotes and tracking sync, with full panes opened from the overview.
  */
 @Composable
 fun ProfileScreen(
@@ -139,7 +144,6 @@ fun ProfileScreen(
     var editing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val navBadges by viewModel.navBadges.collectAsStateWithLifecycle()
     val recent by historyViewModel.recent.collectAsStateWithLifecycle()
     val reduce = LocalReduceMotion.current
     val resources = LocalResources.current
@@ -170,7 +174,11 @@ fun ProfileScreen(
     }
 
     fun back() {
-        searching = false
+        if (page == ActivitySection.HISTORY && searching) {
+            historyViewModel.query.value = ""
+            searching = false
+            return
+        }
         page = when (page) {
             ActivitySection.STATS -> statsReturn
             else -> ActivitySection.OVERVIEW
@@ -193,56 +201,54 @@ fun ProfileScreen(
 
     BackHandler(enabled = page != ActivitySection.OVERVIEW, onBack = ::back)
     val topBarBackdrop = rememberHazeState()
+    val titleMotion = remember(overviewList) {
+        HeaderMotion {
+            if (overviewList.firstVisibleItemIndex > 0) Int.MAX_VALUE else overviewList.firstVisibleItemScrollOffset
+        }
+    }.takeIf { page == ActivitySection.OVERVIEW && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
 
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) {
-                Column(Modifier.fillMaxWidth()) {
-                    TopAppBar(
-                        colors = glassTopBarColors(),
-                        title = { Text(stringResource(R.string.profile_title)) },
-                    )
-                    val tabs = listOf(
-                        YomuSegmentedTab(
-                            key = ActivitySection.OVERVIEW.name,
-                            label = stringResource(R.string.profile_tab_overview),
-                        ),
-                        YomuSegmentedTab(
-                            key = ActivitySection.HISTORY.name,
-                            label = stringResource(R.string.profile_tab_history),
-                        ),
-                        YomuSegmentedTab(
-                            key = ActivitySection.UPDATES.name,
-                            label = stringResource(ActivitySection.UPDATES.title),
-                        ),
-                        YomuSegmentedTab(
-                            key = ActivitySection.DOWNLOADS.name,
-                            label = stringResource(R.string.profile_tab_downloads),
-                            count = navBadges.downloads.takeIf { it > 0 },
-                        ),
-                        YomuSegmentedTab(
-                            key = ActivitySection.STATS.name,
-                            label = stringResource(R.string.profile_tab_stats),
-                        ),
-                        YomuSegmentedTab(
-                            key = ActivitySection.TRACKING.name,
-                            label = stringResource(R.string.profile_tab_tracking),
-                            count = navBadges.pendingTracks.takeIf { it > 0 },
-                        ),
-                    )
-                    YomuSegmentedTabs(
-                        tabs = tabs,
-                        selectedKey = page.name,
-                        onSelect = { key ->
-                            val target = ActivitySection.valueOf(key)
-                            if (target != ActivitySection.HISTORY) searching = false
-                            open(target)
-                        },
-                        modifier = Modifier.padding(bottom = Dimens.xs),
-                    )
-                }
+                if (titleMotion != null) {
+                    Box(
+                        Modifier.fillMaxWidth().statusBarsPadding()
+                            .height(56.dp).padding(horizontal = Dimens.l),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(stringResource(page.title), modifier = titleMotion.title(translate = false), style = MaterialTheme.typography.headlineSmall)
+                    }
+                } else TopAppBar(
+                    colors = glassTopBarColors(),
+                    navigationIcon = {
+                        if (page != ActivitySection.OVERVIEW) {
+                            GlassIconButton(onClick = ::back) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                            }
+                        }
+                    },
+                    title = { Text(stringResource(page.title)) },
+                    actions = {
+                        when (page) {
+                            ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
+                            ActivitySection.HISTORY -> {
+                                if (!searching) {
+                                    GlassIconButton(onClick = { open(ActivitySection.STATS) }) {
+                                        Icon(Icons.Outlined.BarChart, stringResource(R.string.profile_tab_stats))
+                                    }
+                                }
+                                HistoryActions(historyViewModel, searching, onSearching = { searching = it })
+                            }
+                            ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
+                            ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
+                            ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                                TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
+                            }
+                        }
+                    },
+                )
             }
         },
     ) { padding ->
@@ -250,103 +256,79 @@ fun ProfileScreen(
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             val content: @Composable (ActivitySection) -> Unit = { p ->
                 stateHolder.SaveableStateProvider(p.name) {
-                    val paneInset = if (p == ActivitySection.OVERVIEW) topInset else 0.dp
-                    Column(Modifier.fillMaxSize()) {
-                        if (p != ActivitySection.OVERVIEW) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = topInset, end = Dimens.s),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                when (p) {
-                                    ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
-                                    ActivitySection.HISTORY -> HistoryActions(
-                                        historyViewModel,
-                                        searching,
-                                        onSearching = { searching = it },
-                                    )
-                                    ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
-                                    ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
-                                    ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                                        TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
-                                    }
-                                }
-                            }
+                    when (p) {
+                        ActivitySection.OVERVIEW -> ActivityOverviewPane(
+                            state = state,
+                            recent = recent,
+                            listState = overviewList,
+                            snackbar = snackbar,
+                            viewModel = viewModel,
+                            historyViewModel = historyViewModel,
+                            showStats = showStats,
+                            showMilestones = showMilestones,
+                            showRecent = showRecent,
+                            showShare = showShare,
+                            onEdit = { editing = true },
+                            onOpenStats = { open(ActivitySection.STATS) },
+                            onOpenHistory = { open(ActivitySection.HISTORY) },
+                            onOpenDownloads = { open(ActivitySection.DOWNLOADS) },
+                            onOpenUpdates = { open(ActivitySection.UPDATES) },
+                            onOpenTracking = { open(ActivitySection.TRACKING) },
+                            onOpenNotes = onOpenNotes,
+                            onOpenLibrary = onOpenLibrary,
+                            onOpenCatalog = onOpenCatalog,
+                            onOpenBook = onOpenBook,
+                            onReadChapter = onReadChapter,
+                            onOpenTitle = onOpenTitle,
+                            onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
+                            topInset = topInset,
+                        )
+                        ActivitySection.HISTORY -> HistoryPane(
+                            viewModel = historyViewModel,
+                            searching = searching,
+                            onSearching = { searching = it },
+                            snackbar = snackbar,
+                            onOpenBook = onOpenBook,
+                            onBookDetails = onBookDetails,
+                            onReadChapter = onReadChapter,
+                            onOpenTitle = onOpenTitle,
+                            onOpenStats = { open(ActivitySection.STATS) },
+                            modifier = Modifier.fillMaxSize(),
+                            showToday = false,
+                            listState = historyList,
+                            topInset = topInset,
+                        )
+                        ActivitySection.UPDATES -> {
+                            ActivityUpdatesPane(koinViewModel<CatalogHomeViewModel>(), snackbar, onReadChapter, onOpenTitle, topInset)
                         }
-                        when (p) {
-                            ActivitySection.OVERVIEW -> ActivityOverviewPane(
-                                state = state,
-                                recent = recent,
-                                listState = overviewList,
-                                snackbar = snackbar,
-                                viewModel = viewModel,
-                                historyViewModel = historyViewModel,
-                                showStats = showStats,
-                                showMilestones = showMilestones,
-                                showRecent = showRecent,
-                                showShare = showShare,
-                                onEdit = { editing = true },
-                                onOpenStats = { open(ActivitySection.STATS) },
-                                onOpenHistory = { open(ActivitySection.HISTORY) },
-                                onOpenDownloadsTab = { open(ActivitySection.DOWNLOADS) },
-                                onOpenTracking = { open(ActivitySection.TRACKING) },
-                                onOpenNotes = onOpenNotes,
-                                onOpenLibrary = onOpenLibrary,
-                                onOpenCatalog = onOpenCatalog,
-                                onOpenBook = onOpenBook,
-                                onReadChapter = onReadChapter,
-                                onOpenTitle = onOpenTitle,
-                                onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
-                                topInset = paneInset,
+                        ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
+                            DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = topInset)
+                        }
+                        ActivitySection.STATS -> {
+                            val ui = state
+                            ReadingStatsPane(
+                                statsViewModel,
+                                Modifier.fillMaxSize(),
+                                showTopTitles = showTop,
+                                achievements = if (showMilestones && ui != null) {
+                                    { MilestonesCard(ui.milestones) }
+                                } else {
+                                    null
+                                },
+                                topInset = topInset,
                             )
-                            ActivitySection.HISTORY -> HistoryPane(
-                                viewModel = historyViewModel,
-                                searching = searching,
-                                onSearching = { searching = it },
+                        }
+                        ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                            TrackingPane(
+                                viewModel = vm,
                                 snackbar = snackbar,
-                                onOpenBook = onOpenBook,
+                                onOpenTitle = onOpenTitle,
                                 onBookDetails = onBookDetails,
-                                onReadChapter = onReadChapter,
-                                onOpenTitle = onOpenTitle,
-                                onOpenStats = { open(ActivitySection.STATS) },
+                                onOpenTrackerPage = onOpenTrackerPage,
+                                onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
                                 modifier = Modifier.fillMaxSize(),
-                                showToday = false,
-                                listState = historyList,
-                                topInset = paneInset,
+                                topInset = topInset,
                             )
-                            ActivitySection.UPDATES -> {
-                                val updatesVm = koinViewModel<app.yomu.feature.catalog.CatalogHomeViewModel>()
-                                app.yomu.feature.catalog.ActivityUpdatesPane(updatesVm, snackbar, onReadChapter, onOpenTitle)
-                            }
-                            ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
-                                DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = paneInset)
-                            }
-                            ActivitySection.STATS -> {
-                                val ui = state
-                                ReadingStatsPane(
-                                    statsViewModel,
-                                    Modifier.fillMaxSize(),
-                                    showTopTitles = showTop,
-                                    achievements = if (showMilestones && ui != null) {
-                                        { MilestonesCard(ui.milestones) }
-                                    } else {
-                                        null
-                                    },
-                                    topInset = paneInset,
-                                )
-                            }
-                            ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                                TrackingPane(
-                                    viewModel = vm,
-                                    snackbar = snackbar,
-                                    onOpenTitle = onOpenTitle,
-                                    onBookDetails = onBookDetails,
-                                    onOpenTrackerPage = onOpenTrackerPage,
-                                    onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
-                                    modifier = Modifier.fillMaxSize(),
-                                    topInset = paneInset,
-                                )
-                            }
                         }
                     }
                 }
@@ -584,12 +566,11 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                OutlinedTextField(
+                GlassTextField(
                     value = n,
                     onValueChange = { n = it.take(ProfileViewModel.MAX_NAME) },
                     label = { Text(stringResource(R.string.profile_name)) },
                     placeholder = { Text(stringResource(R.string.profile_default_name)) },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.profile_avatar), style = MaterialTheme.typography.labelLarge)

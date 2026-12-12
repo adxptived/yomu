@@ -7,18 +7,19 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
@@ -151,7 +152,8 @@ class JournalScreensTest {
         awaitText("Start reading")
         awaitText("Open library")
         awaitText("Find in catalog")
-        compose.onNode(hasText("Overview")).assertExists()
+        compose.onNode(hasText("Activity sections")).assertIsDisplayed()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).assertDoesNotExist()
         assertTrue(compose.onAllNodes(hasText("Reader", substring = false)).fetchSemanticsNodes().isEmpty())
         shot("240_journal_first_start")
     }
@@ -161,9 +163,10 @@ class JournalScreensTest {
         setJournal(reduceMotion = true)
         compose.onNode(hasText("Updates") and hasClickAction()).performClick()
         awaitText("Check for updates")
-        compose.onNode(hasText("Updates") and isSelected()).assertExists()
+        compose.onNode(hasText("Updates")).assertIsDisplayed()
+        compose.onNode(hasContentDescription("Back")).performClick()
         compose.onNode(hasText("History") and hasClickAction()).performClick()
-        compose.onNode(hasText("History") and isSelected()).assertExists()
+        compose.onNode(hasText("History") and !hasClickAction()).assertExists()
         compose.onNode(hasText("Check for updates")).assertDoesNotExist()
     }
 
@@ -198,11 +201,11 @@ class JournalScreensTest {
         }
         setJournal()
         awaitText("Notes and quotes")
-        // Hidden blocks are gone, while Downloads/Notes/Tracking remain visible and Statistics stays reachable via the tab bar.
+        // Hidden blocks are gone, but the full Statistics section is still reachable from the overview.
         assertTrue(compose.onAllNodes(hasText("Today")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
         awaitText("Time read")
-        compose.onNode(hasText("Overview") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
         awaitText("Notes and quotes")
         shot("242_journal_hidden_blocks")
     }
@@ -255,15 +258,15 @@ class JournalScreensTest {
         setJournal()
         awaitText("Notes and quotes")
         compose.onNode(hasText("History") and hasClickAction()).performClick()
-        compose.awaitNode(hasText("History") and isSelected())
+        compose.awaitNode(hasText("History") and !hasClickAction())
         assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
         awaitText("Blue Lock")
         shot("243_journal_history")
         // Statistics opened from the history come back to the history on back navigation, not to the overview.
-        compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Statistics")).performClick()
         awaitText("Time read")
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.awaitNode(hasText("History") and isSelected())
+        compose.awaitNode(hasText("History") and !hasClickAction())
         // The statistics returned to the history, not to the overview.
         assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -285,8 +288,8 @@ class JournalScreensTest {
         assertTrue(book.fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsActions.OnClick))
         compose.onNode(hasText("History") and hasClickAction()).assertExists()
         compose.onNode(hasText("History") and hasClickAction()).performClick()
-        compose.awaitNode(hasText("History") and isSelected())
-        compose.onNode(hasText("Overview") and hasClickAction()).assertExists()
+        compose.awaitNode(hasText("History") and !hasClickAction())
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).assertExists()
     }
 
     @Test
@@ -346,7 +349,7 @@ class JournalScreensTest {
             repeat(3) { compose.mainClock.advanceTimeByFrame() }
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
 
-            compose.onNode(hasText("History") and isSelected()).assertExists()
+            compose.onNode(hasText("History") and !hasClickAction()).assertExists()
             compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
@@ -442,7 +445,7 @@ class JournalScreensTest {
 
         awaitText("1 in queue")
         compose.onNode(hasText("1 in queue") and hasClickAction()).performClick()
-        compose.awaitNode(hasText("Downloads", substring = true) and isSelected())
+        compose.awaitNode(hasText("Downloads") and !hasClickAction())
         awaitText("Sample Chapter 4")
     }
 
@@ -478,7 +481,7 @@ class JournalScreensTest {
         awaitText("Recently read")
         awaitText("Book Alpha")
         compose.onAllNodesWithText("All history")[0].performClick()
-        compose.awaitNode(hasText("History") and isSelected())
+        compose.awaitNode(hasText("History") and !hasClickAction())
         compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
     }
 }

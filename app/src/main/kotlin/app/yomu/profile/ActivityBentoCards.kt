@@ -32,19 +32,21 @@ import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -88,6 +90,9 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.Files
 import app.yomu.core.common.Share
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -104,6 +109,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
 import java.io.File
+import app.yomu.feature.catalog.R as CatalogR
 import app.yomu.feature.library.R as LibraryR
 
 /**
@@ -125,7 +131,8 @@ internal fun ActivityOverviewPane(
     onEdit: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenDownloadsTab: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onOpenUpdates: () -> Unit,
     onOpenTracking: () -> Unit,
     onOpenNotes: (() -> Unit)?,
     onOpenLibrary: (() -> Unit)?,
@@ -208,32 +215,6 @@ internal fun ActivityOverviewPane(
         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        if (isFreshStart) {
-            if (showRecent) {
-                item(key = "continue") {
-                    StartReadingCard(onOpenLibrary, onOpenCatalog)
-                }
-            }
-            item(key = "actions-dock") {
-                QuickActionsDockCard(
-                    state = state,
-                    busy = busy,
-                    showShare = showShare,
-                    onEdit = onEdit,
-                    onOpenBackup = onOpenBackup,
-                    onShareCard = {
-                        val content = cardContent(context, state)
-                        shareFile("image/png") { dir ->
-                            withContext(Dispatchers.Default) { ProfileCard.render(File(dir, "yomu_profile.png"), content, palette) }
-                        }
-                    },
-                    onShareText = { Share.shareText(context, shareText(context, state)) },
-                    onShareHistory = { shareFile("text/csv") { dir -> viewModel.exportHistoryCsv(dir) } },
-                    onShareBackup = { shareFile("application/octet-stream") { dir -> viewModel.createBackup(dir) } },
-                )
-            }
-            return@LazyColumn
-        }
         if (showRecent) {
             item(key = "continue") {
                 when {
@@ -253,7 +234,10 @@ internal fun ActivityOverviewPane(
                 }
             }
         }
-        if (state != null && showStats) {
+        item(key = "activity-sections") {
+            ActivitySectionsCard(onOpenHistory, onOpenUpdates, onOpenStats)
+        }
+        if (state != null && showStats && !isFreshStart) {
             item(key = "rhythm-bento") {
                 BentoPairRow(
                     leftWeight = 1.05f,
@@ -270,7 +254,7 @@ internal fun ActivityOverviewPane(
                         DownloadsBentoCard(
                             summary = hub.downloadSummary,
                             storageBytes = hub.storageBytes,
-                            onOpen = onOpenDownloadsTab,
+                            onOpen = onOpenDownloads,
                             onTogglePause = viewModel::toggleDownloadsPause,
                             modifier = mod,
                         )
@@ -287,7 +271,7 @@ internal fun ActivityOverviewPane(
                 DownloadsBentoCard(
                     summary = hub.downloadSummary,
                     storageBytes = hub.storageBytes,
-                    onOpen = onOpenDownloadsTab,
+                    onOpen = onOpenDownloads,
                     onTogglePause = viewModel::toggleDownloadsPause,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -323,6 +307,39 @@ internal fun ActivityOverviewPane(
                 )
             }
         }
+    }
+}
+
+/** The overview's navigation replaces the old crowded horizontal tab strip. */
+@Composable
+private fun ActivitySectionsCard(
+    onOpenHistory: () -> Unit,
+    onOpenUpdates: () -> Unit,
+    onOpenStats: () -> Unit,
+) {
+    YomuCard(Modifier.fillMaxWidth()) {
+        PreferenceHeader(stringResource(R.string.activity_sections_title))
+        val arrow: @Composable () -> Unit = {
+            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        PreferenceItem(
+            title = stringResource(R.string.profile_tab_history),
+            icon = Icons.Outlined.History,
+            onClick = onOpenHistory,
+            trailing = arrow,
+        )
+        PreferenceItem(
+            title = stringResource(CatalogR.string.catalog_tab_updates),
+            icon = Icons.Outlined.NewReleases,
+            onClick = onOpenUpdates,
+            trailing = arrow,
+        )
+        PreferenceItem(
+            title = stringResource(R.string.profile_tab_stats),
+            icon = Icons.Outlined.BarChart,
+            onClick = onOpenStats,
+            trailing = arrow,
+        )
     }
 }
 
@@ -664,7 +681,7 @@ private fun DownloadsBentoCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (summary.visible) {
-                    IconButton(onClick = onTogglePause) {
+                    GlassIconButton(onClick = onTogglePause) {
                         Icon(
                             if (summary.active) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = stringResource(
@@ -801,7 +818,7 @@ private fun TrackingBentoCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (pendingCount > 0) {
-                    FilledTonalButton(
+                    YomuSecondaryButton(
                         onClick = onSyncNow,
                         enabled = !syncBusy,
                         contentPadding = PaddingValues(horizontal = Dimens.m, vertical = 4.dp),
