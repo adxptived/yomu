@@ -33,6 +33,18 @@ import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.LocalIsAmoled
 
+@Composable
+fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
+    ) {
+        Column(Modifier.padding(vertical = Dimens.xs), content = content)
+    }
+}
+
 /** Subtle outline on pure-black AMOLED surfaces so flat tonal cards remain crisp against pure black. */
 @Composable
 fun yomuCardBorder(alpha: Float = 0.35f): BorderStroke? =

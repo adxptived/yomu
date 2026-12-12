@@ -176,14 +176,10 @@ fun FloatingNavBar(
     ) {
 
         val compact = resume != null && maxWidth < 368.dp
-        val margin = when {
-            compact && maxWidth <= 320.dp -> 2.dp
-            compact -> 4.dp
-            else -> Dimens.l
-        }
+        val margin = FloatingNavBarDefaults.sideMargin(maxWidth, resume != null)
         Row(
-            Modifier.padding(horizontal = margin).widthIn(max = 520.dp).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.padding(horizontal = margin).widthIn(max = FloatingNavBarDefaults.maxWidth).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(FloatingNavBarDefaults.actionGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
@@ -293,7 +289,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
     val e: (Int) -> Float = { i -> progress[i].value.coerceIn(0f, 1f) }
     val badgeText = stringResource(R.string.nav_badge)
     val labelStyle = if (showLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge
-    val iconSize = if (showLabels) 22.dp else 24.dp
+    val iconSize = FloatingNavBarDefaults.iconSize(showLabels)
 
     Layout(
         contents = listOf(

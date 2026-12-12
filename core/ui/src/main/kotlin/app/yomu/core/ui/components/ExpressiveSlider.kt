@@ -42,11 +42,12 @@ fun ExpressiveSlider(
     enabled: Boolean = true,
     onValueChangeFinished: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    showValueBadge: Boolean = true,
 ) {
     val dragged by interactionSource.collectIsDraggedAsState()
     val formatted = valueLabel(value)
     Column(modifier.fillMaxWidth()) {
-        ExpandVisibility(visible = dragged) {
+        ExpandVisibility(visible = dragged && showValueBadge) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = CircleShape,

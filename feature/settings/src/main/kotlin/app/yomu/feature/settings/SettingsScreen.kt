@@ -107,6 +107,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
@@ -116,6 +117,7 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -370,7 +372,7 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { restoreResult = null; restartApp(context) }, enabled = !busy) { Text(stringResource(R.string.set_restart)) }
+                GlassButton(accent = true, onClick = { restoreResult = null; restartApp(context) }, enabled = !busy) { Text(stringResource(R.string.set_restart)) }
             },
             dismissButton = { YomuSecondaryButton(onClick = { restoreResult = null }) { Text(stringResource(R.string.set_later)) } },
         )
@@ -566,18 +568,6 @@ internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = if (active) colors.primary else colors.onSurface)
-    }
-}
-
-@Composable
-private fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
-    ) {
-        Column(Modifier.padding(vertical = Dimens.xs), content = content)
     }
 }
 

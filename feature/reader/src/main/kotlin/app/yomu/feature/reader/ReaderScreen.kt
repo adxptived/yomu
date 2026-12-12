@@ -6,9 +6,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -18,10 +21,14 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,17 +38,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import app.yomu.core.ui.components.GlassIconButton
-import coil3.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -49,13 +50,13 @@ import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -75,7 +76,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -97,38 +97,37 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -137,6 +136,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -146,16 +146,32 @@ import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpressiveSlider
+import app.yomu.core.ui.components.FloatingNavBarDefaults
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.KeyBus
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.OneTimeHint
-import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.PulseClickable
 import app.yomu.core.ui.components.QuickActionMenu
 import app.yomu.core.ui.components.QuickMenuItem
+import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.LocalThemeConfig
+import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CustomAction
 import app.yomu.domain.model.HighlightColor
@@ -182,15 +198,18 @@ import app.yomu.feature.reader.epub.EpubReaderView
 import app.yomu.feature.reader.manga.MangaReaderView
 import app.yomu.feature.reader.pdf.PdfReaderView
 import app.yomu.feature.translator.CloudTranslationConsentDialog
-import app.yomu.feature.translator.Speaker
 import app.yomu.feature.translator.TranslationSheet
 import app.yomu.feature.translator.TranslationViewModel
+import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
+import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
 import java.io.File
 import java.net.URLEncoder
@@ -251,6 +270,7 @@ fun ReaderScreen(
     val highlights by viewModel.highlights.collectAsStateWithLifecycle()
     val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
     val barConfig by viewModel.barActions.collectAsStateWithLifecycle()
+    val navLabels by viewModel.settings.navLabels.flow.collectAsStateWithLifecycle(false)
     val barActions = remember(barConfig) { ReaderBarActions.visible(barConfig) }
     val bookmarkedHere = remember(bookmarks, position) { viewModel.bookmarkHere() != null }
     val hasPrev by viewModel.hasPrevChapter.collectAsStateWithLifecycle()
@@ -298,9 +318,9 @@ fun ReaderScreen(
     var sideSliderBounds by remember { mutableStateOf<Rect?>(null) }
     var quickPanel by rememberSaveable { mutableStateOf(false) }
     var tapZonesDone by rememberSaveable { mutableStateOf(false) }
-    /** The reader asked for the zone diagram again from the menu; it bypasses the stored one-time flag. */
+    // Opening the diagram from the menu bypasses the one-time hint.
     var tapZonesForced by rememberSaveable { mutableStateOf(false) }
-    var goToPage by rememberSaveable { mutableStateOf(false) }
+    var jumpMode by rememberSaveable { mutableStateOf<JumpMode?>(null) }
     var readyTimedOut by remember { mutableStateOf(false) }
     var einkFlash by remember { mutableStateOf(false) }
     var lastFlashPage by remember { mutableIntStateOf(-1) }
@@ -308,21 +328,30 @@ fun ReaderScreen(
     // Written on every pointer event without recomposing the reader (35 state reads) for each finger movement.
     val interactionClock = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val snackbar = remember { SnackbarHostState() }
-    val speaker: Speaker = koinInject()
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     LaunchedEffect(landscape) { viewModel.setLandscape(landscape) }
     val data = (content as? UiState.Data)?.value
-    // The status bar sits on the page while the controls are hidden (a paper theme can be light inside a dark app
-    // theme, where the white icons disappeared on it), and on the app's top bar while the controls are shown.
+    // Match transparent controls to the page, including PDFs opened in a dark app theme.
     val view = LocalView.current
-    val readingBackground = if (data is ReaderContent.Text || (data == null && !imageCanvas)) Color(readerText.background) else Color.Black
-    val readingLight = readingBackground.luminance() > 0.5f
+    val readingBackground = when (data) {
+        is ReaderContent.Text -> Color(readerText.background)
+        is ReaderContent.Pdf -> when {
+            pdfSettings.reflow -> Color(readerText.background)
+            pdfSettings.night -> Color.Black
+            else -> Color.White
+        }
+        is ReaderContent.Manga -> Color(mangaSettings.background.argb)
+        null -> if (imageCanvas) Color.Black else Color(readerText.background)
+    }
+    val readingLight = readingBackground.luminance() > 0.18f
     val chromeLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    DisposableEffect(view, readingLight, chrome) {
-        val window = (view.context as? android.app.Activity)?.window
+    val window = LocalActivity.current?.window
+    val paperControls = data is ReaderContent.Text && common.transparentBars
+    val statusLight = if (chrome && !quickPanel && !common.transparentBars) chromeLight else readingLight
+    DisposableEffect(window, view, statusLight, chromeLight, chrome) {
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
-        controller?.isAppearanceLightStatusBars = if (chrome) chromeLight else readingLight
+        controller?.isAppearanceLightStatusBars = statusLight
         onDispose { controller?.isAppearanceLightStatusBars = chromeLight }
     }
     // The settings sample shows the open page, not a generic paragraph; it is read once when the sheet opens.
@@ -332,85 +361,89 @@ fun ReaderScreen(
     val bookLang = viewModel.book?.language
     val author = viewModel.book?.authors?.joinToString()
 
-    // The "More" sheet: the former dropdown of fifteen items, grouped by subject. The top bar's ⋮ and the
-    // floating circle above the bottom bar both open it, so the rare commands stay one tap from the thumb.
+    // Less frequent commands stay grouped in the More sheet.
     val moreMenu: @Composable (dismiss: () -> Unit) -> Unit = { dismiss ->
         // Voice and scrolling
-        MoreGroup(stringResource(R.string.rmore_voice))
-        if (data is ReaderContent.Text || data is ReaderContent.Pdf) {
-            MoreAction(Icons.Default.Headphones, stringResource(R.string.reader_tts)) {
-                dismiss()
-                if (!ttsActive) viewModel.startTts()
-                sheet = ReaderSheet.TTS
+        MoreGroup(stringResource(R.string.rmore_voice)) {
+            if (data is ReaderContent.Text || data is ReaderContent.Pdf) {
+                MoreAction(Icons.Default.Headphones, stringResource(R.string.reader_tts)) {
+                    dismiss()
+                    if (!ttsActive) viewModel.startTts()
+                    sheet = ReaderSheet.TTS
+                }
+            }
+            MoreAction(if (autoScroll) Icons.Default.Pause else Icons.Default.SlowMotionVideo, stringResource(R.string.reader_autoscroll)) {
+                dismiss(); viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false
             }
         }
-        MoreAction(if (autoScroll) Icons.Default.Pause else Icons.Default.SlowMotionVideo, stringResource(R.string.reader_autoscroll)) {
-            dismiss(); viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false
-        }
         // Translate and dictionary
-        MoreGroup(stringResource(R.string.rmore_translate))
-        MoreAction(Icons.Default.Translate, stringResource(R.string.reader_translate_page)) {
-            dismiss(); viewModel.translatePage()
-        }
-        MoreAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_dictionary)) {
-            dismiss(); onOpenDictionary("")
-        }
-        MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_language_packs)) { dismiss(); onOpenPacks() }
-        if (viewModel.isOnline) {
-            MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_open_browser)) {
-                dismiss(); viewModel.openCurrentChapterInBrowser()
+        MoreGroup(stringResource(R.string.rmore_translate)) {
+            MoreAction(Icons.Default.Translate, stringResource(R.string.reader_translate_page)) {
+                dismiss(); viewModel.translatePage()
+            }
+            MoreAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_dictionary)) {
+                dismiss(); onOpenDictionary("")
+            }
+            MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_language_packs)) { dismiss(); onOpenPacks() }
+            if (viewModel.isOnline) {
+                MoreAction(Icons.Outlined.Language, stringResource(R.string.reader_open_browser)) {
+                    dismiss(); viewModel.openCurrentChapterInBrowser()
+                }
             }
         }
         // Notes and annotations
         if (viewModel.bookId > 0) {
-            MoreGroup(stringResource(R.string.rmore_notes))
-            MoreAction(Icons.Outlined.EditNote, stringResource(R.string.reader_annotations)) {
-                dismiss(); onOpenAnnotations(viewModel.bookId)
-            }
-            MoreAction(Icons.AutoMirrored.Outlined.NoteAdd, stringResource(R.string.reader_page_note)) {
-                dismiss(); pageNote = viewModel.pageNoteTarget()
+            MoreGroup(stringResource(R.string.rmore_notes)) {
+                MoreAction(Icons.Outlined.EditNote, stringResource(R.string.reader_annotations)) {
+                    dismiss(); onOpenAnnotations(viewModel.bookId)
+                }
+                MoreAction(Icons.AutoMirrored.Outlined.NoteAdd, stringResource(R.string.reader_page_note)) {
+                    dismiss(); pageNote = viewModel.pageNoteTarget()
+                }
             }
         }
         // Page
-        MoreGroup(stringResource(R.string.rmore_page))
-        if (data is ReaderContent.Pdf || data is ReaderContent.Manga) {
-            MoreAction(Icons.Outlined.TouchApp, stringResource(R.string.reader_page_actions)) {
-                dismiss(); viewModel.showCurrentPageActions()
+        MoreGroup(stringResource(R.string.rmore_page)) {
+            if (data is ReaderContent.Pdf || data is ReaderContent.Manga) {
+                MoreAction(Icons.Outlined.TouchApp, stringResource(R.string.reader_page_actions)) {
+                    dismiss(); viewModel.showCurrentPageActions()
+                }
+                MoreAction(Icons.Default.GridView, stringResource(R.string.reader_pages)) {
+                    dismiss(); sheet = ReaderSheet.PAGES
+                }
             }
-            MoreAction(Icons.Default.GridView, stringResource(R.string.reader_pages)) {
-                dismiss(); sheet = ReaderSheet.PAGES
+            if (data is ReaderContent.Text) {
+                MoreAction(Icons.Outlined.ViewAgenda, stringResource(R.string.reader_bilingual)) { dismiss(); viewModel.toggleBilingual() }
             }
-        }
-        if (data is ReaderContent.Text) {
-            MoreAction(Icons.Outlined.ViewAgenda, stringResource(R.string.reader_bilingual)) { dismiss(); viewModel.toggleBilingual() }
         }
         // Everything else
-        MoreGroup(stringResource(R.string.rmore_other))
-        if (jumpHistory.isNotEmpty()) {
-            MoreAction(Icons.Outlined.History, stringResource(R.string.reader_recent_jumps)) { dismiss(); sheet = ReaderSheet.JUMPS }
-        }
-        MoreAction(Icons.Outlined.BarChart, stringResource(R.string.reader_stats)) { dismiss(); onOpenStats() }
-        // The gesture scheme can be shown again: no screen must be the only way to a function.
-        MoreAction(Icons.Outlined.TouchApp, stringResource(R.string.reader_how_to_control)) {
-            dismiss()
-            tapZonesDone = false
-            tapZonesForced = true
-            if (data is ReaderContent.Manga) viewModel.previewTapZones() else viewModel.chromeVisible.value = false
-        }
-        if (onOpenPageLayout != null && viewModel.bookId > 0 && viewModel.book?.format == BookFormat.DOCX) {
-            MoreAction(Icons.Outlined.Description, stringResource(R.string.reader_page_layout)) {
-                dismiss(); onOpenPageLayout(viewModel.bookId)
+        MoreGroup(stringResource(R.string.rmore_other)) {
+            if (jumpHistory.isNotEmpty()) {
+                MoreAction(Icons.Outlined.History, stringResource(R.string.reader_recent_jumps)) { dismiss(); sheet = ReaderSheet.JUMPS }
             }
-        }
-        if (onOpenEditor != null && viewModel.bookId > 0 && !viewModel.isOnline) {
-            MoreAction(Icons.Outlined.Edit, stringResource(R.string.reader_edit_book)) {
-                dismiss(); onOpenEditor(viewModel.bookId)
+            MoreAction(Icons.Outlined.BarChart, stringResource(R.string.reader_stats)) { dismiss(); onOpenStats() }
+            // The gesture scheme can be shown again: no screen must be the only way to a function.
+            MoreAction(Icons.Outlined.TouchApp, stringResource(R.string.reader_how_to_control)) {
+                dismiss()
+                tapZonesDone = false
+                tapZonesForced = true
+                if (data is ReaderContent.Manga) viewModel.previewTapZones() else viewModel.chromeVisible.value = false
             }
-        }
-        val linkedEdition = linkedEditionId
-        if (onOpenLinked != null && linkedEdition != null) {
-            MoreAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_open_linked)) {
-                dismiss(); onOpenLinked(linkedEdition)
+            if (onOpenPageLayout != null && viewModel.bookId > 0 && viewModel.book?.format == BookFormat.DOCX) {
+                MoreAction(Icons.Outlined.Description, stringResource(R.string.reader_page_layout)) {
+                    dismiss(); onOpenPageLayout(viewModel.bookId)
+                }
+            }
+            if (onOpenEditor != null && viewModel.bookId > 0 && !viewModel.isOnline) {
+                MoreAction(Icons.Outlined.Edit, stringResource(R.string.reader_edit_book)) {
+                    dismiss(); onOpenEditor(viewModel.bookId)
+                }
+            }
+            val linkedEdition = linkedEditionId
+            if (onOpenLinked != null && linkedEdition != null) {
+                MoreAction(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_open_linked)) {
+                    dismiss(); onOpenLinked(linkedEdition)
+                }
             }
         }
     }
@@ -463,7 +496,8 @@ fun ReaderScreen(
     ReaderWindowEffects(liveCommon, chrome || sheet != ReaderSheet.NONE, lastInteraction)
 
     // Panels hide by themselves after a few seconds of inactivity: reading comes first.
-    LaunchedEffect(chrome, lastInteraction, sheet, quickPanel, seekDrag != null, selection != null, wordTap != null) {
+    LaunchedEffect(chrome, lastInteraction, sheet, quickPanel, jumpMode, seekDrag != null, selection != null, wordTap != null) {
+        if (jumpMode != null) return@LaunchedEffect
         val busy = selection != null || wordTap != null
         if (chrome && sheet == ReaderSheet.NONE && !quickPanel && seekDrag == null && !busy && common.autoHideMenuSeconds > 0) {
             delay(common.autoHideMenuSeconds * 1000L)
@@ -494,7 +528,10 @@ fun ReaderScreen(
         if (position.bookPage <= 1) return@LaunchedEffect
         resumeChecked = true
         resumeFrom = position.bookPage
-        delay(6_000)
+    }
+    LaunchedEffect(resumeFrom, position.bookPage, chrome, sheet, jumpBack) {
+        val page = resumeFrom ?: return@LaunchedEffect
+        if (page == position.bookPage && !chrome && sheet == ReaderSheet.NONE && jumpBack == null) delay(6_000)
         resumeFrom = null
     }
     BackHandler(enabled = sheet == ReaderSheet.NONE && (chrome || searchState.active != null || jumpBack != null || resumeFrom != null)) {
@@ -664,11 +701,19 @@ fun ReaderScreen(
     }
 
     val showControlsLabel = stringResource(R.string.reader_show_controls)
-    val bars = updateTransition(chrome && data != null, label = "Reader bars")
+    val reduceMotion = LocalReduceMotion.current
+    val bars = updateTransition(chrome && !quickPanel && data != null, label = "Reader bars")
     val readerBackdrop = rememberHazeState()
-    val backdrop = readerBackdrop.takeIf { common.transparentBars }
-    val pageColor = if (data is ReaderContent.Text || (data == null && !imageCanvas)) Color(readerText.background) else Color.Black
-    val pageBackdrop = if (backdrop != null && (bars.currentState || bars.targetState)) {
+    // Recording a hardware WebView into Haze can blank the whole page when the bars appear.
+    val backdrop = readerBackdrop.takeIf { common.transparentBars && data !is ReaderContent.Text }
+    val visibleBars = bars.currentState || bars.targetState
+    val paperPreview = if (paperControls && visibleBars && textReady) {
+        rememberPaperPreview(
+            data.controller.webView, position.bookPage, position.chapter, readerText, viewportBounds,
+        )
+    } else null
+    val pageColor = readingBackground
+    val pageBackdrop = if (backdrop != null && visibleBars) {
         Modifier.hazeSource(readerBackdrop).background(pageColor)
     } else {
         Modifier
@@ -861,23 +906,25 @@ fun ReaderScreen(
         if (chrome && sheet == ReaderSheet.NONE && !quickPanel && (data is ReaderContent.Pdf || data is ReaderContent.Manga)) {
             val locked = if (data is ReaderContent.Pdf) pdfSettings.zoomLock else mangaSettings.zoomLock
             val label = stringResource(if (locked) R.string.reader_zoom_lock_on else R.string.reader_zoom_lock_off)
-            Surface(
-                onClick = {
-                    if (data is ReaderContent.Pdf) viewModel.updatePdf { it.copy(zoomLock = !it.zoomLock) }
-                    else viewModel.updateManga { it.copy(zoomLock = !it.zoomLock) }
-                },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 4.dp,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).size(48.dp).semantics { contentDescription = label },
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                        contentDescription = null,
-                        Modifier.size(22.dp),
-                        tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            ReaderControlsTheme(common.transparentBars, readingLight) {
+                Surface(
+                    onClick = {
+                        if (data is ReaderContent.Pdf) viewModel.updatePdf { it.copy(zoomLock = !it.zoomLock) }
+                        else viewModel.updateManga { it.copy(zoomLock = !it.zoomLock) }
+                    },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = Dimens.l).size(Dimens.touch)
+                        .glassFinish(GlassFinishRole.Tool, CircleShape, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                            contentDescription = label,
+                            modifier = Modifier.size(22.dp),
+                            tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -886,13 +933,13 @@ fun ReaderScreen(
             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
         }
 
-        if (data is ReaderContent.Manga && !chrome) {
+        if (data is ReaderContent.Manga && !chrome && sheet == ReaderSheet.NONE && resumeFrom == null) {
             // Below the tap zones that are shown on opening, so it doesn't cover their labels.
             OneTimeHint(
                 "manga_gestures", stringResource(R.string.hint_manga_gestures),
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl).widthIn(max = 420.dp),
             )
-        } else if (data != null && !chrome && sheet == ReaderSheet.NONE) {
+        } else if (data != null && data !is ReaderContent.Manga && !chrome && sheet == ReaderSheet.NONE && resumeFrom == null) {
             // Order: tap-zone diagram, then selection/menu text hint, then edge gestures.
             if (!tapZonesDone) {
                 ReaderTapZonesHint(
@@ -1012,18 +1059,23 @@ fun ReaderScreen(
         // ---------------------------------------------------------------- top bar
         bars.AnimatedVisibility(
             visible = { it },
-            enter = slideInVertically(tween(220)) { -it } + fadeIn(tween(220)),
-            exit = slideOutVertically(tween(200)) { -it } + fadeOut(tween(200)),
+            enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220)) { -it } + fadeIn(tween(220)),
+            exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(200)) { -it } + fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            ReaderTopBar(
-                backdrop = backdrop,
-                title = title,
-                subtitle = position.chapterTitle,
-                bookmarked = bookmarkedHere,
-                onBack = onBack,
-                onBookmark = { haptic.perform(); viewModel.toggleBookmark() },
-            )
+            ReaderControlsTheme(common.transparentBars, readingLight) {
+                ReaderTopBar(
+                    backdrop = backdrop,
+                    transparent = common.transparentBars,
+                    paper = readingBackground,
+                    preview = paperPreview,
+                    title = title,
+                    subtitle = position.chapterTitle,
+                    bookmarked = bookmarkedHere,
+                    onBack = onBack,
+                    onBookmark = { haptic.perform(); viewModel.toggleBookmark() },
+                )
+            }
         }
 
         LaunchedEffect(chapterPull?.ready) {
@@ -1098,7 +1150,9 @@ fun ReaderScreen(
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(start = 12.dp),
                         )
-                        TextButton(onClick = { resumeFrom = null }) { Text(stringResource(R.string.reader_resumed_dismiss)) }
+                        GlassIconButton(onClick = { resumeFrom = null }) {
+                            Icon(Icons.Default.Close, stringResource(CoreR.string.close))
+                        }
                     }
                 }
             }
@@ -1126,39 +1180,10 @@ fun ReaderScreen(
             ) {
                 JumpBackChip(page = jump?.page ?: 0, onBack = viewModel::jumpBack, onDismiss = viewModel::dismissJumpBack)
             }
-            // Keep the reader actions beside the bottom controls.
-            AnimatedVisibility(
-                visible = chrome && data != null && sheet == ReaderSheet.NONE && !quickPanel && seekDrag == null,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(100)),
-                modifier = Modifier.align(Alignment.End).padding(end = Dimens.l, bottom = Dimens.s),
-            ) {
-                Surface(
-                    onClick = { sheet = ReaderSheet.MORE },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more))
-                    }
-                }
-            }
-            if (!landscape && chrome && quickPanel && data != null && seekDrag == null) {
-                Box(Modifier.fillMaxWidth()) {
-                    Popup(
-                        alignment = Alignment.BottomCenter,
-                        onDismissRequest = { quickPanel = false },
-                        properties = PopupProperties(focusable = true, usePlatformDefaultWidth = false),
-                    ) { displayControls() }
-                }
-            }
             bars.AnimatedVisibility(
                 visible = { it },
-                enter = slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
-                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+                enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
+                exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
             ) {
                 val pdfController = (data as? ReaderContent.Pdf)?.controller
                 val textController = (data as? ReaderContent.Text)?.controller
@@ -1172,39 +1197,45 @@ fun ReaderScreen(
                     }
                 }
                 val spread = pdfController?.visiblePages(position.page)?.takeIf { it.first < it.last }
-                ReaderBottomBar(
-                    backdrop = backdrop,
-                    position = position,
-                    marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
-                    chapterMarks = chapterStarts,
-                    isText = data is ReaderContent.Text,
-                    pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
-                    isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
-                    spread = spread,
-                    reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
-                    canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
-                    canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
-                    cpm = cpm,
-                    onDrag = { seekDrag = it },
-                    onSliderBounds = { bottomSliderBounds = it },
-                    onSeek = viewModel::seekTotal,
-                    onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
-                    onGoToPage = { goToPage = true },
-                    onPrevChapter = viewModel::prevChapter,
-                    onNextChapter = viewModel::nextChapter,
-                    bookmarked = bookmarkedHere,
-                    autoScroll = autoScroll,
-                    actions = barActions,
-                    onBarAction = { action ->
-                        when (action) {
-                            ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
-                            ReaderBarAction.SEARCH -> { searchSeed = ""; sheet = ReaderSheet.SEARCH }
-                            ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
-                            ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
-                            ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
-                        }
-                    },
-                )
+                ReaderControlsTheme(common.transparentBars, readingLight) {
+                    ReaderBottomBar(
+                        navLabels = navLabels,
+                        backdrop = backdrop,
+                        paper = readingBackground.takeIf { paperControls },
+                        preview = paperPreview,
+                        position = position,
+                        marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
+                        chapterMarks = chapterStarts,
+                        isText = data is ReaderContent.Text,
+                        pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
+                        isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
+                        spread = spread,
+                        reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
+                        canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
+                        canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
+                        cpm = cpm,
+                        onDrag = { seekDrag = it },
+                        onSliderBounds = { bottomSliderBounds = it },
+                        onSeek = viewModel::seekTotal,
+                        onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
+                        onGoToPage = { jumpMode = it },
+                        onPrevChapter = viewModel::prevChapter,
+                        onNextChapter = viewModel::nextChapter,
+                        bookmarked = bookmarkedHere,
+                        autoScroll = autoScroll,
+                        actions = barActions,
+                        onMore = { sheet = ReaderSheet.MORE },
+                        onBarAction = { action ->
+                            when (action) {
+                                ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
+                                ReaderBarAction.SEARCH -> { searchSeed = ""; sheet = ReaderSheet.SEARCH }
+                                ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
+                                ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
+                                ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -1245,8 +1276,11 @@ fun ReaderScreen(
         }
     }
 
-    if (landscape && chrome && quickPanel && data != null) {
-        YomuSheet(onDismiss = { quickPanel = false }) { displayControls() }
+    if (chrome && quickPanel && data != null) {
+        // Keep outside taps modal, but show the actual paper colour and brightness while adjusting them.
+        YomuSheet(onDismiss = { quickPanel = false }, previewBackground = readingBackground) {
+            CompositionLocalProvider(LocalSettingsStyle provides true) { displayControls() }
+        }
     }
 
     noteFor?.let { sel ->
@@ -1352,8 +1386,13 @@ fun ReaderScreen(
             )
         }
         ReaderSheet.TTS -> TtsSheet(viewModel, common, onDismiss = { sheet = ReaderSheet.NONE })
-        ReaderSheet.MORE -> YomuSheet(onDismiss = { sheet = ReaderSheet.NONE }, skipPartial = false) {
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { moreMenu { sheet = ReaderSheet.NONE } }
+        ReaderSheet.MORE -> YomuSheet(onDismiss = { sheet = ReaderSheet.NONE }) {
+            SheetTitle(stringResource(R.string.reader_tools))
+            CompositionLocalProvider(LocalSettingsStyle provides true) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    moreMenu { sheet = ReaderSheet.NONE }
+                }
+            }
         }
         ReaderSheet.PAGES -> when (val c = data) {
             is ReaderContent.Pdf -> PagesSheet(
@@ -1385,16 +1424,31 @@ fun ReaderScreen(
     image?.let { model -> ImageViewerDialog(model) { viewModel.image.value = null } }
     if (passwordNeeded) PasswordDialog(onSubmit = viewModel::submitPassword, onDismiss = onBack)
     if (showFinished) FinishedDialog(onBack = { showFinished = false; onBack() }, onDismiss = { showFinished = false })
-    if (goToPage && data != null) {
+    if (data != null) jumpMode?.let { mode ->
         GoToPageDialog(
+            initialMode = mode,
+            onHistory = if (jumpHistory.isEmpty()) null else {
+                { jumpMode = null; sheet = ReaderSheet.JUMPS }
+            },
             page = position.bookPage,
             pages = position.bookPages.coerceAtLeast(1),
             approximate = position.approximate,
             percent = (position.seekFraction * 100).toInt().coerceIn(0, 100),
-            onPage = { viewModel.goToPage(it); goToPage = false },
-            onPercent = { viewModel.seekTotal(it); goToPage = false },
-            onDismiss = { goToPage = false },
+            onPage = { viewModel.goToPage(it); jumpMode = null },
+            onPercent = { viewModel.seekTotal(it); jumpMode = null },
+            onDismiss = { jumpMode = null },
         )
+    }
+}
+
+@Composable
+private fun ReaderControlsTheme(onPaper: Boolean, light: Boolean, content: @Composable () -> Unit) {
+    if (onPaper) {
+        YomuTheme(LocalThemeConfig.current, forceDark = !light) {
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+        }
+    } else {
+        content()
     }
 }
 
@@ -1404,41 +1458,80 @@ internal fun Modifier.readerBarBackdrop(backdrop: HazeState?): Modifier {
 }
 
 @Composable
-internal fun ReaderBarSurface(backdrop: HazeState?, content: @Composable () -> Unit) {
+internal fun ReaderBarSurface(
+    backdrop: HazeState?,
+    transparent: Boolean = backdrop != null,
+    paper: Color = Color.Transparent,
+    preview: ImageBitmap? = null,
+    content: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        color = if (backdrop != null) Color.Transparent else colors.surfaceContainer,
+        color = if (transparent) Color.Transparent else colors.surfaceContainer,
         contentColor = colors.onSurface,
-        tonalElevation = if (backdrop != null) 0.dp else 3.dp,
+        tonalElevation = if (transparent) 0.dp else 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(Modifier.readerBarBackdrop(backdrop)) { content() }
+        // Fade the blur below the buttons. Keep the document colour independent of the app theme.
+        val edge = when {
+            !transparent -> Modifier
+            backdrop == null -> Modifier.paperEdge(preview, paper, top = true)
+            else -> {
+                val base = if (paper == Color.Transparent) colors.background else paper
+                val light = base.luminance() > 0.18f
+                val edgeMask = remember { Brush.verticalGradient(0.85f to Color.Black, 1f to Color.Transparent) }
+                Modifier.hazeEffect(backdrop) {
+                    backgroundColor = base
+                    blurRadius = 22.dp
+                    mask = edgeMask
+                    tints = listOf(HazeTint(base.copy(alpha = if (light) 0.34f else 0.48f)))
+                    fallbackTint = HazeTint(base.copy(alpha = 0.68f))
+                    noiseFactor = 0f
+                }
+            }
+        }
+        Box(
+            edge
+                .padding(bottom = if (transparent) Dimens.l else 0.dp),
+        ) { content() }
     }
 }
 
 @Composable
 private fun ReaderTopBar(
     backdrop: HazeState?,
+    transparent: Boolean,
+    paper: Color,
+    preview: ImageBitmap?,
     title: String,
     subtitle: String?,
     bookmarked: Boolean,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
 ) {
-    ReaderBarSurface(backdrop) {
+    ReaderBarSurface(backdrop, transparent, paper, preview) {
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(top = Dimens.xs)
+                .heightIn(min = Dimens.touch).padding(horizontal = Dimens.m),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
-            val labelPanel = if (backdrop == null) Modifier else Modifier
-                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f), MaterialTheme.shapes.extraLarge)
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-            Column(Modifier.weight(1f, fill = false).padding(horizontal = 4.dp).then(labelPanel)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val titleColor = if (transparent && backdrop == null) {
+                if (paper.luminance() > 0.18f) Color.Black else Color.White
+            } else MaterialTheme.colorScheme.onSurface
+            Column(
+                Modifier.weight(1f).padding(horizontal = Dimens.xs),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank() && subtitle != title) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = titleColor.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
             val bookmarkLabel =
@@ -1453,7 +1546,10 @@ private fun ReaderTopBar(
 
 @Composable
 private fun ReaderBottomBar(
+    navLabels: Boolean,
     backdrop: HazeState?,
+    paper: Color?,
+    preview: ImageBitmap?,
     position: ReaderPosition,
     marks: List<Float>,
     /** Chapter boundaries on the slider, 0..1 of the book. */
@@ -1471,157 +1567,233 @@ private fun ReaderBottomBar(
     onSliderBounds: (Rect) -> Unit,
     onSeek: (Float) -> Unit,
     onSeekFailed: () -> Unit,
-    onGoToPage: () -> Unit,
+    onGoToPage: (JumpMode) -> Unit,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
     bookmarked: Boolean,
     autoScroll: Boolean,
     actions: List<ReaderBarAction>,
+    onMore: () -> Unit,
     onBarAction: (ReaderBarAction) -> Unit,
 ) {
-    ReaderBarSurface(backdrop) {
-        val controls = if (backdrop == null) Modifier else Modifier
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f), MaterialTheme.shapes.extraLarge)
-            .padding(4.dp)
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp).then(controls)) {
-            var dragging by remember { mutableStateOf<Float?>(null) }
-            var pending by remember { mutableStateOf<PendingReaderSeek?>(null) }
-            val interactionSource = remember { MutableInteractionSource() }
-            val reportDrag by rememberUpdatedState(onDrag)
-            val seekFailed by rememberUpdatedState(onSeekFailed)
-            LaunchedEffect(interactionSource) {
-                interactionSource.interactions.collect {
-                    if (it is DragInteraction.Cancel) {
-                        dragging = null
-                        reportDrag(null)
+    val material = when {
+        backdrop != null -> GlassBackdrop.Capture(backdrop)
+        paper != null -> GlassBackdrop.AlreadyBlurred
+        else -> GlassBackdrop.Solid
+    }
+    val paperFade = if (paper == null) Modifier else Modifier.paperEdge(preview, paper, top = false)
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().then(paperFade).navigationBarsPadding()
+            .padding(top = if (paper == null) Dimens.xs else Dimens.xl, bottom = Dimens.m),
+        contentAlignment = Alignment.Center,
+    ) {
+        val margin = FloatingNavBarDefaults.sideMargin(maxWidth, hasRoundAction = true)
+        Column(
+            Modifier.padding(horizontal = margin).widthIn(max = FloatingNavBarDefaults.maxWidth).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge, material)
+                    // Taps between tools must not turn the page underneath the floating dock.
+                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                var dragging by remember { mutableStateOf<Float?>(null) }
+                var pending by remember { mutableStateOf<PendingReaderSeek?>(null) }
+                val interactionSource = remember { MutableInteractionSource() }
+                val reportDrag by rememberUpdatedState(onDrag)
+                val seekFailed by rememberUpdatedState(onSeekFailed)
+                LaunchedEffect(interactionSource) {
+                    interactionSource.interactions.collect {
+                        if (it is DragInteraction.Cancel) {
+                            dragging = null
+                            reportDrag(null)
+                        }
                     }
                 }
-            }
-            DisposableEffect(Unit) { onDispose { reportDrag(null) } }
-            LaunchedEffect(pending) {
-                if (pending != null) {
-                    delay(3_000)
-                    pending = null
-                    seekFailed()
+                DisposableEffect(Unit) { onDispose { reportDrag(null) } }
+                LaunchedEffect(pending) {
+                    if (pending != null) {
+                        delay(3_000)
+                        pending = null
+                        seekFailed()
+                    }
                 }
-            }
-            LaunchedEffect(pending, position.seekFraction, position.seekPageCount) {
-                val target = pending?.fraction ?: return@LaunchedEffect
-                val tolerance = if (position.seekPageCount > 0) 0.0001f else 0.02f
-                if (kotlin.math.abs(position.seekFraction - target) <= tolerance) pending = null
-            }
-            val shown = dragging ?: pending?.fraction ?: position.seekFraction
-            val percent = (shown * 100).toInt().coerceIn(0, 100)
-            val progressLabel = stringResource(R.string.reader_progress_percent, percent)
-            val scopeLabel = if (isOnlineManga) stringResource(R.string.reader_chapter_progress, percent) else progressLabel
-            // Where am I: detached progress pill (tap page chip to jump) and how much is left.
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                tonalElevation = 4.dp,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                LaunchedEffect(pending, position.seekFraction, position.seekPageCount) {
+                    val target = pending?.fraction ?: return@LaunchedEffect
+                    val tolerance = if (position.seekPageCount > 0) 0.0001f else 0.02f
+                    if (kotlin.math.abs(position.seekFraction - target) <= tolerance) pending = null
+                }
+                val shown = dragging ?: pending?.fraction ?: position.seekFraction
+                val percent = (shown * 100).toInt().coerceIn(0, 100)
+                val progressLabel = stringResource(R.string.reader_progress_percent, percent)
+                val scopeLabel = if (isOnlineManga) stringResource(R.string.reader_chapter_progress, percent) else progressLabel
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     GlassIconButton(onClick = onPrevChapter, enabled = canPrev) {
                         Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter))
                     }
-                    if (position.bookPages > 0) {
-                        PageChip(position.bookPage, position.bookPages, position.approximate, onGoToPage, spread = spread)
-                    } else {
-                        Text(stringResource(R.string.reader_page_of, position.page + 1, position.pages.coerceAtLeast(1)), style = MaterialTheme.typography.labelLarge)
+                    Row(
+                        Modifier.weight(1f).padding(horizontal = Dimens.s),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (position.bookPages > 0) {
+                            PageChip(
+                                position.bookPage, position.bookPages, position.approximate, { onGoToPage(JumpMode.PAGE) },
+                                modifier = Modifier.weight(1f, fill = false), spread = spread,
+                            )
+                        } else {
+                            Text(
+                                stringResource(R.string.reader_page_of, position.page + 1, position.pages.coerceAtLeast(1)),
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (position.bookPages > 1) {
+                            val action = stringResource(R.string.reader_go_to_percent)
+                            Surface(
+                                onClick = { onGoToPage(JumpMode.PERCENT) },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.glassSelection(),
+                                modifier = Modifier.semantics { contentDescription = action },
+                            ) {
+                                Text(
+                                    scopeLabel,
+                                    modifier = Modifier.widthIn(min = Dimens.touch).padding(horizontal = 10.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
+                        } else {
+                            Text(scopeLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                        }
                     }
-                    Spacer(Modifier.width(8.dp))
-                    val minutesLeft = (position.charsLeftInBook / cpm.coerceAtLeast(1f)).toInt()
-                    val left = if (isText && minutesLeft in 1..6000) {
-                        stringResource(R.string.reader_left_book, formatMinutes(minutesLeft))
-                    } else null
-                    Text(
-                        listOfNotNull(left, scopeLabel).joinToString(" · "),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.weight(1f),
-                    )
                     GlassIconButton(onClick = onNextChapter, enabled = canNext) {
                         Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter))
                     }
                 }
-            }
-            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                    if (chapterMarks.isNotEmpty()) {
-                        // Chapter starts, so the book's structure is visible on the track.
-                        val tick = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        Canvas(Modifier.matchParentSize().padding(horizontal = 2.dp)) {
-                            val w = 1.dp.toPx()
-                            chapterMarks.forEach { m ->
-                                val x = size.width * m.coerceIn(0f, 1f).let { if (reversed) 1f - it else it }
-                                drawRect(tick, topLeft = Offset(x - w / 2, size.height / 2 - 8.dp.toPx()), size = Size(w, 16.dp.toPx()))
-                            }
-                        }
-                    }
-                    CompositionLocalProvider(LocalLayoutDirection provides if (reversed) LayoutDirection.Rtl else LocalLayoutDirection.current) {
-                        Slider(
-                            value = shown,
-                            onValueChange = { dragging = it; onDrag(it) },
-                            onValueChangeFinished = {
-                                val v = dragging
-                                dragging = null
-                                if (v != null) {
-                                    val target = if (position.seekPageCount > 0) {
-                                        pageSeekFraction(pageAtSeekFraction(v, position.seekPageCount), position.seekPageCount)
-                                    } else {
-                                        v
+                if (position.bookPages > 1) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                        if (chapterMarks.isNotEmpty()) {
+                            // Chapter starts, so the book's structure is visible on the track.
+                            val tick = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            Canvas(Modifier.matchParentSize().padding(horizontal = 10.dp)) {
+                                val w = 1.dp.toPx()
+                                // Dense chapter ticks should not merge into an opaque strip.
+                                if (chapterMarks.size * 8.dp.toPx() > size.width) return@Canvas
+                                var last = Float.NaN
+                                chapterMarks.forEach { m ->
+                                    val x = size.width * m.coerceIn(0f, 1f).let { if (reversed) 1f - it else it }
+                                    if (last.isNaN() || kotlin.math.abs(x - last) >= 6.dp.toPx()) {
+                                        drawRect(tick, topLeft = Offset(x - w / 2, size.height / 2 - 6.dp.toPx()), size = Size(w, 12.dp.toPx()))
+                                        last = x
                                     }
-                                    pending = PendingReaderSeek(target)
-                                    onSeek(target)
                                 }
-                                onDrag(null)
-                            },
-                            enabled = position.bookPages > 1,
-                            interactionSource = interactionSource,
-                            modifier = Modifier.fillMaxWidth()
-                                .onGloballyPositioned { onSliderBounds(it.boundsInRoot()) }
-                                .semantics { contentDescription = scopeLabel },
-                        )
-                    }
-                    if (marks.isNotEmpty()) {
-                        // Bookmarks as small ticks above the track.
-                        val tick = MaterialTheme.colorScheme.tertiary
-                        Canvas(Modifier.matchParentSize().padding(horizontal = 2.dp)) {
-                            val w = 3.dp.toPx()
-                            val h = 8.dp.toPx()
-                            marks.forEach { m ->
-                                val x = size.width * m.coerceIn(0f, 1f).let { if (reversed) 1f - it else it }
-                                drawRect(tick, topLeft = Offset(x - w / 2, 2.dp.toPx()), size = Size(w, h))
+                            }
+                        }
+                        CompositionLocalProvider(LocalLayoutDirection provides if (reversed) LayoutDirection.Rtl else LocalLayoutDirection.current) {
+                            ExpressiveSlider(
+                                value = shown,
+                                valueRange = 0f..1f,
+                                valueLabel = { scopeLabel },
+                                showValueBadge = false,
+                                onValueChange = { dragging = it; onDrag(it) },
+                                onValueChangeFinished = {
+                                    val v = dragging
+                                    dragging = null
+                                    if (v != null) {
+                                        val target = if (position.seekPageCount > 0) {
+                                            pageSeekFraction(pageAtSeekFraction(v, position.seekPageCount), position.seekPageCount)
+                                        } else {
+                                            v
+                                        }
+                                        pending = PendingReaderSeek(target)
+                                        onSeek(target)
+                                    }
+                                    onDrag(null)
+                                },
+                                interactionSource = interactionSource,
+                                modifier = Modifier.fillMaxWidth()
+                                    .onGloballyPositioned { onSliderBounds(it.boundsInRoot()) }
+                                    .semantics { contentDescription = scopeLabel },
+                            )
+                        }
+                        if (marks.isNotEmpty()) {
+                            // Bookmarks as small ticks above the track.
+                            val tick = MaterialTheme.colorScheme.tertiary
+                            Canvas(Modifier.matchParentSize().padding(horizontal = 10.dp)) {
+                                val w = 3.dp.toPx()
+                                val h = 8.dp.toPx()
+                                marks.forEach { m ->
+                                    val x = size.width * m.coerceIn(0f, 1f).let { if (reversed) 1f - it else it }
+                                    drawRect(tick, topLeft = Offset(x - w / 2, 2.dp.toPx()), size = Size(w, h))
+                                }
                             }
                         }
                     }
-            }
-            // Chapter and page details of a book; comics and PDFs have the page chip above and no chapter of their own.
-            if (isText) {
-                val chapterMin = (position.charsLeftInChapter / cpm.coerceAtLeast(1f)).toInt()
-                val info = buildList {
-                    position.chapterTitle?.takeIf { it.isNotBlank() }?.let(::add)
-                    if (position.chapterCount > 1) add(stringResource(R.string.reader_chapter_of, position.chapter + 1, position.chapterCount))
-                    if (position.pages > 1) add(stringResource(R.string.reader_page_in_chapter, position.page + 1, position.pages))
-                    if (position.charsLeftInChapter > 0 && position.chapterCount > 1) add(stringResource(R.string.reader_left_chapter, formatMinutes(chapterMin)))
-                }.joinToString(" · ")
-                if (info.isNotEmpty()) {
-                    Text(info, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                // Chapter and page details of a book; comics and PDFs have the page chip above and no chapter of their own.
+                if (isText) {
+                    val chapterMin = (position.charsLeftInChapter / cpm.coerceAtLeast(1f)).toInt()
+                    val info = buildList {
+                        val minutesLeft = (position.charsLeftInBook / cpm.coerceAtLeast(1f)).toInt()
+                        if (minutesLeft in 1..6000) add(stringResource(R.string.reader_left_book, formatMinutes(minutesLeft)))
+                        if (position.chapterCount > 1) add(stringResource(R.string.reader_chapter_of, position.chapter + 1, position.chapterCount))
+                        if (position.pages > 1) add(stringResource(R.string.reader_page_in_chapter, position.page + 1, position.pages))
+                        if (position.charsLeftInChapter > 0 && position.chapterCount > 1) {
+                            add(stringResource(R.string.reader_left_chapter, formatMinutes(chapterMin)))
+                        }
+                    }.joinToString(" · ")
+                    if (info.isNotEmpty()) {
+                        Text(info, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s).padding(bottom = Dimens.s),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
-            Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                actions.forEach { action ->
-                    ChromeButton(
-                        action.icon(bookmarked, autoScroll),
-                        stringResource(action.label(bookmarked, autoScroll)),
-                        { onBarAction(action) },
-                        Modifier.weight(1f),
-                    )
+            val showLabels = navLabels && actions.size <= 3 && LocalDensity.current.fontScale < 1.35f
+            val diameter = FloatingNavBarDefaults.pillHeight(navLabels)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(FloatingNavBarDefaults.actionGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BoxWithConstraints(
+                    Modifier.weight(1f).glassFinish(GlassFinishRole.Dock, CircleShape, material)
+                        .height(diameter).padding(horizontal = Dimens.xs),
+                ) {
+                    val itemWidth = (maxWidth / actions.size).coerceAtLeast(Dimens.touch)
+                    Row(
+                        Modifier.height(diameter).horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        actions.forEach { action ->
+                            val label = stringResource(action.label(bookmarked, autoScroll))
+                            ChromeButton(
+                                icon = action.icon(bookmarked, autoScroll),
+                                label = label,
+                                caption = if (action == ReaderBarAction.SEARCH) stringResource(CoreR.string.search) else label,
+                                showLabel = showLabels,
+                                onClick = { onBarAction(action) },
+                                modifier = Modifier.size(width = itemWidth, height = diameter - Dimens.s),
+                            )
+                        }
+                    }
+                }
+                PulseClickable(
+                    onClick = onMore,
+                    modifier = Modifier.size(diameter).glassFinish(GlassFinishRole.Dock, CircleShape, material),
+                    shape = CircleShape,
+                    scaleOnPress = true,
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more))
+                    }
                 }
             }
         }
@@ -1633,41 +1805,46 @@ private fun formatMinutes(min: Int): String =
     if (min >= 60) stringResource(R.string.reader_hours_minutes, min / 60, min % 60) else stringResource(R.string.reader_minutes, min.coerceAtLeast(1))
 
 @Composable
-private fun ChromeButton(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(
+private fun ChromeButton(
+    icon: ImageVector,
+    label: String,
+    caption: String,
+    showLabel: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PulseClickable(
         onClick = onClick,
-        modifier = modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        modifier = modifier.clip(CircleShape).semantics { contentDescription = label },
+        shape = CircleShape,
+        scaleOnPress = true,
     ) {
-        Icon(icon, null, Modifier.size(18.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Column(
+            Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(icon, null, Modifier.size(FloatingNavBarDefaults.iconSize(showLabel)))
+            if (showLabel) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    caption, modifier = Modifier.clearAndSetSemantics {}, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
     }
 }
 
-/** A group title of the "More" sheet: the commands are grouped, not one flat wall of rows. */
 @Composable
-private fun MoreGroup(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = Dimens.xl, end = Dimens.xl, top = Dimens.s, bottom = Dimens.xxs),
-    )
+private fun MoreGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    PreferenceHeader(title)
+    SettingsGroup(content = content)
 }
 
-/** One command of the "More" sheet. */
 @Composable
 private fun MoreAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = onClick)
-            .padding(horizontal = Dimens.xl, vertical = Dimens.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
+    PreferenceItem(title = label, icon = icon, onClick = onClick)
 }
 
 private class PendingReaderSeek(val fraction: Float)
@@ -1723,9 +1900,16 @@ private fun AnchoredSeekPreview(
 
 @Composable
 private fun MiniPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.secondaryContainer, tonalElevation = 4.dp, shadowElevation = 4.dp,
-        modifier = modifier.padding(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) { content() }
+    Surface(
+        shape = CircleShape,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.padding(Dimens.s),
+    ) {
+        Row(
+            modifier = Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).padding(horizontal = Dimens.s, vertical = Dimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) { content() }
     }
 }
 

@@ -3,7 +3,6 @@ package app.yomu.feature.catalog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,8 +17,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.GlassActionRow
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -101,15 +101,19 @@ internal fun MetadataSummaryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            ) {
-                if (onChange != null) TextButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
-                TextButton(onClick = onReset) { Text(stringResource(R.string.metadata_reset)) }
-                if (onOpenTrackerPage != null) {
-                    TextButton(onClick = onOpenTrackerPage) {
-                        Text(stringResource(R.string.tracker_page_open))
-                    }
+            val reset: @Composable () -> Unit = {
+                GlassButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.metadata_reset)) }
+            }
+            if (onChange != null) {
+                GlassActionRow(secondary = reset, primary = {
+                    GlassButton(onClick = onChange, accent = true) { Text(stringResource(R.string.metadata_change)) }
+                })
+            } else {
+                reset()
+            }
+            if (onOpenTrackerPage != null) {
+                GlassButton(onClick = onOpenTrackerPage, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.tracker_page_open))
                 }
             }
         }

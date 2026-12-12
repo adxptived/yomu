@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -13,25 +14,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.East
-import androidx.compose.material.icons.filled.South
-import androidx.compose.material.icons.filled.ViewDay
-import androidx.compose.material.icons.filled.West
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.South
 import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.ViewDay
 import androidx.compose.material.icons.filled.WbTwilight
-import app.yomu.core.ui.components.YomuFilterChip
+import androidx.compose.material.icons.filled.West
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,8 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,15 +43,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.ExpressiveSlider
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
+import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PreferenceSlider
 import app.yomu.core.ui.components.PreferenceSwitch
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.TextInputDialog
-import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.MangaDirection
@@ -77,12 +76,7 @@ internal val DEFAULT_TIMEOUT = ScreenTimeout.MIN_10
 internal fun CommonReaderSettings.withKeepAwake(on: Boolean): CommonReaderSettings =
     copy(screenTimeout = if (on) ScreenTimeout.ALWAYS else if (screenTimeout == ScreenTimeout.ALWAYS) DEFAULT_TIMEOUT else screenTimeout)
 
-/**
- * The compact "View" panel above the bottom bar: the changes made most often while reading — text size, font, theme and
- * the page mode for books; direction, size and spacing for comics; layout and night view for PDF — plus brightness and
- * the warm filter. Everything else lives behind "All reading settings", so the panel stays short and the page stays
- * visible while the effect is judged.
- */
+/** Keep the page visible above the sheet while the user adjusts its appearance. */
 @Composable
 internal fun ReaderQuickPanel(
     content: ReaderContent?,
@@ -96,41 +90,33 @@ internal fun ReaderQuickPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.56f).coerceIn(100f, 440f).dp
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 6.dp,
-        modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
-    ) {
-        Column(Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge).padding(vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.reader_quick_display), style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        stringResource(if (perBook) R.string.rs_scope_book else R.string.rs_scope_global),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (vm.bookId > 0 || vm.isOnline) {
-                    // The scope is visible right where the first change is made; turning it on never throws away the
-                    // global values, and the full sheet keeps the explicit reset with undo.
-                    YomuFilterChip(
-                        selected = perBook,
-                        onClick = { if (!perBook) vm.setPerBook(true) },
-                        label = { Text(stringResource(R.string.rs_scope_book)) },
-                    )
-                }
-                GlassIconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+    Column(modifier.fillMaxWidth().heightIn(max = 700.dp).fillMaxHeight(0.78f)) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, bottom = Dimens.s),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.reader_quick_display), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(if (perBook) R.string.rs_scope_book else R.string.rs_scope_global),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Column(Modifier.weight(1f, fill = false).heightIn(max = panelHeight).verticalScroll(rememberScrollState())) {
-                when {
-                    text != null && content is ReaderContent.Text -> TextQuick(text, vm)
-                    manga != null && content is ReaderContent.Manga -> MangaQuick(manga, vm)
-                    pdf != null && content is ReaderContent.Pdf -> PdfQuick(pdf, vm)
-                }
+            if (!perBook && (vm.bookId > 0 || vm.isOnline)) {
+                GlassButton(onClick = { vm.setPerBook(true) }) { Text(stringResource(R.string.rs_scope_book)) }
+            }
+            GlassIconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            when {
+                text != null && content is ReaderContent.Text -> TextQuick(text, vm)
+                manga != null && content is ReaderContent.Manga -> SettingsGroup { MangaQuick(manga, vm) }
+                pdf != null && content is ReaderContent.Pdf -> SettingsGroup { PdfQuick(pdf, vm) }
+            }
+            PreferenceHeader(stringResource(R.string.rs_group_screen))
+            SettingsGroup {
                 if (perBook) {
                     Text(
                         stringResource(R.string.rs_scope_common_note),
@@ -141,16 +127,21 @@ internal fun ReaderQuickPanel(
                 }
                 CommonQuick(common, vm)
             }
-            val canUndo by vm.canUndo.collectAsStateWithLifecycle()
-            Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                if (canUndo) {
-                    TextButton(onClick = vm::undoLastChange) { Text(stringResource(R.string.rs_undo_change)) }
+        }
+        val canUndo by vm.canUndo.collectAsStateWithLifecycle()
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.l).padding(top = Dimens.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canUndo) {
+                GlassIconButton(onClick = vm::undoLastChange) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.rs_undo_change))
                 }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onOpenAll) {
-                    Icon(Icons.Default.Settings, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.rs_open_all), Modifier.padding(start = Dimens.s))
-                }
+                Spacer(Modifier.size(Dimens.s))
+            }
+            GlassButton(onClick = onOpenAll, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Default.Settings, null, Modifier.size(20.dp))
+                Text(stringResource(R.string.rs_open_all), Modifier.padding(start = Dimens.s))
             }
         }
     }
@@ -158,114 +149,52 @@ internal fun ReaderQuickPanel(
 
 @Composable
 private fun TextQuick(s: TextReaderSettings, vm: ReaderViewModel) {
-    FontSizeRow(s, vm)
-    PreferenceSlider(
-        stringResource(R.string.rs_line_height), s.lineHeight, 1f..2.5f,
-        { value -> vm.updateText { it.copy(lineHeight = value) } },
-        { "%.2f".format(it) }, steps = 29,
-    )
     var fontsOpen by remember { mutableStateOf(false) }
-    QuickSettingsGrid(s, vm)
-    ThemePicker(s, { t -> vm.updateText { it.copy(theme = t) } }, themes = TextPresets.quickThemes, title = "")
-    Text(
-        stringResource(R.string.rs_mode),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
-    )
-    val mode = when {
-        s.longStrip -> 2
-        s.paged -> 0
-        else -> 1
+    SettingsGroup {
+        FontSizeRow(s, vm)
+        PreferenceItem(
+            title = stringResource(R.string.rs_font_current, fontLabelText(s.fontFamily)),
+            icon = Icons.Filled.TextFields,
+            onClick = { fontsOpen = true },
+        )
+        PreferenceSlider(
+            stringResource(R.string.rs_line_height), s.lineHeight, 1f..2.5f,
+            { value -> vm.updateText { it.copy(lineHeight = value) } },
+            { "%.2f".format(it) }, steps = 29,
+        )
+        PreferenceSlider(
+            stringResource(R.string.rs_margin_h), s.marginHorizontal.toFloat(), 0f..80f,
+            { value -> vm.updateText { it.copy(marginHorizontal = value.toInt()) } },
+            { it.toInt().toString() }, steps = 15,
+        )
     }
-    OptionTiles(textReadingModeTiles(), mode, { v -> vm.updateText { it.copy(paged = v != 1, longStrip = v == 2) } })
-    Text(
-        stringResource(
-            when {
-                s.longStrip -> R.string.rs_mode_strip_sum
-                s.paged -> R.string.rs_mode_paged_sum
-                else -> R.string.rs_mode_scroll_sum
-            },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-    )
-    PreferenceItem(
-        title = stringResource(R.string.rs_font_current, fontLabelText(s.fontFamily)),
-        icon = Icons.Filled.TextFields,
-        onClick = { fontsOpen = true },
-    )
-    PreferenceSlider(
-        stringResource(R.string.rs_margin_h), s.marginHorizontal.toFloat(), 0f..80f,
-        { value -> vm.updateText { it.copy(marginHorizontal = value.toInt()) } },
-        { it.toInt().toString() }, steps = 15,
-    )
     if (fontsOpen) BookFontDialog(s.fontFamily, vm) { fontsOpen = false }
-}
-
-@Composable
-private fun QuickSettingsGrid(s: TextReaderSettings, vm: ReaderViewModel) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickTile(
-                label = stringResource(R.string.rs_group_theme),
-                active = false,
-                onClick = {
-                    val themes = TextPresets.quickThemes
-                    val idx = themes.indexOf(s.theme)
-                    val next = themes[(idx + 1) % themes.size]
-                    vm.updateText { it.copy(theme = next) }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                label = stringResource(R.string.rs_bionic),
-                active = s.bionicReading,
-                onClick = { vm.updateText { it.copy(bionicReading = !it.bionicReading) } },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickTile(
-                label = stringResource(if (s.paged) R.string.rs_mode_paged else R.string.rs_mode_scroll),
-                active = s.paged,
-                onClick = { vm.updateText { it.copy(paged = !it.paged, longStrip = false) } },
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                label = stringResource(R.string.rs_auto_night),
-                active = s.autoNight,
-                onClick = { vm.updateText { it.copy(autoNight = !it.autoNight) } },
-                modifier = Modifier.weight(1f),
-            )
-        }
+    PreferenceHeader(stringResource(R.string.rs_group_theme))
+    SettingsGroup {
+        ThemePicker(s, { t -> vm.updateText { it.copy(theme = t) } }, themes = TextPresets.quickThemes, title = "")
+        PreferenceSwitch(stringResource(R.string.rs_auto_night), s.autoNight, { v -> vm.updateText { it.copy(autoNight = v) } })
     }
-}
-
-@Composable
-private fun QuickTile(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = if (active) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
-        contentColor = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.heightIn(min = 48.dp).glassFinish(GlassFinishRole.Tool, MaterialTheme.shapes.medium),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
+    PreferenceHeader(stringResource(R.string.rs_mode))
+    SettingsGroup {
+        PreferenceSwitch(stringResource(R.string.rs_bionic), s.bionicReading, { v -> vm.updateText { it.copy(bionicReading = v) } })
+        val mode = when {
+            s.longStrip -> 2
+            s.paged -> 0
+            else -> 1
         }
+        OptionTiles(textReadingModeTiles(), mode, { v -> vm.updateText { it.copy(paged = v != 1, longStrip = v == 2) } })
+        Text(
+            stringResource(
+                when {
+                    s.longStrip -> R.string.rs_mode_strip_sum
+                    s.paged -> R.string.rs_mode_paged_sum
+                    else -> R.string.rs_mode_scroll_sum
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
     }
 }
 
@@ -273,8 +202,8 @@ private fun QuickTile(
 private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
     Text(
         stringResource(R.string.rs_mode),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(start = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
     )
     OptionTiles(
         listOf(
@@ -314,15 +243,18 @@ private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
         )
     }
+    val imageBrightness = stringResource(R.string.rs_manga_brightness)
     var brightness by remember(s.brightness) { mutableFloatStateOf(s.brightness) }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.BrightnessMedium, null, Modifier.size(20.dp))
-        Slider(
+        ExpressiveSlider(
             value = brightness,
             onValueChange = { brightness = it },
             onValueChangeFinished = { vm.updateManga { it.copy(brightness = brightness) } },
             valueRange = -0.5f..0.5f,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            valueLabel = { "${(it * 100).toInt()}%" },
+            showValueBadge = false,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = imageBrightness },
         )
         Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
     }
@@ -333,8 +265,8 @@ private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
 private fun PdfQuick(s: PdfSettings, vm: ReaderViewModel) {
     Text(
         stringResource(R.string.rs_pdf_representation),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
+        style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.padding(start = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
     )
     OptionTiles(pdfRepresentationTiles(), s.reflow, { reflow -> vm.updatePdf { it.copy(reflow = reflow) } })
     if (!s.reflow) {
@@ -387,30 +319,16 @@ private fun PdfQuick(s: PdfSettings, vm: ReaderViewModel) {
  */
 @Composable
 private fun FitPageRow(vm: ReaderViewModel) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = vm::fitPage, modifier = Modifier.heightIn(min = Dimens.touch)) {
-            Icon(Icons.Default.FitScreen, null, Modifier.size(20.dp))
-            Spacer(Modifier.size(8.dp))
-            Text(stringResource(R.string.rs_fit_page))
-        }
-        Text(
-            stringResource(R.string.rs_fit_page_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    PreferenceItem(
+        title = stringResource(R.string.rs_fit_page),
+        summary = stringResource(R.string.rs_fit_page_hint),
+        icon = Icons.Default.FitScreen,
+        onClick = vm::fitPage,
+    )
 }
 
 @Composable
 private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
-    Text(
-        stringResource(R.string.rs_group_screen),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
-    )
     ReaderBarsSwitch(common.transparentBars) { enabled -> vm.updateCommon { it.copy(transparentBars = enabled) } }
     val auto = common.brightness < 0f
     if (auto) {
@@ -432,8 +350,11 @@ private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
         var brightness by remember(common.brightness) { mutableFloatStateOf(common.brightness) }
         Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.BrightnessMedium, null, Modifier.size(20.dp))
-            Slider(
+            ExpressiveSlider(
                 value = brightness,
+                valueRange = 0f..1f,
+                valueLabel = { "${(it * 100).toInt()}%" },
+                showValueBadge = false,
                 onValueChange = { brightness = it },
                 onValueChangeFinished = { vm.updateCommon { it.copy(brightness = brightness.coerceAtLeast(0.01f)) } },
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = brightnessLabel },
@@ -449,11 +370,13 @@ private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
     var warm by remember(common.warmFilter) { mutableFloatStateOf(common.warmFilter) }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Default.WbTwilight, null, Modifier.size(20.dp))
-        Slider(
+        ExpressiveSlider(
             value = warm,
             onValueChange = { warm = it },
             onValueChangeFinished = { vm.updateCommon { it.copy(warmFilter = warm) } },
             valueRange = 0f..0.8f,
+            valueLabel = { "${(it * 100).toInt()}%" },
+            showValueBadge = false,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = warmLabel },
         )
     }
@@ -486,14 +409,18 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
     val smaller = stringResource(R.string.rs_font_smaller)
     val larger = stringResource(R.string.rs_font_larger)
     val exactLabel = stringResource(R.string.rs_size_exact_title)
-    if (showLabel) {
-        Text(
-            stringResource(R.string.rs_font_size),
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
-        )
-    }
-    Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (showLabel) {
+            Text(
+                stringResource(R.string.rs_font_size),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+            )
+        }
         GlassIconButton(
             onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent - 10).coerceAtLeast(50)) } },
             enabled = s.fontSizePercent > 50,
@@ -507,7 +434,7 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
                 .padding(horizontal = Dimens.m)
                 .semantics { contentDescription = exactLabel }
                 .clickable { exact = true }
-                .padding(vertical = Dimens.xs),
+                .padding(vertical = 14.dp),
         )
         GlassIconButton(
             onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent + 10).coerceAtMost(250)) } },

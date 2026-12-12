@@ -38,6 +38,17 @@ val LocalNavBarInset = compositionLocalOf { 0.dp }
 val LocalNavBarHidden = staticCompositionLocalOf<MutableState<Boolean>?> { null }
 
 object FloatingNavBarDefaults {
+    val maxWidth = 520.dp
+    val actionGap = 6.dp
+
+    fun sideMargin(width: Dp, hasRoundAction: Boolean): Dp = when {
+        !hasRoundAction || width >= 368.dp -> Dimens.l
+        width <= 320.dp -> Dimens.xxs
+        else -> Dimens.xs
+    }
+
+    fun iconSize(showLabels: Boolean): Dp = if (showLabels) 22.dp else 24.dp
+
     /** Height of the pill itself. */
     fun pillHeight(showLabels: Boolean): Dp = if (showLabels) 68.dp else Dimens.navBar
 

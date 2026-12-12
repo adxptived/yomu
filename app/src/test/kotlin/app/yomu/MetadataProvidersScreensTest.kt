@@ -36,6 +36,7 @@ import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,6 +127,29 @@ class MetadataProvidersScreensTest {
         }
     }
 
+    private fun assertActionPair(left: String, right: String) {
+        val first = compose.onNodeWithText(left).fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithText(right).fetchSemanticsNode().boundsInRoot
+        assertTrue(first.right < second.left && first.top == second.top && first.bottom == second.bottom)
+        assertTrue(kotlin.math.abs(first.width - second.width) <= 1f)
+    }
+
+    @Test
+    fun cancelReturnsToEditedSearchWithoutSaving() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        compose.setContent { screen() }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Winter Sea")
+        compose.onNodeWithText("Найти").performClick()
+        compose.onNodeWithText("AniList · 2020 · MANGA").performClick()
+        assertActionPair("Отмена", "Применить")
+        compose.onNodeWithText("Отмена").performClick()
+        compose.onNode(hasSetTextAction() and hasText("Winter Sea")).assertExists()
+        assertEquals(listOf(MetadataProvider.ANILIST to "Winter Sea"), searches)
+        assertNull(picked)
+        assertEquals(0, sourceUses)
+        assertEquals(0, backs)
+    }
+
     @Test
     fun previewDoesNotApplyAndBackReturnsToResults() {
         state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
@@ -180,6 +204,7 @@ class MetadataProvidersScreensTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { screen() }
         awaitText("Ничего не найдено. Попробуйте другое название.")
+        assertActionPair("Вернуть данные источника", "Найти")
         shotScreen("metadata_match_empty")
         compose.onNode(hasSetTextAction()).performTextReplacement("Very long synthetic title about the Winter Sea")
         restoration.emulateSavedInstanceStateRestore()

@@ -12,7 +12,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,11 +54,12 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     YomuTheme(s.theme.copy(paperPressEnabled = paperPress), reduceMotionOverride = reduceMotion) {
         val view = LocalView.current
         val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
-        SideEffect {
-            val window = (view.context as? Activity)?.window
-            if (window != null) {
-                WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightBackground
-            }
+        // Reapply only when the app theme changes. A reader can override the icon tone for its paper.
+        DisposableEffect(view, lightBackground) {
+            val controller = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+            val previous = controller?.isAppearanceLightStatusBars
+            controller?.isAppearanceLightStatusBars = lightBackground
+            onDispose { if (previous != null) controller.isAppearanceLightStatusBars = previous }
         }
         CompositionLocalProvider(
             LocalHapticsEnabled provides s.haptics,

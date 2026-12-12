@@ -85,7 +85,7 @@
     <string name="incognito_banner">Incognito: history and progress are not saved</string>
     <string name="incognito_turn_off">Turn off</string>
     <string name="reader_transparent_bars">Transparent reader bars</string>
-    <string name="reader_transparent_bars_summary">Blur the page behind the top and bottom controls</string>
+    <string name="reader_transparent_bars_summary">Blend controls into the page and blur PDF and comic pages behind them</string>
     <string name="error_offline_chapter_missing">The offline chapter file is missing.</string>
     <string name="error_offline_chapter_damaged">The offline chapter file is damaged.</string>
     <string name="nav_continue_reading_content_description">Continue: %1$s</string>

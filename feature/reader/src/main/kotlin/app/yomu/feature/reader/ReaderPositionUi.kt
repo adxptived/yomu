@@ -14,24 +14,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoStories
-import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,8 +61,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassSelection
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
@@ -94,12 +99,12 @@ internal fun PageChip(
         pageOfText(page, pages, approximate)
     }
     val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.small
+    val shape = CircleShape
     Surface(
         onClick = onClick,
         shape = shape,
-        color = if (backdrop != null) Color.Transparent else colors.secondaryContainer,
-        contentColor = if (backdrop != null) colors.onSurface else colors.onSecondaryContainer,
+        color = if (backdrop != null) Color.Transparent else colors.glassSelection(),
+        contentColor = colors.onSurface,
         modifier = if (backdrop != null) modifier.clip(shape).readerBarBackdrop(backdrop) else modifier,
     ) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -115,12 +120,14 @@ internal fun PageChip(
 internal fun SeekPreviewCard(preview: SeekPreview, value: Float, modifier: Modifier = Modifier, thumbnail: File? = null) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 8.dp,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         modifier = modifier.widthIn(min = 144.dp, max = 240.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge).padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (thumbnail != null) {
                 AsyncImage(
                     model = thumbnail,
@@ -163,23 +170,20 @@ internal fun SeekPreviewCard(preview: SeekPreview, value: Float, modifier: Modif
 /** "Back to page 12": undoes an accidental jump of the slider, contents or search. */
 @Composable
 internal fun JumpBackChip(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.inverseSurface,
-        contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-        shadowElevation = 4.dp,
-        modifier = modifier.padding(8.dp),
+    Row(
+        modifier.padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp)) {
-            TextButton(onClick = onBack, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.inversePrimary)) {
-                Icon(Icons.AutoMirrored.Filled.Undo, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (page > 0) stringResource(R.string.reader_jump_back, page) else stringResource(R.string.reader_jump_back_generic))
-            }
-            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+        GlassButton(onClick = onBack, modifier = Modifier.weight(1f, fill = false)) {
+            Icon(Icons.AutoMirrored.Filled.Undo, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (page > 0) stringResource(R.string.reader_jump_back, page) else stringResource(R.string.reader_jump_back_generic))
         }
+        GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.reader_jump_dismiss)) }
     }
 }
+
+internal enum class JumpMode { PAGE, PERCENT }
 
 /** Page number or percent; for reflowable books the page is an estimate, the dialog says so. */
 @Composable
@@ -191,9 +195,11 @@ internal fun GoToPageDialog(
     onPage: (Int) -> Unit,
     onPercent: (Float) -> Unit,
     onDismiss: () -> Unit,
+    initialMode: JumpMode = JumpMode.PAGE,
+    onHistory: (() -> Unit)? = null,
 ) {
-    var byPercent by rememberSaveable { mutableStateOf(false) }
-    var text by rememberSaveable(byPercent) { mutableStateOf(if (byPercent) "$percent" else "$page") }
+    var byPercent by rememberSaveable { mutableStateOf(initialMode == JumpMode.PERCENT) }
+    var text by rememberSaveable(byPercent) { mutableStateOf("") }
     val max = if (byPercent) 100 else pages.coerceAtLeast(1)
     val min = if (byPercent) 0 else 1
     val value = text.trim().toIntOrNull()
@@ -207,9 +213,21 @@ internal fun GoToPageDialog(
     }
     YomuDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.reader_go_to_page)) },
+        title = {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (byPercent) R.string.reader_go_to_percent else R.string.reader_go_to_page),
+                    modifier = Modifier.weight(1f),
+                )
+                if (onHistory != null) {
+                    GlassIconButton(onClick = onHistory) {
+                        Icon(Icons.Outlined.History, stringResource(R.string.reader_recent_jumps))
+                    }
+                }
+            }
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 YomuOptions(
                     labels = listOf(stringResource(R.string.reader_go_to_mode_page), stringResource(R.string.reader_go_to_mode_percent)),
                     selectedIndex = if (byPercent) 1 else 0,
@@ -217,11 +235,40 @@ internal fun GoToPageDialog(
                 )
                 GlassTextField(
                     value = text,
-                    onValueChange = { v -> text = v.filter(Char::isDigit).take(6) },
+                    onValueChange = { v -> text = v.filter(Char::isDigit).take(10) },
+                    placeholder = { Text((if (byPercent) percent else page).toString()) },
+                    trailingIcon = if (text.isEmpty()) null else {
+                        {
+                            GlassIconButton(onClick = { text = ""; focus.requestFocus() }) {
+                                Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                            }
+                        }
+                    },
                     isError = text.isNotEmpty() && !valid,
-                    label = { Text(if (byPercent) stringResource(R.string.reader_go_to_percent_hint) else stringResource(R.string.reader_go_to_page_hint, max)) },
+                    label = {
+                        val hint = if (byPercent) stringResource(R.string.reader_go_to_percent_hint)
+                        else stringResource(R.string.reader_go_to_page_hint, max)
+                        Text(hint)
+                    },
                     supportingText = {
-                        if (!byPercent) Text(pageOfText(page, pages, approximate) + if (approximate) "\n" + stringResource(R.string.reader_go_to_approx_note) else "")
+                        val target = value?.takeIf { valid }
+                        val destination = when {
+                            target == null -> page
+                            byPercent -> pageAtSeekFraction(target / 100f, pages) + 1
+                            else -> target
+                        }
+                        val progress = when {
+                            target == null -> percent
+                            byPercent -> target
+                            else -> (pageSeekFraction(target - 1, pages) * 100).toInt()
+                        }
+                        Column {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(pageOfText(destination, pages, approximate), Modifier.weight(1f))
+                                Text(stringResource(R.string.reader_progress_percent, progress))
+                            }
+                            if (approximate) Text(stringResource(R.string.reader_go_to_approx_note))
+                        }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { submit() }),
@@ -229,8 +276,18 @@ internal fun GoToPageDialog(
                 )
             }
         },
-        confirmButton = { GlassButton(accent = true, onClick = ::submit, enabled = valid) { Text(stringResource(R.string.reader_go)) } },
-        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = {
+            GlassButton(
+                accent = true,
+                onClick = ::submit,
+                enabled = valid,
+            ) { Text(stringResource(R.string.reader_go)) }
+        },
+        dismissButton = {
+            YomuSecondaryButton(onClick = onDismiss) {
+                Text(stringResource(CoreR.string.cancel))
+            }
+        },
     )
 }
 
@@ -265,12 +322,16 @@ internal fun ReaderFooter(
     val style = MaterialTheme.typography.labelSmall
     if (pill) {
         Surface(
-            shape = MaterialTheme.shapes.extraLarge,
-            color = Color.Black.copy(alpha = 0.55f),
-            contentColor = Color.White,
+            shape = CircleShape,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             modifier = modifier.navigationBarsPadding().padding(bottom = 8.dp),
         ) {
-            Text(listOfNotNull(clock, pageInfo, timeLeft).joinToString("  ·  "), style = style, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            Text(
+                listOfNotNull(clock, pageInfo, timeLeft).joinToString("  ·  "),
+                style = style,
+                modifier = Modifier.glassFinish(GlassFinishRole.Tool, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+            )
         }
         return
     }

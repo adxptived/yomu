@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -40,6 +42,7 @@ import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.domain.model.BookReaderSettings
 import app.yomu.domain.model.TextReaderSettings
 import app.yomu.domain.repository.BookRepository
@@ -260,7 +263,7 @@ class AppSmokeTest {
 
         // Reader chrome and settings sheet (only for the screenshots: the chrome may be hidden until a tap).
         runCatching {
-            val view = compose.onAllNodes(hasText("Settings") and hasClickAction())
+            val view = compose.onAllNodes(hasContentDescription("Settings") and hasClickAction())
             if (view.fetchSemanticsNodes().isNotEmpty()) {
                 view[0].performClick()
                 compose.onNode(hasText("All reading settings") and hasClickAction()).performClick()
@@ -395,6 +398,7 @@ class AppSmokeTest {
         runBlocking {
             val settings = koin.get<app.yomu.core.datastore.AppSettings>()
             settings.onboardingDone.set(true)
+            settings.navLabels.set(false)
             settings.commonReader.update { it.copy(autoHideMenuSeconds = 0) }
         }
         val cbz = File(compose.activity.cacheDir, "Select comic pages.cbz")
@@ -414,7 +418,47 @@ class AppSmokeTest {
         }
         val more = hasContentDescription("More")
         compose.waitUntil(10_000) { compose.onAllNodes(more, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNode(more, useUnmergedTree = true).performTouchInput { click(center) }
+        val moreButton = compose.onNode(more and hasClickAction())
+        val search = compose.onNode(hasContentDescription("Search in book") and hasClickAction())
+        val searchBounds = search.fetchSemanticsNode().boundsInRoot
+        val moreBounds = moreButton.fetchSemanticsNode().boundsInRoot
+        val diameter = with(compose.density) { FloatingNavBarDefaults.pillHeight(false).roundToPx() }
+        assertTrue("More should match the navigation dock", moreBounds.width == diameter.toFloat() && moreBounds.height == diameter.toFloat())
+        val moreCenter = moreBounds.center.y
+        assertTrue("More should share the action row", moreCenter in searchBounds.top..searchBounds.bottom)
+        val percentage = compose.onNodeWithContentDescription("Go to percentage")
+        percentage.performClick()
+        awaitText("Go to percentage")
+        compose.onNode(hasSetTextAction()).performTextInput("100")
+        awaitText("Page 4 of 4")
+        val cancelBounds = compose.onNode(hasText("Cancel") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val goBounds = compose.onNode(hasText("Go") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("Jump actions share a row", cancelBounds.top == goBounds.top && cancelBounds.bottom == goBounds.bottom)
+        assertTrue("Jump actions split the available width", kotlin.math.abs(cancelBounds.width - goBounds.width) <= 1f)
+        assertTrue("Jump actions span the input", cancelBounds.width + goBounds.width >= compose.onNode(hasSetTextAction())
+            .fetchSemanticsNode().boundsInRoot.width * 0.9f)
+        shotScreen("reader_jump_percent")
+        compose.onNode(hasText("Go") and hasClickAction()).performClick()
+        awaitText("Back to page 1")
+        compose.mainClock.advanceTimeBy(6_500)
+        compose.settlePlatform()
+        compose.onAllNodesWithText("Back to page 1").assertCountEquals(0)
+        percentage.performClick()
+        compose.onNodeWithContentDescription("Recent jumps").performClick()
+        awaitText("Recent jumps")
+        shotScreen("reader_jump_history")
+        compose.onNode(hasText("Page 1") and hasClickAction()).performClick()
+        compose.settlePlatform()
+        val settings = compose.onNode(hasContentDescription("Settings") and hasClickAction())
+        settings.performTouchInput { click(center) }
+        awaitText("All reading settings")
+        compose.settlePlatform()
+        compose.onAllNodes(hasContentDescription("Go to percentage")).assertCountEquals(0)
+        compose.onAllNodesWithText("Select comic pages").assertCountEquals(0)
+        compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        compose.settlePlatform()
+        moreButton.performTouchInput { click(center) }
+        awaitText("Reading tools")
         awaitText("Pages")
         compose.onNode(hasText("Pages", substring = false) and hasClickAction()).performClick()
         awaitText("Select pages")
@@ -605,7 +649,7 @@ class AppSmokeTest {
         compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
         runCatching {
-            val view = compose.onAllNodes(hasText("Settings") and hasClickAction())
+            val view = compose.onAllNodes(hasContentDescription("Settings") and hasClickAction())
             if (view.fetchSemanticsNodes().isEmpty()) {
                 compose.onAllNodes(isRoot())[0].performTouchInput { click(center) }
                 compose.mainClock.advanceTimeBy(1_000)

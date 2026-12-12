@@ -18,11 +18,11 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -32,14 +32,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.glassSelection
 import app.yomu.domain.model.Bookmark
 import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.Locator
@@ -80,7 +85,13 @@ internal fun TocSheet(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 200.dp, max = if (tab == 0 && toc.size >= 12) 460.dp else 560.dp)) {
+        Box(
+            Modifier.fillMaxWidth().weight(1f, fill = false)
+                .heightIn(min = 200.dp, max = if (tab == 0 && toc.size >= 12) 460.dp else 560.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)),
+        ) {
             when (tab) {
                 0 -> if (toc.isEmpty()) {
                     SheetEmpty(stringResource(R.string.reader_toc_empty))
@@ -106,6 +117,9 @@ internal fun TocSheet(
                                 val current = i == currentIndex
                                 val marks = bookmarks.count { it.locator.chapter == item.chapter }
                                 ListItem(
+                                    colors = ListItemDefaults.colors(
+                                        containerColor = if (current) MaterialTheme.colorScheme.glassSelection() else Color.Transparent,
+                                    ),
                                     headlineContent = {
                                         Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                             fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
@@ -130,7 +144,8 @@ internal fun TocSheet(
                                     } else {
                                         null
                                     },
-                                    modifier = Modifier.clickable { onToc(item) }.padding(start = (item.level * 16).dp),
+                                    modifier = Modifier.clip(MaterialTheme.shapes.large).semantics { selected = current }
+                                        .clickable { onToc(item) }.padding(start = (item.level * 16).dp),
                                 )
                             }
                         }
@@ -142,6 +157,7 @@ internal fun TocSheet(
                     LazyColumn {
                         items(bookmarks, key = { it.id }) { b ->
                             ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 headlineContent = { Text(b.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = {
                                     Text(listOfNotNull(b.locator.chapterTitle, "${(b.locator.totalProgression * 100).toInt()}%").joinToString(" · "))
@@ -160,6 +176,7 @@ internal fun TocSheet(
                     LazyColumn {
                         items(highlights, key = { it.id }) { h ->
                             ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 leadingContent = { Box(Modifier.size(14.dp).background(Color(h.color.argb), CircleShape)) },
                                 headlineContent = { Text(h.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = h.note?.takeIf { it.isNotBlank() }?.let { n -> { Text(n, maxLines = 2, overflow = TextOverflow.Ellipsis) } },

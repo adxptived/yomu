@@ -22,14 +22,15 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
@@ -37,21 +38,18 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import app.yomu.core.ui.components.YomuDialog
-import app.yomu.core.ui.components.YomuCheckbox
-import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.yomu.core.ui.components.YomuSecondaryButton
-import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +60,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -84,14 +83,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.yomu.core.ui.components.ChoiceDialog
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PreferenceSlider
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SheetTitle
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.SearchHit
 import app.yomu.domain.reader.TtsVoiceSlots
@@ -125,7 +130,10 @@ internal fun SearchSheet(
         if (initial.isBlank()) runCatching { focus.requestFocus() }
     }
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.reader_search))
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_search)) }
+            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+        }
         SearchField(
             query = query,
             onQueryChange = {
@@ -154,13 +162,25 @@ internal fun SearchSheet(
         if (matchesQuery && state.done && state.hits.isEmpty() && state.query.isNotBlank()) {
             EmptyLine(stringResource(R.string.reader_search_none))
         }
-        val highlight =
-            SpanStyle(fontWeight = FontWeight.Bold, background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+        val highlight = SpanStyle(
+            fontWeight = FontWeight.Bold,
+            background = MaterialTheme.colorScheme.primaryContainer,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp)
+                .clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)),
+        ) {
             items(if (matchesQuery) state.hits else emptyList(), key = { "${it.chapter}:${it.occurrence}:${it.matchStart}" }) { hit ->
                 ListItem(
-                    overlineContent = { Text(hit.chapterTitle ?: stringResource(R.string.reader_chapter_n, hit.chapter + 1), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    headlineContent = { Text(snippet(hit, highlight), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    overlineContent = {
+                        val chapter = hit.chapterTitle ?: stringResource(R.string.reader_chapter_n, hit.chapter + 1)
+                        Text(chapter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    headlineContent = {
+                        Text(snippet(hit, highlight), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    },
                     modifier = Modifier.clickable { onHit(hit) },
                 )
             }
@@ -183,17 +203,19 @@ internal fun SearchMatchBar(
 ) {
     val current = state.current ?: return
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        shape = CircleShape,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).heightIn(min = 56.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             GlassIconButton(onClick = onPrev) {
                 Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.reader_match_prev))
             }
-            Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     stringResource(R.string.reader_match_n_of, (state.active ?: 0) + 1, state.hits.size),
                     style = MaterialTheme.typography.labelLarge,
@@ -206,7 +228,7 @@ internal fun SearchMatchBar(
                 Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.reader_match_next))
             }
             GlassIconButton(onClick = onList) {
-                Icon(Icons.Default.FormatListBulleted, stringResource(R.string.reader_match_list))
+                Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_match_list))
             }
             GlassIconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, stringResource(R.string.reader_match_close))
@@ -219,37 +241,40 @@ internal fun SearchMatchBar(
 @Composable
 internal fun RecentJumpsSheet(history: List<JumpBack>, onOpen: (JumpBack) -> Unit, onDismiss: () -> Unit) {
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.reader_recent_jumps))
-        Text(
-            stringResource(R.string.reader_recent_jumps_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
+        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_recent_jumps)) }
+            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+        }
         if (history.isEmpty()) {
             EmptyLine(stringResource(R.string.reader_recent_jumps_empty))
         } else {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
+            Text(
+                stringResource(R.string.reader_recent_jumps_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LazyColumn(
+                Modifier.fillMaxWidth().heightIn(max = 520.dp).padding(horizontal = 16.dp)
+                    .clip(MaterialTheme.shapes.extraLarge)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)),
+            ) {
                 items(history) { jump ->
                     val place = jump.locator
-                    ListItem(
-                        headlineContent = {
+                    val chapter = place.chapterTitle?.takeIf { it.isNotBlank() }
+                    val page = stringResource(R.string.reader_page_n, jump.page)
+                    PreferenceItem(
+                        title = chapter ?: page,
+                        summary = if (chapter == null) null else page,
+                        icon = Icons.Outlined.History,
+                        onClick = { onOpen(jump) },
+                        trailing = {
                             Text(
-                                place.chapterTitle?.takeIf { it.isNotBlank() } ?: stringResource(R.string.reader_page_of, jump.page, place.chapter + 1),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                                stringResource(R.string.reader_progress_percent, (place.totalProgression * 100).toInt().coerceIn(0, 100)),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
-                        supportingContent = {
-                            Text(
-                                listOfNotNull(
-                                    jump.page.takeIf { it > 0 }?.let { stringResource(R.string.reader_page_n, it) },
-                                    "${(place.totalProgression * 100).toInt()}%",
-                                ).joinToString(" · "),
-                                maxLines = 1,
-                            )
-                        },
-                        modifier = Modifier.clickable { onOpen(jump) },
                     )
                 }
             }
@@ -469,7 +494,7 @@ private fun TtsLanguageVoicesDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) } },
+        confirmButton = { GlassButton(accent = true, onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) } },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
     )
 }
@@ -575,7 +600,7 @@ internal fun FinishedDialog(onBack: () -> Unit, onDismiss: () -> Unit) {
         icon = { Icon(Icons.Outlined.Celebration, null) },
         title = { Text(stringResource(R.string.reader_finished_title)) },
         text = { Text(stringResource(R.string.reader_finished_text)) },
-        confirmButton = { TextButton(onClick = onBack) { Text(stringResource(R.string.reader_finished_back)) } },
+        confirmButton = { GlassButton(accent = true, onClick = onBack) { Text(stringResource(R.string.reader_finished_back)) } },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.reader_finished_stay)) } },
     )
 }

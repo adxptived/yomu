@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Subject
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Add
@@ -44,20 +45,13 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TouchApp
-import app.yomu.core.ui.components.YomuDialog
-import app.yomu.core.ui.components.YomuAssistChip
-import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.YomuOptions
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,7 +85,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.CollapsibleSection
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceItem
@@ -99,6 +96,12 @@ import app.yomu.core.ui.components.PreferenceSlider
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TileOption
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuInputChip
+import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CommonReaderSettings
@@ -155,140 +158,147 @@ fun ReaderSettingsSheet(
     // A tab switch starts at its own top: the previous tab's offset would otherwise hide the first setting.
     LaunchedEffect(tab, searching) { settingsScroll.scrollTo(0) }
     YomuSheet(onDismiss = onDismiss) {
-        // A bounded sheet with one weighted scroll region: the title, search and tabs always stay reachable,
-        // on a short phone and at a large system font, instead of pushing the list off the screen.
-        Column(Modifier.fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(0.94f)) {
-            Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = 4.dp, top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.reader_settings),
-                    style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.weight(1f),
-                )
-                if (canUndo) {
-                    TextButton(onClick = viewModel::undoLastChange) { Text(stringResource(R.string.rs_undo_change)) }
+        CompositionLocalProvider(LocalSettingsStyle provides true) {
+            // A bounded sheet with one weighted scroll region: the title, search and tabs always stay reachable,
+            // on a short phone and at a large system font, instead of pushing the list off the screen.
+            Column(Modifier.fillMaxWidth().heightIn(max = 760.dp).fillMaxHeight(0.94f)) {
+                Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = 4.dp, top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.reader_settings),
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (canUndo) {
+                        GlassIconButton(onClick = viewModel::undoLastChange) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.rs_undo_change))
+                        }
+                    }
                 }
-            }
-            SearchField(
-                query = query,
-                onQueryChange = { query = it },
-                placeholder = stringResource(R.string.rs_search_settings),
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-            )
-            if (!searching) {
-                YomuOptions(
-                    labels = listOf(
-                        stringResource(
-                            when (content) {
-                                is ReaderContent.Text -> R.string.rs_tab_text
-                                is ReaderContent.Pdf -> R.string.rs_tab_pdf
-                                else -> R.string.rs_tab_manga
-                            },
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = stringResource(R.string.rs_search_settings),
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                )
+                if (!searching) {
+                    YomuOptions(
+                        labels = listOf(
+                            stringResource(
+                                when (content) {
+                                    is ReaderContent.Text -> R.string.rs_tab_text
+                                    is ReaderContent.Pdf -> R.string.rs_tab_pdf
+                                    else -> R.string.rs_tab_manga
+                                },
+                            ),
+                            stringResource(R.string.rs_tab_display),
+                            stringResource(R.string.rs_tab_controls),
                         ),
-                        stringResource(R.string.rs_tab_display),
-                        stringResource(R.string.rs_tab_controls),
-                    ),
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-            }
-            Column(Modifier.weight(1f).verticalScroll(settingsScroll)) {
-                if (content is ReaderContent.Text && !searching && tab != 2) {
-                    ReaderPreview(previewText, previewSnippet)
-                    if (tab == 0) {
-                        FontSizeRow(text, viewModel)
-                        LineHeightOptions(text, viewModel)
-                    }
-                    PresetsRow(text, presets, viewModel)
+                        selectedIndex = tab,
+                        onSelect = { tab = it },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
-                if (viewModel.bookId > 0 || viewModel.isOnline) {
-                    Text(
-                        stringResource(R.string.rs_scope_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(start = Dimens.l, top = Dimens.m),
-                    )
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        YomuFilterChip(
-                            selected = !perBook,
-                            onClick = {},
-                            enabled = !perBook,
-                            label = { Text(stringResource(R.string.rs_scope_global)) },
-                        )
-                        YomuFilterChip(
-                            selected = perBook,
-                            onClick = { if (!perBook) viewModel.setPerBook(true) },
-                            label = { Text(stringResource(R.string.rs_scope_book)) },
-                        )
+                Column(Modifier.weight(1f).verticalScroll(settingsScroll)) {
+                    if (content is ReaderContent.Text && !searching && tab != 2) {
+                        ReaderPreview(previewText, previewSnippet)
+                        if (tab == 0) {
+                            FontSizeRow(text, viewModel)
+                            LineHeightOptions(text, viewModel)
+                        }
+                        PresetsRow(text, presets, viewModel)
                     }
-                    Text(
-                        stringResource(if (perBook) R.string.rs_scope_book_summary else R.string.rs_scope_global_summary),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    )
-                    if (perBook) {
+                    if (viewModel.bookId > 0 || viewModel.isOnline) {
+                        Text(
+                            stringResource(R.string.rs_scope_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(start = Dimens.l, top = Dimens.m),
+                        )
                         Row(
-                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s),
+                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
                             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                         ) {
-                            TextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
-                                Text(stringResource(R.string.rs_book_scope_apply_global))
-                            }
-                            TextButton(onClick = { viewModel.setPerBook(false) }) {
-                                Text(stringResource(R.string.rs_book_scope_reset))
-                            }
+                            YomuFilterChip(
+                                selected = !perBook,
+                                onClick = {},
+                                enabled = !perBook,
+                                label = { Text(stringResource(R.string.rs_scope_global)) },
+                            )
+                            YomuFilterChip(
+                                selected = perBook,
+                                onClick = { if (!perBook) viewModel.setPerBook(true) },
+                                label = { Text(stringResource(R.string.rs_scope_book)) },
+                            )
                         }
                         Text(
-                            stringResource(R.string.rs_book_scope_apply_global_sum),
+                            stringResource(if (perBook) R.string.rs_scope_book_summary else R.string.rs_scope_global_summary),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
                         )
+                        if (perBook) {
+                            Row(
+                                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                            ) {
+                                TextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
+                                    Text(stringResource(R.string.rs_book_scope_apply_global))
+                                }
+                                TextButton(onClick = { viewModel.setPerBook(false) }) {
+                                    Text(stringResource(R.string.rs_book_scope_reset))
+                                }
+                            }
+                            Text(
+                                stringResource(R.string.rs_book_scope_apply_global_sum),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            )
+                        }
                     }
+                    if (searching) {
+                        // A query searches all three tabs: a setting in another tab must not look absent.
+                        if (!hasMatches(query, content)) {
+                            Text(
+                                stringResource(R.string.rs_search_none),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            )
+                        }
+                        when (content) {
+                            is ReaderContent.Text -> {
+                                TextSettings(text, viewModel, query)
+                                ThemeSection(text, viewModel, query)
+                                DisplaySettings(common, viewModel, showFooter = true, perBook = perBook, query = query)
+                                ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
+                            }
+                            is ReaderContent.Pdf -> {
+                                PdfSettingsContent(pdf, viewModel, query)
+                                DisplaySettings(common, viewModel, showFooter = true, perBook = perBook, query = query)
+                                ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
+                            }
+                            is ReaderContent.Manga -> {
+                                MangaSettingsContent(manga, viewModel, query)
+                                DisplaySettings(common, viewModel, showFooter = false, perBook = perBook, query = query)
+                                ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
+                            }
+                        }
+                    } else {
+                        when (tab) {
+                            0 -> when (content) {
+                                is ReaderContent.Text -> TextSettings(text, viewModel, query)
+                                is ReaderContent.Pdf -> PdfSettingsContent(pdf, viewModel, query)
+                                is ReaderContent.Manga -> MangaSettingsContent(manga, viewModel, query)
+                            }
+                            1 -> {
+                                if (content is ReaderContent.Text) ThemeSection(text, viewModel, query)
+                                DisplaySettings(common, viewModel, showFooter = content !is ReaderContent.Manga, perBook = perBook, query = query)
+                            }
+                            else -> ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
+                        }
+                    }
+                    Spacer(Modifier.height(Dimens.l))
                 }
-                if (searching) {
-                    // A query searches all three tabs: a setting in another tab must not look absent.
-                    if (!hasMatches(query, content)) {
-                        Text(
-                            stringResource(R.string.rs_search_none),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
-                        )
-                    }
-                    when (content) {
-                        is ReaderContent.Text -> {
-                            TextSettings(text, viewModel, query)
-                            ThemeSection(text, viewModel, query)
-                            DisplaySettings(common, viewModel, showFooter = true, perBook = perBook, query = query)
-                            ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
-                        }
-                        is ReaderContent.Pdf -> {
-                            PdfSettingsContent(pdf, viewModel, query)
-                            DisplaySettings(common, viewModel, showFooter = true, perBook = perBook, query = query)
-                            ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
-                        }
-                        is ReaderContent.Manga -> {
-                            MangaSettingsContent(manga, viewModel, query)
-                            DisplaySettings(common, viewModel, showFooter = false, perBook = perBook, query = query)
-                            ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
-                        }
-                    }
-                } else {
-                    when (tab) {
-                        0 -> when (content) {
-                            is ReaderContent.Text -> TextSettings(text, viewModel, query)
-                            is ReaderContent.Pdf -> PdfSettingsContent(pdf, viewModel, query)
-                            is ReaderContent.Manga -> MangaSettingsContent(manga, viewModel, query)
-                        }
-                        1 -> {
-                            if (content is ReaderContent.Text) ThemeSection(text, viewModel, query)
-                            DisplaySettings(common, viewModel, showFooter = content !is ReaderContent.Manga, perBook = perBook, query = query)
-                        }
-                        else -> ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
-                    }
-                }
-                Spacer(Modifier.height(Dimens.l))
             }
         }
     }

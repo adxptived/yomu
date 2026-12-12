@@ -2318,7 +2318,10 @@ class ReaderViewModel(
         val page = _position.value.bookPage
         if (page <= 0) return
         val jump = JumpBack(l, page)
-        if (jumpStack.lastOrNull() == jump) return
+        if (jumpStack.lastOrNull() == jump) {
+            _jumpBack.value = jump
+            return
+        }
         jumpStack.addLast(jump)
         while (jumpStack.size > JUMP_STACK_MAX) jumpStack.removeFirst()
         syncJumpState()
@@ -2340,8 +2343,8 @@ class ReaderViewModel(
     }
 
     fun dismissJumpBack() {
-        jumpStack.clear()
-        syncJumpState()
+        // Dismissing the temporary offer must leave Recent jumps available for this session.
+        _jumpBack.value = null
     }
 
     /** Slider: 0..1 over the whole publication. */

@@ -12,6 +12,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,6 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
@@ -142,6 +148,8 @@ fun YomuAssistChip(
     )
 }
 
+internal val LocalPairedAction = compositionLocalOf { false }
+
 @Composable
 fun YomuSecondaryButton(
     onClick: () -> Unit,
@@ -151,6 +159,10 @@ fun YomuSecondaryButton(
     border: BorderStroke? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
+    if (LocalPairedAction.current && border == null) {
+        GlassButton(onClick = onClick, modifier = modifier, enabled = enabled, content = content)
+        return
+    }
     val interaction = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
     Button(
@@ -213,7 +225,7 @@ fun YomuDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    equalActions: Boolean = false,
+    equalActions: Boolean = true,
 ) {
     YomuSheet(onDismiss = onDismissRequest) {
         Column(
@@ -238,10 +250,7 @@ fun YomuDialog(
                 }
             }
             if (equalActions && dismissButton != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(Modifier.weight(1f)) { dismissButton() }
-                    Box(Modifier.weight(1f)) { confirmButton() }
-                }
+                GlassActionRow(secondary = dismissButton, primary = confirmButton)
             } else FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
@@ -250,6 +259,22 @@ fun YomuDialog(
                 dismissButton?.invoke()
                 confirmButton()
             }
+        }
+    }
+}
+
+/** Equal glass actions for forms, cards and sheets. The primary action follows the secondary one. */
+@Composable
+fun GlassActionRow(secondary: @Composable () -> Unit, primary: @Composable () -> Unit) {
+    // Match the taller label, including when a translation wraps to a second line.
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        val slot = Modifier.weight(1f).fillMaxHeight()
+        CompositionLocalProvider(LocalPairedAction provides true) {
+            Box(slot.heightIn(min = 48.dp), propagateMinConstraints = true) { secondary() }
+            Box(slot.heightIn(min = 48.dp), propagateMinConstraints = true) { primary() }
         }
     }
 }

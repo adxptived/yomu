@@ -197,7 +197,12 @@ fun GlassButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val finish = if (enabled && accent) {
+    val paired = LocalPairedAction.current
+    val finish = if (paired && enabled) {
+        val dark = isDarkScheme()
+        val fill = if (accent) colors.primary else colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)
+        Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
+    } else if (enabled && accent) {
         Modifier.clip(shape).background(colors.primary)
     } else if (enabled) {
         Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, isDarkScheme())
@@ -211,12 +216,17 @@ fun GlassButton(
         enabled = enabled,
         shape = shape,
         interactionSource = interaction,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        contentPadding = if (paired) {
+            PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+        } else {
+            PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+        },
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
             contentColor = if (accent) colors.onPrimary else colors.onSurface,
         ),
     ) {
-        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
+        val label = MaterialTheme.typography.labelLarge
+        ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) { content() }
     }
 }

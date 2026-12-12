@@ -214,6 +214,9 @@ fun isDark(mode: ThemeMode): Boolean = when (mode) {
 /** True when the active theme is pure-black AMOLED dark mode, so cards can draw a subtle outline. */
 val LocalIsAmoled = compositionLocalOf { false }
 
+/** Allows a reading surface to follow the paper luminance without losing the chosen accent. */
+val LocalThemeConfig = compositionLocalOf { ThemeConfig() }
+
 @Composable
 fun YomuTheme(
     config: ThemeConfig = ThemeConfig(),
@@ -238,6 +241,7 @@ fun YomuTheme(
     MaterialTheme(colorScheme = scheme, typography = AppTypography, shapes = AppShapes) {
         CompositionLocalProvider(
             LocalIsAmoled provides amoled,
+            LocalThemeConfig provides config,
             LocalIndication provides (indication ?: LocalIndication.current),
             content = content,
         )

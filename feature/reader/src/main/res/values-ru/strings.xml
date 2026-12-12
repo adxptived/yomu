@@ -37,7 +37,7 @@
     <string name="reader_show_controls">Показать управление чтением</string>
     <string name="reader_recent_jumps">Недавние переходы</string>
     <string name="reader_recent_jumps_empty">Переходов пока нет. Они появляются после оглавления, поиска и шкалы.</string>
-    <string name="reader_recent_jumps_hint">Места, откуда вы перешли; нажмите, чтобы вернуться</string>
+    <string name="reader_recent_jumps_hint">Выберите место, чтобы вернуться к нему.</string>
     <string name="reader_resumed_at">Продолжаем со страницы %1$d</string>
     <string name="reader_resumed_dismiss">Продолжить чтение</string>
     <string name="reader_toc">Оглавление</string>
@@ -59,6 +59,7 @@
     <string name="reader_word_saved">«%1$s» сохранено в ваши слова</string>
     <string name="reader_settings">Все настройки чтения</string>
     <!-- Группы листа «Ещё»: прежний плоский список из пятнадцати пунктов тяжело просматривать. -->
+    <string name="reader_tools">Инструменты чтения</string>
     <string name="rmore_voice">Озвучка и прокрутка</string>
     <string name="rmore_translate">Перевод и словарь</string>
     <string name="rmore_notes">Заметки и аннотации</string>
@@ -451,8 +452,10 @@
     <string name="reader_page_in_chapter">стр. %1$d/%2$d главы</string>
     <string name="reader_left_chapter">до конца главы %1$s</string>
     <string name="reader_left_book">осталось %1$s</string>
+    <string name="reader_jump_dismiss">Скрыть предложение вернуться</string>
     <string name="reader_jump_back">Вернуться на стр. %1$d</string>
     <string name="reader_jump_back_generic">Вернуться назад</string>
+    <string name="reader_go_to_percent">Перейти по проценту</string>
     <string name="reader_go_to_page">Перейти к странице</string>
     <string name="reader_go_to_mode_page">Страница</string>
     <string name="reader_go_to_mode_percent">Процент</string>

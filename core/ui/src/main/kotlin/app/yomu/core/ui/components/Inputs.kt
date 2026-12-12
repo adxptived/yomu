@@ -31,10 +31,13 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetDefaults
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -56,7 +59,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
@@ -198,7 +203,12 @@ val LocalSheetDismiss = compositionLocalOf<(() -> Unit)?> { null }
 
 /** Bottom sheet used instead of centred dialogs (one-handed use). */
 @Composable
-fun YomuSheet(onDismiss: () -> Unit, skipPartial: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun YomuSheet(
+    onDismiss: () -> Unit,
+    skipPartial: Boolean = true,
+    previewBackground: Color? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartial)
     val scope = rememberCoroutineScope()
     val dismiss = remember(state, onDismiss) {
@@ -216,6 +226,15 @@ fun YomuSheet(onDismiss: () -> Unit, skipPartial: Boolean = true, content: @Comp
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
+        scrimColor = if (previewBackground == null) BottomSheetDefaults.ScrimColor else Color.Transparent,
+        properties = if (previewBackground == null) {
+            ModalBottomSheetDefaults.properties
+        } else {
+            ModalBottomSheetProperties(
+                isAppearanceLightStatusBars = previewBackground.luminance() > 0.18f,
+                isAppearanceLightNavigationBars = MaterialTheme.colorScheme.surfaceContainerLow.luminance() > 0.5f,
+            )
+        },
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -256,7 +275,7 @@ fun ConfirmDialog(title: String, text: String?, confirmLabel: String, onConfirm:
         onDismiss = onDismiss,
         text = text?.let { body -> { Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
         confirmButton = { requestClose ->
-            TextButton(onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
+            GlassButton(accent = true, onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
         },
         dismissButton = { requestClose ->
             YomuSecondaryButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
