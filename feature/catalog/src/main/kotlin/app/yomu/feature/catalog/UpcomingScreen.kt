@@ -17,14 +17,12 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -49,6 +47,8 @@ import androidx.work.WorkManager
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
@@ -167,7 +167,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
     val topBarBackdrop = rememberHazeState()
     val report = lastRun
     if (showRunDetails && report != null) {
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { showRunDetails = false },
             title = { Text(stringResource(R.string.upcoming_run_details)) },
             text = {
@@ -207,7 +207,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 colors = glassTopBarColors(),
                 title = { Text(stringResource(R.string.upcoming_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(app.yomu.core.ui.R.string.back)) }
+                    GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(app.yomu.core.ui.R.string.back)) }
                 },
             ) }
         },
@@ -219,7 +219,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
             )
-            Button(
+            GlassButton(
                 onClick = viewModel::checkAllNow,
                 enabled = !checking,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
@@ -269,14 +269,14 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
                     item(key = "all") {
-                        FilterChip(
+                        YomuFilterChip(
                             selected = filter == null,
                             onClick = { viewModel.setShelfFilter(null) },
                             label = { Text(stringResource(R.string.upcoming_filter_all)) },
                         )
                     }
                     items(shelves, key = { "shelf-${it.id}" }) { shelf ->
-                        FilterChip(
+                        YomuFilterChip(
                             selected = filter == shelf.id,
                             onClick = { viewModel.setShelfFilter(if (filter == shelf.id) null else shelf.id) },
                             label = { Text(shelf.name) },

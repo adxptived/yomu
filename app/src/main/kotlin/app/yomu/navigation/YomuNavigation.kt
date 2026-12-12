@@ -93,6 +93,7 @@ import app.yomu.feature.catalog.CatalogHomeViewModel
 import app.yomu.feature.catalog.CatalogSmartFeedScreen
 import app.yomu.feature.catalog.ExtensionsScreen
 import app.yomu.feature.catalog.GlobalSearchScreen
+import app.yomu.feature.catalog.MetadataMatchScreen
 import app.yomu.feature.catalog.OnlineLibraryPane
 import app.yomu.feature.catalog.SearchArgs
 import app.yomu.feature.catalog.SourceBrowseScreen
@@ -100,6 +101,7 @@ import app.yomu.feature.catalog.SourceBrowseViewModel
 import app.yomu.feature.catalog.SourceConnectionScreen
 import app.yomu.feature.catalog.SourceSettingsScreen
 import app.yomu.feature.catalog.TitleScreen
+import app.yomu.feature.catalog.TitleViewModel
 import app.yomu.feature.catalog.TrackerTitleScreen
 import app.yomu.feature.catalog.UpcomingScreen
 import app.yomu.feature.catalog.WebViewScreen
@@ -171,9 +173,9 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
-    // The reader and the editor have the whole screen (text, pages, the editing canvas); every other screen keeps the
-    // bar, so another tab is always one tap away instead of a Back and a tap.
-    val immersive = entry?.destination?.let { it.hasRoute(ReaderRoute::class) || it.hasRoute(EditorRoute::class) } == true
+    // Reading, editing and metadata matching take the full work area. Other destinations retain tab navigation.
+    val onMetadataMatch = entry?.destination?.hasRoute(MetadataMatchRoute::class) == true
+    val immersive = onMetadataMatch || entry?.destination?.let { it.hasRoute(ReaderRoute::class) || it.hasRoute(EditorRoute::class) } == true
     val context = LocalContext.current
     val resources = LocalResources.current
 
@@ -224,17 +226,16 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val resume = latest?.takeUnless { incognito }?.let { item ->
         NavResumeAction(item.title, { main.continueLatest(item) }, { main.continueLatest(item, details = true) })
     }
-    // The bar is on every screen but the reader and the editor. On the tabs themselves the library's own bar for
-    // selected books can take its place for a while; there is nothing to replace on a detail screen, so it stays.
+    // On the tabs themselves, the library's own bar for selected books can replace the dock for a while.
     val barVisible = !immersive && (!onHome || !barHidden.value)
     // Every screen but the reader, which keeps the whole screen for the text.
     val showIncognito = incognito && entry?.destination?.hasRoute(ReaderRoute::class) != true
-    // An audiobook playing in the background: a bar on every screen but its player and the reader.
+    // Playing audio has a mini player unless the current destination needs the whole work area.
     val audio: AudioController = koinInject()
     // The position is not part of this state (it changes every second): the bar reads it on its own, so only the bar
     // recomposes while the numbers move.
     val nowPlaying by audio.nowPlaying.collectAsStateWithLifecycle(null)
-    val playing = nowPlaying?.takeIf { entry?.destination?.hasRoute(ReaderRoute::class) != true }
+    val playing = nowPlaying?.takeIf { !onMetadataMatch && entry?.destination?.hasRoute(ReaderRoute::class) != true }
     Column(Modifier.fillMaxSize()) {
         if (showIncognito) IncognitoBanner(onTurnOff = { main.setIncognito(false) })
         val topTaken = showIncognito
@@ -389,6 +390,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                         )
                         TopLevel.CATALOG -> {
                             CatalogSmartFeedScreen(
+                                tabSelected = tabs.selected == TopLevel.CATALOG,
                                 viewModel = koinViewModel(),
                                 updateBanner = { CatalogUpdateBanner(koinInject<AppUpdates>()) },
                                 openUpdatesTab = openUpdates,
@@ -606,6 +608,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                                 onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                                onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(pane, fromPane = true)) { launchSingleTop = true } },
                             )
                         }
                     }
@@ -655,7 +658,18 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                 onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(r.entryId)) { launchSingleTop = true } },
             )
+        }
+        screen<MetadataMatchRoute> { entry ->
+            val route = entry.toRoute<MetadataMatchRoute>()
+            // Reuse the title's ViewModel, including the per-title key of the wide source pane.
+            val owner = remember(entry) { nav.previousBackStackEntry } ?: return@screen
+            val title: TitleViewModel = koinViewModel(
+                viewModelStoreOwner = owner,
+                key = if (route.fromPane) "pane-${route.entryId}" else null,
+            ) { parametersOf(route.entryId) }
+            MetadataMatchScreen(title, onBack = { if (nav.currentBackStackEntry == entry) back() })
         }
         // C3: a tracker title opens in Yomu too. A confirmed local link goes to its card; otherwise the reader can
         // look for a source of the same title without leaving the app.

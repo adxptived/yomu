@@ -1,6 +1,7 @@
 package app.yomu.feature.catalog
 
 import androidx.activity.compose.BackHandler
+import app.yomu.core.ui.components.GlassTextField
 
 import android.content.Intent
 import android.net.Uri
@@ -40,12 +41,9 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -72,6 +70,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
@@ -137,7 +137,7 @@ fun SourceConnectionScreen(
                 colors = glassTopBarColors(),
                 title = { Text(stringResource(R.string.connection_title)) },
                 navigationIcon = {
-                    IconButton(onClick = back, enabled = !saving) {
+                    GlassIconButton(onClick = back, enabled = !saving) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
                     }
                 },
@@ -155,16 +155,15 @@ fun SourceConnectionScreen(
                     // it is. The questions below stay for people who do not have a link yet.
                     Text(stringResource(R.string.connection_paste_title), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.connection_paste_hint), style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(
+                    GlassTextField(
                         pasted,
                         { pasted = it },
                         label = { Text(stringResource(R.string.connection_paste_label)) },
-                        singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
                         keyboardActions = KeyboardActions(onDone = { if (pasted.isNotBlank()) viewModel.checkLink(pasted) }),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    GlassButton(
                         onClick = { viewModel.checkLink(pasted) },
                         enabled = pasted.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
@@ -277,12 +276,11 @@ fun SourceConnectionScreen(
                         }
                     } else {
                         if (isCatalog) {
-                            OutlinedTextField(
+                            GlassTextField(
                                 value = catalogName,
                                 onValueChange = { catalogName = it },
                                 label = { Text(stringResource(R.string.connection_catalog_name)) },
                                 placeholder = { Text(SourceConnectionFlow.suggestedName(state)) },
-                                singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -293,7 +291,7 @@ fun SourceConnectionScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Button(onClick = { viewModel.save(catalogName) }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+                        GlassButton(onClick = { viewModel.save(catalogName) }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
                             Text(stringResource(if (isFeed) R.string.connection_subscribe else R.string.connection_add))
                         }
                     }
@@ -316,7 +314,7 @@ fun SourceConnectionScreen(
                     }
                     Text(stringResource(R.string.connection_failed), style = MaterialTheme.typography.titleLarge)
                     Text(failureText(step, context), style = MaterialTheme.typography.bodyMedium)
-                    Button(
+                    GlassButton(
                         onClick = {
                             when (action) {
                                 // The address step is where "The server needs a login" is unfolded.
@@ -346,7 +344,7 @@ fun SourceConnectionScreen(
                         Text(stringResource(R.string.connection_done_title), style = MaterialTheme.typography.titleLarge)
                     }
                     Text(stringResource(R.string.connection_done_text, SourceConnectionFlow.suggestedName(state)))
-                    Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+                    GlassButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
                         Text(stringResource(CoreR.string.done))
                     }
                 }
@@ -368,7 +366,7 @@ fun SourceConnectionScreen(
                         stringResource(R.string.connection_imported_text, step.added, step.duplicates, step.failed),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+                    GlassButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
                         Text(stringResource(CoreR.string.done))
                     }
                     TextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
@@ -416,7 +414,7 @@ private fun AddressStep(
         ),
         style = MaterialTheme.typography.bodyMedium,
     )
-    OutlinedTextField(
+    GlassTextField(
         state.address,
         { onAddress(it, null, null) },
         label = {
@@ -442,7 +440,6 @@ private fun AddressStep(
                 ),
             )
         },
-        singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
         modifier = Modifier.fillMaxWidth(),
@@ -450,21 +447,19 @@ private fun AddressStep(
     if (auto || booking) {
         TextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
         if (signedIn) {
-            OutlinedTextField(
+            GlassTextField(
                 state.username, { onAddress(null, it, null) },
-                label = { Text(stringResource(R.string.opds_user)) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                label = { Text(stringResource(R.string.opds_user)) }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
+            GlassTextField(
                 state.password, { onAddress(null, null, it) },
                 label = { Text(stringResource(R.string.opds_password)) },
-                singleLine = true,
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
                 trailingIcon = {
-                    IconButton(onClick = onTogglePassword) {
+                    GlassIconButton(onClick = onTogglePassword) {
                         Icon(
                             if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                             stringResource(if (showPassword) R.string.opds_hide_password else R.string.opds_show_password),
@@ -475,7 +470,7 @@ private fun AddressStep(
             )
         }
     }
-    Button(
+    GlassButton(
         onClick = onCheck,
         enabled = state.address.isNotBlank(),
         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
@@ -497,17 +492,17 @@ private fun HandOffStep(
     Text(method.title(), style = MaterialTheme.typography.titleLarge)
     Text(method.handOffText(), style = MaterialTheme.typography.bodyMedium)
     when (method) {
-        ConnectionMethod.EXTENSION -> Button(onClick = onOpenExtensions, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+        ConnectionMethod.EXTENSION -> GlassButton(onClick = onOpenExtensions, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
             Text(stringResource(R.string.connection_open_extensions))
         }
-        ConnectionMethod.FILES -> Button(onClick = onImportFiles, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+        ConnectionMethod.FILES -> GlassButton(onClick = onImportFiles, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
             Text(stringResource(R.string.connection_pick_files))
         }
-        ConnectionMethod.FOLDER -> Button(onClick = onImportFolder, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+        ConnectionMethod.FOLDER -> GlassButton(onClick = onImportFolder, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
             Text(stringResource(R.string.connection_pick_folder))
         }
         // A feed cannot be picked as a file: the one-time audio link is the working path until subscriptions exist.
-        ConnectionMethod.RSS -> Button(onClick = onUseAudioLink, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+        ConnectionMethod.RSS -> GlassButton(onClick = onUseAudioLink, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
             Text(stringResource(R.string.connection_method_audio))
         }
         else -> Unit

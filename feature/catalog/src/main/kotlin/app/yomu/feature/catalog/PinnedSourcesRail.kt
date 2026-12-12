@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -21,9 +20,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,9 +29,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
@@ -92,13 +91,7 @@ internal fun PinnedSourcesRail(
 
         item(key = "sources-manager") {
             val label = stringResource(R.string.catalog_tab_sources)
-            Surface(
-                onClick = onOpenSourcesManager,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp),
-            ) {
+            GlassPill(onClick = onOpenSourcesManager) {
                 Row(
                     modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -116,9 +109,9 @@ internal fun PinnedSourcesRail(
                             }
                         },
                     ) {
-                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(label, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -132,22 +125,20 @@ private fun RailActionChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    Surface(
+    val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    GlassPill(
         onClick = onClick,
-        shape = CircleShape,
-        color = container,
+        selected = selected,
         contentColor = content,
-        modifier = Modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp),
+        modifier = Modifier.semantics { this.selected = selected },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(label, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -158,33 +149,28 @@ private fun SourceRailChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val langBadge = if (group.variants.size > 1) shortLanguageCode(group.active.lang) else null
     val cd = if (group.variants.size > 1) {
         "${group.title}, ${langLabel(group.active.lang, single = true)}"
     } else {
         group.title
     }
-    Surface(
+    GlassPill(
         onClick = onClick,
-        shape = CircleShape,
-        color = container,
+        selected = selected,
         contentColor = content,
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .heightIn(min = 36.dp)
-            .semantics { contentDescription = cd },
+        modifier = Modifier.semantics { contentDescription = cd; this.selected = selected },
     ) {
         Row(
-            modifier = Modifier.padding(start = 5.dp, end = Dimens.m, top = 5.dp, bottom = 5.dp),
+            modifier = Modifier.padding(start = 10.dp, end = Dimens.m, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SourceIcon(group.active, size = 20.dp)
             Text(
                 text = group.title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 148.dp),
@@ -195,7 +181,7 @@ private fun SourceRailChip(
                         .clip(CircleShape)
                         .background(
                             if (selected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHighest
                             },

@@ -53,19 +53,22 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AssistChip
+import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.graphics.Color
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
@@ -113,6 +116,7 @@ import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -198,7 +202,7 @@ fun SourceBrowseScreen(
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(viewModel.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     actions = {
                         if (onSwitchSource != null && variants.size > 1) {
                             LanguageSwitch(variants, viewModel.sourceId) { target ->
@@ -209,11 +213,11 @@ fun SourceBrowseScreen(
                                 }
                             }
                         }
-                        IconButton(onClick = { listMode = !listMode }) {
+                        GlassIconButton(onClick = { listMode = !listMode }) {
                             Icon(if (listMode) Icons.Filled.GridView else Icons.AutoMirrored.Filled.ViewList, stringResource(R.string.toggle_layout))
                         }
                         viewModel.webUrl?.let { url ->
-                            IconButton(onClick = { onOpenWebView(url) }) { Icon(Icons.Filled.Public, stringResource(CoreR.string.open_webview)) }
+                            GlassIconButton(onClick = { onOpenWebView(url) }) { Icon(Icons.Filled.Public, stringResource(CoreR.string.open_webview)) }
                         }
                     },
                 )
@@ -315,6 +319,7 @@ private fun BrowseTabRow(tabs: List<BrowseTab>, pager: PagerState, onSelect: (In
         tabs.forEachIndexed { index, tab ->
             YomuTab(
                 selected = pager.currentPage == index,
+                highlight = false,
                 onClick = { onSelect(index) },
                 text = { Text(stringResource(tab.label()), maxLines = 1) },
             )
@@ -648,18 +653,18 @@ private fun SearchPanel(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AssistChip(
+                    YomuAssistChip(
                         onClick = { savingTemplate = true },
                         label = { Text(stringResource(R.string.filter_template_save)) },
                         leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
                     )
                     templates.forEach { template ->
-                        InputChip(
+                        YomuInputChip(
                             selected = false,
                             onClick = { onApplyTemplate(template.name) },
                             label = { Text(template.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
                             trailingIcon = {
-                                IconButton(onClick = { onDeleteTemplate(template.name) }) {
+                                GlassIconButton(onClick = { onDeleteTemplate(template.name) }) {
                                     Icon(
                                         Icons.Filled.Close,
                                         stringResource(R.string.filter_template_delete, template.name),
@@ -691,10 +696,12 @@ private fun SearchPanel(
         if (canSubmit) {
             FloatingActionButton(
                 onClick = onSearch,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.l).size(actionSize),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.l).size(actionSize)
+                    .glassFinish(GlassFinishRole.Tool, CircleShape),
                 shape = CircleShape,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browse_show_results))
             }

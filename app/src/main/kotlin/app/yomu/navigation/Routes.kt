@@ -48,6 +48,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class TitleRoute(val entryId: Long)
 
+@Serializable data class MetadataMatchRoute(val entryId: Long, val fromPane: Boolean = false)
+
 /** C3: the public page of a tracker title (service = [app.yomu.domain.tracking.TrackService.id]). */
 @Serializable data class TrackerTitleRoute(val service: Int, val remoteId: Long)
 

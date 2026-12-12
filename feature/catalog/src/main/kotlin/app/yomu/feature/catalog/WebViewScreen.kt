@@ -26,7 +26,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +50,7 @@ import app.yomu.core.common.Share
 import app.yomu.core.network.NetworkClients
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.YomuSheet
@@ -103,11 +103,11 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                             Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) } },
                     actions = {
-                        IconButton(onClick = { webViewRef.get()?.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.webview_reload)) }
-                        IconButton(onClick = onBack) { Icon(Icons.Filled.Done, stringResource(CoreR.string.done)) }
-                        IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                        GlassIconButton(onClick = { webViewRef.get()?.reload() }) { Icon(Icons.Filled.Refresh, stringResource(R.string.webview_reload)) }
+                        GlassIconButton(onClick = onBack) { Icon(Icons.Filled.Done, stringResource(CoreR.string.done)) }
+                        GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
                         ExpressiveMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false },

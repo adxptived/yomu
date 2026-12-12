@@ -41,20 +41,20 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -272,7 +272,7 @@ private fun InlineFilterBar(
                 SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
                 SourceViewLayout.LIST -> Icons.AutoMirrored.Filled.ViewList to R.string.catalog_layout_list
             }
-            IconButton(onClick = onCycleViewLayout) {
+            GlassIconButton(onClick = onCycleViewLayout) {
                 Icon(icon, contentDescription = stringResource(cdRes))
             }
         }
@@ -287,14 +287,9 @@ private fun InlineFilterBar(
                     selectedTrailingIconColor = MaterialTheme.colorScheme.onErrorContainer,
                 )
             } else {
-                InputChipDefaults.inputChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                null
             }
-            InputChip(
+            YomuInputChip(
                 selected = true,
                 onClick = { onRemoveActiveFilter(active.path) },
                 label = {
@@ -337,7 +332,7 @@ private fun InlineFilterBar(
         items(quickTags, key = { "tag-${it.path.joinToString(".")}" }) { tag ->
             val included = tag.state == Filter.TriState.INCLUDE
             val excluded = tag.state == Filter.TriState.EXCLUDE
-            FilterChip(
+            YomuFilterChip(
                 selected = included || excluded,
                 onClick = { onCycleQuickTag(tag.path) },
                 leadingIcon = when {
@@ -352,7 +347,7 @@ private fun InlineFilterBar(
                         selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 } else {
-                    FilterChipDefaults.filterChipColors()
+                    null
                 },
                 label = { Text(tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 shape = CircleShape,
@@ -388,7 +383,7 @@ private fun InlineSortPill(
     }
 
     Box {
-        FilterChip(
+        YomuFilterChip(
             selected = browseMode == BrowseTab.LATEST || primarySort?.selection != null,
             onClick = { if (hasDropdown) expanded = true },
             enabled = hasDropdown,
@@ -466,7 +461,7 @@ private fun InlineLanguagePill(
     var open by remember { mutableStateOf(false) }
     val code = shortLanguageCode(activeSource.lang)
     Box {
-        FilterChip(
+        YomuFilterChip(
             selected = false,
             onClick = { open = true },
             leadingIcon = { Icon(Icons.Filled.Translate, null, Modifier.size(16.dp)) },
@@ -886,17 +881,17 @@ private fun SourceUnavailableCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
-                Button(onClick = onRetry) {
+                GlassButton(onClick = onRetry) {
                     Text(stringResource(CoreR.string.retry))
                 }
                 if (browserLabel != null && onOpenBrowser != null) {
-                    OutlinedButton(onClick = onOpenBrowser) {
+                    YomuSecondaryButton(onClick = onOpenBrowser) {
                         Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
                         Spacer(Modifier.size(6.dp))
                         Text(browserLabel)
                     }
                 }
-                OutlinedButton(onClick = onOpenSourcesManager) {
+                YomuSecondaryButton(onClick = onOpenSourcesManager) {
                     Text(stringResource(R.string.catalog_other_sources))
                 }
                 if (onSearchOtherSources != null) {

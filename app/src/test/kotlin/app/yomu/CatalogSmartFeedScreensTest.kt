@@ -3,7 +3,12 @@ package app.yomu
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -16,7 +21,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
@@ -155,10 +163,12 @@ class CatalogSmartFeedScreensTest {
 
     @Test
     fun opensDiscoverSwitchesToSourceScopeAndQuickPreview() {
+        val selected = androidx.compose.runtime.mutableStateOf(true)
         seedSources()
         compose.setContent {
             YomuTheme {
                 CatalogSmartFeedScreen(
+                    tabSelected = selected.value,
                     viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
@@ -170,12 +180,26 @@ class CatalogSmartFeedScreensTest {
             }
         }
 
+        fun feedOffset() = compose.onNode(hasTestTag("catalog-discover")).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange].value()
+        fun checkDiscoverStart() {
+            compose.awaitNode(hasTestTag("catalog-discover"))
+            assertEquals(0f, feedOffset(), 0f)
+            compose.onNode(hasTestTag("catalog-discover")).performScrollToNode(hasText("Your online library is empty"))
+            compose.onNodeWithText("Your online library is empty").assertIsDisplayed()
+        }
+
         // Starts in Discover (All) mode with Pinned Sources Rail, Source Hub & Hero Carousel, and empty library banner
         awaitText("All")
         compose.onNode(hasText("Updates") and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).assertDoesNotExist()
         awaitText("Fixture Books")
         awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
+
+        val rail = hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))
+        for (label in listOf("All", "Fixture Books")) {
+            compose.onNode(hasText(label) and rail).assertHeightIsEqualTo(36.dp).assertTouchHeightIsEqualTo(48.dp)
+        }
 
         // Tap pinned source in Pinned Sources Rail -> enters Source Scope seamlessly
         compose.onNode(hasText("Fixture Books") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
@@ -195,15 +219,30 @@ class CatalogSmartFeedScreensTest {
             compose.onAllNodesWithText("Add to library").fetchSemanticsNodes().isEmpty()
         }
         compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
-        awaitText("Your online library is empty")
+        checkDiscoverStart()
 
+        compose.onNode(hasTestTag("catalog-discover")).performScrollToNode(hasTestTag("hub-section-header-900001-POPULAR"))
         // Tap section "All" button in Source Hub -> also enters Source Scope
         compose.onNode(
             hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("hub-section-header-900001-POPULAR")),
         ).performClick()
         awaitText("Filters")
         compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
-        awaitText("Your online library is empty")
+        checkDiscoverStart()
+
+        val pinned = compose.onNode(hasText("Fixture Books") and rail)
+        val original = pinned.getUnclippedBoundsInRoot()
+        compose.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.74f, endY = height * 0.42f, durationMillis = 500)
+        }
+        assertEquals(original, pinned.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertTrue("the feed should have scrolled", feedOffset() > 0f)
+        compose.runOnIdle { selected.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { selected.value = true }
+        compose.waitForIdle()
+        assertEquals(0f, feedOffset(), 0f)
+        assertEquals(original, pinned.assertIsDisplayed().getUnclippedBoundsInRoot())
     }
 
     @Test
@@ -233,6 +272,7 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun updatesSheetAndRecentHistorySheetOpenCleanly() {
         seedSources()
         runBlocking {
@@ -317,6 +357,29 @@ class CatalogSmartFeedScreensTest {
 
         // Instant local matches + explicit-submit global search CTA
         compose.onNode(hasSetTextAction()).performClick()
+        awaitText("Global")
+        for (label in listOf("Global", "Sources", "History")) {
+            compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().assertTouchHeightIsEqualTo(48.dp)
+        }
+        val close = compose.onNodeWithContentDescription("Close").getUnclippedBoundsInRoot()
+        val filter = compose.onNodeWithContentDescription("Filters")
+        val filterBounds = filter.getUnclippedBoundsInRoot()
+        assertEquals(close.left, filterBounds.left)
+        assertEquals(close.right, filterBounds.right)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_search_controls.png")
+        filter.performClick()
+        awaitText("Pinned")
+        compose.onNode(hasText("Pinned") and hasClickAction()).performClick()
+        awaitText("Reset")
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Reset").assertDoesNotExist()
+        compose.onNodeWithText("History").performClick()
+        compose.onNodeWithContentDescription("Filters").assertDoesNotExist()
+        compose.onNodeWithText("Global").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        awaitText("Fixture Books")
+        compose.onNode(hasSetTextAction()).performClick()
+        awaitText("Global")
         compose.onNode(hasSetTextAction()).performTextInput("Fixture")
         awaitText("Search all sources for \"Fixture\"")
         compose.onNode(hasText("Search all sources for \"Fixture\"") and hasClickAction()).performClick()

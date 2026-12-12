@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="metadata_provider_choose">Choose provider</string>
+    <string name="metadata_saving">Saving…</string>
+    <string name="title_tags">Tags</string>
+    <plurals name="title_tags_all">
+        <item quantity="one">All tags (%d)</item>
+        <item quantity="other">All tags (%d)</item>
+    </plurals>
+    <string name="title_tags_search">Find a tag</string>
+    <string name="title_tags_empty">No tags match your search.</string>
+    <string name="metadata_search_idle">Enter a title and choose Search.</string>
+    <string name="metadata_search_empty_hint">Try removing the author’s name or the language label.</string>
+    <string name="metadata_save_failed">Could not save the details. Try again.</string>
+    <string name="metadata_replaces">Updates on the title card</string>
+    <string name="metadata_field_cover">Cover</string>
+    <string name="metadata_field_description">Description</string>
+    <string name="metadata_field_external">External details, without changing the source title or chapters</string>
     <string name="title_duplicate_heading">Possible duplicate</string>
     <string name="title_duplicate_hint">Compare this edition with versions already saved in your library.</string>
     <string name="title_duplicate_saved">In your library</string>

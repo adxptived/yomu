@@ -19,24 +19,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -55,15 +50,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import app.yomu.core.common.UiState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.data.source.SourceManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.BookGridItem
-import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
-import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
@@ -120,7 +116,7 @@ fun GlobalSearchScreen(
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(if (viewModel.migrateFrom != null) R.string.migrate_title else R.string.global_search)) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                 )
                 SearchField(
                     query = query,
@@ -129,35 +125,31 @@ fun GlobalSearchScreen(
                     modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
                     onSearch = { viewModel.submit() },
                     focusRequester = focus,
+                    trailing = {
+                        if (viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
+                            SearchFilterMenu(
+                                SourceContent.entries, content, viewModel::setContent,
+                                stringResource(R.string.global_search_only_results), onlyWithResults,
+                                onToggle = { viewModel.setOnlyWithResults(!onlyWithResults) },
+                            )
+                        }
+                    },
                 )
                 if (viewModel.migrateFrom == null) {
-                    SingleChoiceSegmentedButtonRow(
-                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    ) {
-                        SegmentedButton(
-                            selected = mode == GlobalSearchMode.SOURCES,
-                            onClick = { viewModel.setMode(GlobalSearchMode.SOURCES) },
-                            shape = SegmentedButtonDefaults.itemShape(0, 2),
-                        ) { Text(stringResource(R.string.global_search_mode_sources)) }
-                        SegmentedButton(
-                            selected = mode == GlobalSearchMode.DISCOVER,
-                            onClick = { viewModel.setMode(GlobalSearchMode.DISCOVER) },
-                            shape = SegmentedButtonDefaults.itemShape(1, 2),
-                        ) { Text(stringResource(R.string.global_search_mode_discover)) }
-                    }
+                    YomuSegmentedTabs(
+                        tabs = listOf(
+                            YomuSegmentedTab(GlobalSearchMode.SOURCES.name, stringResource(R.string.global_search_mode_sources)),
+                            YomuSegmentedTab(GlobalSearchMode.DISCOVER.name, stringResource(R.string.global_search_mode_discover)),
+                        ),
+                        selectedKey = mode.name,
+                        onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
+                    )
                 }
                 if (viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
-                    FilterChipsRow(
-                        listOf(
-                            ChipItem(stringResource(R.string.content_all), content == null, { viewModel.setContent(null) }),
-                            ChipItem(stringResource(R.string.content_manga), content == SourceContent.MANGA, { viewModel.setContent(SourceContent.MANGA) }),
-                            ChipItem(stringResource(R.string.content_novel), content == SourceContent.NOVEL, { viewModel.setContent(SourceContent.NOVEL) }),
-                            ChipItem(stringResource(R.string.content_book), content == SourceContent.BOOK, { viewModel.setContent(SourceContent.BOOK) }),
-                            ChipItem(stringResource(R.string.content_audiobooks), content == SourceContent.AUDIO, { viewModel.setContent(SourceContent.AUDIO) }),
-                            ChipItem(stringResource(R.string.global_search_only_results), onlyWithResults, { viewModel.setOnlyWithResults(!onlyWithResults) }, Icons.Filled.FilterList),
-                        ),
-                        modifier = Modifier.padding(vertical = Dimens.xs),
-                    )
+                    ActiveSearchFilters(content, stringResource(R.string.global_search_only_results), onlyWithResults) {
+                        viewModel.setContent(null)
+                        viewModel.setOnlyWithResults(false)
+                    }
                     TextButton(
                         onClick = { showLanguages = true },
                         modifier = Modifier.padding(horizontal = Dimens.s),
@@ -293,9 +285,9 @@ fun GlobalSearchScreen(
                         }
                         if (r.loading) CircularProgressIndicator(Modifier.size(20.dp).padding(end = Dimens.s), strokeWidth = 2.dp)
                         if (!r.loading && r.error != null) {
-                            IconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                            GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
                         }
-                        IconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
+                        GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.global_search_open_source))
                         }
                     }
@@ -366,7 +358,7 @@ private fun MigrationPreviewDialog(
     onApply: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = { if (!busy) onCancel() },
         title = { Text(stringResource(R.string.migrate_preview_title)) },
         text = {
@@ -396,7 +388,7 @@ private fun MigrationPreviewDialog(
                         Modifier.fillMaxWidth().clickable { onToggle(category) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = category in categories, onCheckedChange = { onToggle(category) })
+                        YomuCheckbox(checked = category in categories, onCheckedChange = { onToggle(category) })
                         Text(migrationCategoryLabel(category))
                     }
                 }
@@ -448,7 +440,7 @@ private fun GlobalDiscoverCard(
                 }
             },
             trailingContent = {
-                IconButton(onClick = onFindInSources) {
+                GlassIconButton(onClick = onFindInSources) {
                     Icon(Icons.Filled.Search, stringResource(R.string.global_search_find_in_sources))
                 }
             },

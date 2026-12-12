@@ -1,5 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="metadata_provider_choose">Выбрать провайдера</string>
+    <string name="metadata_saving">Сохраняем…</string>
+    <string name="title_tags">Теги</string>
+    <plurals name="title_tags_all">
+        <item quantity="one">Все теги (%d)</item>
+        <item quantity="few">Все теги (%d)</item>
+        <item quantity="many">Все теги (%d)</item>
+        <item quantity="other">Все теги (%d)</item>
+    </plurals>
+    <string name="title_tags_search">Найти тег</string>
+    <string name="title_tags_empty">Нет тегов, подходящих под запрос.</string>
+    <string name="metadata_search_idle">Введите название и нажмите «Найти».</string>
+    <string name="metadata_search_empty_hint">Попробуйте убрать имя автора или пометку о языке.</string>
+    <string name="metadata_save_failed">Не удалось сохранить сведения. Попробуйте ещё раз.</string>
+    <string name="metadata_replaces">Что обновится в карточке</string>
+    <string name="metadata_field_cover">Обложка</string>
+    <string name="metadata_field_description">Описание</string>
+    <string name="metadata_field_external">Внешние сведения без изменения исходного названия и глав</string>
     <string name="title_duplicate_heading">Возможный дубль</string>
     <string name="title_duplicate_hint">Сравните это издание с уже сохранёнными версиями в библиотеке.</string>
     <string name="title_duplicate_saved">В вашей библиотеке</string>

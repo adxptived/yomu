@@ -16,6 +16,7 @@ import app.yomu.domain.catalog.ChapterDisplay
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ExternalMetadata
+import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.model.TrackerPage
 import app.yomu.domain.model.TrackerPerson
 import app.yomu.domain.model.TrackerRecommendation
@@ -26,7 +27,9 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -40,6 +43,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -111,6 +115,13 @@ class TitleViewModelTest {
         every { metadata.observeLink(entryId) } returns linkFlow
         coEvery { metadata.setLink(entryId, any()) } answers {
             val found = arg<ExternalMetadata?>(1)
+            linkFlow.value = found
+            metadataLinksFlow.value = if (found == null) emptyMap() else mapOf(entryId to found)
+        }
+        coEvery { metadata.setManualLink(entryId, any()) } answers {
+            val found = arg<ExternalMetadata?>(1)
+            val key = entryId.toString()
+            dismissedFlow.value = if (found == null) dismissedFlow.value + key else dismissedFlow.value - key
             linkFlow.value = found
             metadataLinksFlow.value = if (found == null) emptyMap() else mapOf(entryId to found)
         }
@@ -279,4 +290,66 @@ class TitleViewModelTest {
         tracksCollector.cancel()
         vm.clearAndAwaitForTest()
     }
+
+    @Test
+    fun `manual search opens once and discards cancelled and stale matches`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val ai = MetadataProvider.ANILIST
+        val mal = MetadataProvider.MYANIMELIST
+        val previous = sampleMetadata()
+        val next = previous.copy(provider = mal.displayName, id = 22L)
+        val cancelled = CompletableDeferred<Unit>()
+        coEvery { metadata.preferred(ContentType.MANGA) } returns ai
+        coEvery { metadata.search("Original title", ai, ContentType.MANGA) } returns listOf(previous)
+        coEvery { metadata.search("Slow title", ai, ContentType.MANGA) } coAnswers {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+        coEvery { metadata.search("New title", mal, ContentType.MANGA) } returns listOf(next)
+        val vm = createVm()
+        vm.openMetadataSearch("Original title")
+        vm.openMetadataSearch("Original title")
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(ai, listOf(previous)), vm.metadataSearch.value)
+        coVerify(exactly = 1) { metadata.search("Original title", ai, ContentType.MANGA) }
+        vm.searchMetadata("Slow title", ai)
+        vm.searchMetadata("New title", mal)
+        cancelled.await()
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(mal, listOf(next)), vm.metadataSearch.value)
+        vm.applyMetadataMatch(previous)
+        vm.editMetadataQuery()
+        vm.applyMetadataMatch(next)
+        vm.closeMetadataSearch()
+        coVerify(exactly = 0) { metadata.setManualLink(any(), any()) }
+        assertEquals(TitleViewModel.MetadataSearchState.Idle, vm.metadataSearch.value)
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `failed write keeps results and a successful retry signals completion`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val match = sampleMetadata()
+        val provider = MetadataProvider.ANILIST
+        val result = CompletableDeferred<Unit>()
+        coEvery { metadata.search("Map", provider, ContentType.MANGA) } returns listOf(match)
+        coEvery { metadata.setManualLink(entryId, match) } coAnswers { result.await() }
+        val vm = createVm()
+        vm.searchMetadata("Map", provider)
+        vm.applyMetadataMatch(match)
+        vm.applyMetadataMatch(match)
+        assertEquals(TitleViewModel.MetadataWrite.Saving, vm.metadataWrite.value)
+        result.completeExceptionally(java.io.IOException())
+        assertInstanceOf(TitleViewModel.MetadataWrite.Failed::class.java, vm.metadataWrite.value)
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(provider, listOf(match)), vm.metadataSearch.value)
+        coVerify(exactly = 1) { metadata.setManualLink(entryId, match) }
+        coEvery { metadata.setManualLink(entryId, match) } answers { linkFlow.value = match }
+        vm.applyMetadataMatch(match)
+        vm.metadataApplied.first()
+        assertEquals(match, linkFlow.value)
+        assertEquals(TitleViewModel.MetadataSearchState.Idle, vm.metadataSearch.value)
+        vm.clearAndAwaitForTest()
+    }
+
 }

@@ -43,8 +43,9 @@ import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.SkeletonList
-import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuOptions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.errorMessage
@@ -111,13 +112,14 @@ internal fun SourceHubFeed(
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("catalog-discover"),
             state = listState,
             contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
             verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
-            if (heroSlides.isNotEmpty()) {
-                item(key = "hero-carousel") {
+            // Keep the first key stable while the carousel loads above the other shelves.
+            item(key = "hero-carousel") {
+                if (heroSlides.isNotEmpty()) {
                     CatalogHeroCarousel(
                         slides = heroSlides,
                         onOpenSlide = onOpenHeroSlide,
@@ -127,7 +129,7 @@ internal fun SourceHubFeed(
 
             if (availableTypes.size >= 2) {
                 item(key = "content-types") {
-                    ShelfFilterMenu(
+                    ShelfFormats(
                         types = availableTypes,
                         selected = selectedType,
                         onSelect = onSelectType,
@@ -200,27 +202,21 @@ internal fun SourceHubFeed(
 }
 
 @Composable
-private fun ShelfFilterMenu(
+private fun ShelfFormats(
     types: List<SourceContent>,
     selected: SourceContent?,
     onSelect: (SourceContent?) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val active = selected?.takeIf { it in types }
-    Box(Modifier.padding(horizontal = Dimens.l)) {
-        TextButton(onClick = { expanded = true }) {
-            Text(stringResource(active?.hubLabelRes() ?: R.string.catalog_shelf_filter))
-        }
-        YomuDropdownMenu(expanded, onDismissRequest = { expanded = false }) {
-            (listOf(null) + types).forEach { type ->
-                YomuMenuItem(
-                    text = stringResource(type?.hubLabelRes() ?: R.string.catalog_all),
-                    selected = type == active,
-                    onClick = { expanded = false; onSelect(type) },
-                )
-            }
-        }
-    }
+    val formatLabel = stringResource(R.string.catalog_shelf_filter)
+    val formats = listOf(null) + types
+    YomuOptions(
+        labels = formats.map { stringResource(it?.hubLabelRes() ?: R.string.catalog_all) },
+        selectedIndex = formats.indexOf(selected).coerceAtLeast(0),
+        onSelect = { onSelect(formats[it]) },
+        modifier = Modifier.padding(horizontal = Dimens.l).semantics {
+            contentDescription = formatLabel
+        },
+    )
 }
 
 @Composable

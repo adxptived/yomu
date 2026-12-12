@@ -1270,62 +1270,96 @@ class TitleViewModel(
         data object Idle : MetadataSearchState
         data object Loading : MetadataSearchState
         data class Ready(val provider: MetadataProvider, val results: List<ExternalMetadata>) : MetadataSearchState
-
-        /** The provider cannot be asked (no client id, not configured): the dialog says what is missing. */
-        data class Failed(val provider: MetadataProvider, val availability: MetadataAvailability, val message: String? = null) :
+        data class Failed(val provider: MetadataProvider, val availability: MetadataAvailability, val error: AppError? = null) :
             MetadataSearchState
     }
 
+    sealed interface MetadataWrite {
+        data object Idle : MetadataWrite
+        data object Saving : MetadataWrite
+        data class Failed(val error: AppError) : MetadataWrite
+    }
+
     private val _metadataSearch = MutableStateFlow<MetadataSearchState>(MetadataSearchState.Idle)
-    val metadataSearch: StateFlow<MetadataSearchState> = _metadataSearch
-
-    /** The provider picked in the dialog; null = the preferred one for this title's kind. */
+    val metadataSearch: StateFlow<MetadataSearchState> = _metadataSearch.asStateFlow()
     private val _metadataProvider = MutableStateFlow<MetadataProvider?>(null)
-    val metadataProvider: StateFlow<MetadataProvider?> = _metadataProvider
+    val metadataProvider: StateFlow<MetadataProvider?> = _metadataProvider.asStateFlow()
+    private val _metadataWrite = MutableStateFlow<MetadataWrite>(MetadataWrite.Idle)
+    val metadataWrite: StateFlow<MetadataWrite> = _metadataWrite.asStateFlow()
+    private val _metadataApplied = Channel<Unit>(Channel.BUFFERED)
+    val metadataApplied = _metadataApplied.receiveAsFlow()
 
-    /** Providers with their availability; recomputed after a client id is entered in the tracker settings. */
     val metadataProviders: StateFlow<List<MetadataProviderState>> =
         trackers.store.version.map { metadata.providers() }.state(this, metadata.providers())
 
-    /** Opening the dialog asks the preferred provider for this kind of title right away. */
-    fun openMetadataSearch() = searchMetadata(provider = null)
-
     private var metadataSearchJob: Job? = null
+    private var metadataSessionOpen = false
 
-    fun searchMetadata(query: String? = null, provider: MetadataProvider? = _metadataProvider.value) {
-        metadataSearchJob?.cancel()
+    fun openMetadataSearch(query: String) {
+        if (metadataSessionOpen) return
+        metadataSessionOpen = true
+        searchMetadata(query, provider = null)
+    }
+
+    fun searchMetadata(query: String, provider: MetadataProvider? = _metadataProvider.value) {
+        if (_metadataWrite.value == MetadataWrite.Saving) return
+        editMetadataQuery()
+        _metadataProvider.value = provider
+        if (query.isBlank()) return
         _metadataSearch.value = MetadataSearchState.Loading
-        if (provider != null) _metadataProvider.value = provider
         metadataSearchJob = viewModelScope.launch(ScreenErrors) {
             val type = entry.value?.type ?: ContentType.MANGA
             val chosen = provider ?: metadata.preferred(type)
             _metadataProvider.value = chosen
-            val text = query?.takeIf { it.isNotBlank() } ?: entry.value?.title.orEmpty()
             val result = try {
-                MetadataSearchState.Ready(chosen, metadata.search(text, chosen, type))
+                MetadataSearchState.Ready(chosen, metadata.search(query, chosen, type))
             } catch (e: MetadataUnavailableException) {
-                MetadataSearchState.Failed(chosen, e.availability, e.message)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+                MetadataSearchState.Failed(chosen, e.availability)
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                MetadataSearchState.Failed(chosen, MetadataAvailability.READY, e.message)
+                MetadataSearchState.Failed(chosen, MetadataAvailability.READY, AppError.from(e))
             }
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            ensureActive()
             _metadataSearch.value = result
         }
     }
 
-    fun closeMetadataSearch() {
+    fun editMetadataQuery() {
+        if (_metadataWrite.value == MetadataWrite.Saving) return
         metadataSearchJob?.cancel()
         _metadataSearch.value = MetadataSearchState.Idle
+        _metadataWrite.value = MetadataWrite.Idle
+    }
+
+    fun closeMetadataSearch() {
+        metadataSessionOpen = false
+        editMetadataQuery()
+        _metadataProvider.value = null
+    }
+
+    fun applyMetadataMatch(found: ExternalMetadata?) {
+        if (_metadataWrite.value == MetadataWrite.Saving) return
+        val ready = _metadataSearch.value as? MetadataSearchState.Ready
+        if (found != null && (ready?.provider != _metadataProvider.value || found !in ready?.results.orEmpty())) return
+        _metadataWrite.value = MetadataWrite.Saving
+        viewModelScope.launch(ScreenErrors) {
+            runCatchingApp { saveMetadataLink(found) }.fold(
+                onSuccess = {
+                    _metadataWrite.value = MetadataWrite.Idle
+                    closeMetadataSearch()
+                    _metadataApplied.send(Unit)
+                },
+                onFailure = { _metadataWrite.value = MetadataWrite.Failed(AppError.from(it)) },
+            )
+        }
     }
 
     fun linkMetadata(found: ExternalMetadata?) = viewModelScope.launch(ScreenErrors) {
-        closeMetadataSearch()
-        val key = entryId.toString()
-        settings.metadataAutoMatchDismissed.update { if (found == null) it + key else it - key }
-        metadata.setLink(entryId, found)
+        runCatchingApp { saveMetadataLink(found) }.onFailure { _events.send(CatalogEvent.Failure(AppError.from(it))) }
     }
+
+    private suspend fun saveMetadataLink(found: ExternalMetadata?) = metadata.setManualLink(entryId, found)
 
     /** Explicit relations of the confirmed match, loaded when the match appears and cleared with it. */
     private val _related = MutableStateFlow<List<RelatedTitle>>(emptyList())

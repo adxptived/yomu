@@ -14,6 +14,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -193,12 +199,25 @@ class CatalogScreensTest {
         awaitText("Find a replacement")
         compose.mainClock.advanceTimeBy(1_000)
         shot("29_title_card")
-        compose.onAllNodes(hasScrollAction())[0].performScrollToNode(hasText("Chapter 12", substring = true))
+        val list = compose.onAllNodes(hasScrollAction())[0]
+        list.performScrollToNode(hasText("Chapter 12", substring = true))
+        // Leave room for the floating header above the chapter controls.
+        val offset = list.fetchSemanticsNode().size.height / 4f
+        list.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, -offset) }
+        compose.waitForIdle()
         shot("30_title_chapters")
 
-        compose.onAllNodes(hasContentDescription("Sort and filter"))[0].performClick()
+        compose.onNode(hasContentDescription("Sort and filter")).performClick()
+        awaitText("By upload date")
         compose.mainClock.advanceTimeBy(1_000)
         shotScreen("31_title_sort_filter")
+        compose.onNodeWithText("By upload date").performClick()
+        compose.awaitNode(hasText("By upload date") and isSelected())
+        val unread = compose.onNodeWithText("Unread only")
+        unread.assertIsOff().performClick()
+        compose.awaitNode(hasText("Unread only") and isOn())
+        compose.onNodeWithText("Reset filters").performScrollTo().performClick()
+        compose.awaitNode(hasText("Unread only") and isOff())
     }
 
     @Test
@@ -699,6 +718,8 @@ class CatalogScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("48_global_search_partial_failure")
         // "Only with results": the ready source stays, the failed one keeps its Retry button.
+        compose.onNode(hasContentDescription("Filters")).performClick()
+        awaitText("With results")
         compose.onNode(hasText("With results") and hasClickAction()).performClick()
         compose.onAllNodesWithText("Alpha Fixture")[0].assertIsDisplayed()
         compose.onNode(hasContentDescription("Retry")).performClick()

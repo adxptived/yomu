@@ -61,27 +61,28 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AssistChip
+import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -216,10 +217,10 @@ internal fun SourcesManagerSheet(
                     SheetTitle(stringResource(R.string.catalog_sources_manage_title))
                 }
                 if (!editing) {
-                    IconButton(onClick = { onDismiss(); onAddSource() }) {
+                    GlassIconButton(onClick = { onDismiss(); onAddSource() }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.connection_title))
                     }
-                    IconButton(onClick = { onDismiss(); onOpenExtensions() }) {
+                    GlassIconButton(onClick = { onDismiss(); onOpenExtensions() }) {
                         BadgedBox(
                             badge = {
                                 if (state.extensionUpdates > 0) {
@@ -290,7 +291,7 @@ internal fun SourcesManagerSheet(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(
+                    YomuSwitch(
                         checked = state.hideNsfwInFeed,
                         onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
                     )
@@ -530,12 +531,18 @@ private fun GroupedSourceRow(
     var langMenuOpen by remember { mutableStateOf(false) }
 
     ListItem(
-        headlineContent = { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+            else MaterialTheme.colorScheme.surfaceContainer,
+        ),
+        headlineContent = {
+            Text(group.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+        },
         supportingContent = {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                Row(
+            Column(Modifier.padding(top = Dimens.xs), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
                     SourceContentBadge(s)
                     SourceKindBadge(s.kind)
@@ -567,12 +574,12 @@ private fun GroupedSourceRow(
         leadingContent = { SourceIcon(s) },
         trailingContent = {
             if (editing) {
-                Checkbox(checked = selected, onCheckedChange = null)
+                YomuCheckbox(checked = selected, onCheckedChange = null)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (group.variants.size > 1) {
                         Box {
-                            AssistChip(
+                            YomuAssistChip(
                                 onClick = { langMenuOpen = true },
                                 label = { Text(shortLanguageCode(s.lang), maxLines = 1) },
                                 trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
@@ -596,21 +603,22 @@ private fun GroupedSourceRow(
                             }
                         }
                     }
-                    IconButton(onClick = onPin) {
+                    GlassIconButton(onClick = onPin) {
                         Icon(
                             if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                             stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
                             tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onMenu) {
+                    GlassIconButton(onClick = onMenu) {
                         Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
                     }
                 }
             }
         },
         modifier = Modifier
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
+            .padding(horizontal = Dimens.m, vertical = Dimens.xxs)
+            .clip(MaterialTheme.shapes.large)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
             .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onMenu),
     )
@@ -696,7 +704,7 @@ private fun GroupedSourceTile(
                     verticalAlignment = Alignment.Top,
                 ) {
                     when {
-                        editing -> Checkbox(checked = selected, onCheckedChange = null)
+                        editing -> YomuCheckbox(checked = selected, onCheckedChange = null)
                         group.pinned -> Icon(
                             Icons.Filled.PushPin,
                             stringResource(R.string.catalog_section_pinned),
@@ -874,7 +882,7 @@ internal fun SourceScopeFilterSheet(
                     Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
                 }
-                Button(onClick = onApply) {
+                GlassButton(onClick = onApply) {
                     Text(stringResource(R.string.filters_apply))
                 }
             }
@@ -884,13 +892,13 @@ internal fun SourceScopeFilterSheet(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AssistChip(
+                YomuAssistChip(
                     onClick = { savingTemplate = true },
                     label = { Text(stringResource(R.string.filter_template_save)) },
                     leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
                 )
                 templates.forEach { template ->
-                    InputChip(
+                    YomuInputChip(
                         selected = false,
                         onClick = { onApplyTemplate(template.name) },
                         label = {
@@ -902,7 +910,7 @@ internal fun SourceScopeFilterSheet(
                             )
                         },
                         trailingIcon = {
-                            IconButton(onClick = { onDeleteTemplate(template.name) }) {
+                            GlassIconButton(onClick = { onDeleteTemplate(template.name) }) {
                                 Icon(
                                     Icons.Filled.Close,
                                     stringResource(R.string.filter_template_delete, template.name),
@@ -949,7 +957,7 @@ internal fun SourceScopeFilterSheet(
                             matches.forEach { tag ->
                                 val included = tag.state == Filter.TriState.INCLUDE
                                 val excluded = tag.state == Filter.TriState.EXCLUDE
-                                FilterChip(
+                                YomuFilterChip(
                                     selected = included || excluded,
                                     onClick = {
                                         if (SourceFilterSchemaMapper.cycleQuickTag(draftFilters, tag.path)) {
@@ -968,7 +976,7 @@ internal fun SourceScopeFilterSheet(
                                             selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
                                         )
                                     } else {
-                                        FilterChipDefaults.filterChipColors()
+                                        null
                                     },
                                     label = { Text(tag.name) },
                                     shape = CircleShape,
@@ -1075,7 +1083,7 @@ internal fun UpdatesSheet(
                 emptyTitle = stringResource(R.string.updates_empty),
                 emptyIcon = Icons.Outlined.NewReleases,
                 header = { hasEntries ->
-                    OutlinedButton(
+                    YomuSecondaryButton(
                         onClick = onCheckUpdates,
                         enabled = !isChecking,
                         modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
@@ -1200,7 +1208,7 @@ internal fun QuickPreviewSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
-                FilledTonalButton(
+                YomuSecondaryButton(
                     onClick = onToggleLibrary,
                     modifier = Modifier.weight(1f),
                 ) {
@@ -1216,7 +1224,7 @@ internal fun QuickPreviewSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Button(
+                GlassButton(
                     onClick = onOpen,
                     modifier = Modifier.weight(1f),
                 ) {

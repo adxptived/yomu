@@ -43,7 +43,7 @@ private const val SECTION_PREVIEW_COUNT = 4
 internal fun MetadataSummaryCard(
     meta: ExternalMetadata,
     details: TrackerTitleDetails?,
-    onChange: () -> Unit,
+    onChange: (() -> Unit)?,
     onReset: () -> Unit,
     onOpenTrackerPage: (() -> Unit)?,
 ) {
@@ -104,7 +104,7 @@ internal fun MetadataSummaryCard(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
-                TextButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
+                if (onChange != null) TextButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
                 TextButton(onClick = onReset) { Text(stringResource(R.string.metadata_reset)) }
                 if (onOpenTrackerPage != null) {
                     TextButton(onClick = onOpenTrackerPage) {

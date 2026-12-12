@@ -2,9 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,10 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,19 +27,15 @@ import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.TrackChanges
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,8 +43,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,11 +60,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.pressPulse
+import app.yomu.core.ui.components.ToolbarPill
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.tracking.MatchReason
@@ -80,8 +77,8 @@ import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
 
 /** The "link a title" search of one service. */
@@ -118,15 +115,11 @@ interface TrackingViewModel {
 /** "Tracking" button of the title page: the number of linked services when there are any. */
 @Composable
 fun TrackingButton(count: Int, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    OutlinedButton(
+    ToolbarPill(
+        icon = Icons.Outlined.TrackChanges,
+        label = if (count > 0) stringResource(R.string.track_button_n, count) else stringResource(R.string.track_button),
         onClick = onClick,
-        interactionSource = interaction,
-        modifier = Modifier.clip(CircleShape).pressPulse(interaction, scaleOnPress = true),
-    ) {
-        Icon(Icons.Outlined.TrackChanges, null, Modifier.size(18.dp))
-        Text(if (count > 0) stringResource(R.string.track_button_n, count) else stringResource(R.string.track_button), Modifier.padding(start = Dimens.s))
-    }
+    )
 }
 
 /**
@@ -161,7 +154,7 @@ fun TrackPromptCard(onLink: () -> Unit, onLater: () -> Unit, onNever: () -> Unit
                 TextButton(onClick = onLater) {
                     Text(stringResource(R.string.track_prompt_later), color = MaterialTheme.colorScheme.onSecondaryContainer)
                 }
-                FilledTonalButton(onClick = onLink) { Text(stringResource(R.string.track_prompt_link)) }
+                YomuSecondaryButton(onClick = onLink) { Text(stringResource(R.string.track_prompt_link)) }
             }
         }
     }
@@ -213,7 +206,7 @@ fun TrackingSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    OutlinedButton(
+                    YomuSecondaryButton(
                         onClick = {
                             aligning = true
                             scope.launch {
@@ -261,7 +254,7 @@ fun TrackingSheet(
                                 Text(stringResource(R.string.track_signed_out), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        FilledTonalButton(onClick = { viewModel.openTrackSearch(service) }, enabled = signedIn) { Text(stringResource(R.string.track_link)) }
+                        YomuSecondaryButton(onClick = { viewModel.openTrackSearch(service) }, enabled = signedIn) { Text(stringResource(R.string.track_link)) }
                     }
                 }
             }
@@ -280,7 +273,7 @@ fun TrackingSheet(
     unlink?.let { track ->
         val service = TrackService.of(track.service)
         var remote by rememberSaveable { mutableStateOf(false) }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { unlink = null },
             title = { Text(stringResource(R.string.track_unlink)) },
             text = {
@@ -288,14 +281,14 @@ fun TrackingSheet(
                     Text(stringResource(R.string.track_unlink_text, service?.displayName.orEmpty()))
                     if (service != null && viewModel.trackerSignedIn(service)) {
                         Row(Modifier.fillMaxWidth().clickable { remote = !remote }.padding(top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = remote, onCheckedChange = { remote = it })
+                            YomuCheckbox(checked = remote, onCheckedChange = { remote = it })
                             Text(stringResource(R.string.track_unlink_remote, service.displayName))
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { viewModel.unbindTrack(track, remote); unlink = null }) { Text(stringResource(R.string.track_unlink)) } },
-            dismissButton = { TextButton(onClick = { unlink = null }) { Text(stringResource(CoreR.string.cancel)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { unlink = null }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
 }
@@ -324,16 +317,16 @@ private fun TrackCard(
                     Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 if (track.url.isNotBlank()) {
-                    IconButton(onClick = { Share.openUrl(context, track.url) }) {
+                    GlassIconButton(onClick = { Share.openUrl(context, track.url) }) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.track_open))
                     }
                 }
                 if (onOpenPage != null) {
-                    IconButton(onClick = onOpenPage) {
+                    GlassIconButton(onClick = onOpenPage) {
                         Icon(Icons.Outlined.Info, stringResource(R.string.tracker_page_open))
                     }
                 }
-                IconButton(onClick = onUnlink) { Icon(Icons.Outlined.LinkOff, stringResource(R.string.track_unlink)) }
+                GlassIconButton(onClick = onUnlink) { Icon(Icons.Outlined.LinkOff, stringResource(R.string.track_unlink)) }
             }
             if (track.libraryId == TrackerManager.NEEDS_REMOTE_REFRESH) {
                 Text(stringResource(if (signedIn) R.string.track_refresh_required else R.string.track_sign_in_refresh),
@@ -341,7 +334,7 @@ private fun TrackCard(
                 if (signedIn) TextButton(onClick = { viewModel.refreshTracks() }) { Text(stringResource(R.string.track_refresh_action)) }
             } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(end = Dimens.m)) {
                 Box {
-                    AssistChip(onClick = { statusMenu = true }, label = { Text(status.label()) })
+                    YomuAssistChip(onClick = { statusMenu = true }, label = { Text(status.label()) })
                     YomuDropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
                         TrackStatus.entries.forEach { s ->
                             DropdownMenuItem(text = { Text(s.label()) }, onClick = {
@@ -352,7 +345,7 @@ private fun TrackCard(
                     }
                 }
                 val read = track.lastChapterRead.toInt()
-                AssistChip(
+                YomuAssistChip(
                     onClick = { chaptersDialog = true },
                     label = {
                         Text(
@@ -362,7 +355,7 @@ private fun TrackCard(
                     },
                 )
                 Box {
-                    AssistChip(
+                    YomuAssistChip(
                         onClick = { scoreMenu = true },
                         label = { Text(if (track.score > 0) formatTrackScore(track.score) else stringResource(R.string.track_no_score)) },
                         leadingIcon = { Icon(Icons.Outlined.Star, null, Modifier.size(18.dp)) },
@@ -421,20 +414,19 @@ fun formatTrackScore(score: Float): String = if (score % 1f == 0f) score.toInt()
 @Composable
 private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewModel) {
     var query by rememberSaveable(state.service) { mutableStateOf(state.query) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = viewModel::closeTrackSearch,
         title = { Text(stringResource(R.string.track_link_on, state.service.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedTextField(
+                GlassTextField(
                     value = query,
                     onValueChange = { query = it },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { viewModel.searchTrack(query) }),
                     trailingIcon = {
-                        IconButton(onClick = { viewModel.searchTrack(query) }) { Icon(Icons.Outlined.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { viewModel.searchTrack(query) }) { Icon(Icons.Outlined.Search, stringResource(CoreR.string.search)) }
                     },
                 )
                 val results = state.results
@@ -470,7 +462,7 @@ private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewMo
                 }
             }
         },
-        confirmButton = { TextButton(onClick = viewModel::closeTrackSearch) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { YomuSecondaryButton(onClick = viewModel::closeTrackSearch) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 

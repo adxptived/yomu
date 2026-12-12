@@ -55,21 +55,18 @@ import androidx.compose.material.icons.outlined.TheaterComedy
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AssistChip
+import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +91,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.motionSpec
@@ -167,7 +167,7 @@ fun ActiveFiltersRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item(key = "edit") {
-            AssistChip(
+            YomuAssistChip(
                 onClick = onEdit,
                 label = { Text(stringResource(R.string.filters)) },
                 leadingIcon = { Icon(Icons.Outlined.FilterList, null, Modifier.size(FilterChipDefaults.IconSize)) },
@@ -175,13 +175,13 @@ fun ActiveFiltersRow(
         }
         items(active, key = { "f" + it.path.joinToString(".") }) { a ->
             val exclude = a.kind == ActiveFilter.Kind.EXCLUDE
-            InputChip(
+            YomuInputChip(
                 selected = true,
                 onClick = { onRemove(a) },
                 label = { Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
                 leadingIcon = { Icon(kindIcon(a.kind), null, Modifier.size(InputChipDefaults.IconSize)) },
                 trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.filters_remove), Modifier.size(InputChipDefaults.IconSize)) },
-                colors = if (exclude) excludeInputColors() else InputChipDefaults.inputChipColors(),
+                colors = if (exclude) excludeInputColors() else null,
                 modifier = motionItem(),
             )
         }
@@ -205,7 +205,7 @@ fun SearchHistoryRow(history: List<String>, onPick: (String) -> Unit, onClear: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items(history, key = { "h$it" }) { q ->
-            AssistChip(
+            YomuAssistChip(
                 onClick = { onPick(q) },
                 label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
                 leadingIcon = { Icon(Icons.Outlined.History, null, Modifier.size(FilterChipDefaults.IconSize)) },
@@ -319,7 +319,7 @@ private fun FilterCard(
                 }
                 if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(count.toString()) }
                 if (onClear != null && count > 0) {
-                    IconButton(onClick = onClear) {
+                    GlassIconButton(onClick = onClear) {
                         Icon(Icons.Filled.Clear, stringResource(R.string.filters_clear_group), Modifier.size(18.dp))
                     }
                 }
@@ -395,17 +395,16 @@ private fun GroupContent(
     childChanged: () -> Unit,
 ) {
     if (all.size > SEARCHABLE_GROUP) {
-        OutlinedTextField(
+        GlassTextField(
             value = query,
             onValueChange = onQuery,
             placeholder = { Text(stringResource(R.string.filters_find_in, g.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
+                { GlassIconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
             } else {
                 null
             },
-            singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.xs),
         )
@@ -456,7 +455,7 @@ private fun FilterChipOf(f: Filter<*>, ticks: FilterTicks, onChanged: (Filter<*>
     ticks.read(f)
     val iconSize = Modifier.size(FilterChipDefaults.IconSize)
     when (f) {
-        is Filter.CheckBox -> FilterChip(
+        is Filter.CheckBox -> YomuFilterChip(
             selected = f.state,
             onClick = { f.state = !f.state; ticks.bump(f); onChanged(f) },
             label = { Text(f.name) },
@@ -468,7 +467,7 @@ private fun FilterChipOf(f: Filter<*>, ticks: FilterTicks, onChanged: (Filter<*>
         )
         is Filter.TriState -> {
             val exclude = f.state == Filter.TriState.EXCLUDE
-            FilterChip(
+            YomuFilterChip(
                 selected = f.state != Filter.TriState.IGNORE,
                 onClick = { f.state = (f.state + 1) % 3; ticks.bump(f); onChanged(f) },
                 label = { Text(f.name) },
@@ -484,7 +483,7 @@ private fun FilterChipOf(f: Filter<*>, ticks: FilterTicks, onChanged: (Filter<*>
                         selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 } else {
-                    FilterChipDefaults.filterChipColors()
+                    null
                 },
             )
         }
@@ -510,7 +509,7 @@ private fun SortCard(f: Filter.Sort, ticks: FilterTicks, onChanged: () -> Unit) 
             f.values.forEachIndexed { i, v ->
                 val selected = state?.index == i
                 val ascending = state?.ascending == true
-                FilterChip(
+                YomuFilterChip(
                     selected = selected,
                     onClick = { f.state = Filter.Sort.Selection(i, if (selected) !ascending else false); ticks.bump(f); onChanged() },
                     label = { Text(v) },
@@ -535,7 +534,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
             Text(f.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 f.values.forEachIndexed { i, v ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = f.state == i,
                         onClick = { if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
                         label = { Text(v) },
@@ -555,7 +554,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
             Spacer(Modifier.width(Dimens.m))
             Text(f.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Box {
-                OutlinedButton(onClick = { open = true }, contentPadding = PaddingValues(start = Dimens.m, end = Dimens.xs)) {
+                YomuSecondaryButton(onClick = { open = true }, contentPadding = PaddingValues(start = Dimens.m, end = Dimens.xs)) {
                     Text(f.values.getOrElse(f.state) { "—" }, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
                     Icon(Icons.Filled.ArrowDropDown, null)
                 }
@@ -581,17 +580,16 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
 private fun TextFilter(f: Filter.Text, ticks: FilterTicks, onChanged: () -> Unit) {
     // A reset puts new [ticks] in place: the field shows the filter's value again.
     var text by remember(f, ticks) { mutableStateOf(f.state) }
-    OutlinedTextField(
+    GlassTextField(
         value = text,
         onValueChange = { text = it; f.state = it; onChanged() },
         label = { Text(f.name) },
         leadingIcon = { Icon(filterIcon(f.name).takeIf { it != Icons.Outlined.Tune } ?: Icons.Outlined.TextFields, null) },
         trailingIcon = if (text.isNotEmpty()) {
-            { IconButton(onClick = { text = ""; f.state = ""; onChanged() }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
+            { GlassIconButton(onClick = { text = ""; f.state = ""; onChanged() }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
         } else {
             null
         },
-        singleLine = true,
         modifier = Modifier.fillMaxWidth(),
     )
 }

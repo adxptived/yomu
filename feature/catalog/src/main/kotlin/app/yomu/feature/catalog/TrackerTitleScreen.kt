@@ -32,11 +32,9 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SheetTitle
@@ -116,7 +115,7 @@ fun TrackerTitleScreen(
                     colors = glassTopBarColors(),
                     title = { Text(viewModel.service.displayName) },
                     navigationIcon = {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+                        GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
                     },
                 )
             }
@@ -203,19 +202,19 @@ private fun TrackerTitleContent(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.localItemId != null) {
-                        FilledTonalButton(onClick = { onOpenLocal(state.localItemId) }) {
+                        YomuSecondaryButton(onClick = { onOpenLocal(state.localItemId) }) {
                             Text(stringResource(R.string.tracker_page_open_local))
                         }
                     } else if (state.localBookId != null && onOpenLocalBook != null) {
-                        FilledTonalButton(onClick = { onOpenLocalBook(state.localBookId) }) {
+                        YomuSecondaryButton(onClick = { onOpenLocalBook(state.localBookId) }) {
                             Text(stringResource(R.string.tracker_page_open_local))
                         }
                     } else {
-                        FilledTonalButton(onClick = { onFindSource(d.title) }) {
+                        YomuSecondaryButton(onClick = { onFindSource(d.title) }) {
                             Text(stringResource(R.string.tracker_page_find_source))
                         }
                     }
-                    OutlinedButton(onClick = { onOpenWeb(d.url) }) {
+                    YomuSecondaryButton(onClick = { onOpenWeb(d.url) }) {
                         Icon(Icons.Outlined.Public, null, Modifier.size(18.dp))
                         Text(stringResource(R.string.tracker_page_on_site), Modifier.padding(start = Dimens.s))
                     }
@@ -814,7 +813,7 @@ private fun SheetLoadMoreFooter(loading: Boolean, error: Throwable?, onLoadMore:
         loading -> SectionLoading()
         error != null -> SectionError(error, onLoadMore)
         else -> Box(Modifier.fillMaxWidth().padding(vertical = Dimens.s), contentAlignment = Alignment.Center) {
-            FilledTonalButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
+            YomuSecondaryButton(onClick = onLoadMore, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.tracker_page_load_more))
             }
         }

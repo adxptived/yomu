@@ -2,14 +2,20 @@ package app.yomu
 
 import android.content.Context
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.yomu.core.common.AppError
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
@@ -18,7 +24,7 @@ import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataAvailability
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.model.MetadataProviderState
-import app.yomu.feature.catalog.MetadataMatchDialog
+import app.yomu.feature.catalog.MetadataMatchScreen
 import app.yomu.feature.catalog.TitleViewModel
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.SettingsLinks
@@ -28,6 +34,8 @@ import app.yomu.feature.settings.SettingsViewModel
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,7 +46,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * C1 screens: the provider row of the match dialog, the preview before "Apply", the MyAnimeList setup message and the
+ * Metadata screens: searching, preview without writes, provider setup and the
  * provider preference in the catalog settings. Robolectric renders them; the services themselves are not called.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -67,15 +75,15 @@ class MetadataProvidersScreensTest {
 
     private val results = listOf(
         ExternalMetadata(
-            provider = "AniList", id = 118586, title = "Sousou no Frieren",
-            altTitle = "Frieren: Beyond Journey's End", year = 2020, format = "MANGA",
-            description = "Эльфийская волшебница Фрирен переживает своих спутников и отправляется в новое путешествие.",
+            provider = "AniList", id = 118586, title = "A Map of the Tides",
+            altTitle = "Cartography of the Winter Sea", year = 2020, format = "MANGA",
+            description = "Картограф ищет потерянную цепь маяков.",
             provenance = listOf("title", "description", "year", "format"),
         ),
         ExternalMetadata(
-            provider = "AniList", id = 30002, title = "Frieren: Beyond Journey's End",
+            provider = "AniList", id = 30002, title = "Cartography of the Winter Sea",
             year = 2021, format = "NOVEL",
-            description = "Ранобэ-адаптация той же истории.",
+            description = "Роман по той же истории.",
             provenance = listOf("title", "year", "format"),
         ),
     )
@@ -89,46 +97,108 @@ class MetadataProvidersScreensTest {
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
 
-    private fun dialog(
-        state: TitleViewModel.MetadataSearchState,
-        provider: MetadataProvider = MetadataProvider.ANILIST,
-    ) = compose.setContent {
+    private val state = mutableStateOf<TitleViewModel.MetadataSearchState>(TitleViewModel.MetadataSearchState.Idle)
+    private val provider = mutableStateOf(MetadataProvider.ANILIST)
+    private val write = mutableStateOf<TitleViewModel.MetadataWrite>(TitleViewModel.MetadataWrite.Idle)
+    private val searches = mutableListOf<Pair<MetadataProvider, String>>()
+    private var picked: ExternalMetadata? = null
+    private var backs = 0
+    private var sourceUses = 0
+
+    @androidx.compose.runtime.Composable
+    private fun screen() {
+        val current by state
+        val active by provider
+        val saving by write
         YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
-            // A real screen always sits behind the dialog; a dialog-only composition is not a realistic host and can
-            // keep the test window from settling.
-            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-                MetadataMatchDialog(
-                    state = state,
-                    initialQuery = "Sousou no Frieren",
-                    providers = providers(),
-                    provider = provider,
-                    onProvider = { _, _ -> },
-                    onSearch = {},
-                    onPick = {},
-                    onUseSource = {},
-                    onDismiss = {},
-                )
-            }
+            MetadataMatchScreen(
+                state = current,
+                initialQuery = "A Map of the Tides",
+                providers = providers(),
+                provider = active,
+                onProvider = { next, query -> provider.value = next; searches += next to query },
+                onSearch = { searches += active to it },
+                onPick = { picked = it },
+                onUseSource = { sourceUses++ },
+                onBack = { backs++ },
+                write = saving,
+            )
         }
     }
 
     @Test
-    fun theProviderRowAndThePreview() {
-        dialog(TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results))
+    fun previewDoesNotApplyAndBackReturnsToResults() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        compose.setContent { screen() }
         awaitText("Внешние сведения")
-        shotScreen("c1_metadata_dialog")
-        // Looking at a result is not applying it: the preview names the fields the provider supplies.
+        shotScreen("metadata_match_fullscreen")
         compose.onNodeWithText("AniList · 2020 · MANGA").performClick()
         awaitText("Предпросмотр")
-        shotScreen("c1_metadata_preview")
+        assertNull(picked)
+        shotScreen("metadata_match_preview")
+        compose.onNodeWithContentDescription("Назад").performClick()
+        awaitText("AniList · 2020 · MANGA")
+        assertEquals(0, backs)
+        assertNull(picked)
+        compose.onNodeWithContentDescription("Назад").performClick()
+        assertEquals(1, backs)
+        assertNull(picked)
     }
 
     @Test
-    fun unavailableMyAnimeListExplainsWhereToConfigureIt() {
-        dialog(TitleViewModel.MetadataSearchState.Idle, provider = MetadataProvider.MYANIMELIST)
+    fun explicitApplyAndSourceAreSeparateActions() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        compose.setContent { screen() }
+        compose.onNodeWithText("AniList · 2020 · MANGA").performClick()
+        compose.runOnIdle { write.value = TitleViewModel.MetadataWrite.Failed(AppError.NoSpace()) }
+        awaitText("Не удалось сохранить сведения. Попробуйте ещё раз.")
+        assertEquals(0, backs)
+        compose.onNodeWithText("Применить").performClick()
+        assertEquals(results.first(), picked)
+        assertEquals(0, sourceUses)
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithText("Вернуть данные источника").performClick()
+        assertEquals(1, sourceUses)
+    }
+
+    @Test
+    fun providerUsesEditedQueryAndExplainsMissingClientId() {
+        compose.setContent { screen() }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Winter Sea")
+        assertEquals(emptyList<Pair<MetadataProvider, String>>(), searches)
+        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.onNodeWithText("AniList").performClick()
+        compose.onNodeWithText("MyAnimeList").performClick()
         awaitText("Для поиска в MyAnimeList нужен client ID")
         awaitText("Укажите client ID MyAnimeList в настройках трекеров")
-        shotScreen("c1_metadata_needs_client_id")
+        assertEquals(listOf(MetadataProvider.ANILIST to "Winter Sea", MetadataProvider.MYANIMELIST to "Winter Sea"), searches)
+    }
+
+    @Test
+    fun emptyResultsAndRestoredQueryDoNotRepeatSearch() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, emptyList())
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { screen() }
+        awaitText("Ничего не найдено. Попробуйте другое название.")
+        shotScreen("metadata_match_empty")
+        compose.onNode(hasSetTextAction()).performTextReplacement("Very long synthetic title about the Winter Sea")
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNode(hasSetTextAction() and hasText("Very long synthetic title about the Winter Sea")).assertExists()
+        assertEquals(0, searches.size)
+    }
+
+    @Test
+    fun restoredPreviewStillRequiresExplicitConfirmation() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { screen() }
+        compose.onNodeWithText("AniList · 2020 · MANGA").performClick()
+        restoration.emulateSavedInstanceStateRestore()
+        awaitText("Предпросмотр")
+        assertNull(picked)
+        compose.onNodeWithText("Применить").performClick()
+        assertEquals(results.first(), picked)
+        assertEquals(0, searches.size)
     }
 
     @Test

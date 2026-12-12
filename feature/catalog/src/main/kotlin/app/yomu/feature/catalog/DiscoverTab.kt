@@ -32,18 +32,16 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -79,6 +77,8 @@ import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.errorMessage
@@ -171,7 +171,7 @@ fun DiscoverTab(
             item(key = "sort-row") {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(DiscoverOrder.entries, key = { it.name }) { sort ->
-                        FilterChip(
+                        YomuFilterChip(
                             selected = sort == state.order,
                             onClick = { viewModel.setOrder(sort) },
                             label = { Text(stringResource(sort.label())) },
@@ -233,13 +233,13 @@ fun DiscoverTab(
             item(key = "actions") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (showUpdatesButton) {
-                        OutlinedButton(onClick = onUpdates) {
+                        YomuSecondaryButton(onClick = onUpdates) {
                             Icon(Icons.Outlined.NewReleases, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(stringResource(R.string.catalog_tab_updates))
                         }
                     }
-                    OutlinedButton(
+                    YomuSecondaryButton(
                         onClick = viewModel::surpriseMe,
                         enabled = !state.surprising,
                     ) {
@@ -380,7 +380,7 @@ fun DiscoverTab(
                                 Modifier.fillMaxWidth().padding(vertical = Dimens.xs),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                OutlinedButton(onClick = { viewModel.loadMore() }) {
+                                YomuSecondaryButton(onClick = { viewModel.loadMore() }) {
                                     Text(stringResource(R.string.tracker_page_load_more))
                                 }
                             }
@@ -408,7 +408,7 @@ private fun DiscoverGenreFilterRow(
     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (include.isNotEmpty() || exclude.isNotEmpty()) {
             item(key = "clear-filters") {
-                FilterChip(
+                YomuFilterChip(
                     selected = false,
                     onClick = onClear,
                     leadingIcon = { Icon(Icons.Outlined.Clear, null, Modifier.size(16.dp)) },
@@ -424,7 +424,7 @@ private fun DiscoverGenreFilterRow(
                 included -> stringResource(R.string.discover_filter_include_cd, value)
                 else -> value
             }
-            FilterChip(
+            YomuFilterChip(
                 selected = included || excluded,
                 onClick = { onCycle(value) },
                 modifier = Modifier.semantics { contentDescription = cd },
@@ -440,7 +440,7 @@ private fun DiscoverGenreFilterRow(
                         selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 } else {
-                    FilterChipDefaults.filterChipColors()
+                    null
                 },
                 label = { Text(value) },
             )
@@ -596,7 +596,7 @@ private fun DiscoverResultCard(
                     )
                 }
             }
-            IconButton(onClick = onFindInSources) {
+            GlassIconButton(onClick = onFindInSources) {
                 Icon(Icons.Outlined.Search, stringResource(R.string.global_search_find_in_sources))
             }
         }
@@ -758,11 +758,11 @@ private fun DiscoverFallbackCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
-                Button(onClick = onRetry) {
+                GlassButton(onClick = onRetry) {
                     Text(stringResource(CoreR.string.retry))
                 }
                 if (onOpenSources != null) {
-                    OutlinedButton(onClick = onOpenSources) {
+                    YomuSecondaryButton(onClick = onOpenSources) {
                         Text(stringResource(R.string.catalog_tab_sources))
                     }
                 }

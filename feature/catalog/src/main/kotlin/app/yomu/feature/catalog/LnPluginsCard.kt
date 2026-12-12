@@ -21,22 +21,18 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.Button
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSheet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +51,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.data.source.lnreader.LnPlugin
 import app.yomu.data.source.lnreader.LnPluginManifest
 import app.yomu.core.ui.R as CoreR
@@ -99,17 +98,16 @@ fun LnPluginsSection(
                 )
             }
 
-            OutlinedTextField(
+            GlassTextField(
                 value = repoInput,
                 onValueChange = { repoInput = it },
                 label = { Text(stringResource(R.string.ln_repo_url_label)) },
                 placeholder = { Text(stringResource(R.string.ln_repo_url_hint)) },
-                singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { if (repoInput.isNotBlank()) onLoadRepo(repoInput) }),
                 trailingIcon = {
                     if (repoInput.isNotEmpty()) {
-                        IconButton(onClick = { repoInput = ""; onDismissPreview() }) {
+                        GlassIconButton(onClick = { repoInput = ""; onDismissPreview() }) {
                             Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
                         }
                     }
@@ -118,14 +116,14 @@ fun LnPluginsSection(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
+                YomuSecondaryButton(
                     onClick = { onLoadRepo(repoInput) },
                     enabled = repoInput.isNotBlank() && repoPreview !is LnRepoPreview.Loading,
                 ) {
                     Text(stringResource(R.string.ln_repo_load))
                 }
                 if (repoInput.isNotBlank() && repoInput.trim() !in savedRepos) {
-                    OutlinedButton(onClick = { onSaveRepo(repoInput) }) {
+                    YomuSecondaryButton(onClick = { onSaveRepo(repoInput) }) {
                         Text(stringResource(R.string.ln_repo_save))
                     }
                 }
@@ -148,7 +146,7 @@ fun LnPluginsSection(
                         ) {
                             Text(url, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                         }
-                        IconButton(onClick = { onRemoveRepo(url) }) {
+                        GlassIconButton(onClick = { onRemoveRepo(url) }) {
                             Icon(Icons.Default.Delete, stringResource(R.string.ln_remove_repo))
                         }
                     }
@@ -254,10 +252,10 @@ fun LnPluginsSection(
                                 )
                             }
                         }
-                        IconButton(onClick = { onOpenSettings(plugin) }) {
+                        GlassIconButton(onClick = { onOpenSettings(plugin) }) {
                             Icon(Icons.Outlined.Settings, stringResource(R.string.ln_plugin_settings))
                         }
-                        IconButton(onClick = { onRemovePlugin(plugin.manifest.id) }) {
+                        GlassIconButton(onClick = { onRemovePlugin(plugin.manifest.id) }) {
                             Icon(Icons.Default.Delete, stringResource(R.string.ln_remove_plugin))
                         }
                     }
@@ -270,7 +268,7 @@ fun LnPluginsSection(
             Text(stringResource(R.string.ln_network_concurrency, concurrency), style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CONCURRENCY_OPTIONS.forEach { option ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = concurrency == option,
                         onClick = { onConcurrencyChange(option) },
                         label = { Text("$option") },
@@ -280,7 +278,7 @@ fun LnPluginsSection(
             Text(stringResource(R.string.ln_network_delay, delayMs), style = MaterialTheme.typography.bodySmall)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DELAY_OPTIONS_MS.forEach { ms ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = delayMs == ms,
                         onClick = { onDelayChange(ms) },
                         label = { Text("$ms ms") },
@@ -297,7 +295,7 @@ fun LnPluginInstallConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ln_install_confirm_title)) },
         text = {
@@ -320,7 +318,7 @@ fun LnPluginInstallConfirmDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onConfirm) { Text(stringResource(R.string.ln_install_action)) }
+            GlassButton(onClick = onConfirm) { Text(stringResource(R.string.ln_install_action)) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
@@ -336,7 +334,7 @@ fun LnPluginSettingsDialog(
     onSave: (Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(onDismissRequest = onDismiss) {
+    YomuSheet(onDismiss = onDismiss) {
         Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
             LnPluginSettingsPanel(
                 pluginName = plugin.manifest.name,
@@ -375,14 +373,13 @@ fun LnPluginSettingsPanel(
         } else {
             entries.keys.sorted().forEach { key ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    GlassTextField(
                         value = entries[key].orEmpty(),
                         onValueChange = { entries = entries + (key to it) },
                         label = { Text(key) },
-                        singleLine = true,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { entries = entries - key }) {
+                    GlassIconButton(onClick = { entries = entries - key }) {
                         Icon(Icons.Default.Delete, stringResource(CoreR.string.delete))
                     }
                 }
@@ -391,21 +388,19 @@ fun LnPluginSettingsPanel(
 
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
+            GlassTextField(
                 value = newKey,
                 onValueChange = { newKey = it },
                 label = { Text(stringResource(R.string.ln_plugin_key)) },
-                singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            GlassTextField(
                 value = newValue,
                 onValueChange = { newValue = it },
                 label = { Text(stringResource(R.string.ln_plugin_value)) },
-                singleLine = true,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(
+            GlassIconButton(
                 onClick = {
                     val trimmed = newKey.trim()
                     if (trimmed.isNotEmpty()) {
@@ -423,7 +418,7 @@ fun LnPluginSettingsPanel(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
             Spacer(Modifier.width(8.dp))
-            Button(onClick = {
+            GlassButton(onClick = {
                 val out = entries.toMutableMap()
                 val pendingKey = newKey.trim()
                 if (pendingKey.isNotEmpty()) out[pendingKey] = newValue

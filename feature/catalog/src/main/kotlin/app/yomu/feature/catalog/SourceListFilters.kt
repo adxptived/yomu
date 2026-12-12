@@ -19,8 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -188,7 +188,7 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
             .padding(horizontal = Dimens.xl),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null)
+        YomuCheckbox(checked = checked, onCheckedChange = null)
         Text(label, Modifier.padding(start = Dimens.m))
     }
 }
@@ -215,13 +215,13 @@ internal fun SourceFilterSheet(
             SheetLabel(stringResource(R.string.source_sort))
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 SourceSortMode.entries.forEach { mode ->
-                    FilterChip(selected = mode == sort, onClick = { onSort(mode) }, label = { Text(sourceSortLabel(mode)) })
+                    YomuFilterChip(selected = mode == sort, onClick = { onSort(mode) }, label = { Text(sourceSortLabel(mode)) })
                 }
             }
             SheetLabel(stringResource(R.string.source_filter_content))
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 SourceContent.entries.forEach { c ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = c.name in filter.content,
                         onClick = { onUpdate { it.copy(content = it.content.toggled(c.name)) } },
                         label = { Text(contentLabel(context, c)) },
@@ -232,7 +232,7 @@ internal fun SourceFilterSheet(
             SheetLabel(stringResource(R.string.source_filter_kind))
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 listOf(SourceInfo.Kind.EXTENSION, SourceInfo.Kind.BUILT_IN, SourceInfo.Kind.OPDS, SourceInfo.Kind.LOCAL).forEach { k ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = k.name in filter.kinds,
                         onClick = { onUpdate { it.copy(kinds = it.kinds.toggled(k.name)) } },
                         label = { Text(kindLabel(k)) },
@@ -243,7 +243,7 @@ internal fun SourceFilterSheet(
             SheetLabel(stringResource(R.string.source_filter_nsfw))
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 NsfwFilter.entries.forEach { mode ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = filter.nsfw == mode,
                         onClick = { onUpdate { it.copy(nsfw = mode) } },
                         label = { Text(nsfwLabel(mode)) },
@@ -301,8 +301,8 @@ internal fun SourceLanguagesSheet(
             )
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            FilterChip(selected = everything, onClick = onAll, label = { Text(stringResource(R.string.catalog_all_languages)) }, shape = CircleShape)
-            FilterChip(selected = false, onClick = onDefault, label = { Text(stringResource(R.string.source_filter_languages_default)) }, shape = CircleShape)
+            YomuFilterChip(selected = everything, onClick = onAll, label = { Text(stringResource(R.string.catalog_all_languages)) }, shape = CircleShape)
+            YomuFilterChip(selected = false, onClick = onDefault, label = { Text(stringResource(R.string.source_filter_languages_default)) }, shape = CircleShape)
         }
         LazyColumn(Modifier.weight(1f, fill = false)) {
             items(shown, key = { it }) { l ->
@@ -313,7 +313,7 @@ internal fun SourceLanguagesSheet(
                         .padding(horizontal = Dimens.xl),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = checked, onCheckedChange = null)
+                    YomuCheckbox(checked = checked, onCheckedChange = null)
                     Text(labels[l].orEmpty(), Modifier.weight(1f).padding(start = Dimens.m), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         counts[l]?.toString().orEmpty(),
