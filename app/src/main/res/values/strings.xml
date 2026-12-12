@@ -53,6 +53,12 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_0">
+        <item>Yomu Glass gives navigation, catalogs, libraries and reading controls a unified frosted interface.</item>
+        <item>Catalog discovery, activity sections and title metadata are easier to browse with clearer hierarchy and motion.</item>
+        <item>Reader, editor and settings controls are more compact, readable and consistent across light and dark themes.</item>
+        <item>Improved transitions and adaptive layouts keep key actions reachable on different screen sizes.</item>
+    </string-array>
     <string-array name="whats_new_2_21_0">
         <item>Catalog sources show their language as a compact chip, and a downloaded chapter whose file is gone can be fetched again from the reader.</item>
         <item>The download queue keeps its place after a restart and checks every saved chapter before it counts as offline.</item>

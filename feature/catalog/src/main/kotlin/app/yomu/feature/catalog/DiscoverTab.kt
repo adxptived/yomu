@@ -308,7 +308,9 @@ fun DiscoverTab(
                             onOpenTitle = { onOpenTrackerTitle(it.service, it.remoteId) },
                             onSeeAll = {
                                 viewModel.setOrder(otherOrder)
-                                scope.launch { listState.animateScrollToItem(0) }
+                                scope.launch {
+                                    if (reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
+                                }
                             },
                         )
                     }

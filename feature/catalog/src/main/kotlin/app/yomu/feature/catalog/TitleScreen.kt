@@ -1393,7 +1393,7 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
 private fun Description(text: String) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().animateContentSize().clickable { expanded = !expanded }.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        Modifier.fillMaxWidth().animateContentSize(animationSpec = motionSpec()).clickable { expanded = !expanded }.padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
         Text(
             text.trim(),

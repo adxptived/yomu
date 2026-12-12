@@ -23,6 +23,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **One `MainActivity` (singleTask)**, all screens are Compose; VIEW/SEND/PROCESS_TEXT intents are handled by `MainViewModel`.
 - **Shared glass controls** — toolbars share one blurred backdrop where content scrolls behind them. Static bars and popup windows use solid surfaces. Navigation and toolbar selections use neutral contrast, leaving accent colours for content and status.
 - **Search motion** — animate the glass behind a fixed-width input so text stays readable. The separate close button exits search, Clear edits the query and reduced motion skips the reveal.
+- **Glass motion tokens stay in `core:ui`** — search, press, selection, menu, navigation and reduced-motion timing are shared by components and shells instead of being redefined in features.
 
 ## Catalog and extensions
 

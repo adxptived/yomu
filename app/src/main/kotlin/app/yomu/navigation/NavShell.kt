@@ -27,6 +27,7 @@ import app.yomu.core.ui.components.FloatingNavBar
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavItem
 import app.yomu.core.ui.components.NavResumeAction
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuNavRail
 import app.yomu.core.ui.components.navEdgeBackdrop
 import dev.chrisbanes.haze.hazeSource
@@ -35,8 +36,8 @@ import dev.chrisbanes.haze.rememberHazeState
 /** Material 3 "emphasized" curves: a quick start for elements that leave, a long soft landing for those that arrive. */
 private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-private const val BAR_ENTER_MS = 380
-private const val BAR_EXIT_MS = 200
+private const val BAR_ENTER_MS = YomuMotion.NAV_BAR_ENTER_MS
+private const val BAR_EXIT_MS = YomuMotion.NAV_BAR_EXIT_MS
 
 /**
  * App shell: the content and, depending on [type], a floating navigation bar below it or a rail beside it. Both slots

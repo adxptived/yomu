@@ -66,7 +66,7 @@ fun ThemeReveal(
 ) {
     var initialized by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
-    LaunchedEffect(triggerKey) {
+    LaunchedEffect(triggerKey, reduceMotion) {
         if (!initialized) {
             initialized = true
             return@LaunchedEffect

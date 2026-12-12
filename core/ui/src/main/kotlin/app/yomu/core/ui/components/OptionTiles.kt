@@ -71,7 +71,7 @@ fun <T> OptionTiles(
                 val scheme = MaterialTheme.colorScheme
                 val fill = animateColorAsState(
                     if (isSelected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.065f),
-                    motionSpec(tween(300, easing = GlassEase)),
+                    motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                     label = "tile-selection",
                 )
                 Surface(

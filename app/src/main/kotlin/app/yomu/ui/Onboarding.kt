@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,7 @@ import app.yomu.R
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.data.backup.BackupManager
@@ -107,6 +109,11 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     var language by rememberSaveable { mutableStateOf(Locale.getDefault().language.takeIf { it in LANGUAGES } ?: "en") }
     val pages = if (goal == StartGoal.LANGUAGE) 3 else 2
     val pager = rememberPagerState { pages }
+    val reduceMotion = LocalReduceMotion.current
+
+    suspend fun moveToPage(page: Int) {
+        if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(600))
+    }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -137,7 +144,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
 
     val goBack: () -> Unit = {
         val previous = (pager.currentPage - 1).coerceAtLeast(0)
-        scope.launch { pager.animateScrollToPage(previous) }
+        scope.launch { moveToPage(previous) }
     }
     BackHandler(enabled = pager.currentPage > 0, onBack = goBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
@@ -275,7 +282,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 onClick = {
                     if (last) finish() else {
                         val next = pager.currentPage + 1
-                        scope.launch { pager.animateScrollToPage(next) }
+                        scope.launch { moveToPage(next) }
                     }
                 },
             ) {

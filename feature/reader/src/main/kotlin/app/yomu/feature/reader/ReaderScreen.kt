@@ -967,8 +967,8 @@ fun ReaderScreen(
         if (data != null && common.footer && sheet == ReaderSheet.NONE && (data is ReaderContent.Text || data is ReaderContent.Pdf)) {
             AnimatedVisibility(
                 visible = !chrome,
-                enter = fadeIn(tween(250)),
-                exit = fadeOut(tween(150)),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(250)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 ReaderFooter(
@@ -1140,8 +1140,8 @@ fun ReaderScreen(
             resumeFrom?.let { page ->
                 AnimatedVisibility(
                     visible = seekDrag == null,
-                    enter = fadeIn(tween(200)),
-                    exit = fadeOut(tween(200)),
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200)),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(200)),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     MiniPill {
@@ -1159,8 +1159,8 @@ fun ReaderScreen(
             // The result of a search stays on the page: previous / next / all results, without reopening the sheet.
             AnimatedVisibility(
                 visible = searchState.active != null && sheet == ReaderSheet.NONE && seekDrag == null,
-                enter = fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
-                exit = fadeOut(tween(120)),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 SearchMatchBar(
@@ -1174,8 +1174,8 @@ fun ReaderScreen(
             val jump = jumpBack
             AnimatedVisibility(
                 visible = chrome && data != null && jump != null && seekDrag == null,
-                enter = fadeIn(tween(200)),
-                exit = fadeOut(tween(150)),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 JumpBackChip(page = jump?.page ?: 0, onBack = viewModel::jumpBack, onDismiss = viewModel::dismissJumpBack)

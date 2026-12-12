@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.ui.components.LocalSharedElementsEnabled
 import app.yomu.core.ui.components.LocalTabReselect
+import app.yomu.core.ui.components.YomuMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -105,7 +106,7 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
 
 /** Sibling destinations fade in place rather than shifting or zooming the whole page. */
 
-private const val BACK_SETTLE_MS = 160
+private const val BACK_SETTLE_MS = YomuMotion.BACK_SETTLE_MS
 private const val BACK_SHIFT = 24
 private const val BACK_PEEK_SCALE = 0.94f
 private const val BACK_CARD_SHRINK = 0.1f

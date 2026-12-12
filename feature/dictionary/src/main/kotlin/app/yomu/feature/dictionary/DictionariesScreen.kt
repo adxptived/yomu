@@ -59,6 +59,7 @@ import app.yomu.core.ui.components.YomuFab
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -128,7 +129,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(96.dp))) {
                     itemsIndexed(l, key = { _, d -> d.id }) { i, d ->
                         ListItem(
-                            modifier = Modifier.animateItem(),
+                            modifier = motionItem(),
                             headlineContent = { Text(d.name) },
                             supportingContent = {
                                 Text(

@@ -2,7 +2,11 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
-## 2.21.1
+## 3.0.0
+
+### Added
+
+- Yomu Glass visual language unifies navigation, catalogs, library views and reader controls with frosted surfaces and adaptive motion.
 
 ### Changed
 

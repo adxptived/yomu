@@ -108,7 +108,11 @@ fun SwipeActionsBox(
             }
             if (action != null) {
                 val armed = state.targetValue != SwipeToDismissBoxValue.Settled
-                val scale by animateFloatAsState(if (armed) 1.25f else 1f, label = "swipeIconScale")
+                val scale by animateFloatAsState(
+                        if (armed) 1.25f else 1f,
+                        animationSpec = motionSpec(),
+                        label = "swipeIconScale",
+                    )
                 Box(
                     Modifier.fillMaxSize().padding(vertical = Dimens.xs).clip(RoundedCornerShape(Dimens.m)).background(action.container)
                         .padding(horizontal = Dimens.l),

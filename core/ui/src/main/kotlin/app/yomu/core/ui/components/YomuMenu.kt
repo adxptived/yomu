@@ -70,8 +70,8 @@ fun YomuDropdownMenu(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(500, easing = GlassEase)
-                else -> tween(360, easing = GlassEase)
+                targetState -> tween(YomuMotion.MENU_OPEN_MS, easing = GlassEase)
+                else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
         label = "menu-scale",

@@ -56,7 +56,11 @@ fun rememberCoverColor(model: Any?, fallback: Color? = null): Color? {
 fun Modifier.coverTint(color: Color?): Modifier {
     // The app's own theme decides, not the system one: the app may be forced dark or light.
     val alpha = if (MaterialTheme.colorScheme.background.luminance() < 0.5f) 0.35f else 0.25f
-    val animated by animateColorAsState(color?.copy(alpha = alpha) ?: Color.Transparent, label = "coverTint")
+    val animated by animateColorAsState(
+        color?.copy(alpha = alpha) ?: Color.Transparent,
+        animationSpec = motionSpec(),
+        label = "coverTint",
+    )
     return this.background(Brush.verticalGradient(listOf(animated, Color.Transparent)))
 }
 

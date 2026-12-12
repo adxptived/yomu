@@ -442,7 +442,7 @@ private fun BookDetailsContent(
                         maxLines = if (descriptionExpanded) Int.MAX_VALUE else DESCRIPTION_COLLAPSED_LINES,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { overflows = it.hasVisualOverflow || descriptionExpanded },
-                        modifier = Modifier.animateContentSize(),
+                        modifier = Modifier.animateContentSize(animationSpec = app.yomu.core.ui.components.motionSpec()),
                     )
                     if (overflows || descriptionExpanded) {
                         TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {

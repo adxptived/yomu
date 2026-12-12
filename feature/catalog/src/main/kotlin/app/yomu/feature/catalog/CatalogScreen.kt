@@ -636,7 +636,7 @@ private fun SourcesTab(
                 }
             }
             if (editing && sources.isNotEmpty()) {
-                item(key = "bulk-bar") { SourceBulkBar(selectedVisible.size, onSelectAll = { selected = visibleIds }, onClear = { selected = emptySet() }, onActions = { showBulk = true }, modifier = Modifier.animateItem()) }
+                item(key = "bulk-bar") { SourceBulkBar(selectedVisible.size, onSelectAll = { selected = visibleIds }, onClear = { selected = emptySet() }, onActions = { showBulk = true }, modifier = motionItem()) }
             }
             val row: @Composable LazyItemScope.(SourceInfo) -> Unit = { s ->
                 SourceRow(
@@ -648,7 +648,7 @@ private fun SourcesTab(
                     onOpen = { if (editing) toggle(s.id) else onOpenSource(s) },
                     onMenu = { menuFor = s },
                     onPin = { viewModel.setPinned(s.id, !s.pinned) },
-                    modifier = Modifier.animateItem(),
+                    modifier = motionItem(),
                 )
             }
 
@@ -682,11 +682,11 @@ private fun SourcesTab(
                 }
             }
             if (external.isNotEmpty()) {
-                item(key = "h-external") { ListHeader(stringResource(R.string.catalog_section_external), Modifier.animateItem()) }
+                item(key = "h-external") { ListHeader(stringResource(R.string.catalog_section_external), motionItem()) }
                 sourceEntries("external", external)
             }
             if (pinned.isNotEmpty()) {
-                item(key = "h-pinned") { ListHeader(stringResource(R.string.catalog_section_pinned), Modifier.animateItem()) }
+                item(key = "h-pinned") { ListHeader(stringResource(R.string.catalog_section_pinned), motionItem()) }
                 sourceEntries("pinned", pinned)
             }
             sections.forEach { (key, label, list) ->
@@ -696,7 +696,7 @@ private fun SourcesTab(
                             CollapsibleHeader("$label · ${list.size}", open = universalOpen) { universalOpen = !universalOpen }
                         }
                     } else {
-                        item(key = "h-$key") { ListHeader("$label · ${list.size}", Modifier.animateItem()) }
+                        item(key = "h-$key") { ListHeader("$label · ${list.size}", motionItem()) }
                     }
                 }
                 if (key != "universal" || universalOpen) sourceEntries(key, list)

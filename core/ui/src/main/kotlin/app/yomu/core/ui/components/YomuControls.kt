@@ -189,12 +189,12 @@ fun YomuSwitch(
     val interaction = remember { MutableInteractionSource() }
     val track = animateColorAsState(
         if (checked) scheme.primary else scheme.onSurface.copy(alpha = 0.22f),
-        motionSpec(tween(250, easing = GlassEase)),
+        motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "switch-track",
     )
     val progress = animateFloatAsState(
         if (checked) 1f else 0f,
-        motionSpec(tween(280, easing = GlassEase)),
+        motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "switch-thumb",
     )
     val target = if (onCheckedChange == null) Modifier else Modifier.size(48.dp).toggleable(

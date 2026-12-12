@@ -1,0 +1,4 @@
+• Yomu Glass unifies navigation, catalogs, libraries and reader controls.
+• Catalog discovery and title metadata are easier to browse.
+• Reader, editor and settings controls are more consistent across themes.
+• Adaptive layouts keep primary actions reachable on different screen sizes.

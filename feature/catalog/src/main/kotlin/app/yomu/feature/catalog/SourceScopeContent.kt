@@ -88,6 +88,7 @@ import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.LocalHideCovers
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.ToolbarPill
@@ -560,9 +561,14 @@ private fun SourceScopeFeedList(
         LazyListState(initialScrollIndex, initialScrollOffset)
     }
 
-    LaunchedEffect(resetScrollTrigger) {
+    val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(resetScrollTrigger, reduceMotion) {
         if (resetScrollTrigger > 0) {
-            if (viewLayout == SourceViewLayout.LIST) listState.animateScrollToItem(0) else gridState.animateScrollToItem(0)
+            if (viewLayout == SourceViewLayout.LIST) {
+                if (reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
+            } else {
+                if (reduceMotion) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)
+            }
         }
     }
 

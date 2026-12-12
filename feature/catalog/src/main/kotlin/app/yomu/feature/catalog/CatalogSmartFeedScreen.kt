@@ -4,6 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -97,6 +102,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
@@ -146,6 +152,7 @@ fun CatalogSmartFeedScreen(
     @Suppress("UNUSED_PARAMETER") onOpenTrackerTitle: (TrackService, Long) -> Unit = { _, _ -> },
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val reduceMotion = LocalReduceMotion.current
     val feedSlot by viewModel.sourceFeed.collectAsStateWithLifecycle()
     val inLibrary by viewModel.inLibraryForActiveSource.collectAsStateWithLifecycle()
     val cachedForSource by viewModel.cachedForActiveSource.collectAsStateWithLifecycle()
@@ -475,6 +482,8 @@ fun CatalogSmartFeedScreen(
                                 state.searchActive &&
                                 state.searchQuery.isBlank() &&
                                 state.recentQueries.isNotEmpty(),
+                            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)),
+                            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
                         ) {
                             SearchHistoryRow(
                                 history = state.recentQueries,
@@ -488,7 +497,11 @@ fun CatalogSmartFeedScreen(
                             )
                         }
 
-                        AnimatedVisibility(visible = !hasActiveSearch) {
+                        AnimatedVisibility(
+                            visible = !hasActiveSearch,
+                            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)),
+                            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
+                        ) {
                             PinnedSourcesRail(
                                 mode = state.mode,
                                 railSources = state.railSources,

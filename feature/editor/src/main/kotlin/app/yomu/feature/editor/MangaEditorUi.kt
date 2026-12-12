@@ -103,6 +103,7 @@ import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.motionItem
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
@@ -247,7 +248,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                     number = i + 1,
                     cover = i == 0,
                     selected = selected,
-                    modifier = Modifier.animateItem().combinedClickable(
+                    modifier = motionItem().combinedClickable(
                         onClick = {
                             if (selection.isNotEmpty()) selection = if (selected) selection - i else selection + i else preview = i
                         },

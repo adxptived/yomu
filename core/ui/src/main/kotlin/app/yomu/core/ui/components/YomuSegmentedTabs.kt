@@ -218,7 +218,7 @@ private fun SegmentedTabCell(
     }
     val fg by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = motionSpec(tween(320, easing = GlassEase)),
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "seg-tab-fg",
     )
     val spoken = tab.count?.let { "${tab.label} ($it)" } ?: tab.label

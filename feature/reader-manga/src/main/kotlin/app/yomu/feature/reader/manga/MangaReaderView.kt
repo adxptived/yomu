@@ -2,6 +2,8 @@ package app.yomu.feature.reader.manga
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,6 +85,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.domain.model.MangaBackground
 import app.yomu.domain.model.MangaDirection
 import app.yomu.domain.model.MangaSettings
@@ -264,6 +267,7 @@ fun MangaReaderView(
     verticalChapterNavigator: Boolean = false,
 ) {
     val s = controller.settings
+    val reduceMotion = LocalReduceMotion.current
     val context = LocalContext.current
     val metrics = context.resources.displayMetrics
     // Preloads the next pages, a few at a time and nearest first. Turning a page does not restart fetches in flight;
@@ -355,7 +359,11 @@ fun MangaReaderView(
                 )
             }
         }
-        AnimatedVisibility(zonesVisible && s.tapZones != TapZoneLayout.DISABLED, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(
+            zonesVisible && s.tapZones != TapZoneLayout.DISABLED,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
+        ) {
             TapZonesOverlay(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, rtl = s.direction == MangaDirection.RTL)
         }
         if (s.showPageNumber && controller.count > 0) {
@@ -433,7 +441,7 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     val rtl = s.direction == MangaDirection.RTL
     val pager = rememberPagerState(initialPage = layout.slotOf(controller.page)) { layout.total }
     val scope = rememberCoroutineScope()
-    val animate by rememberUpdatedState(s.pageAnimation)
+    val animate by rememberUpdatedState(s.pageAnimation && !LocalReduceMotion.current)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
     val tween = tween<Float>((320 / speed).toInt().coerceIn(60, 1_200))
     // The effects below outlive one composition; a layout change (single pages ↔ split ↔ spreads) must be read from
@@ -784,7 +792,8 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
         hScroll.scrollTo(0)
     }
     val scope = rememberCoroutineScope()
-    val animate by rememberUpdatedState(s.pageAnimation)
+    val reduceMotion = LocalReduceMotion.current
+    val animate by rememberUpdatedState(s.pageAnimation && !reduceMotion)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
     suspend fun scrollBy(px: Float) {
         if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200))) else state.scrollBy(px)
@@ -794,9 +803,9 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
             val current = layoutNow.slotOf(controller.page)
             when {
                 target < 0 -> listener.onChapterEdge(false)
-                target >= controller.count -> state.animateScrollToItem(layoutNow.total - 1)
-                target == controller.page + 1 -> state.animateScrollToItem((current + 1).coerceAtMost(layoutNow.total - 1))
-                target == controller.page - 1 -> state.animateScrollToItem((current - 1).coerceAtLeast(0))
+                target >= controller.count -> if (animate) state.animateScrollToItem(layoutNow.total - 1) else state.scrollToItem(layoutNow.total - 1)
+                target == controller.page + 1 -> if (animate) state.animateScrollToItem((current + 1).coerceAtMost(layoutNow.total - 1)) else state.scrollToItem((current + 1).coerceAtMost(layoutNow.total - 1))
+                target == controller.page - 1 -> if (animate) state.animateScrollToItem((current - 1).coerceAtLeast(0)) else state.scrollToItem((current - 1).coerceAtLeast(0))
                 else -> state.scrollToItem(layoutNow.slotOf(target.coerceIn(0, (controller.count - 1).coerceAtLeast(0))))
             }
         }
@@ -885,7 +894,10 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                             title = boundary.nextTitle,
                             onGo = {
                                 if (boundary.last) listener.onChapterEdge(true)
-                                else scope.launch { state.animateScrollToItem((slot + 1).coerceAtMost(layout.total - 1)) }
+                                else scope.launch {
+                                    val next = (slot + 1).coerceAtMost(layout.total - 1)
+                                    if (animate) state.animateScrollToItem(next) else state.scrollToItem(next)
+                                }
                             },
                             onMenu = listener::onMenu,
                         )

@@ -78,7 +78,10 @@ internal val GlassEase = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
 @Composable
 fun Modifier.searchRevealContent(): Modifier {
     val reveal = LocalSearchReveal.current ?: return this
-    return graphicsLayer { alpha = ((reveal.value - 0.58f) / 0.42f).coerceIn(0f, 1f) }
+    return graphicsLayer {
+        alpha = ((reveal.value - YomuMotion.SEARCH_TEXT_REVEAL_FRACTION) /
+            (1f - YomuMotion.SEARCH_TEXT_REVEAL_FRACTION)).coerceIn(0f, 1f)
+    }
 }
 
 @Composable
@@ -90,13 +93,18 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
     }
     val transition = updateTransition(searching, label = "header-search")
     val reveal = transition.animateFloat(
-        transitionSpec = { tween(if (targetState) 600 else 480, easing = GlassEase) },
+        transitionSpec = {
+            tween(
+                if (targetState) YomuMotion.SEARCH_OPEN_MS else YomuMotion.SEARCH_CLOSE_MS,
+                easing = GlassEase,
+            )
+        },
         label = "search-capsule",
     ) { if (it) 1f else 0f }
     // Avoid starting the keyboard during the most expensive frames. Back cancels a pending focus request.
     LaunchedEffect(searching, focus) {
         if (searching) {
-            snapshotFlow { reveal.value }.first { it >= 0.9f }
+            snapshotFlow { reveal.value }.first { it >= YomuMotion.SEARCH_FOCUS_THRESHOLD }
             focus.requestFocus()
         }
     }
@@ -106,7 +114,10 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
             val enter = if (targetState) fadeIn(tween(250)) else fadeIn(tween(320, delayMillis = 100))
             val exit = if (initialState) fadeOut(tween(300, delayMillis = 110)) else fadeOut(tween(260))
             (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
-                tween(if (targetState) 600 else 480, easing = GlassEase)
+                tween(
+                    if (targetState) YomuMotion.SEARCH_OPEN_MS else YomuMotion.SEARCH_CLOSE_MS,
+                    easing = GlassEase,
+                )
             })
         },
     ) { active ->

@@ -55,11 +55,29 @@ import androidx.compose.ui.unit.dp
 
 /** Expressive motion tokens shared by menus, dialogs, tabs and overlays. */
 object YomuMotion {
+    const val SEARCH_OPEN_MS = 600
+    const val SEARCH_CLOSE_MS = 480
+    const val SEARCH_TEXT_DELAY_MS = 58
+    const val SEARCH_TEXT_REVEAL_FRACTION = 0.58f
+    const val SEARCH_FOCUS_THRESHOLD = 0.90f
+    const val PRESS_DOWN_MS = 155
+    const val PRESS_UP_MS = 240
+    const val SELECTION_MARK_MS = 240
+    const val SELECTION_COLOR_MS = 250
+    const val SELECTION_MOVE_MS = 280
+    const val MENU_OPEN_MS = 500
+    const val MENU_CLOSE_MS = 360
+    const val BACK_SETTLE_MS = 160
+    const val NAV_BAR_ENTER_MS = 380
+    const val NAV_BAR_EXIT_MS = 200
+
     fun <T> spatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.80f, stiffness = 460f)
 
     fun <T> fastSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.76f, stiffness = 540f)
 
     fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = 260f)
+
+    fun <T> pressReturnSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.87f, stiffness = 240f)
 
     fun <T> effectsTween(durationMs: Int = 180): FiniteAnimationSpec<T> = tween(durationMs)
 }
@@ -176,7 +194,7 @@ fun Modifier.pressPulse(
     val pressed by interaction.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
     val active = pressed && enabled
-    val duration = if (active) 75 else 150
+    val duration = if (active) 75 else YomuMotion.PRESS_UP_MS
     val tone by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f) else Color.Transparent,
         animationSpec = motionSpec(tween(durationMillis = duration)),
@@ -247,7 +265,11 @@ internal fun Modifier.glassPress(source: InteractionSource): Modifier {
     val down by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         if (down) 0.94f else 1f,
-        animationSpec = if (down) tween(155, easing = GlassEase) else spring(dampingRatio = 0.87f, stiffness = 240f),
+        animationSpec = if (down) {
+            tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase)
+        } else {
+            YomuMotion.pressReturnSpring()
+        },
         label = "glass-press",
     )
     return graphicsLayer {

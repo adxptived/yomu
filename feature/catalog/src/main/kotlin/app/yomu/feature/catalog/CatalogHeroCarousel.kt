@@ -69,8 +69,8 @@ internal fun CatalogHeroCarousel(
         if (!reduceMotion && slides.size > 1 && !dragging) {
             while (true) {
                 delay(HERO_AUTO_ADVANCE_MS)
-                val next = (pagerState.currentPage + 1) % slides.size
-                pagerState.animateScrollToPage(next)
+                val next = (pagerState.currentPage + 1).coerceIn(0, slides.lastIndex)
+                if (next != pagerState.currentPage) pagerState.animateScrollToPage(next)
             }
         }
     }

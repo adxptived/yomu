@@ -4,6 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -663,7 +668,11 @@ fun LibraryScreen(
             }
         },
         bottomBar = {
-            AnimatedVisibility(selecting) {
+            AnimatedVisibility(
+                selecting,
+                enter = if (LocalReduceMotion.current) EnterTransition.None else fadeIn(tween(180)),
+                exit = if (LocalReduceMotion.current) ExitTransition.None else fadeOut(tween(140)),
+            ) {
                 // Three signed actions instead of seven icons: what changes the selection most often stays in front,
                 // the rarer ones (favorite, tag, metadata, both kinds of deletion) live in "More".
                 BottomAppBar {

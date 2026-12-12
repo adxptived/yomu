@@ -46,9 +46,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.yomu.core.datastore.NavContinueMode
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.YomuSwitch
+import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import kotlinx.coroutines.CoroutineScope
@@ -116,6 +119,7 @@ internal fun NavigationSection(vm: SettingsViewModel) {
     LaunchedEffect(order) { if (drag.dragged == null) drag.tabs = NavTab.ordered(order) }
     val save: () -> Unit = { vm.set(s.navTabOrder, drag.tabs.map { it.name }) }
     val firstShown = drag.tabs.firstOrNull { !it.canHide || it.name !in hidden }
+    val reduceMotion = LocalReduceMotion.current
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "labels") { SwitchPref(vm, s.navLabels, R.string.set_nav_labels, R.string.set_nav_labels_sum) }
@@ -143,7 +147,11 @@ internal fun NavigationSection(vm: SettingsViewModel) {
         items(drag.tabs, key = { it.name }) { tab ->
             val isDragged = drag.dragged == tab
             val shownInBar = !tab.canHide || tab.name !in hidden
-            val lift by animateFloatAsState(if (isDragged) 1f else 0f, label = "lift")
+            val lift by animateFloatAsState(
+                if (isDragged) 1f else 0f,
+                animationSpec = motionSpec(),
+                label = "lift",
+            )
             val moveUp = stringResource(R.string.set_move_up)
             val moveDown = stringResource(R.string.set_move_down)
             NavTabRow(
@@ -166,7 +174,7 @@ internal fun NavigationSection(vm: SettingsViewModel) {
                     )
                 },
                 modifier = Modifier
-                    .then(if (isDragged) Modifier.zIndex(1f) else Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null))
+                    .then(if (isDragged) Modifier.zIndex(1f) else motionItem())
                     .graphicsLayer {
                         translationY = if (isDragged) drag.offset else 0f
                         shadowElevation = lift * 6.dp.toPx()

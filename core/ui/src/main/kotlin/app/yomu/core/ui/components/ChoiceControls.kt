@@ -45,7 +45,7 @@ fun YomuRadioButton(selected: Boolean, onClick: (() -> Unit)?, modifier: Modifie
 private fun ChoiceMark(selected: Boolean, multiple: Boolean, modifier: Modifier) {
     val fraction by animateFloatAsState(
         if (selected) 1f else 0f,
-        motionSpec(tween(240, easing = GlassEase)),
+        motionSpec(tween(YomuMotion.SELECTION_MARK_MS, easing = GlassEase)),
         label = "choice",
     )
     val colors = MaterialTheme.colorScheme

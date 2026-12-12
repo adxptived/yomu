@@ -1,6 +1,8 @@
 package app.yomu.feature.reader
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +31,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.LocalReduceMotion
 import kotlin.math.abs
 
 /** Value being changed by an edge swipe: screen brightness (0..1) or the warm filter (0..[WARM_MAX]). */
@@ -98,7 +101,13 @@ internal fun Modifier.edgeAdjust(
 
 @Composable
 internal fun EdgeAdjustPill(edge: EdgeAdjust?, visible: Boolean, modifier: Modifier = Modifier) {
-    AnimatedVisibility(visible && edge != null, modifier, enter = fadeIn(tween(120)), exit = fadeOut(tween(300))) {
+    val reduceMotion = LocalReduceMotion.current
+    AnimatedVisibility(
+        visible && edge != null,
+        modifier,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(120)),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(300)),
+    ) {
         if (edge == null) return@AnimatedVisibility
         val percent = if (edge.brightness) edge.value else edge.value / WARM_MAX
         Row(
