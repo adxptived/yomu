@@ -22,7 +22,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,10 +79,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
@@ -177,9 +174,13 @@ fun FloatingNavBar(
         modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(top = Dimens.xs, bottom = Dimens.m),
         contentAlignment = Alignment.Center,
     ) {
-        val glass = backdrop != null
-        val compact = resume != null && maxWidth < 360.dp
-        val margin = if (compact) 4.dp else Dimens.l
+
+        val compact = resume != null && maxWidth < 368.dp
+        val margin = when {
+            compact && maxWidth <= 320.dp -> 2.dp
+            compact -> 4.dp
+            else -> Dimens.l
+        }
         Row(
             Modifier.padding(horizontal = margin).widthIn(max = 520.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -187,7 +188,7 @@ fun FloatingNavBar(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (!glass) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent,
+                color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             ) {
@@ -197,7 +198,11 @@ fun FloatingNavBar(
                     showLabels = showLabels,
                     onSelect = onSelect,
                     onPress = onPress,
-                    modifier = Modifier.then(if (backdrop != null) Modifier.barBackdrop(backdrop) else Modifier)
+                    modifier = Modifier.glassFinish(
+                        GlassFinishRole.Dock,
+                        CircleShape,
+                        backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid,
+                    )
                         .height(FloatingNavBarDefaults.pillHeight(showLabels))
                         .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
                 )
@@ -210,7 +215,7 @@ fun FloatingNavBar(
                 enter = if (reduce) EnterTransition.None else fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.85f) + expandHorizontally(expandFrom = Alignment.End),
                 exit = if (reduce) ExitTransition.None else fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f) + shrinkHorizontally(shrinkTowards = Alignment.End),
             ) {
-                lastResume?.let { NavResumeButton(it, backdrop = backdrop) }
+                lastResume?.let { NavResumeButton(it, backdrop = backdrop, diameter = FloatingNavBarDefaults.pillHeight(showLabels)) }
             }
         }
     }
@@ -218,24 +223,31 @@ fun FloatingNavBar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NavResumeButton(action: NavResumeAction, backdrop: HazeState? = null) {
+private fun NavResumeButton(
+    action: NavResumeAction,
+    backdrop: HazeState? = null,
+    diameter: androidx.compose.ui.unit.Dp = 48.dp,
+) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val shape = rememberMorphingShape(active = pressed, restingCorner = 18.dp, activeCorner = 24.dp)
+    val shape = CircleShape
     var companionOpen by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
-    val glass = backdrop != null
+
     Box {
         Surface(
             shape = shape,
-            color = if (!glass) colors.surfaceContainerHigh else Color.Transparent,
-            contentColor = colors.primary,
+            color = Color.Transparent,
+            contentColor = colors.onSurface,
         ) {
             Box(
-                Modifier.size(48.dp)
-                    .then(if (backdrop != null) Modifier.barBackdrop(backdrop) else Modifier)
+                Modifier.size(diameter).glassPress(interaction)
+                    .glassFinish(
+                        GlassFinishRole.Dock,
+                        shape,
+                        backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid,
+                    )
                     .combinedClickable(
                         interactionSource = interaction,
                         indication = LocalIndication.current,
@@ -248,7 +260,7 @@ private fun NavResumeButton(action: NavResumeAction, backdrop: HazeState? = null
                         },
                     ).semantics { contentDescription = description },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.primary) }
+            ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onSurface) }
         }
         ExpressiveMenu(
             expanded = companionOpen,
@@ -320,8 +332,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
             },
             // 2: the sliding indicator
             {
-                val top = lerp(colors.primary, Color.White, 0.10f)
-                Box(Modifier.clip(CircleShape).background(Brush.verticalGradient(0f to top, 1f to colors.primary)))
+                Box(Modifier.clip(CircleShape).background(colors.glassSelection()))
             },
             // 3: filled icons on the capsule; each fades in as its item becomes selected
             {
@@ -329,9 +340,9 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                     Icon(
                         item.selectedIcon,
                         null,
-                        tint = colors.onPrimary,
+                        tint = colors.onSurface,
                         modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer { alpha = e(i) }
-                            .then(if (item.badge) Modifier.badgeDot(colors.error, colors.primary) else Modifier),
+                            .then(if (item.badge) Modifier.badgeDot(colors.error, colors.glassSelection()) else Modifier),
                     )
                 }
             },
@@ -347,7 +358,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clearAndSetSemantics {}.graphicsLayer { alpha = 0.72f + 0.28f * e(i) },
+                            modifier = Modifier.clearAndSetSemantics {},
                         )
                     } else {
                         // Clipped to the part of the name the opening capsule has room for; the text keeps its layout.
@@ -355,7 +366,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                             Text(
                                 item.label,
                                 style = labelStyle,
-                                color = colors.onPrimary,
+                                color = colors.onSurface,
                                 maxLines = 1,
                                 softWrap = false,
                                 modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true),
@@ -462,8 +473,11 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                 iconPlaceables[i] = icon
                 filledPlaceables[i] = filledIcons[i].measure(Constraints())
                 val natural = labels[i].maxIntrinsicWidth(height).toFloat()
-                val capsule = minOf(2 * padH + icon.width + gap + natural, maxCapsule).coerceAtLeast(icon.width.toFloat())
-                labelRoom[i] = (capsule - 2 * padH - icon.width - gap).coerceAtLeast(0f)
+                // Keep the complete name or centre the icon when five tabs share a narrow dock.
+                val contentWidth = icon.width + gap + natural
+                val fits = contentWidth + 12.dp.toPx() <= maxCapsule
+                val capsule = if (fits) minOf(2 * padH + contentWidth, maxCapsule) else base
+                labelRoom[i] = if (fits) natural else 0f
                 extraFull[i] = if (n > 1) ((capsule - base) * n / (n - 1)).coerceAtLeast(0f) else 0f
             }
             var extraSum = 0f
@@ -479,11 +493,12 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                 val visible = (labelRoom[i] * f).roundToInt()
                 val label = labels[i].measure(Constraints.fixedWidth(visible).copy(minHeight = 0, maxHeight = height))
                 labelPlaceables[i] = label
-                val content = icon.width + f * (gap + labelRoom[i])
+                val labelGap = if (labelRoom[i] > 0f) gap else 0f
+                val content = icon.width + f * (labelGap + labelRoom[i])
                 val start = slotLeft[i] + (slotWidth[i] - content) / 2f
                 iconX[i] = start.roundToInt()
                 iconY[i] = (height - icon.height) / 2
-                labelX[i] = (start + icon.width + f * gap).roundToInt()
+                labelX[i] = (start + icon.width + f * labelGap).roundToInt()
                 labelY[i] = (height - label.height) / 2
             }
             indicatorHeight = height
@@ -565,8 +580,8 @@ fun YomuNavRail(
                 },
                 label = { Text(item.label) },
                 colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.primary,
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                    indicatorColor = MaterialTheme.colorScheme.glassSelection(),
+                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
                     selectedTextColor = MaterialTheme.colorScheme.onSurface,
                 ),
             )

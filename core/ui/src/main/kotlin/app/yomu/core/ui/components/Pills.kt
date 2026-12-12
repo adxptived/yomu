@@ -3,9 +3,12 @@ package app.yomu.core.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,9 +20,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -30,14 +33,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
@@ -69,7 +73,7 @@ import app.yomu.core.ui.theme.Dimens
 data class PillTab(val key: String, val label: String, val count: Int? = null, val icon: ImageVector? = null)
 
 /**
- * A row of rounded tabs (the library's All · Online · user tabs): the selected one is filled with the accent, the
+ * A row of rounded tabs (the library's All · Online · user tabs): the selected one is highlighted with neutral glass, the
  * others sit on a soft surface. [onLongPress] opens a tab's actions, [onAdd] draws a trailing "+" pill. The row
  * scrolls the selected tab into view when it is selected or restored.
  */
@@ -96,15 +100,16 @@ fun PillTabRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         tabs.forEach { tab ->
+            val interaction = remember(tab.key) { MutableInteractionSource() }
             val isSelected = tab.key == selected
             val bg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                animationSpec = motionSpec(tween(180)),
+                targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
+                animationSpec = motionSpec(tween(360, easing = GlassEase)),
                 label = "pill-tab-bg",
             )
             val fg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = motionSpec(tween(180)),
+                targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                animationSpec = motionSpec(tween(360, easing = GlassEase)),
                 label = "pill-tab-fg",
             )
             val longPress = onLongPress?.let { { it(tab.key) } }
@@ -115,10 +120,10 @@ fun PillTabRow(
                 Modifier
             }
             Row(
-                reveal.heightIn(min = Dimens.touch)
-                    .clip(CircleShape)
+                reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(interaction)
+                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                     .background(bg)
-                    .combinedClickable(onClick = { onSelect(tab.key) }, onLongClick = longPress)
+                    .combinedClickable(interaction, LocalIndication.current, onClick = { onSelect(tab.key) }, onLongClick = longPress)
                     .clearAndSetSemantics {
                         text = AnnotatedString(spoken)
                         role = Role.Tab
@@ -146,9 +151,8 @@ fun PillTabRow(
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .size(36.dp)
+                    .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
                     .combinedClickable(onClick = onAdd)
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
@@ -159,30 +163,50 @@ fun PillTabRow(
     }
 }
 
+/** One outline for the fill, selection and ripple. Keep Material touch padding outside the glass. */
+@Composable
+fun GlassPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    content: @Composable () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    val highlight by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
+        motionSpec(tween(360, easing = GlassEase)),
+        label = "glass-pill-selection",
+    )
+    Box(
+        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(source)
+            .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+            .background(highlight)
+            .clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides contentColor) { content() }
+    }
+}
+
 /** A rounded toolbar button with an icon and a label (Filter · Sort); [badge] > 0 shows a small counter. */
 @Composable
 fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0) {
     val active = badge > 0
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (active) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.heightIn(min = 40.dp),
-    ) {
+    GlassPill(onClick = onClick, selected = active, modifier = modifier) {
         Row(
             Modifier.padding(start = Dimens.m, end = if (active) Dimens.s else Dimens.l, top = Dimens.s, bottom = Dimens.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, null, Modifier.size(18.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (active) {
                 Box(
-                    Modifier.defaultMinSize(20.dp, 20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    Modifier.defaultMinSize(20.dp, 20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(badge.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary)
+                    Text(badge.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface)
                 }
             }
         }
@@ -199,11 +223,10 @@ fun CircleIconButton(
     highlighted: Boolean = false,
     size: androidx.compose.ui.unit.Dp = Dimens.touch - 4.dp,
 ) {
-    Surface(
+    GlassPill(
         onClick = onClick,
-        shape = CircleShape,
-        color = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        selected = highlighted,
+        contentColor = if (highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.minimumInteractiveComponentSize().size(size).semantics { this.contentDescription = contentDescription },
     ) {
         Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(if (size >= Dimens.touch) 22.dp else 20.dp)) }
@@ -213,15 +236,12 @@ fun CircleIconButton(
 /** An active filter shown under the toolbar; tapping it removes the filter. */
 @Composable
 fun RemovableChip(label: String, onRemove: () -> Unit, removeLabel: String = stringResource(R.string.clear)) {
-    Surface(
+    GlassPill(
         onClick = onRemove,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.heightIn(min = Dimens.touch).semantics { contentDescription = "$label, $removeLabel" },
+        modifier = Modifier.semantics { contentDescription = "$label, $removeLabel" },
     ) {
         Row(Modifier.padding(start = Dimens.m, end = Dimens.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(label, Modifier.widthIn(max = 220.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
         }
     }
@@ -279,7 +299,7 @@ fun TabsPickerSheet(
             }
         }
         SheetAction(Icons.Filled.Add, stringResource(R.string.tabs_new)) { creating = true }
-        Button(
+        GlassButton(
             onClick = { onConfirm?.invoke() ?: sheetDismiss() },
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.s).heightIn(min = Dimens.touch),
         ) { Text(confirmLabel ?: stringResource(R.string.done)) }

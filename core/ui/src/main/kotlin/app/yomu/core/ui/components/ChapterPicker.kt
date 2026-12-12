@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,7 +34,7 @@ fun ChapterPickerDialog(
     onDismiss: () -> Unit,
 ) {
     var chosen by remember(chapters) { mutableStateOf(selected.filterTo(LinkedHashSet()) { i -> chapters.any { it.first == i } }) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -48,7 +46,7 @@ fun ChapterPickerDialog(
                             .toggleable(value = all, role = Role.Checkbox) { v -> chosen = if (v) chapters.mapTo(LinkedHashSet()) { it.first } else LinkedHashSet() },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = all, onCheckedChange = null)
+                        YomuCheckbox(checked = all, onCheckedChange = null)
                         Text(stringResource(R.string.select_all), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = Dimens.m))
                     }
                 }
@@ -59,7 +57,7 @@ fun ChapterPickerDialog(
                             .toggleable(value = on, role = Role.Checkbox) { v -> chosen = LinkedHashSet(if (v) chosen + index else chosen - index) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = on, onCheckedChange = null)
+                        YomuCheckbox(checked = on, onCheckedChange = null)
                         Text(
                             "${index + 1}. $name",
                             maxLines = 2,

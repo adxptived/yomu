@@ -53,8 +53,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SyncProblem
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -100,29 +98,21 @@ fun EmptyState(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val primary = MaterialTheme.colorScheme.primary
-        val tertiary = MaterialTheme.colorScheme.tertiary
         Box(
-            Modifier.size(124.dp).clip(CircleShape).background(primary.copy(alpha = 0.06f)),
+            Modifier.size(76.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier.size(92.dp).clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(primary.copy(alpha = 0.26f), tertiary.copy(alpha = 0.16f)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(44.dp), tint = primary)
-            }
+            Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(Dimens.l))
-        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         if (message != null) {
             Spacer(Modifier.height(Dimens.s))
             Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(Dimens.l))
-            Button(onClick = onAction) { Text(actionLabel) }
+            GlassButton(onClick = onAction) { Text(actionLabel) }
         }
         if (secondaryActionLabel != null && onSecondaryAction != null) {
             if (actionLabel == null) Spacer(Modifier.height(Dimens.l))
@@ -275,8 +265,8 @@ fun ErrorState(
                 )
             }
             Row(Modifier.padding(top = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                if (onRetry != null) Button(onClick = onRetry) { Text(retryLabel ?: stringResource(R.string.retry)) }
-                if (secondaryLabel != null && onSecondary != null) FilledTonalButton(onClick = onSecondary) { Text(secondaryLabel) }
+                if (onRetry != null) GlassButton(onClick = onRetry) { Text(retryLabel ?: stringResource(R.string.retry)) }
+                if (secondaryLabel != null && onSecondary != null) YomuSecondaryButton(onClick = onSecondary) { Text(secondaryLabel) }
             }
             if (details != null) {
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {

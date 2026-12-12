@@ -1,0 +1,222 @@
+package app.yomu.core.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.isDarkScheme
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+
+/** Material only. Existing shapes, shadows, input and layout belong to the control. */
+enum class GlassFinishRole(
+    val blur: Dp,
+    private val darkTint: Float,
+    private val amoledTint: Float,
+    private val lightTint: Float,
+    internal val upperRim: Float,
+    internal val lowerRim: Float,
+    internal val lift: Float,
+) {
+    Search(18.dp, 0.82f, 0.82f, 0.84f, upperRim = 0.11f, lowerRim = 0.07f, lift = 0.035f),
+    Tool(18.dp, 0.80f, 0.80f, 0.84f, upperRim = 0.13f, lowerRim = 0.16f, lift = 0.025f),
+    TopBar(17.dp, 0.74f, 0.71f, 0.84f, upperRim = 0f, lowerRim = 0f, lift = 0f),
+    Dock(28.dp, 0.74f, 0.72f, 0.77f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
+    Menu(22.dp, 0.86f, 0.86f, 0.92f, upperRim = 0.17f, lowerRim = 0.24f, lift = 0.022f);
+
+    internal fun tint(base: Color, dark: Boolean, page: Color): Color {
+        // Black backgrounds leave more contrast headroom for the blurred content.
+        val alpha = when {
+            !dark -> lightTint
+            page == Color.Black -> amoledTint
+            else -> darkTint
+        }
+        return base.copy(alpha = alpha)
+    }
+
+    internal fun base(page: Color, surface: Color, dark: Boolean): Color = when {
+        !dark -> surface
+        this == TopBar -> page
+        this == Menu -> lerp(page, surface, if (page == Color.Black) 0.91f else 0.48f)
+        this == Search && page == Color.Black -> Color.White.copy(alpha = 0.045f).compositeOver(surface)
+        this == Tool || this == Dock -> if (page == Color.Black) {
+            Color.White.copy(alpha = 0.055f).compositeOver(surface)
+        } else {
+            lerp(page, surface, 0.76f)
+        }
+        else -> surface
+    }
+}
+
+sealed interface GlassBackdrop {
+    data class Capture(val state: HazeState, val untinted: Boolean = false) : GlassBackdrop
+    data object AlreadyBlurred : GlassBackdrop
+    data object Solid : GlassBackdrop
+}
+
+/** Applies the material without blurring the control or capturing a second time on top of a blurred toolbar. */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+fun Modifier.glassFinish(
+    role: GlassFinishRole,
+    shape: Shape,
+    backdrop: GlassBackdrop = GlassBackdrop.Solid,
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val base = role.base(scheme.background, scheme.surfaceContainerHigh, dark)
+    val tint = if (backdrop == GlassBackdrop.AlreadyBlurred && (role == GlassFinishRole.Tool || role == GlassFinishRole.Search)) {
+        base.copy(alpha = if (dark) 0.72f else 0.76f)
+    } else {
+        role.tint(base, dark, scheme.background)
+    }
+    val tail = if (role == GlassFinishRole.TopBar) {
+        remember {
+            // Keep the title and actions protected, then soften the transition into the scrolling content.
+            Brush.verticalGradient(
+                0f to Color.Black,
+                0.52f to Color.Black,
+                0.76f to Color.Black.copy(alpha = 0.74f),
+                0.91f to Color.Black.copy(alpha = 0.18f),
+                1f to Color.Transparent,
+            )
+        }
+    } else null
+    val fill = when (backdrop) {
+        is GlassBackdrop.Capture -> Modifier.hazeEffect(backdrop.state) {
+            backgroundColor = scheme.background
+            blurRadius = role.blur
+            inputScale = HazeInputScale.Auto
+            if (HazeDefaults.blurEnabled()) mask = tail
+            tints = if (backdrop.untinted) emptyList() else listOf(HazeTint(tint))
+            fallbackTint = HazeTint(if (backdrop.untinted) Color.Transparent else base)
+            noiseFactor = 0f
+        }
+        GlassBackdrop.AlreadyBlurred -> Modifier.background(tint)
+        GlassBackdrop.Solid -> Modifier.background(base)
+    }
+    val material = if (shape == RectangleShape) then(fill) else clip(shape).then(fill)
+    return if (role == GlassFinishRole.TopBar) material else material.glassReflection(role, shape, dark)
+}
+
+/** A narrow reflection along the shape: two bright arcs, almost no light on the sides, and a darker centre. */
+private fun Modifier.glassReflection(role: GlassFinishRole, shape: Shape, dark: Boolean): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = role.upperRim * if (dark) 1f else 1.6f),
+        0.23f to Color.White.copy(alpha = role.upperRim * 0.22f),
+        0.46f to Color.Transparent,
+        0.64f to Color.Transparent,
+        0.84f to Color.White.copy(alpha = role.lowerRim * 0.32f),
+        1f to (if (dark) Color.White else Color.Black).copy(alpha = role.lowerRim * if (dark) 1f else 0.55f),
+    )
+    val reflection = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = role.lift * if (dark) 1f else 1.5f),
+        0.27f to Color.Transparent,
+        0.64f to Color.Black.copy(alpha = if (dark) 0.035f else 0.02f),
+        0.82f to Color.Transparent,
+        1f to Color.White.copy(alpha = role.lift * if (dark) 1.25f else 1f),
+    )
+    val glow = Stroke(width = 5.dp.toPx())
+    val bevel = Stroke(width = 2.dp.toPx())
+    val contour = Stroke(width = 2f) // The shape clips the outer half, leaving one physical pixel.
+    onDrawBehind {
+        drawRect(reflection)
+        drawOutline(outline, rim, alpha = 0.16f, style = glow)
+        drawOutline(outline, rim, alpha = 0.22f, style = bevel)
+        drawOutline(outline, rim, style = contour)
+    }
+}
+
+/** A neutral selection that stays legible even when a very bright cover passes behind the dock. */
+fun ColorScheme.glassSelection(): Color =
+    onSurface.copy(alpha = 0.16f).compositeOver(surfaceContainerHigh)
+
+/** Keep Material's ripple, semantics and minimum touch target outside the 40 dp visual. */
+@Composable
+fun GlassIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.glassPress(interaction),
+        enabled = enabled,
+        interactionSource = interaction,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
+}
+
+/** Reserve the theme accent for the action that advances or completes the current task. */
+@Composable
+fun GlassButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    shape: Shape = ButtonDefaults.shape,
+    interactionSource: MutableInteractionSource? = null,
+    accent: Boolean = false,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val finish = if (enabled && accent) {
+        Modifier.clip(shape).background(colors.primary)
+    } else if (enabled) {
+        Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, isDarkScheme())
+    } else {
+        Modifier
+    }
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
+    Button(
+        onClick = onClick,
+        modifier = modifier.minimumInteractiveComponentSize().glassPress(interaction).then(finish),
+        enabled = enabled,
+        shape = shape,
+        interactionSource = interaction,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            contentColor = if (accent) colors.onPrimary else colors.onSurface,
+        ),
+    ) {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
+    }
+}

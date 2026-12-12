@@ -5,7 +5,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -28,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,7 +45,7 @@ import androidx.compose.ui.window.PopupProperties
 
 /**
  * Unified overflow and context dropdown menu styled to the Yomu design code (18dp corners, tonal high surface,
- * subtle border) with anchor-aware spring expansion and smooth collapse using [YomuMotion.fastSpatialSpring].
+ * subtle edge) with expansion and collapse around its anchor.
  */
 @Composable
 fun YomuDropdownMenu(
@@ -70,18 +70,18 @@ fun YomuDropdownMenu(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> YomuMotion.fastSpatialSpring()
-                else -> tween(115)
+                targetState -> tween(500, easing = GlassEase)
+                else -> tween(360, easing = GlassEase)
             }
         },
         label = "menu-scale",
-    ) { shown -> if (shown) 1f else 0.85f }
+    ) { shown -> if (shown) 1f else 0.54f }
     val alpha by transition.animateFloat(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(140)
-                else -> tween(110)
+                targetState -> tween(300)
+                else -> tween(270, delayMillis = 60)
             }
         },
         label = "menu-alpha",
@@ -103,13 +103,14 @@ fun YomuDropdownMenu(
                 .widthIn(min = 168.dp, max = 280.dp)
                 .width(IntrinsicSize.Max),
             shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
             shadowElevation = 8.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
+            val finish = Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.medium)
             Column(
-                modifier = Modifier
+                modifier = finish
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 6.dp),
                 content = content,

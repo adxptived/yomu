@@ -2,8 +2,11 @@ package app.yomu.core.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.glassSelection
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -43,6 +46,33 @@ class PaletteTest {
             check("primary/surface", s.primary, s.surface, 3.0)
             check("primary/surfaceContainerHigh", s.primary, s.surfaceContainerHigh, 3.0)
             check("outline/surface", s.outline, s.surface, 2.5)
+        }
+        assertTrue(failures.isEmpty(), failures.joinToString("\n"))
+    }
+
+    @Test
+    fun `glass bars keep labels and controls legible over white and black pages`() {
+        val failures = mutableListOf<String>()
+        for ((name, s) in schemes()) {
+            val dark = s.background.luminance() < 0.5f
+            val base = s.surfaceContainerHigh
+            assertTrue(contrastRatio(s.onSurface, s.glassSelection()) >= 4.5, "$name selected navigation")
+            val finishes = GlassFinishRole.entries.associate { it.name to it.tint(it.base(s.background, base, dark), dark, s.background) }
+            for ((role, tint) in finishes) {
+                assertTrue(tint.alpha < 1f, "Hardware blur should still show through")
+                for (page in listOf(Color.Black, Color.White, Color(0xFFE2A347), Color(0xFF326BB8))) {
+                    val background = tint.compositeOver(page)
+                    fun check(label: String, fg: Color, min: Double) {
+                        val ratio = contrastRatio(fg, background)
+                        if (ratio < min) failures += "$name $role $label over $page: %.2f".format(ratio)
+                    }
+                    check("labels", s.onSurface, 4.5)
+                    check("secondary content", s.onSurfaceVariant, if (role == GlassFinishRole.Search.name) 4.5 else 3.0)
+                    if (role in listOf(GlassFinishRole.Tool.name, GlassFinishRole.TopBar.name)) {
+                        check("primary icon", s.primary, 3.0)
+                    }
+                }
+            }
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }

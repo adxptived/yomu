@@ -91,4 +91,5 @@
     <string name="nav_continue_reading_content_description">Продолжить: %1$s</string>
     <string name="nav_open_details">Открыть карточку</string>
     <string name="nav_continue_action">Продолжить чтение</string>
+    <string name="invalid_input">Некорректное значение</string>
 </resources>

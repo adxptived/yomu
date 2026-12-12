@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Web
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,8 +82,8 @@ fun RequireWebView(modifier: Modifier = Modifier, content: @Composable () -> Uni
             modifier = Modifier.padding(top = Dimens.s),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(top = Dimens.l)) {
-            OutlinedButton(onClick = { available = WebViewSupport.isAvailable(context) }) { Text(stringResource(R.string.retry)) }
-            Button(onClick = { WebViewSupport.openStore(context) }) { Text(stringResource(R.string.webview_missing_store)) }
+            YomuSecondaryButton(onClick = { available = WebViewSupport.isAvailable(context) }) { Text(stringResource(R.string.retry)) }
+            GlassButton(onClick = { WebViewSupport.openStore(context) }) { Text(stringResource(R.string.webview_missing_store)) }
         }
     }
 }

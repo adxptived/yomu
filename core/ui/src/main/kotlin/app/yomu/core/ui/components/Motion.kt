@@ -239,3 +239,19 @@ fun rememberMorphingShape(
     )
     return RoundedCornerShape(radius)
 }
+
+/** Animate only the drawing layer so the hit area and surrounding layout stay put. */
+@Composable
+internal fun Modifier.glassPress(source: InteractionSource): Modifier {
+    if (LocalReduceMotion.current) return this
+    val down by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (down) 0.94f else 1f,
+        animationSpec = if (down) tween(155, easing = GlassEase) else spring(dampingRatio = 0.87f, stiffness = 240f),
+        label = "glass-press",
+    )
+    return graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}

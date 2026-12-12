@@ -1,6 +1,5 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,33 +15,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,16 +56,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+/** Cancel exits the search mode. The clear action only edits the current query. */
+@Composable
+fun CancelableSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    focusRequester: FocusRequester,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+    glass: GlassBackdrop = GlassBackdrop.AlreadyBlurred,
+    onSearch: (String) -> Unit = {},
+) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SearchField(
+            query, onQueryChange, placeholder, Modifier.weight(1f),
+            onSearch = onSearch, focusRequester = focusRequester, glass = glass,
+        )
+        GlassIconButton(onClick = onCancel, modifier = Modifier.searchRevealContent()) {
+            Icon(
+                Icons.Filled.Close, stringResource(R.string.close), Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
 
 @Composable
 fun SearchField(
@@ -75,31 +109,55 @@ fun SearchField(
     onSearch: (String) -> Unit = {},
     focusRequester: FocusRequester = remember { FocusRequester() },
     trailing: @Composable (() -> Unit)? = null,
+    glass: GlassBackdrop = GlassBackdrop.AlreadyBlurred,
 ) {
-    TextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
-        placeholder = { Text(placeholder) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) { Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.clear)) }
+    val reveal = LocalSearchReveal.current
+    val colors = MaterialTheme.colorScheme
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.matchParentSize().padding(vertical = 4.dp).layout { measurable, constraints ->
+                val full = constraints.maxWidth
+                val start = constraints.maxHeight.coerceAtMost(full)
+                val width = start + ((full - start) * (reveal?.value ?: 1f)).roundToInt()
+                val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(full, child.height) { child.placeRelative(full - width, 0) }
+            }.glassFinish(GlassFinishRole.Search, CircleShape, glass),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch).focusRequester(focusRequester)
+                .searchRevealContent(),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+            cursorBrush = SolidColor(colors.onSurface),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
+            decorationBox = { input ->
+                Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                placeholder, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        input()
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.clear), Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                    trailing?.invoke()
                 }
-                trailing?.invoke()
-            }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(28.dp),
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
-    )
+            },
+        )
+    }
 }
 
 data class ChipItem(val label: String, val selected: Boolean, val onClick: () -> Unit, val icon: ImageVector? = null)
@@ -111,13 +169,26 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
         items.forEach { item ->
-            FilterChip(
+            val reveal = remember(item.label) { BringIntoViewRequester() }
+            var placed by remember(reveal) { mutableStateOf(false) }
+            LaunchedEffect(item.selected, placed, reveal) {
+                if (item.selected && placed) reveal.bringIntoView()
+            }
+            GlassPill(
                 selected = item.selected,
                 onClick = item.onClick,
-                label = { Text(item.label) },
-                leadingIcon = item.icon?.let { { Icon(it, contentDescription = null) } },
-                shape = CircleShape,
-            )
+                modifier = Modifier.bringIntoViewRequester(reveal).onPlaced { placed = true }.semantics { selected = item.selected },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val icon = if (item.selected) Icons.Filled.Check else item.icon
+                    icon?.let { Icon(it, null, Modifier.size(18.dp)) }
+                    Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -156,13 +227,19 @@ fun YomuSheet(onDismiss: () -> Unit, skipPartial: Boolean = true, content: @Comp
 
 @Composable
 fun SheetTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s))
+    Text(
+        text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+    )
 }
 
 @Composable
 fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = onClick).padding(horizontal = Dimens.xl, vertical = Dimens.m),
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.s).clip(MaterialTheme.shapes.medium)
+            .heightIn(min = Dimens.touch).clickable(onClick = onClick).padding(horizontal = Dimens.m, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
     ) {
@@ -182,7 +259,7 @@ fun ConfirmDialog(title: String, text: String?, confirmLabel: String, onConfirm:
             TextButton(onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
         },
         dismissButton = { requestClose ->
-            TextButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
+            YomuSecondaryButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -202,21 +279,23 @@ fun TextInputDialog(
         title = title,
         onDismiss = onDismiss,
         text = {
-            OutlinedTextField(
+            if (singleLine) {
+                GlassTextField(value, { value = it }, Modifier.fillMaxWidth(), label = label?.let { { Text(it) } }, keyboardOptions = keyboardOptions)
+            } else GlassTextField(
+                singleLine = false,
                 value = value,
                 onValueChange = { value = it },
                 label = label?.let { { Text(it) } },
-                singleLine = singleLine,
-                minLines = if (singleLine) 1 else 4,
+                minLines = 4,
                 keyboardOptions = keyboardOptions,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = { requestClose ->
-            TextButton(onClick = { requestClose { onConfirm(value.trim()) } }, enabled = value.isNotBlank()) { Text(stringResource(R.string.ok)) }
+            GlassButton(onClick = { requestClose { onConfirm(value.trim()) } }, enabled = value.isNotBlank(), accent = true) { Text(stringResource(R.string.ok)) }
         },
         dismissButton = { requestClose ->
-            TextButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
+            YomuSecondaryButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -245,7 +324,7 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
                                 .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value); onDismiss() }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = value == selected, onClick = null)
+                            YomuRadioButton(selected = value == selected, onClick = null)
                             Text(label, modifier = Modifier.padding(start = Dimens.m))
                         }
                     }
@@ -266,43 +345,66 @@ suspend fun SnackbarHostState.showUndo(message: String, undoLabel: String, onUnd
 
 // ---- Preference items (settings screens, reader sheets) ----
 
+/** Opt in from the settings detail pane. Reader overlays retain their compact native layout. */
+val LocalSettingsStyle = compositionLocalOf { false }
+
+@Composable
+private fun preferenceTitleStyle() =
+    if (LocalSettingsStyle.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge
+
 @Composable
 fun PreferenceHeader(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = Dimens.l, bottom = Dimens.xs),
+        style = if (LocalSettingsStyle.current) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+        fontWeight = if (LocalSettingsStyle.current) FontWeight.SemiBold else null,
+        color = if (LocalSettingsStyle.current) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(
+            start = if (LocalSettingsStyle.current) Dimens.xl else Dimens.l,
+            end = Dimens.l,
+            top = Dimens.l,
+            bottom = Dimens.xs,
+        ).semantics { heading() },
     )
 }
 
-/** Icon of a setting in a soft accent-tinted circle. */
+/** Shared leading column for settings and collapsible groups. */
 @Composable
 fun PrefIcon(icon: ImageVector, enabled: Boolean = true) {
-    Box(
-        Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 0.14f else 0.06f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = if (enabled) 1f else 0.4f))
+    if (LocalSettingsStyle.current) {
+        Box(Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+        }
+        return
     }
+    Icon(
+        icon,
+        contentDescription = null,
+        modifier = Modifier.size(24.dp),
+        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.84f else 0.38f),
+    )
 }
 
 @Composable
 fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        Modifier.fillMaxWidth().heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = Dimens.l, vertical = Dimens.m),
+            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.m else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
         if (icon != null) PrefIcon(icon, enabled)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
+            Text(title, style = preferenceTitleStyle(), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
             if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        trailing?.invoke()
+        if (trailing != null) {
+            trailing()
+        } else if (LocalSettingsStyle.current && onClick != null) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -310,20 +412,20 @@ fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = 
 fun PreferenceSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true) {
     val haptic = rememberHaptic()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-            .selectable(selected = checked, enabled = enabled, role = Role.Switch, onClick = { haptic.toggle(!checked); onCheckedChange(!checked) })
-            .padding(horizontal = Dimens.l, vertical = Dimens.m),
+        Modifier.fillMaxWidth().heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch) { haptic.toggle(it); onCheckedChange(it) }
+            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.m else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
         if (icon != null) PrefIcon(icon, enabled)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
+            Text(title, style = preferenceTitleStyle(), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
             if (!summary.isNullOrBlank()) {
                 Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.5f))
             }
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        YomuSwitch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
 

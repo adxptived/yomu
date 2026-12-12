@@ -1,0 +1,115 @@
+package app.yomu.core.ui.components
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+
+/** The scaffold keeps the expanded inset while only the visible part of the bar intercepts touches. */
+@Stable
+class HeaderMotion(
+    private val travel: Dp = 44.dp,
+    private val scrolledPixels: () -> Int,
+) {
+    fun reserveInset(): Modifier = Modifier.layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val hidden = scrolledPixels().coerceIn(0, travel.roundToPx())
+        layout(child.width, (child.height + hidden).coerceAtMost(constraints.maxHeight)) { child.place(0, 0) }
+    }
+
+    /** Add space under fixed actions. The title settles alongside them as the page moves up. */
+    fun actionRow(): Modifier = Modifier.layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val extra = (travel.roundToPx() - scrolledPixels()).coerceAtLeast(0)
+        layout(child.width, (child.height + extra).coerceAtMost(constraints.maxHeight)) { child.place(0, 0) }
+    }
+
+    @Composable
+    fun title(translate: Boolean = true): Modifier {
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        return Modifier.graphicsLayer {
+            val remaining = (travel.toPx() - scrolledPixels()).coerceAtLeast(0f)
+            translationY = if (translate) remaining else 0f
+            scaleX = 1f + 0.20f * remaining / travel.toPx()
+            scaleY = scaleX
+            transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+        }
+    }
+
+    /** The search field below this slot stays mounted, retaining its input connection and cursor. */
+    fun fadingTitle(): Modifier = Modifier.clipToBounds().layout { measurable, constraints ->
+        val child = measurable.measure(constraints)
+        val hidden = scrolledPixels().coerceIn(0, travel.roundToPx())
+        val fraction = hidden / travel.toPx()
+        layout(child.width, (child.height - hidden).coerceAtLeast(0)) {
+            if (hidden < child.height) child.placeWithLayer(0, -hidden) { alpha = 1f - fraction }
+        }
+    }
+}
+
+// Keep the input at its final width. Only the glass behind it grows from the search action.
+internal val LocalSearchReveal = compositionLocalOf<State<Float>?> { null }
+internal val GlassEase = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
+
+@Composable
+fun Modifier.searchRevealContent(): Modifier {
+    val reveal = LocalSearchReveal.current ?: return this
+    return graphicsLayer { alpha = ((reveal.value - 0.58f) / 0.42f).coerceIn(0f, 1f) }
+}
+
+@Composable
+fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Composable (Boolean) -> Unit) {
+    if (LocalReduceMotion.current) {
+        content(searching)
+        LaunchedEffect(searching) { if (searching) focus.requestFocus() }
+        return
+    }
+    val transition = updateTransition(searching, label = "header-search")
+    val reveal = transition.animateFloat(
+        transitionSpec = { tween(if (targetState) 600 else 480, easing = GlassEase) },
+        label = "search-capsule",
+    ) { if (it) 1f else 0f }
+    // Avoid starting the keyboard during the most expensive frames. Back cancels a pending focus request.
+    LaunchedEffect(searching, focus) {
+        if (searching) {
+            snapshotFlow { reveal.value }.first { it >= 0.9f }
+            focus.requestFocus()
+        }
+    }
+    transition.AnimatedContent(
+        contentAlignment = Alignment.TopStart,
+        transitionSpec = {
+            val enter = if (targetState) fadeIn(tween(250)) else fadeIn(tween(320, delayMillis = 100))
+            val exit = if (initialState) fadeOut(tween(300, delayMillis = 110)) else fadeOut(tween(260))
+            (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
+                tween(if (targetState) 600 else 480, easing = GlassEase)
+            })
+        },
+    ) { active ->
+        CompositionLocalProvider(LocalSearchReveal provides if (active) reveal else null) { content(active) }
+    }
+}

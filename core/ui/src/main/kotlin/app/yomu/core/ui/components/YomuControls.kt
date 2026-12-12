@@ -1,0 +1,255 @@
+package app.yomu.core.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Color
+import kotlin.math.roundToInt
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.SelectableChipColors
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun YomuFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    shape: Shape = CircleShape,
+    colors: SelectableChipColors? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = modifier.glassPress(interaction),
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        interactionSource = interaction,
+        shape = shape,
+        border = null,
+        colors = colors ?: FilterChipDefaults.filterChipColors(
+            containerColor = scheme.onSurface.copy(alpha = 0.075f),
+            labelColor = scheme.onSurfaceVariant,
+            selectedContainerColor = scheme.glassSelection(),
+            selectedLabelColor = scheme.onSurface,
+            selectedLeadingIconColor = scheme.onSurface,
+        ),
+    )
+}
+
+@Composable
+fun YomuInputChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    shape: Shape = CircleShape,
+    colors: SelectableChipColors? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    InputChip(
+        selected = selected,
+        onClick = onClick,
+        label = label,
+        modifier = modifier.glassPress(interaction),
+        enabled = enabled,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        interactionSource = interaction,
+        shape = shape,
+        border = null,
+        colors = colors ?: InputChipDefaults.inputChipColors(
+            containerColor = scheme.onSurface.copy(alpha = 0.075f),
+            labelColor = scheme.onSurfaceVariant,
+            selectedContainerColor = scheme.glassSelection(),
+            selectedLabelColor = scheme.onSurface,
+            selectedLeadingIconColor = scheme.onSurface,
+        ),
+    )
+}
+
+@Composable
+fun YomuAssistChip(
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val scheme = MaterialTheme.colorScheme
+    AssistChip(
+        onClick = onClick,
+        label = label,
+        modifier = modifier.glassPress(interaction),
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        interactionSource = interaction,
+        shape = CircleShape,
+        border = null,
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = scheme.onSurface.copy(alpha = 0.08f),
+            labelColor = scheme.onSurface,
+            leadingIconContentColor = scheme.onSurfaceVariant,
+        ),
+    )
+}
+
+@Composable
+fun YomuSecondaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+    border: BorderStroke? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val scheme = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        modifier = modifier.glassPress(interaction),
+        enabled = enabled,
+        border = border,
+        contentPadding = contentPadding,
+        interactionSource = interaction,
+        colors = ButtonDefaults.buttonColors(containerColor = scheme.onSurface.copy(alpha = 0.10f), contentColor = scheme.onSurface),
+    ) {
+        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
+    }
+}
+
+@Composable
+fun YomuSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val track = animateColorAsState(
+        if (checked) scheme.primary else scheme.onSurface.copy(alpha = 0.22f),
+        motionSpec(tween(250, easing = GlassEase)),
+        label = "switch-track",
+    )
+    val progress = animateFloatAsState(
+        if (checked) 1f else 0f,
+        motionSpec(tween(280, easing = GlassEase)),
+        label = "switch-thumb",
+    )
+    val target = if (onCheckedChange == null) Modifier else Modifier.size(48.dp).toggleable(
+        value = checked,
+        enabled = enabled,
+        role = Role.Switch,
+        interactionSource = interaction,
+        indication = null,
+        onValueChange = onCheckedChange,
+    )
+    Box(modifier.then(target).alpha(if (enabled) 1f else 0.42f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(42.dp, 24.dp).glassPress(interaction).background(track.value, CircleShape).padding(3.dp),
+        ) {
+            Box(
+                Modifier.offset { IntOffset((18.dp.toPx() * progress.value).roundToInt(), 0) }
+                    .size(18.dp).background(if (checked) scheme.onPrimary else Color.White, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+fun YomuDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    equalActions: Boolean = false,
+) {
+    YomuSheet(onDismiss = onDismissRequest) {
+        Column(
+            Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (icon != null || title != null) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    icon?.invoke()
+                    ProvideTextStyle(MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)) {
+                        title?.invoke()
+                    }
+                }
+            }
+            if (text != null) {
+                Box(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+                }
+            }
+            if (equalActions && dismissButton != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.weight(1f)) { dismissButton() }
+                    Box(Modifier.weight(1f)) { confirmButton() }
+                }
+            } else FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                dismissButton?.invoke()
+                confirmButton()
+            }
+        }
+    }
+}

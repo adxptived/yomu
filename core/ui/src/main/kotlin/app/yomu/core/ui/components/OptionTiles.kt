@@ -1,6 +1,10 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,7 +45,7 @@ data class TileOption<T>(
 
 /**
  * Visual single choice for a handful of options (reading mode, page size, tap zones): equal tiles in a row,
- * the selected one filled with the primary container and outlined. Replaces "tap the row, pick in a dialog".
+ * with balanced rows and a neutral selection. Replaces "tap the row, pick in a dialog".
  */
 @Composable
 fun <T> OptionTiles(
@@ -52,7 +56,9 @@ fun <T> OptionTiles(
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
         val minTileWidth = 68.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val columns = ((maxWidth + Dimens.s) / (minTileWidth + Dimens.s)).toInt().coerceAtLeast(1)
+        val capacity = ((maxWidth + Dimens.s) / (minTileWidth + Dimens.s)).toInt().coerceAtLeast(1)
+        val rows = ((options.size + capacity - 1) / capacity).coerceAtLeast(1)
+        val columns = ((options.size + rows - 1) / rows).coerceAtLeast(1)
         FlowRow(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
             maxItemsInEachRow = columns,
@@ -61,15 +67,22 @@ fun <T> OptionTiles(
         ) {
             options.forEach { o ->
                 val isSelected = o.value == selected
-                val content = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                val interaction = remember(o.value) { MutableInteractionSource() }
+                val scheme = MaterialTheme.colorScheme
+                val fill = animateColorAsState(
+                    if (isSelected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.065f),
+                    motionSpec(tween(300, easing = GlassEase)),
+                    label = "tile-selection",
+                )
                 Surface(
                     selected = isSelected,
                     onClick = { onSelect(o.value) },
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = content,
-                    border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, Color.Transparent),
-                    modifier = Modifier.weight(1f).heightIn(min = 76.dp).semantics { role = Role.RadioButton },
+                    interactionSource = interaction,
+                    shape = MaterialTheme.shapes.large,
+                    color = fill.value,
+                    contentColor = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
+                    border = if (isSelected) BorderStroke(1.dp, scheme.onSurface.copy(alpha = 0.32f)) else null,
+                    modifier = Modifier.weight(1f).heightIn(min = 76.dp).glassPress(interaction).semantics { role = Role.RadioButton },
                 ) {
                     Column(
                         Modifier.padding(horizontal = Dimens.xs, vertical = Dimens.s),

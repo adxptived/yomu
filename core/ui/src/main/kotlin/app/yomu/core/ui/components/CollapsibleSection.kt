@@ -41,7 +41,7 @@ fun CollapsibleSection(
     icon: ImageVector? = null,
     initiallyExpanded: Boolean = false,
     /** 0 in a list that already has its own horizontal padding (the profile overview). */
-    horizontalPadding: Dp = Dimens.m,
+    horizontalPadding: Dp = Dimens.l,
     /** A settings search: a group whose title and summary do not contain it is hidden, a matching one opens. */
     query: String = "",
     content: @Composable ColumnScope.() -> Unit,
@@ -52,21 +52,21 @@ fun CollapsibleSection(
     LaunchedEffect(needle) { if (needle.isNotEmpty()) expanded = true }
     val rotation by animateMotionFloat(if (expanded) 180f else 0f)
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
         modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = Dimens.xs),
     ) {
         Column {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = Dimens.touch + 8.dp)
-                    .toggleable(value = expanded, role = Role.Switch, onValueChange = { expanded = it })
+                    .toggleable(value = expanded, role = Role.Button, onValueChange = { expanded = it })
                     .padding(horizontal = Dimens.l, vertical = Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 if (icon != null) PrefIcon(icon)
                 Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    Text(title, style = MaterialTheme.typography.titleMedium)
                     if (!expanded && !summary.isNullOrBlank()) {
                         Text(
                             summary,

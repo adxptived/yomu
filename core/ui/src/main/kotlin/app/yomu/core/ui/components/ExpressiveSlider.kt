@@ -2,7 +2,12 @@ package app.yomu.core.ui.components
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +30,7 @@ import androidx.compose.ui.unit.dp
  * Tactile Material 3 slider that elevates an active value badge while dragged (instant when motion is reduced)
  * while preserving [Slider] semantics and [stateDescription].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExpressiveSlider(
     value: Float,
@@ -64,6 +70,20 @@ fun ExpressiveSlider(
             steps = steps,
             enabled = enabled,
             interactionSource = interactionSource,
+            thumb = {
+                Box(
+                    Modifier.size(if (dragged) 24.dp else 20.dp)
+                        .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+                )
+            },
+            track = { state ->
+                val scheme = MaterialTheme.colorScheme
+                val fraction = ((state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
+                    .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+                Box(Modifier.fillMaxWidth().height(6.dp).background(scheme.onSurface.copy(alpha = 0.15f), CircleShape)) {
+                    Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(scheme.primary.copy(alpha = if (enabled) 1f else 0.4f), CircleShape))
+                }
+            },
             modifier = Modifier.fillMaxWidth().semantics { stateDescription = formatted },
         )
     }
