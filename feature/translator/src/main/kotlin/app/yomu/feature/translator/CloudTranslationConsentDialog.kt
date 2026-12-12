@@ -6,9 +6,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +33,7 @@ fun CloudTranslationConsentDialog(
     var numbers by remember(request) { mutableStateOf(false) }
     val privacy = TranslationPrivacy(links, numbers)
     val sample = remember(request, privacy) { request.sample(privacy) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tr_consent_title)) },
         text = {
@@ -50,14 +51,14 @@ fun CloudTranslationConsentDialog(
             }
         },
         confirmButton = { TextButton(onClick = { onApprove(privacy) }) { Text(stringResource(R.string.tr_consent_approve)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.tr_consent_decline)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.tr_consent_decline)) } },
     )
 }
 
 @Composable
 private fun PrivacyChoice(checked: Boolean, onChange: (Boolean) -> Unit, label: String) {
     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onCheckedChange = null)
+        YomuCheckbox(checked, onCheckedChange = null)
         Text(label)
     }
 }

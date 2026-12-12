@@ -24,18 +24,17 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,11 +51,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TopLevelBody
-import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -93,16 +92,21 @@ fun DictionaryScreen(
                     title = { Text(stringResource(R.string.dict_title)) },
                     actions = {
                         if (tab == 1 && wordCount > 0) {
-                            IconButton(onClick = onStartReview) { Icon(Icons.Default.School, stringResource(R.string.review_title)) }
+                            GlassIconButton(onClick = onStartReview) { Icon(Icons.Default.School, stringResource(R.string.review_title)) }
                         }
-                        IconButton(onClick = onOpenDictionaries) { Icon(Icons.AutoMirrored.Filled.LibraryBooks, stringResource(R.string.dicts_title)) }
+                        GlassIconButton(onClick = onOpenDictionaries) { Icon(Icons.AutoMirrored.Filled.LibraryBooks, stringResource(R.string.dicts_title)) }
                     },
                 )
-                PrimaryTabRow(selectedTabIndex = tab, containerColor = Color.Transparent, divider = {}) {
-                    YomuTab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.dict_tab_lookup)) })
-                    YomuTab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.dict_tab_words)) })
-                    YomuTab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.dict_tab_glossary)) })
-                }
+                YomuOptions(
+                    labels = listOf(
+                        stringResource(R.string.dict_tab_lookup),
+                        stringResource(R.string.dict_tab_words),
+                        stringResource(R.string.dict_tab_glossary),
+                    ),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             } }
         },
     ) { padding ->
@@ -174,7 +178,7 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                                 headlineContent = { Text(stringResource(R.string.review_title)) },
                                 supportingContent = { Text(pluralStringResource(R.plurals.review_due, due, due)) },
                                 leadingContent = { Icon(Icons.Default.School, null) },
-                                trailingContent = { FilledTonalButton(onClick = onStartReview) { Text(stringResource(R.string.review_start)) } },
+                                trailingContent = { YomuSecondaryButton(onClick = onStartReview) { Text(stringResource(R.string.review_start)) } },
                                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                             )
                         }
@@ -227,9 +231,9 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(r.value.matched ?: r.value.query, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { speaker.speak(r.value.matched ?: r.value.query, null) }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
-                        IconButton(onClick = { translate = r.value.matched ?: r.value.query }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
-                        IconButton(onClick = viewModel::toggleSave) {
+                        GlassIconButton(onClick = { speaker.speak(r.value.matched ?: r.value.query, null) }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
+                        GlassIconButton(onClick = { translate = r.value.matched ?: r.value.query }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
+                        GlassIconButton(onClick = viewModel::toggleSave) {
                             if (saved != null) Icon(Icons.Default.Bookmark, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
                             else Icon(Icons.Outlined.BookmarkBorder, stringResource(R.string.dict_save))
                         }

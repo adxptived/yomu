@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,13 +34,12 @@ import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.data.backup.BackupManager
@@ -101,7 +105,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     var importedName by rememberSaveable { mutableStateOf<String?>(null) }
     var importFailed by rememberSaveable { mutableStateOf(false) }
     var language by rememberSaveable { mutableStateOf(Locale.getDefault().language.takeIf { it in LANGUAGES } ?: "en") }
-    val pages = 3
+    val pages = if (goal == StartGoal.LANGUAGE) 3 else 2
     val pager = rememberPagerState { pages }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -131,9 +135,18 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
         }
     }
 
+    val goBack: () -> Unit = {
+        val previous = (pager.currentPage - 1).coerceAtLeast(0)
+        scope.launch { pager.animateScrollToPage(previous) }
+    }
+    BackHandler(enabled = pager.currentPage > 0, onBack = goBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = { finish() }) { Text(stringResource(R.string.onboarding_skip)) }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp)) {
+            if (pager.currentPage > 0) {
+                GlassIconButton(onClick = goBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+                }
+            }
         }
         HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -205,8 +218,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 )
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Button(onClick = { folderPicker.launch(null) }) { Text(stringResource(R.string.onboarding_folder_pick)) }
-                                OutlinedButton(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.onboarding_file_pick)) }
+                                YomuSecondaryButton(onClick = { folderPicker.launch(null) }) { Text(stringResource(R.string.onboarding_folder_pick)) }
+                                YomuSecondaryButton(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.onboarding_file_pick)) }
                             }
                             Text(
                                 stringResource(R.string.onboarding_folder_hint),
@@ -224,7 +237,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 LANGUAGES.forEach { code ->
                                     val locale = Locale.forLanguageTag(code)
-                                    FilterChip(
+                                    YomuFilterChip(
                                         selected = language == code,
                                         onClick = { language = code },
                                         label = { Text(locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }) },
@@ -236,38 +249,37 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                repeat(pages) { i ->
-                    Box(
-                        Modifier.size(8.dp).clip(CircleShape)
-                            .background(if (pager.currentPage == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-                    )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            repeat(pages) { index ->
+                val color = MaterialTheme.colorScheme.onSurface
+                Box(Modifier.size(7.dp).background(if (pager.currentPage == index) color else color.copy(alpha = 0.24f), CircleShape))
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val last = pager.currentPage == pages - 1
+            if (!last) {
+                GlassButton(onClick = { finish() }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    Text(stringResource(R.string.onboarding_skip), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            if (pager.currentPage > 0) {
-                TextButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) { Text(stringResource(R.string.onboarding_back)) }
-            }
-            Spacer(Modifier.size(8.dp))
-            val last = pager.currentPage == pages - 1
-            // The translation language is a step of its own only for the language goal; everyone else starts from the
-            // screen with the first book.
-            val next = when {
-                !last && pager.currentPage == 1 && goal != StartGoal.LANGUAGE -> null
-                last -> null
-                else -> pager.currentPage + 1
-            }
-            Button(onClick = { if (next != null) scope.launch { pager.animateScrollToPage(next) } else finish() }) {
-                Text(
-                    stringResource(
-                        when {
-                            pager.currentPage == 0 -> R.string.onboarding_next
-                            pager.currentPage == 1 && goal != StartGoal.LANGUAGE -> R.string.onboarding_start
-                            last -> R.string.onboarding_start
-                            else -> R.string.onboarding_next
-                        },
-                    ),
-                )
+            GlassButton(
+                accent = true,
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                onClick = {
+                    if (last) finish() else {
+                        val next = pager.currentPage + 1
+                        scope.launch { pager.animateScrollToPage(next) }
+                    }
+                },
+            ) {
+                Text(stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next))
             }
         }
     }
@@ -386,10 +398,10 @@ private fun OnboardingRestore() {
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                YomuSecondaryButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = !busy) {
                     Text(stringResource(SettingsR.string.set_backup_restore))
                 }
-                OutlinedButton(onClick = { kotatsuPicker.launch(arrayOf("*/*")) }, enabled = !busy) {
+                YomuSecondaryButton(onClick = { kotatsuPicker.launch(arrayOf("*/*")) }, enabled = !busy) {
                     Text(stringResource(R.string.onboarding_kotatsu_import))
                 }
             }
@@ -405,7 +417,7 @@ private fun OnboardingRestore() {
     }
 
     preview?.let { p ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { preview = null },
             title = { Text(stringResource(SettingsR.string.set_restore_preview_title)) },
             text = {
@@ -450,7 +462,7 @@ private fun OnboardingAppearance(settings: AppSettings) {
                     ThemeMode.LIGHT -> SettingsR.string.set_theme_light
                     ThemeMode.DARK -> SettingsR.string.set_theme_dark
                 }
-                FilterChip(
+                YomuFilterChip(
                     selected = mode == choice.name,
                     onClick = { scope.launch(ScreenErrors) { settings.themeMode.set(choice.name) } },
                     label = { Text(stringResource(label)) },
@@ -460,7 +472,7 @@ private fun OnboardingAppearance(settings: AppSettings) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(Accent.YOMU to R.string.onboarding_yomu_accent, Accent.CLASSIC to R.string.onboarding_classic_accent)
                 .forEach { (choice, label) ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = accent == choice.name,
                         onClick = { scope.launch(ScreenErrors) { settings.accent.set(choice.name) } },
                         label = { Text(stringResource(label)) },
@@ -470,7 +482,7 @@ private fun OnboardingAppearance(settings: AppSettings) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val label = stringResource(SettingsR.string.set_amoled)
             Text(label, modifier = Modifier.weight(1f))
-            Switch(
+            YomuSwitch(
                 checked = amoled,
                 onCheckedChange = { checked -> scope.launch(ScreenErrors) { settings.amoled.set(checked) } },
                 modifier = Modifier.semantics { contentDescription = label },
@@ -481,7 +493,7 @@ private fun OnboardingAppearance(settings: AppSettings) {
 
 @Composable
 private fun GoalOption(icon: ImageVector, label: Int, selected: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
+    YomuSecondaryButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         border = androidx.compose.foundation.BorderStroke(

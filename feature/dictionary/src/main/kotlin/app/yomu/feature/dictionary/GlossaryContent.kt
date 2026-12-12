@@ -3,6 +3,11 @@ package app.yomu.feature.dictionary
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,22 +23,18 @@ import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Card
-import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -54,8 +55,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.FilterChipsRow
-import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.glossary.GlossaryEntry
@@ -129,7 +133,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         modifier = Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s),
                     )
                     Box {
-                        IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book)) }
+                        GlassIconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book)) }
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.gloss_all_books)) },
@@ -143,9 +147,9 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                             }
                         }
                     }
-                    IconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, stringResource(R.string.gloss_add)) }
+                    GlassIconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, stringResource(R.string.gloss_add)) }
                     Box {
-                        IconButton(onClick = { moreMenu = true }) {
+                        GlassIconButton(onClick = { moreMenu = true }) {
                             Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
                         }
                         YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
@@ -207,7 +211,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         headlineContent = { Text(stringResource(R.string.gloss_retain_honorifics)) },
                         supportingContent = { Text(stringResource(R.string.gloss_retain_honorifics_summary)) },
                         trailingContent = {
-                            Switch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
+                            YomuSwitch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
                         },
                         modifier = Modifier.clickable { viewModel.setRetainHonorifics(!retainHonorifics) },
                     )
@@ -258,11 +262,11 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                     trailingContent = {
                         Row {
                             if (entry.bookId != null && entry.locator != null) {
-                                IconButton(onClick = { onOpenBook(entry.bookId!!, entry.locator, "g:${entry.id}:${entry.updatedAt}") }) {
+                                GlassIconButton(onClick = { onOpenBook(entry.bookId!!, entry.locator, "g:${entry.id}:${entry.updatedAt}") }) {
                                     Icon(Icons.Default.Book, stringResource(R.string.gloss_open_book))
                                 }
                             }
-                            IconButton(onClick = { deleting = entry }) { Icon(Icons.Default.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
+                            GlassIconButton(onClick = { deleting = entry }) { Icon(Icons.Default.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
                         }
                     },
                     modifier = Modifier.clickable { editing = entry },
@@ -285,7 +289,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
         )
     }
     deleting?.let { entry ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.gloss_delete_title)) },
             text = { Text(stringResource(R.string.gloss_delete_text, entry.term)) },
@@ -294,7 +298,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                     Text(stringResource(app.yomu.core.ui.R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { deleting = null }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
         )
     }
 }
@@ -323,16 +327,17 @@ private fun IndexPanel(
             if (estimateSections > 0) {
                 Text(stringResource(R.string.gloss_index_estimate, estimateBooks, estimateSections), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { viewModel.estimate() }, enabled = enabled && !plan.running) {
-                    Text(stringResource(R.string.gloss_index_estimate_btn))
+            if (enabled && !plan.running) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    YomuSecondaryButton(onClick = { viewModel.estimate() }) {
+                        Text(stringResource(R.string.gloss_index_estimate_btn))
+                    }
+                    GlassButton(onClick = { viewModel.rebuild() }, accent = true) {
+                        Text(stringResource(R.string.gloss_index_rebuild))
+                    }
                 }
-                FilledTonalButton(onClick = { viewModel.rebuild() }, enabled = enabled && !plan.running) {
-                    Text(stringResource(R.string.gloss_index_rebuild))
-                }
-                if (plan.running) {
-                    TextButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
-                }
+            } else if (plan.running) {
+                YomuSecondaryButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
             }
             SearchField(
                 query = searchQuery,
@@ -394,26 +399,31 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
     var bookId by rememberSaveable { mutableStateOf(initial?.bookId) }
     var bookMenu by remember { mutableStateOf(false) }
     val bookTitle = books.firstOrNull { it.first == bookId }?.second
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initial == null) R.string.gloss_add else R.string.gloss_edit)) },
         text = {
-            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs)) {
-                OutlinedTextField(term, { term = it }, label = { Text(stringResource(R.string.gloss_term)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(aliases, { aliases = it }, label = { Text(stringResource(R.string.gloss_aliases)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                GlassTextField(term, { term = it }, label = { Text(stringResource(R.string.gloss_term)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(aliases, { aliases = it }, label = { Text(stringResource(R.string.gloss_aliases)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(
                     translation, { translation = it }, label = { Text(stringResource(R.string.gloss_translation)) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.gloss_kind), style = MaterialTheme.typography.labelMedium)
-                FilterChipsRow(GlossaryKind.entries.map { k -> ChipItem(stringResource(kindLabel(k)), kind == k, { kind = k }) })
+                FilterChipsRow(
+                    GlossaryKind.entries.map { k -> ChipItem(stringResource(kindLabel(k)), kind == k, { kind = k }) },
+                    contentPadding = PaddingValues(0.dp),
+                )
                 Box {
-                    OutlinedTextField(
+                    GlassTextField(
                         value = bookTitle ?: stringResource(R.string.gloss_no_book),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text(stringResource(R.string.gloss_book)) },
-                        trailingIcon = { IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.KeyboardArrowDown, null) } },
+                        trailingIcon = { GlassIconButton(onClick = { bookMenu = true }) {
+                            Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.gloss_book))
+                        } },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
@@ -426,11 +436,19 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
                         }
                     }
                 }
-                OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.gloss_note)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(
+                    note,
+                    { note = it },
+                    singleLine = false,
+                    minLines = 4,
+                    maxLines = 8,
+                    label = { Text(stringResource(R.string.gloss_note)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
-            TextButton(enabled = term.isNotBlank(), onClick = {
+            GlassButton(modifier = Modifier.fillMaxWidth(), accent = true, enabled = term.isNotBlank(), onClick = {
                 val now = System.currentTimeMillis()
                 onSave(
                     (initial ?: GlossaryEntry(term = "")).copy(
@@ -446,6 +464,7 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
                 )
             }) { Text(stringResource(app.yomu.core.ui.R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+        dismissButton = { GlassButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+        equalActions = true,
     )
 }

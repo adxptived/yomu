@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -42,6 +41,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
@@ -154,7 +154,7 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
                 title = { Text(stringResource(R.string.packs_title)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
             ) }
         },
     ) { padding ->
@@ -214,8 +214,8 @@ private fun PackRow(p: LanguagePack, onDownload: () -> Unit, onDelete: () -> Uni
             when {
                 p.busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 p.code == "en" -> {}
-                p.downloaded -> IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
-                else -> IconButton(onClick = onDownload) { Icon(Icons.Default.Download, stringResource(R.string.packs_download)) }
+                p.downloaded -> GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
+                else -> GlassIconButton(onClick = onDownload) { Icon(Icons.Default.Download, stringResource(R.string.packs_download)) }
             }
         },
     )

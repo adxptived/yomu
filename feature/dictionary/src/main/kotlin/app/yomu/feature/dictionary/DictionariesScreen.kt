@@ -21,17 +21,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SkeletonList
@@ -93,15 +93,17 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
                 title = { Text(stringResource(R.string.dicts_title)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
             ) }
         },
         floatingActionButton = {
-            YomuFab(
-                text = stringResource(R.string.dicts_import),
-                icon = Icons.Default.Add,
-                onClick = { if (!importing) picker.launch(arrayOf("*/*")) },
-            )
+            if (!list.isNullOrEmpty() && !importing) {
+                YomuFab(
+                    text = stringResource(R.string.dicts_import),
+                    icon = Icons.Default.Add,
+                    onClick = { picker.launch(arrayOf("*/*")) },
+                )
+            }
         },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop)) {
@@ -137,12 +139,12 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                                     ).joinToString(" · "),
                                 )
                             },
-                            leadingContent = { Switch(checked = d.enabled, onCheckedChange = { viewModel.setEnabled(d.id, it) }, modifier = Modifier.semantics { contentDescription = d.name }) },
+                            leadingContent = { YomuSwitch(checked = d.enabled, onCheckedChange = { viewModel.setEnabled(d.id, it) }, modifier = Modifier.semantics { contentDescription = d.name }) },
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(enabled = i > 0, onClick = { viewModel.move(d.id, -1) }) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.dicts_move_up)) }
-                                    IconButton(enabled = i < l.lastIndex, onClick = { viewModel.move(d.id, 1) }) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.dicts_move_down)) }
-                                    IconButton(onClick = { confirm = d }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
+                                    GlassIconButton(enabled = i > 0, onClick = { viewModel.move(d.id, -1) }) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.dicts_move_up)) }
+                                    GlassIconButton(enabled = i < l.lastIndex, onClick = { viewModel.move(d.id, 1) }) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.dicts_move_down)) }
+                                    GlassIconButton(onClick = { confirm = d }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
                                 }
                             },
                         )
@@ -158,7 +160,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
         }
     }
     importReport?.let { report ->
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = viewModel::dismissImportReport,
             title = { Text(stringResource(R.string.dicts_import_result)) },
             text = {

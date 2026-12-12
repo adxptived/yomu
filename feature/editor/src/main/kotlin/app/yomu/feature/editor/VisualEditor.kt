@@ -56,17 +56,15 @@ import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscript
 import androidx.compose.material.icons.filled.Superscript
-import androidx.compose.material3.AlertDialog
-import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
@@ -87,8 +85,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.glassTopBarColors
 import coil3.compose.AsyncImage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -180,6 +182,7 @@ internal fun VisualEditorScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    colors = glassTopBarColors(solid = true),
                     title = {
                         Column {
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -192,33 +195,32 @@ internal fun VisualEditorScreen(
                             }
                         }
                     },
-                    navigationIcon = { IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     actions = {
-                        IconButton(onClick = { command("undo") }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo)) }
-                        IconButton(onClick = { command("redo") }) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo)) }
-                        IconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
-                        IconButton(onClick = { if (changed) save(openSource = true) else onSource() }) { Icon(Icons.Default.Code, stringResource(R.string.editor_edit_source)) }
-                        IconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(Icons.Default.Check, stringResource(CoreR.string.save)) }
+                        GlassIconButton(onClick = { command("undo") }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo)) }
+                        GlassIconButton(onClick = { command("redo") }) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo)) }
+                        GlassIconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { if (changed) save(openSource = true) else onSource() }) { Icon(Icons.Default.Code, stringResource(R.string.editor_edit_source)) }
+                        GlassIconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(Icons.Default.Check, stringResource(CoreR.string.save)) }
                     },
                 )
                 if (finding) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                        GlassTextField(
                             value = query,
                             onValueChange = { q ->
                                 query = q
                                 if (q.isEmpty()) { webView?.clearMatches(); found = 0 to 0 } else webView?.findAllAsync(q)
                             },
-                            singleLine = true,
                             placeholder = { Text(stringResource(R.string.editor_find_in_chapter)) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { webView?.findNext(true) }),
                             modifier = Modifier.weight(1f),
                         )
                         Text(if (query.isEmpty()) "" else "${found.first}/${found.second}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
-                        IconButton(onClick = { webView?.findNext(false) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
-                        IconButton(onClick = { webView?.findNext(true) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
-                        IconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+                        GlassIconButton(onClick = { webView?.findNext(false) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
+                        GlassIconButton(onClick = { webView?.findNext(true) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
+                        GlassIconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
                     }
                 }
                 Surface(tonalElevation = 2.dp) {
@@ -332,7 +334,7 @@ internal fun VisualEditorScreen(
         )
     }
     if (imageDialog) {
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { imageDialog = false },
             title = { Text(stringResource(R.string.editor_fmt_image)) },
             text = {
@@ -361,7 +363,7 @@ internal fun VisualEditorScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { imageDialog = false }) { Text(stringResource(CoreR.string.cancel)) } },
+            confirmButton = { YomuSecondaryButton(onClick = { imageDialog = false }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
     if (confirmClose) {
@@ -380,7 +382,7 @@ internal fun VisualEditorScreen(
 
 @Composable
 private fun FormatButton(icon: ImageVector, label: Int, active: Boolean, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
+    GlassIconButton(onClick = onClick) {
         Icon(icon, stringResource(label), tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -84,6 +83,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
@@ -313,7 +313,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(R.string.downloads_title)) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     actions = { DownloadsActions(viewModel) },
                 )
             }
@@ -343,7 +343,7 @@ fun DownloadsActions(viewModel: DownloadsViewModel) {
     val hasFinished = s?.finished?.isNotEmpty() == true
     if (hasPending || hasFinished) {
         Box {
-            IconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+            GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                 if (hasFinished) {
                     YomuMenuItem(
@@ -481,9 +481,9 @@ private fun GroupHeader(title: String, items: List<DownloadItem>, vm: DownloadsV
             Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(" · ${items.size}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        IconButton(onClick = { vm.moveToTop(items) }) { Icon(Icons.Filled.VerticalAlignTop, stringResource(R.string.downloads_move_to_top)) }
+        GlassIconButton(onClick = { vm.moveToTop(items) }) { Icon(Icons.Filled.VerticalAlignTop, stringResource(R.string.downloads_move_to_top)) }
         Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+            GlassIconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
             YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
                 if (items.any { it.status == DownloadStatus.QUEUED }) {
                     YomuMenuItem(text = stringResource(R.string.downloads_pause), icon = Icons.Filled.Pause, onClick = {
@@ -618,26 +618,26 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 Row {
                     when (item.status) {
                         DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                            IconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
+                            GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
                         DownloadStatus.PAUSED ->
-                            IconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume)) }
+                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume)) }
                         DownloadStatus.FAILED ->
-                            IconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
                         else -> Unit
                     }
                     when (item.status) {
                         DownloadStatus.DONE -> {
                             if (item.kind == DownloadKind.CHAPTER) {
-                                IconButton(onClick = { exportCbz.launch(ChapterCbzExport.suggestedName(item.title)) }) {
+                                GlassIconButton(onClick = { exportCbz.launch(ChapterCbzExport.suggestedName(item.title)) }) {
                                     Icon(Icons.Outlined.Save, stringResource(R.string.downloads_save_cbz))
                                 }
                             }
-                            IconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
+                            GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
                         }
                         DownloadStatus.CANCELLED ->
-                            IconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
+                            GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
                         DownloadStatus.QUEUED, DownloadStatus.PAUSED -> Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                            GlassIconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
                             YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 YomuMenuItem(
                                     text = stringResource(R.string.downloads_move_to_top),
@@ -652,7 +652,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                                 )
                             }
                         }
-                        else -> IconButton(onClick = { vm.cancel(listOf(item)) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
+                        else -> GlassIconButton(onClick = { vm.cancel(listOf(item)) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
                     }
                 }
             },
@@ -795,9 +795,9 @@ private fun AudioRow(d: AudioDownload, vm: DownloadsViewModel, modifier: Modifie
         leadingContent = { Icon(Icons.Outlined.Headphones, null) },
         trailingContent = {
             if (failed) {
-                IconButton(onClick = { vm.retryAudio(d.entry.bookId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                GlassIconButton(onClick = { vm.retryAudio(d.entry.bookId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
             } else {
-                IconButton(onClick = { vm.cancelAudio(d.entry.bookId) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
+                GlassIconButton(onClick = { vm.cancelAudio(d.entry.bookId) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
             }
         },
     )

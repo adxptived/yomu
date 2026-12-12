@@ -7,7 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,7 +35,7 @@ import app.yomu.core.ui.R as CoreR
 fun CrashReportDialog(report: CrashReport, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val summary = remember(report) { crashSummary(report.text) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.BugReport, contentDescription = null) },
         title = { Text(stringResource(R.string.crash_title)) },

@@ -16,9 +16,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.glassTopBarColors
 import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
 
@@ -167,10 +168,11 @@ internal fun SourceEditorScreen(
         topBar = {
             Column {
                 TopAppBar(
+                    colors = glassTopBarColors(solid = true),
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { IconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     actions = {
-                        IconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
                         TextButton(enabled = dirty, onClick = {
                             scope.launch(ScreenErrors) {
                                 val error = if (lang == CodeLang.MARKUP) checkXml(value.text) else null
@@ -181,15 +183,14 @@ internal fun SourceEditorScreen(
                 )
                 if (findOpen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                        OutlinedTextField(
+                        GlassTextField(
                             value = query,
                             onValueChange = { query = it },
-                            singleLine = true,
                             placeholder = { Text(stringResource(R.string.editor_find_hint)) },
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(onClick = { find(false) }) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
-                        IconButton(onClick = { find(true) }) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
+                        GlassIconButton(onClick = { find(false) }) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
+                        GlassIconButton(onClick = { find(true) }) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
                     }
                 }
                 HorizontalDivider()

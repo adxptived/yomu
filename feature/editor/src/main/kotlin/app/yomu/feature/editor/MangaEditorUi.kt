@@ -54,23 +54,22 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerticalSplit
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -98,6 +97,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
@@ -209,22 +210,22 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                 BottomAppBar(
                     actions = {
                         val enabled = !status.busy
-                        IconButton(onClick = { selection = emptySet() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.clear)) }
-                        IconButton(onClick = { moveSelection(selection.min() - 1) }, enabled = enabled && selection.min() > 0) {
+                        GlassIconButton(onClick = { selection = emptySet() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.clear)) }
+                        GlassIconButton(onClick = { moveSelection(selection.min() - 1) }, enabled = enabled && selection.min() > 0) {
                             Icon(Icons.Default.ChevronLeft, stringResource(R.string.editor_move_back))
                         }
-                        IconButton(onClick = { moveSelection(selection.min() + 1) }, enabled = enabled && selection.max() < pages.lastIndex) {
+                        GlassIconButton(onClick = { moveSelection(selection.min() + 1) }, enabled = enabled && selection.max() < pages.lastIndex) {
                             Icon(Icons.Default.ChevronRight, stringResource(R.string.editor_move_forward))
                         }
-                        IconButton(onClick = { viewModel.rotatePages(selection, 90) }, enabled = enabled) {
+                        GlassIconButton(onClick = { viewModel.rotatePages(selection, 90) }, enabled = enabled) {
                             Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.editor_rotate))
                         }
-                        IconButton(onClick = { dialog = MangaDialog.Crop }, enabled = enabled) { Icon(Icons.Default.Crop, stringResource(R.string.editor_crop)) }
-                        IconButton(onClick = { dialog = MangaDialog.Adjust }, enabled = enabled) { Icon(Icons.Default.Tune, stringResource(R.string.editor_adjust)) }
-                        IconButton(onClick = { dialog = MangaDialog.Delete }, enabled = enabled && selection.size < pages.size) {
+                        GlassIconButton(onClick = { dialog = MangaDialog.Crop }, enabled = enabled) { Icon(Icons.Default.Crop, stringResource(R.string.editor_crop)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.Adjust }, enabled = enabled) { Icon(Icons.Default.Tune, stringResource(R.string.editor_adjust)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.Delete }, enabled = enabled && selection.size < pages.size) {
                             Icon(Icons.Default.Delete, stringResource(CoreR.string.delete))
                         }
-                        IconButton(onClick = { dialog = MangaDialog.More }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.More }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
                     },
                 )
             }
@@ -428,10 +429,10 @@ private fun PagePreview(s: MangaState, start: Int, onTranslate: (Int) -> Unit, o
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
                     .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
             )
-            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
-            IconButton(onClick = { onTranslate(pager.currentPage) }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = { onTranslate(pager.currentPage) }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Translate, stringResource(R.string.editor_translate_page), tint = Color.White)
             }
         }
@@ -445,7 +446,7 @@ private fun CropDialog(viewModel: EditorViewModel, s: MangaState, selection: Set
     var rect by remember { mutableStateOf(CropRect()) }
     var autoEach by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_crop)) },
         text = {
@@ -477,11 +478,11 @@ private fun CropDialog(viewModel: EditorViewModel, s: MangaState, selection: Set
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp).toggleable(value = autoEach, role = Role.Checkbox) { autoEach = it }) {
-                    Checkbox(checked = autoEach, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+                    YomuCheckbox(checked = autoEach, onCheckedChange = null, modifier = Modifier.padding(12.dp))
                     Text(stringResource(R.string.editor_auto_crop_each), style = MaterialTheme.typography.bodyMedium)
                 }
                 if (!autoEach) {
-                    OutlinedButton(onClick = { scope.launch(ScreenErrors) { rect = viewModel.autoCropPreview(first) } }) {
+                    YomuSecondaryButton(onClick = { scope.launch(ScreenErrors) { rect = viewModel.autoCropPreview(first) } }) {
                         Icon(Icons.Default.AutoFixHigh, null)
                         Text(stringResource(R.string.editor_auto_detect), Modifier.padding(start = 8.dp))
                     }
@@ -501,7 +502,7 @@ private fun CropDialog(viewModel: EditorViewModel, s: MangaState, selection: Set
                 enabled = autoEach || !rect.isEmpty,
             ) { Text(stringResource(R.string.editor_apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -518,7 +519,7 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
     val first = selection.minOrNull() ?: return
     val page = s.pages.getOrNull(first) ?: return
     var a by remember { mutableStateOf(Adjust()) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_adjust)) },
         text = {
@@ -545,7 +546,7 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
                 AdjustSlider(stringResource(R.string.editor_white_point), a.whitePoint, 0.55f..1f, "%.0f%%".format(a.whitePoint * 100)) { a = a.copy(whitePoint = it) }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().toggleable(value = a.grayscale, role = Role.Switch) { a = a.copy(grayscale = it) }) {
                     Text(stringResource(R.string.editor_grayscale), Modifier.weight(1f))
-                    Switch(checked = a.grayscale, onCheckedChange = null)
+                    YomuSwitch(checked = a.grayscale, onCheckedChange = null)
                 }
                 TextButton(onClick = { a = Adjust() }, enabled = !a.isIdentity) { Text(stringResource(R.string.editor_reset)) }
             }
@@ -559,7 +560,7 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
                 enabled = !a.isIdentity,
             ) { Text(stringResource(R.string.editor_apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -577,7 +578,7 @@ private fun RecompressDialog(count: Int, onApply: (Recompress) -> Unit, onDismis
     var quality by remember { mutableStateOf(85f) }
     var maxWidth by remember { mutableIntStateOf(0) }
     val widths = listOf(0, 2400, 1800, 1400, 1080)
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_recompress)) },
         text = {
@@ -585,7 +586,7 @@ private fun RecompressDialog(count: Int, onApply: (Recompress) -> Unit, onDismis
                 Text(pluralStringResource(R.plurals.editor_applies_to, count, count), style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.editor_format), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutFormat.entries.forEach { f -> FilterChip(selected = format == f, onClick = { format = f }, label = { Text(f.name) }) }
+                    OutFormat.entries.forEach { f -> YomuFilterChip(selected = format == f, onClick = { format = f }, label = { Text(f.name) }) }
                 }
                 if (format != OutFormat.PNG) {
                     Text(stringResource(R.string.editor_quality, quality.roundToInt()), style = MaterialTheme.typography.labelLarge)
@@ -594,7 +595,7 @@ private fun RecompressDialog(count: Int, onApply: (Recompress) -> Unit, onDismis
                 Text(stringResource(R.string.editor_max_width), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     widths.forEach { w ->
-                        FilterChip(
+                        YomuFilterChip(
                             selected = maxWidth == w,
                             onClick = { maxWidth = w },
                             label = { Text(if (w == 0) stringResource(R.string.editor_original) else w.toString(), maxLines = 1) },
@@ -604,8 +605,8 @@ private fun RecompressDialog(count: Int, onApply: (Recompress) -> Unit, onDismis
                 Text(stringResource(R.string.editor_recompress_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = { onApply(Recompress(format, quality.roundToInt(), maxWidth)) }) { Text(stringResource(R.string.editor_apply)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onApply(Recompress(format, quality.roundToInt(), maxWidth)) }) { Text(stringResource(R.string.editor_apply)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -626,38 +627,37 @@ private fun ComicInfoDialog(info: ComicInfo, onSave: (ComicInfo) -> Unit, onDism
         title = title.trim(), series = series.trim(), number = number.trim(), volume = volume.trim(), writer = writer.trim(),
         penciller = penciller.trim(), genre = genre.trim(), languageIso = language.trim(), year = year.trim(), summary = summary.trim(), manga = manga,
     )
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_comic_info)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.editor_meta_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(series, { series = it }, label = { Text(stringResource(R.string.editor_meta_series)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(title, { title = it }, label = { Text(stringResource(R.string.editor_meta_title)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(series, { series = it }, label = { Text(stringResource(R.string.editor_meta_series)) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(number, { number = it }, label = { Text(stringResource(R.string.editor_meta_number)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(volume, { volume = it }, label = { Text(stringResource(R.string.editor_meta_volume)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    GlassTextField(number, { number = it }, label = { Text(stringResource(R.string.editor_meta_number)) }, modifier = Modifier.weight(1f))
+                    GlassTextField(volume, { volume = it }, label = { Text(stringResource(R.string.editor_meta_volume)) }, modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(writer, { writer = it }, label = { Text(stringResource(R.string.editor_meta_writer)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(penciller, { penciller = it }, label = { Text(stringResource(R.string.editor_meta_artist)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(genre, { genre = it }, label = { Text(stringResource(R.string.editor_meta_genre)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(writer, { writer = it }, label = { Text(stringResource(R.string.editor_meta_writer)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(penciller, { penciller = it }, label = { Text(stringResource(R.string.editor_meta_artist)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(genre, { genre = it }, label = { Text(stringResource(R.string.editor_meta_genre)) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(language, { language = it }, label = { Text(stringResource(R.string.editor_meta_language)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(
-                        year, { year = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.editor_meta_year)) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(96.dp),
+                    GlassTextField(language, { language = it }, label = { Text(stringResource(R.string.editor_meta_language)) }, modifier = Modifier.weight(1f))
+                    GlassTextField(
+                        year, { year = it.filter(Char::isDigit).take(4) }, label = { Text(stringResource(R.string.editor_meta_year)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(96.dp),
                     )
                 }
-                OutlinedTextField(summary, { summary = it }, label = { Text(stringResource(R.string.editor_meta_description)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                GlassTextField(summary, { summary = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_description)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().toggleable(value = manga, role = Role.Switch) { manga = it }) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.editor_rtl))
                         Text(stringResource(R.string.editor_rtl_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = manga, onCheckedChange = null)
+                    YomuSwitch(checked = manga, onCheckedChange = null)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(edited) }, enabled = edited != info) { Text(stringResource(CoreR.string.save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onSave(edited) }, enabled = edited != info) { Text(stringResource(CoreR.string.save)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }

@@ -13,13 +13,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import app.yomu.core.ui.components.YomuSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import app.yomu.core.ui.components.GlassPill
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -31,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.yomu.R
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.settings.ProjectLinks
 
@@ -90,15 +89,14 @@ fun whatsNewSince(seen: Long, current: Long, all: List<WhatsNew> = WHATS_NEW): L
     else -> all.filter { it.versionCode in (seen + 1)..current }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
     val uri = LocalUriHandler.current
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl).padding(bottom = Dimens.l)) {
+    YomuSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
             Text(stringResource(R.string.whats_new_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Column(
-                Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(top = Dimens.m),
+                Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(top = Dimens.m),
                 verticalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 releases.forEach { release ->
@@ -106,9 +104,25 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
                     stringArrayResource(release.items).forEach { line -> WhatsNewLine(line) }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = Dimens.l), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { runCatching { uri.openUri(ProjectLinks.RELEASES_URL) } }) { Text(stringResource(R.string.whats_new_all)) }
-                Button(onClick = onDismiss, modifier = Modifier.padding(start = Dimens.s)) { Text(stringResource(R.string.whats_new_ok)) }
+            Row(
+                Modifier.fillMaxWidth().padding(top = Dimens.l),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassPill(
+                    onClick = { runCatching { uri.openUri(ProjectLinks.RELEASES_URL) } },
+                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.whats_new_all),
+                        modifier = Modifier.padding(horizontal = Dimens.s),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+                GlassButton(accent = true, onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                    Text(stringResource(R.string.whats_new_ok))
+                }
             }
         }
     }

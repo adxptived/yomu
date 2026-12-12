@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +49,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Dimens
@@ -249,12 +249,12 @@ fun WordPopup(
                         val sub = listOfNotNull(first?.reading, first?.ipa?.let { "/$it/" }, first?.partOfSpeech).joinToString(" · ")
                         if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
-                    IconButton(onClick = viewModel::speak) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
-                    IconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
+                    GlassIconButton(onClick = viewModel::speak) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
+                    GlassIconButton(onClick = { haptic.perform(); viewModel.toggleSave() }) {
                         if (state.savedId != null) Icon(Icons.Default.Bookmark, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
                         else Icon(Icons.Outlined.BookmarkBorder, stringResource(R.string.dict_save))
                     }
-                    IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(app.yomu.core.ui.R.string.close)) }
+                    GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(app.yomu.core.ui.R.string.close)) }
                 }
                 state.translation?.let {
                     Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = Dimens.m, bottom = Dimens.xs))

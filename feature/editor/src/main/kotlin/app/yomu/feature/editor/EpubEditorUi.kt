@@ -44,30 +44,29 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.FindReplace
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.layout.FlowRow
+import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.RadioButton
+import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,6 +95,9 @@ import app.yomu.core.ui.components.ChoiceDialog
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SheetAction
@@ -214,7 +216,7 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
+            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp, indicator = {}, divider = {}) {
                 EpubTab.entries.forEach { t -> YomuTab(selected = tab == t, onClick = { tab = t }, text = { Text(stringResource(t.label)) }) }
             }
             val tasks by viewModel.tasks.collectAsStateWithLifecycle()
@@ -288,10 +290,10 @@ private fun ChaptersTab(
                     leadingContent = { Text("${i + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(28.dp)) },
                     trailingContent = {
                         Row {
-                            IconButton(onClick = { viewModel.moveChapter(i, i - 1) }, enabled = i > 0 && !status.busy) {
+                            GlassIconButton(onClick = { viewModel.moveChapter(i, i - 1) }, enabled = i > 0 && !status.busy) {
                                 Icon(Icons.Default.ArrowUpward, stringResource(R.string.editor_move_up))
                             }
-                            IconButton(onClick = { viewModel.moveChapter(i, i + 1) }, enabled = i < s.chapters.lastIndex && !status.busy) {
+                            GlassIconButton(onClick = { viewModel.moveChapter(i, i + 1) }, enabled = i < s.chapters.lastIndex && !status.busy) {
                                 Icon(Icons.Default.ArrowDownward, stringResource(R.string.editor_move_down))
                             }
                         }
@@ -387,7 +389,7 @@ private fun SplitDialog(viewModel: EditorViewModel, chapter: EditorChapter, onDi
     var blocks by remember { mutableStateOf<List<BlockInfo>?>(null) }
     var checked by remember { mutableStateOf(setOf<Int>()) }
     LaunchedEffect(chapter.path) { blocks = viewModel.blocks(chapter.path) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_split)) },
         text = {
@@ -404,7 +406,7 @@ private fun SplitDialog(viewModel: EditorViewModel, chapter: EditorChapter, onDi
                             Modifier.fillMaxWidth().toggleable(value = b.index in checked, role = Role.Checkbox) { checked = if (b.index in checked) checked - b.index else checked + b.index },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Checkbox(checked = b.index in checked, onCheckedChange = null, modifier = Modifier.padding(8.dp))
+                            YomuCheckbox(checked = b.index in checked, onCheckedChange = null, modifier = Modifier.padding(8.dp))
                             Text(
                                 b.preview,
                                 maxLines = 2,
@@ -423,7 +425,7 @@ private fun SplitDialog(viewModel: EditorViewModel, chapter: EditorChapter, onDi
                 onDismiss()
             }) { Text(stringResource(R.string.editor_split_into, checked.size + 1)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -439,9 +441,9 @@ private fun TocTab(viewModel: EditorViewModel, s: EpubState) {
     fun update(list: List<TocEntry>) = viewModel.updateToc(list)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(onClick = viewModel::tocFromHeadings, label = { Text(stringResource(R.string.editor_toc_from_headings)) })
-            AssistChip(onClick = viewModel::tocFromChapters, label = { Text(stringResource(R.string.editor_toc_from_chapters)) })
-            AssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.editor_toc_add)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+            YomuAssistChip(onClick = viewModel::tocFromHeadings, label = { Text(stringResource(R.string.editor_toc_from_headings)) })
+            YomuAssistChip(onClick = viewModel::tocFromChapters, label = { Text(stringResource(R.string.editor_toc_from_chapters)) })
+            YomuAssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.editor_toc_add)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
         }
         if (entries.isEmpty()) {
             EmptyState(title = stringResource(R.string.editor_toc_empty), modifier = Modifier.fillMaxSize())
@@ -562,24 +564,24 @@ private fun MetadataTab(viewModel: EditorViewModel, s: EpubState) {
                 }
             }
             Column {
-                OutlinedButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.editor_change_cover)) }
+                YomuSecondaryButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.editor_change_cover)) }
                 if (s.epub3) Text("EPUB 3", style = MaterialTheme.typography.labelSmall) else Text("EPUB 2", style = MaterialTheme.typography.labelSmall)
             }
         }
-        OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.editor_meta_title)) }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(authors, { authors = it }, label = { Text(stringResource(R.string.editor_meta_authors)) }, supportingText = { Text(stringResource(R.string.editor_comma_separated)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(title, { title = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_title)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(authors, { authors = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_authors)) }, supportingText = { Text(stringResource(R.string.editor_comma_separated)) }, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(series, { series = it }, label = { Text(stringResource(R.string.editor_meta_series)) }, modifier = Modifier.weight(1f))
-            OutlinedTextField(index, { index = it }, label = { Text("#") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(88.dp))
+            GlassTextField(series, { series = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_series)) }, modifier = Modifier.weight(1f))
+            GlassTextField(index, { index = it }, label = { Text("#") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.width(88.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(language, { language = it }, label = { Text(stringResource(R.string.editor_meta_language)) }, singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(date, { date = it }, label = { Text(stringResource(R.string.editor_meta_date)) }, singleLine = true, modifier = Modifier.weight(1f))
+            GlassTextField(language, { language = it }, label = { Text(stringResource(R.string.editor_meta_language)) }, modifier = Modifier.weight(1f))
+            GlassTextField(date, { date = it }, label = { Text(stringResource(R.string.editor_meta_date)) }, modifier = Modifier.weight(1f))
         }
-        OutlinedTextField(publisher, { publisher = it }, label = { Text(stringResource(R.string.editor_meta_publisher)) }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(subjects, { subjects = it }, label = { Text(stringResource(R.string.editor_meta_tags)) }, supportingText = { Text(stringResource(R.string.editor_comma_separated)) }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(description, { description = it }, label = { Text(stringResource(R.string.editor_meta_description)) }, minLines = 4, modifier = Modifier.fillMaxWidth())
-        Button(onClick = { viewModel.saveMeta(edited) }, enabled = edited != original, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.editor_apply)) }
+        GlassTextField(publisher, { publisher = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_publisher)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(subjects, { subjects = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_tags)) }, supportingText = { Text(stringResource(R.string.editor_comma_separated)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(description, { description = it }, singleLine = false, label = { Text(stringResource(R.string.editor_meta_description)) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+        GlassButton(accent = true, onClick = { viewModel.saveMeta(edited) }, enabled = edited != original, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.editor_apply)) }
     }
 }
 
@@ -603,8 +605,8 @@ private fun SearchTab(viewModel: EditorViewModel, s: EpubState, onOpen: (String,
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(query, { query = it; viewModel.clearSearch() }, label = { Text(stringResource(R.string.editor_find_hint)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(replacement, { replacement = it }, label = { Text(stringResource(R.string.editor_replace_with)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(query, { query = it; viewModel.clearSearch() }, label = { Text(stringResource(R.string.editor_find_hint)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(replacement, { replacement = it }, label = { Text(stringResource(R.string.editor_replace_with)) }, modifier = Modifier.fillMaxWidth())
             }
             FilterChipsRow(
                 listOf(
@@ -614,11 +616,22 @@ private fun SearchTab(viewModel: EditorViewModel, s: EpubState, onOpen: (String,
                     ChipItem(stringResource(R.string.editor_opt_markup), inMarkup, { inMarkup = !inMarkup }),
                 ),
             )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { pickScope = true }, label = { Text(scope?.let { titles[it] } ?: stringResource(R.string.editor_scope_book), maxLines = 1, overflow = TextOverflow.Ellipsis) }, modifier = Modifier.weight(1f, fill = false))
-                Spacer(Modifier.weight(0.01f))
-                OutlinedButton(onClick = { viewModel.search(q, scopeList) }, enabled = query.isNotEmpty()) { Text(stringResource(CoreR.string.search)) }
-                Button(onClick = { confirmReplace = true }, enabled = query.isNotEmpty()) { Icon(Icons.Default.FindReplace, null); Text(stringResource(R.string.editor_replace_all)) }
+            ToolbarPill(
+                icon = Icons.Default.ArrowDropDown,
+                label = scope?.let { titles[it] } ?: stringResource(R.string.editor_scope_book),
+                onClick = { pickScope = true },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                YomuSecondaryButton(onClick = { confirmReplace = true }, enabled = query.isNotEmpty()) {
+                    Text(stringResource(R.string.editor_replace_all))
+                }
+                GlassButton(accent = true, onClick = { viewModel.search(q, scopeList) }, enabled = query.isNotEmpty()) {
+                    Text(stringResource(CoreR.string.search))
+                }
             }
             if (inMarkup) Text(stringResource(R.string.editor_markup_warning), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
             HorizontalDivider(Modifier.padding(top = 8.dp))
@@ -778,7 +791,7 @@ private fun StylesTab(viewModel: EditorViewModel, s: EpubState, onEdit: (String)
         PreferenceSwitch(stringResource(R.string.editor_style_fonts), fonts, { fonts = it }, summary = pluralStringResource(R.plurals.editor_font_files, s.fonts.size, s.fonts.size))
         PreferenceSwitch(stringResource(R.string.editor_style_colors), colors, { colors = it })
         PreferenceSwitch(stringResource(R.string.editor_style_inline), inline, { inline = it })
-        Button(onClick = { confirm = true }, enabled = fonts || colors || inline, modifier = Modifier.padding(16.dp).align(Alignment.End)) {
+        GlassButton(accent = true, onClick = { confirm = true }, enabled = fonts || colors || inline, modifier = Modifier.padding(16.dp).align(Alignment.End)) {
             Icon(Icons.Default.AutoFixHigh, null)
             Text(stringResource(R.string.editor_apply))
         }
@@ -814,7 +827,7 @@ private fun ToolsTab(viewModel: EditorViewModel, s: EpubState, onTranslate: () -
             PreferenceSwitch(stringResource(R.string.editor_cleanup_quotes), quotes, { quotes = it }, summary = stringResource(R.string.editor_cleanup_quotes_hint, s.meta.language ?: "—"))
             PreferenceSwitch(stringResource(R.string.editor_cleanup_hyphen), hyphen, { hyphen = it })
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-                Button(onClick = { viewModel.cleanup(CleanupOptions(empty, spaces, dashes, quotes, hyphen), null) }, enabled = empty || spaces || dashes || quotes || hyphen) {
+                GlassButton(accent = true, onClick = { viewModel.cleanup(CleanupOptions(empty, spaces, dashes, quotes, hyphen), null) }, enabled = empty || spaces || dashes || quotes || hyphen) {
                     Text(stringResource(R.string.editor_cleanup_apply))
                 }
             }
@@ -822,25 +835,25 @@ private fun ToolsTab(viewModel: EditorViewModel, s: EpubState, onTranslate: () -
             PreferenceHeader(stringResource(R.string.editor_brush_title))
             Text(stringResource(R.string.editor_brush_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
             if (!brush.active) {
-                OutlinedButton(onClick = viewModel::stageCleaning, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.editor_brush_stage)) }
+                YomuSecondaryButton(onClick = viewModel::stageCleaning, modifier = Modifier.padding(horizontal = 16.dp)) { Text(stringResource(R.string.editor_brush_stage)) }
             } else {
                 Text(stringResource(R.string.editor_brush_counts, brush.staged, brush.changed), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { viewModel.brushClean(CleanupOptions(empty, spaces, dashes, quotes, hyphen)) }, enabled = empty || spaces || dashes || quotes || hyphen) { Text(stringResource(R.string.editor_brush_clean)) }
-                    OutlinedButton(onClick = viewModel::undoBrushStroke, enabled = brush.canUndo) { Text(stringResource(R.string.editor_brush_undo)) }
+                    GlassButton(accent = true, onClick = { viewModel.brushClean(CleanupOptions(empty, spaces, dashes, quotes, hyphen)) }, enabled = empty || spaces || dashes || quotes || hyphen) { Text(stringResource(R.string.editor_brush_clean)) }
+                    YomuSecondaryButton(onClick = viewModel::undoBrushStroke, enabled = brush.canUndo) { Text(stringResource(R.string.editor_brush_undo)) }
                 }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = viewModel::commitCleaningLayer, enabled = brush.changed > 0) { Text(stringResource(R.string.editor_brush_commit)) }
-                    OutlinedButton(onClick = viewModel::discardCleaningLayer) { Text(stringResource(R.string.editor_brush_discard)) }
+                    GlassButton(accent = true, onClick = viewModel::commitCleaningLayer, enabled = brush.changed > 0) { Text(stringResource(R.string.editor_brush_commit)) }
+                    YomuSecondaryButton(onClick = viewModel::discardCleaningLayer) { Text(stringResource(R.string.editor_brush_discard)) }
                 }
             }
             HorizontalDivider()
             PreferenceHeader(stringResource(R.string.editor_validation))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = viewModel::validate) { Text(stringResource(R.string.editor_validate)) }
+                YomuSecondaryButton(onClick = viewModel::validate) { Text(stringResource(R.string.editor_validate)) }
                 val fixable = issues.orEmpty().filter { it.code.fixable }
                 if (fixable.isNotEmpty()) {
-                    Button(onClick = { viewModel.fixIssues(fixable) }) {
+                    GlassButton(accent = true, onClick = { viewModel.fixIssues(fixable) }) {
                         Icon(Icons.Default.AutoFixHigh, null)
                         Text(stringResource(R.string.editor_fix_all, fixable.size))
                     }
@@ -931,16 +944,16 @@ private fun TranslateDialog(viewModel: EditorViewModel, s: EpubState, preselecte
         )
         return
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Default.Translate, null) },
         title = { Text(stringResource(R.string.editor_translate)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(target, { target = it }, label = { Text(stringResource(R.string.editor_translate_target)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(target, { target = it }, label = { Text(stringResource(R.string.editor_translate_target)) }, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.toggleable(value = bilingual, role = Role.Switch) { bilingual = it }, verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.editor_translate_bilingual), modifier = Modifier.weight(1f))
-                    Switch(bilingual, null)
+                    YomuSwitch(bilingual, null)
                 }
                 TranslateModeRow(
                     selected = !inDraft,
@@ -962,7 +975,7 @@ private fun TranslateDialog(viewModel: EditorViewModel, s: EpubState, preselecte
                 onDismiss()
             }) { Text(stringResource(R.string.editor_translate_start)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -972,7 +985,7 @@ private fun TranslateModeRow(selected: Boolean, title: String, summary: String, 
         Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick).padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
+        YomuRadioButton(selected = selected, onClick = null)
         Column(Modifier.padding(start = 8.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

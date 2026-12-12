@@ -19,16 +19,15 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material3.AssistChip
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,7 +89,7 @@ fun TranslationSheet(
                     onSelect = viewModel::setFrom,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = viewModel::swap) { Icon(Icons.Default.SwapHoriz, stringResource(R.string.tr_swap)) }
+                GlassIconButton(onClick = viewModel::swap) { Icon(Icons.Default.SwapHoriz, stringResource(R.string.tr_swap)) }
                 LanguageButton(
                     label = Languages.name(state.to),
                     options = CommonLanguages,
@@ -102,7 +101,7 @@ fun TranslationSheet(
                 Text(state.source, style = MaterialTheme.typography.bodyLarge, maxLines = 8, modifier = Modifier.padding(vertical = Dimens.s))
             }
             Row {
-                IconButton(onClick = { viewModel.speaker.speak(state.source, state.from ?: (state.result as? UiState.Data)?.value?.from) }) {
+                GlassIconButton(onClick = { viewModel.speaker.speak(state.source, state.from ?: (state.result as? UiState.Data)?.value?.from) }) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.tr_speak_source))
                 }
             }
@@ -131,13 +130,13 @@ fun TranslationSheet(
                         Spacer(Modifier.height(Dimens.s))
                         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                             if (missingModel) {
-                                FilledTonalButton(onClick = viewModel::downloadModels, enabled = !state.downloading) {
+                                YomuSecondaryButton(onClick = viewModel::downloadModels, enabled = !state.downloading) {
                                     Icon(Icons.Default.Download, null)
                                     Text(stringResource(R.string.tr_download_models), Modifier.padding(start = 6.dp))
                                 }
                                 if (onOpenPacks != null) TextButton(onClick = onOpenPacks) { Text(stringResource(R.string.packs_title)) }
                             }
-                            OutlinedButton(onClick = viewModel::retry) { Text(stringResource(UiR.string.retry)) }
+                            YomuSecondaryButton(onClick = viewModel::retry) { Text(stringResource(UiR.string.retry)) }
                         }
                         if (state.downloading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.s))
                     }
@@ -157,17 +156,17 @@ fun TranslationSheet(
             }
             val translated = (state.result as? UiState.Data)?.value
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                IconButton(enabled = translated != null, onClick = { translated?.let { viewModel.speaker.speak(it.translated, it.to) } }) {
+                GlassIconButton(enabled = translated != null, onClick = { translated?.let { viewModel.speaker.speak(it.translated, it.to) } }) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.tr_speak_translation))
                 }
-                IconButton(enabled = translated != null, onClick = { translated?.let { copy(context, it.translated) } }) {
+                GlassIconButton(enabled = translated != null, onClick = { translated?.let { copy(context, it.translated) } }) {
                     Icon(Icons.Default.ContentCopy, stringResource(UiR.string.copy))
                 }
-                IconButton(enabled = translated != null, onClick = { translated?.let { Share.shareText(context, it.source + "\n\n" + it.translated) } }) {
+                GlassIconButton(enabled = translated != null, onClick = { translated?.let { Share.shareText(context, it.source + "\n\n" + it.translated) } }) {
                     Icon(Icons.Default.Share, stringResource(UiR.string.share))
                 }
                 if (onSaveWord != null) {
-                    IconButton(enabled = translated != null, onClick = { translated?.let { onSaveWord(it.source, it.translated, it.from) } }) {
+                    GlassIconButton(enabled = translated != null, onClick = { translated?.let { onSaveWord(it.source, it.translated, it.from) } }) {
                         Icon(Icons.Default.BookmarkAdd, stringResource(R.string.tr_save_word))
                     }
                 }
@@ -188,7 +187,7 @@ fun TranslationSheet(
 private fun LanguageButton(label: String, options: List<String?>, onSelect: (String?) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        AssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, modifier = Modifier.fillMaxWidth())
+        YomuAssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, modifier = Modifier.fillMaxWidth())
         YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             val auto = stringResource(R.string.tr_auto)
             options.forEach { code ->

@@ -32,21 +32,19 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Spellcheck
-import androidx.compose.material3.AlertDialog
-import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,11 +67,14 @@ import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -152,18 +153,18 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
         Column(Modifier.fillMaxSize()) {
             if (selection.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = viewModel::clearSelection) { Icon(Icons.Default.Close, stringResource(UiR.string.cancel)) }
+                    GlassIconButton(onClick = viewModel::clearSelection) { Icon(Icons.Default.Close, stringResource(UiR.string.cancel)) }
                     Text(stringResource(R.string.words_selected, selection.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    IconButton(onClick = viewModel::selectAll) { Icon(Icons.Default.SelectAll, stringResource(UiR.string.select_all)) }
-                    IconButton(onClick = { tagDialog = true }) { Icon(Icons.AutoMirrored.Filled.Label, stringResource(R.string.words_add_tag)) }
-                    IconButton(onClick = { exportDialog = true }) { Icon(Icons.Default.FileDownload, stringResource(R.string.words_export)) }
-                    IconButton(onClick = { viewModel.delete(selection) }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
+                    GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Default.SelectAll, stringResource(UiR.string.select_all)) }
+                    GlassIconButton(onClick = { tagDialog = true }) { Icon(Icons.AutoMirrored.Filled.Label, stringResource(R.string.words_add_tag)) }
+                    GlassIconButton(onClick = { exportDialog = true }) { Icon(Icons.Default.FileDownload, stringResource(R.string.words_export)) }
+                    GlassIconButton(onClick = { viewModel.delete(selection) }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Dimens.xs)) {
                     SearchField(query, { viewModel.query.value = it }, stringResource(R.string.words_search), Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s))
                     Box {
-                        IconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.words_filter_book)) }
+                        GlassIconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.words_filter_book)) }
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.words_all_books)) },
@@ -180,7 +181,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                         }
                     }
                     Box {
-                        IconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.words_sort)) }
+                        GlassIconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.words_sort)) }
                         YomuDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
                             WordSort.entries.forEach { s ->
                                 DropdownMenuItem(
@@ -192,7 +193,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                         }
                     }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.words_export)) }, leadingIcon = { Icon(Icons.Default.FileDownload, null) }, onClick = { menu = false; exportDialog = true })
                             DropdownMenuItem(text = { Text(stringResource(R.string.words_send_ankidroid)) }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) }, onClick = { menu = false; viewModel.sendToAnkiDroid() })
@@ -299,16 +300,16 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
     var definition by rememberSaveable { mutableStateOf(word.definition.orEmpty()) }
     var contextText by rememberSaveable { mutableStateOf(word.context.orEmpty()) }
     var tags by rememberSaveable { mutableStateOf(word.tags.joinToString(", ")) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.words_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(term, { term = it }, label = { Text(stringResource(R.string.words_term)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(translation, { translation = it }, label = { Text(stringResource(R.string.words_translation)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(definition, { definition = it }, label = { Text(stringResource(R.string.words_definition)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(contextText, { contextText = it }, label = { Text(stringResource(R.string.words_context)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(tags, { tags = it }, label = { Text(stringResource(R.string.words_tags)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                GlassTextField(term, { term = it }, label = { Text(stringResource(R.string.words_term)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(translation, { translation = it }, singleLine = false, label = { Text(stringResource(R.string.words_translation)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(definition, { definition = it }, singleLine = false, label = { Text(stringResource(R.string.words_definition)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(contextText, { contextText = it }, singleLine = false, label = { Text(stringResource(R.string.words_context)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(tags, { tags = it }, label = { Text(stringResource(R.string.words_tags)) }, modifier = Modifier.fillMaxWidth())
                 word.bookTitle?.let { Text(stringResource(R.string.words_from_book, it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Dimens.s)) }
                 Row {
                     if (onOpenBook != null) TextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
@@ -330,7 +331,7 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
                 )
             }) { Text(stringResource(UiR.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(UiR.string.cancel)) } },
     )
 }
 
@@ -339,7 +340,7 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
 private fun WordExportDialog(onPick: (WordFormat) -> Unit, onDismiss: () -> Unit) {
     val order =
         listOf(WordFormat.ANKI_APKG, WordFormat.ANKI_TSV, WordFormat.CSV, WordFormat.QUIZLET, WordFormat.JSON, WordFormat.MARKDOWN)
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.words_export_title)) },
         text = {
@@ -363,6 +364,6 @@ private fun WordExportDialog(onPick: (WordFormat) -> Unit, onDismiss: () -> Unit
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(UiR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(UiR.string.cancel)) } },
     )
 }

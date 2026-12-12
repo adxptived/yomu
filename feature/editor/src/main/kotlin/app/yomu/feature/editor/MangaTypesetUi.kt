@@ -26,18 +26,18 @@ import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import app.yomu.core.ui.components.GlassTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.glassTopBarColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -139,17 +141,18 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
         Scaffold(
             topBar = {
                 TopAppBar(
+                    colors = glassTopBarColors(solid = true),
                     title = { Text(stringResource(R.string.editor_typeset_title, index + 1)) },
-                    navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) } },
+                    navigationIcon = { GlassIconButton(onClick = dismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) } },
                     actions = {
-                        IconButton(onClick = { recognize(null) }, enabled = !busy) { Icon(Icons.Default.DocumentScanner, stringResource(R.string.editor_typeset_recognize)) }
-                        IconButton(onClick = { drawing = !drawing; showResult = false }) {
+                        GlassIconButton(onClick = { recognize(null) }, enabled = !busy) { Icon(Icons.Default.DocumentScanner, stringResource(R.string.editor_typeset_recognize)) }
+                        GlassIconButton(onClick = { drawing = !drawing; showResult = false }) {
                             Icon(Icons.Default.Crop, stringResource(R.string.editor_typeset_area), tint = if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        IconButton(onClick = { showResult = !showResult; drawing = false }, enabled = blocks.isNotEmpty()) {
+                        GlassIconButton(onClick = { showResult = !showResult; drawing = false }, enabled = blocks.isNotEmpty()) {
                             Icon(if (showResult) Icons.Default.VisibilityOff else Icons.Default.Visibility, stringResource(R.string.editor_typeset_preview))
                         }
-                        IconButton(onClick = { viewModel.applyTypeset(index, blocks); onClose() }, enabled = blocks.any { it.text.isNotBlank() } && !busy) {
+                        GlassIconButton(onClick = { viewModel.applyTypeset(index, blocks); onClose() }, enabled = blocks.any { it.text.isNotBlank() } && !busy) {
                             Icon(Icons.Default.Check, stringResource(R.string.editor_typeset_apply))
                         }
                     },
@@ -286,7 +289,7 @@ private fun BlockDialog(block: TypesetBlock, viewModel: EditorViewModel, onSave:
     var ink by remember(block.id) { mutableStateOf(block.ink) }
     var translating by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.editor_typeset_block)) },
         text = {
@@ -302,7 +305,8 @@ private fun BlockDialog(block: TypesetBlock, viewModel: EditorViewModel, onSave:
                         }
                     }) { Text(stringResource(R.string.editor_typeset_retranslate)) }
                 }
-                OutlinedTextField(
+                GlassTextField(
+                    singleLine = false,
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(stringResource(R.string.editor_typeset_text)) },
@@ -312,18 +316,18 @@ private fun BlockDialog(block: TypesetBlock, viewModel: EditorViewModel, onSave:
                 Text(stringResource(R.string.editor_typeset_fill), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TypesetFill.entries.forEach { f ->
-                        FilterChip(selected = fill == f, onClick = { fill = f }, label = { Text(stringResource(fillLabel(f))) })
+                        YomuFilterChip(selected = fill == f, onClick = { fill = f }, label = { Text(stringResource(fillLabel(f))) })
                     }
                 }
                 Text(stringResource(R.string.editor_typeset_ink), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TypesetInk.entries.forEach { i ->
-                        FilterChip(selected = ink == i, onClick = { ink = i }, label = { Text(stringResource(inkLabel(i))) })
+                        YomuFilterChip(selected = ink == i, onClick = { ink = i }, label = { Text(stringResource(inkLabel(i))) })
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(block.copy(text = text, fill = fill, ink = ink)) }) { Text(stringResource(CoreR.string.ok)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onSave(block.copy(text = text, fill = fill, ink = ink)) }) { Text(stringResource(CoreR.string.ok)) } },
         dismissButton = { TextButton(onClick = onDelete) { Text(stringResource(CoreR.string.delete)) } },
     )
 }

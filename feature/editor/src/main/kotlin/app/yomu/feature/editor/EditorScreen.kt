@@ -16,19 +16,20 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.feature.translator.CloudTranslationConsentDialog
 import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
@@ -96,13 +98,13 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         }
         is EditorPhase.DraftFound -> {
             PlainEditorScaffold(onBack) {}
-            AlertDialog(
+            YomuDialog(
                 onDismissRequest = onBack,
                 title = { Text(stringResource(R.string.editor_draft_title)) },
                 text = {
                     Text(stringResource(R.string.editor_draft_text, DateUtils.getRelativeTimeSpanString(p.modifiedAt).toString()))
                 },
-                confirmButton = { TextButton(onClick = viewModel::resumeDraft) { Text(stringResource(R.string.editor_draft_resume)) } },
+                confirmButton = { GlassButton(accent = true, onClick = viewModel::resumeDraft) { Text(stringResource(R.string.editor_draft_resume)) } },
                 dismissButton = { TextButton(onClick = viewModel::startOver) { Text(stringResource(R.string.editor_draft_discard)) } },
             )
         }
@@ -121,7 +123,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     }
 
     if (confirmExit) {
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { confirmExit = false },
             title = { Text(stringResource(R.string.editor_exit_title)) },
             text = { Text(stringResource(R.string.editor_exit_text)) },
@@ -152,8 +154,9 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
 private fun PlainEditorScaffold(onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
+            colors = glassTopBarColors(solid = true),
             title = { Text(stringResource(R.string.editor_title)) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
         )
     }) { padding -> Box(Modifier.padding(padding).fillMaxSize()) { content() } }
 }
@@ -174,23 +177,24 @@ internal fun EditorTopBar(
     var menuOpen by remember { mutableStateOf(false) }
     Column {
         TopAppBar(
+            colors = glassTopBarColors(solid = true),
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
             actions = {
-                IconButton(onClick = onUndo, enabled = status.canUndo && !status.busy) {
+                GlassIconButton(onClick = onUndo, enabled = status.canUndo && !status.busy) {
                     Icon(Icons.AutoMirrored.Filled.Undo, status.undoLabel?.let { stringResource(R.string.editor_undo_label, it) } ?: stringResource(CoreR.string.undo))
                 }
-                IconButton(onClick = onRedo, enabled = status.canRedo && !status.busy) {
+                GlassIconButton(onClick = onRedo, enabled = status.canRedo && !status.busy) {
                     Icon(Icons.AutoMirrored.Filled.Redo, status.redoLabel?.let { stringResource(R.string.editor_redo_label, it) } ?: stringResource(R.string.editor_redo))
                 }
-                IconButton(onClick = onSave, enabled = status.dirty && !status.busy) { Icon(Icons.Default.Save, stringResource(R.string.editor_save_to_book)) }
+                GlassIconButton(onClick = onSave, enabled = status.dirty && !status.busy) { Icon(Icons.Default.Save, stringResource(R.string.editor_save_to_book)) }
                 Box {
-                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { menu { menuOpen = false } }
                 }
             },

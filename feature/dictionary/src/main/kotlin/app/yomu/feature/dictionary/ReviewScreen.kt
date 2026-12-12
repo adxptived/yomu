@@ -27,15 +27,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.EmojiEvents
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -58,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonBox
@@ -85,7 +84,7 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
                 title = {
                     Column {
                         Text(stringResource(R.string.review_title))
@@ -135,14 +134,14 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(Modifier.fillMaxWidth().padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                        OutlinedButton(onClick = { haptic.perform(); viewModel.answer(false) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
+                        YomuSecondaryButton(onClick = { haptic.perform(); viewModel.answer(false) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                             Icon(Icons.Default.Close, null)
                             Text(stringResource(R.string.review_dont_know), Modifier.padding(start = 6.dp))
                         }
-                        Button(
+                        GlassButton(
                             onClick = { haptic.perform(); viewModel.answer(true) },
                             modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                            colors = ButtonDefaults.buttonColors(),
+                            accent = true,
                         ) {
                             Icon(Icons.Default.Check, null)
                             Text(stringResource(R.string.review_know), Modifier.padding(start = 6.dp))
@@ -243,7 +242,7 @@ private fun CardFace(card: ReviewCard, flipped: Boolean, onSpeak: () -> Unit) {
                 if (flipped) Answer(w.term + if (meaning.isNotBlank()) " — $meaning" else "") else if (meaning.isNotBlank()) Text(meaning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.m))
             }
         }
-        IconButton(onClick = onSpeak, modifier = Modifier.padding(top = Dimens.m)) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
+        GlassIconButton(onClick = onSpeak, modifier = Modifier.padding(top = Dimens.m)) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
         w.bookTitle?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
     }
 }
