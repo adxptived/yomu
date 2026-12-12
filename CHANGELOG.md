@@ -4,7 +4,18 @@ All notable changes to Yomu are documented in this file. Each version lists what
 
 ## 2.21.1
 
+### Changed
+
+- Activity opens its sections from the overview instead of a horizontal tab strip, and each section has its own title and back button.
+- External details open in a full-screen search with a separate preview before applying a match.
+- Title cards show up to two rows of tags above the chapters, with a searchable list for the rest.
+- Toolbars, icon buttons, menus and search fields share a softer glass finish across Yomu, and the active tab now has a neutral highlight.
+- Library and Activity titles shrink as you scroll, Settings keeps search within reach, and menus and search open from their buttons.
+- Search has a separate close button, and single-line fields and filters take up less space.
+
 ### Fixed
+
+- Glass toolbars, bottom navigation and the Continue button stay readable over bright covers and white pages.
 
 - A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
 - Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.

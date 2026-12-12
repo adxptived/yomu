@@ -21,9 +21,13 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Coil 3 + OkHttp 5** for covers and pages; **telephoto** for manga page and image zoom.
 - **Navigation Compose with type-safe routes (`@Serializable`) + Material 3 `NavigationSuiteScaffold`** — a bottom bar on phones, a rail on tablets.
 - **One `MainActivity` (singleTask)**, all screens are Compose; VIEW/SEND/PROCESS_TEXT intents are handled by `MainViewModel`.
+- **Shared glass controls** — toolbars share one blurred backdrop where content scrolls behind them. Static bars and popup windows use solid surfaces. Navigation and toolbar selections use neutral contrast, leaving accent colours for content and status.
+- **Search motion** — animate the glass behind a fixed-width input so text stays readable. The separate close button exits search, Clear edits the query and reduced motion skips the reveal.
 
 ## Catalog and extensions
 
+- **External metadata matching is a full-screen route reusing the title ViewModel** — previews never write, and a successful save returns to the same title or pane.
+- **Title tags are measured into two rows** — a searchable sheet preserves the full normalized list without crowding out chapters.
 - **A custom `source-api` + a Mihon/Tachiyomi extension compatibility layer (`compat/tachiyomi`, since 1.1.0)** — the public extension API (`eu.kanade.tachiyomi.*`, lib 1.4/1.6) is ported from Mihon (Apache-2.0), so unchanged extension APKs load as is; each source is wrapped into a `CatalogSource` (`TachiyomiSource`) and the rest of the catalog works with one API. Custom extensions can still be written against `app.yomu.source.*`.
 - **Built-in extensions — unchanged Keiyoushi APKs in `assets/extensions`**: copied to a private folder at startup and trusted only for their own package and signing key. Official platforms and open catalogs were chosen (MangaDex, MANGA Plus, Webtoons, GlobalComix, AComics); each was verified with a live test, a failing one (Comikey) is not included. Yomu ships no third-party repository lists — like Mihon.
 - **A source with the same id from an extension replaces the built-in one** (MangaDex) — favorites and progress survive the transition.
@@ -49,7 +53,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 ## History and statistics
 
 - **History is built from reading sessions (`reading_sessions`) and the catalog's chapter history**; "remove from history" only hides sessions (`hidden`), statistics keep them. Computations are the pure `StatsCalculator` function (domain, covered by tests).
-- **The Journal tab is now the Bento-style Activity hub (`NavTab.HISTORY` preserved internally for saved bar orders)** — pairs a live Bento Overview (continue + recent strip, today/7-day sparkline, live downloads/storage, notes & quotes counter, tracking sync, compact export dock) with one-tap `PillTabRow` switching to full History, embedded Downloads, Statistics and Tracking panes.
+- **The Journal tab is now the Bento-style Activity hub (`NavTab.HISTORY` preserved internally for saved bar orders)** — pairs a live Bento Overview (continue + recent strip, today/7-day sparkline, live downloads/storage, notes & quotes counter, tracking sync, compact export dock) with overview shortcuts to History, Updates and Statistics; the page title and back affordance handle detail panes while the global floating bar remains available for top-level navigation.
 
 ## Editor
 
@@ -96,4 +100,4 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **NotebookLM through files** — no public API for personal notebooks, and Google sign-in is blocked in WebViews; downloaded or shared audio overviews import like any audio.
 - **Catalog audiobooks use `SourceContent.AUDIO`** — the source list shows an "Audiobooks" badge and the filter has its own type; the audio itself is still one more acquisition-link type (`application/rss+xml`, `application/x-yomu-audio-stream`). Existing extensions compiled against the old enum keep working: AUDIO is only produced by built-in sources.
 - **Offline copies live next to the manifest** — `x.yaudio` keeps its tracks in `x.files/` and records each in `AudioTrack.file`; the original address stays, so a missing copy streams again and the book stays one row. Downloads run in a per-book WorkManager job, YouTube in 10 MB ranges (its servers slow down long single requests).
-- **Continue is an action beside primary navigation, not a tab** — it resumes the latest eligible local or online item, supports a configurable content scope, is hidden in incognito, and long-press opens details; the navigation pill keeps its existing tint while Haze adds only a progressive edge blur.
+- **Continue is an action beside primary navigation, not a tab** — it resumes the latest eligible local or online item, supports a configurable content scope, is hidden in incognito, and long-press opens details; the shared contrast scrim is clipped to each control, with only a progressive edge blur around them.

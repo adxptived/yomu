@@ -35,6 +35,27 @@ instance of the same responsibility.
   `ProgressAtomicityTest`) and downloads (`ChapterDownloadQueueTest`). Rotation and disposal are covered by the
   Robolectric reader/PDF and library screen tests; the new audio widget is not a ViewModel and has no state to lose.
 
+## Yomu Glass
+
+The [shared Compose components](../core/ui/src/main/kotlin/app/yomu/core/ui/components/) own the material, hit targets
+and motion. Feature screens own action placement, scroll state and navigation. Use the selected theme for accents
+and keep the strongest emphasis on the primary action. A selected option also needs a visible mark or indicator.
+
+| Area | Owner and interaction contract |
+|---|---|
+| Toolbar | `GlassTopBarBackground` and `glassTopBarColors()` share one backdrop. Keep actions pinned and the container colour stable on scroll. A compact title uses `HeaderMotion.title(translate = false)`. Immersive reader controls retain their tap and timer behaviour. |
+| Library | `LibraryScreen` keeps the title and actions in one row, with collections and display options below. The two rows start 48 dp centre to centre at normal text size. The title scales in place. Import belongs in the toolbar. The plus in the collections row adds a tab. |
+| Search | `SearchTransition` reveals the background of a fixed-width `CancelableSearchField`. Keep the input level with the search action and place Close where More was. Clear edits the query. Close exits search. Preserve focus and the position of the tabs. Respect `LocalReduceMotion`. |
+| Catalog | `CatalogSmartFeedScreen` keeps search and source controls pinned. A fresh tab visit in Discover and an explicit All selection start at the top. Preserve position when returning from a title. `SourceHubFeed` keeps a stable first key as the carousel loads. |
+| Settings | `SettingsScreen` keeps the root title and search visible. Personalisation previews reflect the active palette and visible navigation order. Use full rows at large font scales. Reselecting the root tab scrolls to the beginning. |
+| Controls | Use `YomuSwitch`, `YomuRadioButton` and `YomuCheckbox` for immediate toggles, single and multiple choice respectively. Give each action one accessible handler and at least 48 dp of touch space. Use `YomuDropdownMenu` for anchored commands, `YomuDialog` or `YomuSheet` for short tasks and a full screen for complex matching. |
+| Navigation | `FloatingNavBar` and the round resume shortcut share one height. Reserve the bottom inset with `navBarBottomPadding` so the last item stays reachable. |
+
+Regression tests live in [BookPaneScreensTest](../app/src/test/kotlin/app/yomu/BookPaneScreensTest.kt),
+[CatalogSmartFeedScreensTest](../app/src/test/kotlin/app/yomu/CatalogSmartFeedScreensTest.kt),
+[TitleGlassScreensTest](../app/src/test/kotlin/app/yomu/TitleGlassScreensTest.kt) and
+[NavigationUxScreensTest](../app/src/test/kotlin/app/yomu/NavigationUxScreensTest.kt).
+
 ## Still open
 
 - Extract `ReaderInputRouter`, `ReaderSession` and `PageActionExecutor` from `ReaderViewModel` where the file still
