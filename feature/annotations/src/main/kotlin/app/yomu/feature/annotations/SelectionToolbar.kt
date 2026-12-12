@@ -34,7 +34,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.domain.model.CustomAction
 import app.yomu.domain.model.HighlightColor
 import app.yomu.domain.model.HighlightStyle
@@ -135,8 +137,14 @@ fun SelectionToolbar(
 ) {
     val provider = remember(anchor) { AboveAnchor(anchor, 12) }
     Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
-        Surface(shape = MaterialTheme.shapes.large, tonalElevation = 6.dp, shadowElevation = 8.dp, modifier = Modifier.widthIn(max = 420.dp)) {
-            Column(Modifier.padding(vertical = 4.dp)) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shadowElevation = 8.dp,
+            modifier = Modifier.widthIn(max = 420.dp),
+        ) {
+            Column(Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large).padding(vertical = 4.dp)) {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HighlightColor.entries.forEach { c ->
                         val name = stringResource(c.label())
@@ -152,13 +160,13 @@ fun SelectionToolbar(
                         }
                     }
                     if (onDelete != null) {
-                        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight)) }
+                        GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight)) }
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
                     actions.filter { it.enabled && it.action != SelectionAction.CUSTOM }.forEach { cfg ->
                         val label = stringResource(cfg.action.label())
-                        IconButton(onClick = {
+                        GlassIconButton(onClick = {
                             when (cfg.action) {
                                 SelectionAction.HIGHLIGHT -> onHighlight(currentColor ?: HighlightColor.YELLOW, HighlightStyle.HIGHLIGHT)
                                 SelectionAction.UNDERLINE -> onHighlight(currentColor ?: HighlightColor.BLUE, HighlightStyle.UNDERLINE)

@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -132,7 +132,7 @@ internal fun PagesSheet(
         ) {
             Text(stringResource(R.string.reader_page_n, current + 1), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             if (marked.isNotEmpty()) {
-                FilterChip(
+                YomuFilterChip(
                     selected = onlyMarked,
                     onClick = { onlyMarked = !onlyMarked },
                     label = { Text(stringResource(R.string.reader_pages_marked)) },

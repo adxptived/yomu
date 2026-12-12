@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -46,10 +45,8 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
@@ -58,8 +55,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -88,18 +82,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
+import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.OneTimeHint
+import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.errorMessage
@@ -107,12 +105,12 @@ import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.domain.export.AnnotationFormat
 import app.yomu.domain.model.HighlightColor
 import app.yomu.domain.model.HighlightStyle
 import app.yomu.domain.model.Locator
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
@@ -156,7 +154,6 @@ fun AnnotationsScreen(
     val snackbar = remember { SnackbarHostState() }
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
-    LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
     BackHandler(enabled = searching) {
         searching = false
         viewModel.setQuery("")
@@ -197,38 +194,32 @@ fun AnnotationsScreen(
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
                 title = {
-                    if (searching) {
-                        TextField(
-                            value = filter.query,
-                            onValueChange = viewModel::setQuery,
-                            placeholder = { Text(stringResource(R.string.annotations_search)) },
-                            singleLine = true,
-                            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent),
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
-                        )
-                    } else {
-                        Column {
-                            Text(stringResource(if (viewModel.allBooks) R.string.annotations_all_title else R.string.annotations_title), maxLines = 1)
-                            bookTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    SearchTransition(searching, searchFocus) { active ->
+                        if (active) {
+                            CancelableSearchField(
+                                filter.query, viewModel::setQuery, stringResource(R.string.annotations_search), searchFocus,
+                                onCancel = { searching = false; viewModel.setQuery("") },
+                            )
+                        } else {
+                            Column {
+                                Text(stringResource(if (viewModel.allBooks) R.string.annotations_all_title else R.string.annotations_title), maxLines = 1)
+                                bookTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            }
                         }
                     }
                 },
-                actions = {
-                    IconButton(
-                        onClick = {
-                            if (searching) viewModel.setQuery("")
-                            searching = !searching
-                        },
-                    ) {
-                        Icon(if (searching) Icons.Default.Close else Icons.Default.Search, stringResource(UiR.string.search))
+                actions = actions@{
+                    if (searching) return@actions
+                    GlassIconButton(onClick = { searching = true }) {
+                        Icon(Icons.Default.Search, stringResource(UiR.string.search))
                     }
-                    IconButton(onClick = viewModel::toggleSort) {
+                    GlassIconButton(onClick = viewModel::toggleSort) {
                         Icon(Icons.AutoMirrored.Filled.Sort, stringResource(if (filter.sort == AnnotationSort.POSITION) R.string.annotations_sort_date else R.string.annotations_sort_position))
                     }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.annotations_export)) },
@@ -258,7 +249,7 @@ fun AnnotationsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().hazeSource(topBarBackdrop)) {
-            PrimaryScrollableTabRow(selectedTabIndex = filter.tab.ordinal, edgePadding = Dimens.s) {
+            PrimaryScrollableTabRow(selectedTabIndex = filter.tab.ordinal, edgePadding = Dimens.s, indicator = {}, divider = {}) {
                 AnnotationTab.entries.forEach { tab ->
                     YomuTab(
                         selected = filter.tab == tab,
@@ -403,12 +394,12 @@ fun AnnotationsScreen(
 
 private fun AnnotationEntry.shareText(): String = when (this) {
     is AnnotationEntry.H -> buildString {
-        append("“").append(highlight.text).append("”")
-        if (bookTitle.isNotBlank()) append(" — ").append(bookTitle)
+        append("вЂњ").append(highlight.text).append("вЂќ")
+        if (bookTitle.isNotBlank()) append(" вЂ” ").append(bookTitle)
         highlight.note?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
     }
     is AnnotationEntry.N -> note.text
-    is AnnotationEntry.B -> "$text — $bookTitle"
+    is AnnotationEntry.B -> "$text вЂ” $bookTitle"
 }
 
 fun AnnotationTab.label(): Int = when (this) {
@@ -470,7 +461,7 @@ fun AnnotationCard(entry: AnnotationEntry, showBook: Boolean, onClick: () -> Uni
                         loc?.chapterTitle?.takeIf { it.isNotBlank() },
                         loc?.let { "${(it.totalProgression * 100).toInt()}%" },
                         dateFormat.format(Date(entry.createdAt)),
-                    ).joinToString(" · ")
+                    ).joinToString(" В· ")
                     Text(where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (h?.isFavorite == true) Icon(Icons.Default.Star, stringResource(R.string.annotations_favorites_only), Modifier.padding(start = 4.dp).height(16.dp), tint = MaterialTheme.colorScheme.tertiary)
                 }

@@ -17,13 +17,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,9 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.YomuSheet
-import app.yomu.core.ui.components.YomuTab
 import app.yomu.domain.model.Bookmark
 import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.Locator
@@ -62,11 +61,16 @@ internal fun TocSheet(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     YomuSheet(onDismiss = onDismiss) {
-        PrimaryTabRow(selectedTabIndex = tab) {
-            YomuTab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.reader_toc)) })
-            YomuTab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.reader_bookmarks_n, bookmarks.size)) })
-            YomuTab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.reader_highlights_n, highlights.size)) })
-        }
+        YomuOptions(
+            labels = listOf(
+                stringResource(R.string.reader_toc),
+                stringResource(R.string.reader_bookmarks_n, bookmarks.size),
+                stringResource(R.string.reader_highlights_n, highlights.size),
+            ),
+            selectedIndex = tab,
+            onSelect = { tab = it },
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
         if (tab == 0 && toc.size >= 12) {
             // A book with hundreds of sections needs the same find-by-title as the title screen's chapter list.
             SearchField(
@@ -115,7 +119,7 @@ internal fun TocSheet(
                                     trailingContent = if (marks > 0) {
                                         {
                                             // The mark opens the bookmark list, where the quoted place can be read before jumping.
-                                            IconButton(onClick = { tab = 1 }) {
+                                            GlassIconButton(onClick = { tab = 1 }) {
                                                 Icon(
                                                     Icons.Outlined.Bookmarks,
                                                     stringResource(R.string.reader_bookmarks_n, marks),
@@ -143,7 +147,7 @@ internal fun TocSheet(
                                     Text(listOfNotNull(b.locator.chapterTitle, "${(b.locator.totalProgression * 100).toInt()}%").joinToString(" · "))
                                 },
                                 trailingContent = {
-                                    IconButton(onClick = { onDeleteBookmark(b) }) { Icon(Icons.Outlined.Delete, stringResource(CoreR.string.delete)) }
+                                    GlassIconButton(onClick = { onDeleteBookmark(b) }) { Icon(Icons.Outlined.Delete, stringResource(CoreR.string.delete)) }
                                 },
                                 modifier = Modifier.clickable { onLocator(b.locator) },
                             )

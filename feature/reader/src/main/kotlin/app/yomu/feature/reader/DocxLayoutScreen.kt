@@ -25,13 +25,11 @@ import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +60,7 @@ import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -360,7 +359,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
         topBar = {
             ReaderBarSurface(backdrop) {
                 TopAppBar(
-                    colors = if (backdrop != null) glassTopBarColors() else TopAppBarDefaults.topAppBarColors(),
+                    colors = glassTopBarColors(),
                     title = {
                         Column {
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
@@ -372,21 +371,21 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+                        GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
                     },
                     actions = {
                         // The printed pages are view-only; the reflowable reader keeps the dictionary, selection and
                         // notes. One tap back, also when this screen is the one that opens a Word document by default.
                         if (onOpenText != null) {
-                            IconButton(onClick = onOpenText) {
+                            GlassIconButton(onClick = onOpenText) {
                                 Icon(Icons.AutoMirrored.Outlined.MenuBook, stringResource(R.string.reader_text_mode))
                             }
                         }
                         if (state is UiState.Data && pages > 0) {
-                            IconButton(onClick = { goTo = true }) { Icon(Icons.Outlined.FindInPage, stringResource(R.string.reader_go_to_page)) }
+                            GlassIconButton(onClick = { goTo = true }) { Icon(Icons.Outlined.FindInPage, stringResource(R.string.reader_go_to_page)) }
                         }
                         if (state is UiState.Data) {
-                            IconButton(onClick = { if (ttsActive) viewModel.stopTts() else viewModel.startTts() }) {
+                            GlassIconButton(onClick = { if (ttsActive) viewModel.stopTts() else viewModel.startTts() }) {
                                 Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts))
                             }
                         }

@@ -11,12 +11,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialogDefaults
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.domain.reader.TtsRule
 import app.yomu.domain.reader.TtsRules
 import kotlinx.coroutines.launch
@@ -65,7 +65,7 @@ fun TtsRulesDialog(
     onDismiss: () -> Unit,
 ) {
     var editing by remember { mutableStateOf<Int?>(null) }
-    BasicAlertDialog(onDismissRequest = { if (editing != null) editing = null else onDismiss() }) {
+    YomuSheet(onDismiss = { if (editing != null) editing = null else onDismiss() }) {
         TtsRulesPanel(
             settings = settings,
             allowSample = allowSample,
@@ -120,8 +120,8 @@ fun TtsRulesPanel(
             if (index == null) {
                 Column {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!skip, { skip = false }, label = { Text(stringResource(R.string.tts_rules_pronunciation)) })
-                        FilterChip(skip, { skip = true }, label = { Text(stringResource(R.string.tts_rules_skip)) })
+                        YomuFilterChip(!skip, { skip = false }, label = { Text(stringResource(R.string.tts_rules_pronunciation)) })
+                        YomuFilterChip(skip, { skip = true }, label = { Text(stringResource(R.string.tts_rules_skip)) })
                     }
                     if (rules.isEmpty()) Text(stringResource(R.string.tts_rules_empty))
                     Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
@@ -141,19 +141,17 @@ fun TtsRulesPanel(
                 }
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    OutlinedTextField(
+                    GlassTextField(
                         rule.pattern,
                         { rule = rule.copy(pattern = it) },
-                        singleLine = true,
                         label = { Text(stringResource(R.string.tts_rules_pattern)) },
                         isError = rule.pattern.isNotBlank() && !valid,
                         supportingText = { Text(stringResource(if (rule.pattern.isNotBlank() && !valid) R.string.tts_rules_invalid else R.string.tts_rules_regex_hint)) },
                     )
                     if (!rule.isSkip) {
-                        OutlinedTextField(
+                        GlassTextField(
                             rule.replacement,
                             { rule = rule.copy(replacement = it) },
-                            singleLine = true,
                             label = { Text(stringResource(R.string.tts_rules_replacement)) },
                         )
                     }
@@ -198,7 +196,7 @@ fun TtsRulesPanel(
 @Composable
 private fun RuleOption(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onCheckedChange = null)
+        YomuCheckbox(checked, onCheckedChange = null)
         Text(stringResource(label))
     }
 }

@@ -20,20 +20,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +63,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
@@ -176,7 +176,7 @@ internal fun JumpBackChip(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, 
                 Spacer(Modifier.width(8.dp))
                 Text(if (page > 0) stringResource(R.string.reader_jump_back, page) else stringResource(R.string.reader_jump_back_generic))
             }
-            IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
         }
     }
 }
@@ -205,23 +205,19 @@ internal fun GoToPageDialog(
         if (!valid) return
         if (byPercent) onPercent(v / 100f) else onPage(v)
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.reader_go_to_page)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(selected = !byPercent, onClick = { byPercent = false }, shape = SegmentedButtonDefaults.itemShape(0, 2)) {
-                        Text(stringResource(R.string.reader_go_to_mode_page))
-                    }
-                    SegmentedButton(selected = byPercent, onClick = { byPercent = true }, shape = SegmentedButtonDefaults.itemShape(1, 2)) {
-                        Text(stringResource(R.string.reader_go_to_mode_percent))
-                    }
-                }
-                OutlinedTextField(
+                YomuOptions(
+                    labels = listOf(stringResource(R.string.reader_go_to_mode_page), stringResource(R.string.reader_go_to_mode_percent)),
+                    selectedIndex = if (byPercent) 1 else 0,
+                    onSelect = { byPercent = it == 1 },
+                )
+                GlassTextField(
                     value = text,
                     onValueChange = { v -> text = v.filter(Char::isDigit).take(6) },
-                    singleLine = true,
                     isError = text.isNotEmpty() && !valid,
                     label = { Text(if (byPercent) stringResource(R.string.reader_go_to_percent_hint) else stringResource(R.string.reader_go_to_page_hint, max)) },
                     supportingText = {
@@ -233,8 +229,8 @@ internal fun GoToPageDialog(
                 )
             }
         },
-        confirmButton = { TextButton(onClick = ::submit, enabled = valid) { Text(stringResource(R.string.reader_go)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = ::submit, enabled = valid) { Text(stringResource(R.string.reader_go)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 

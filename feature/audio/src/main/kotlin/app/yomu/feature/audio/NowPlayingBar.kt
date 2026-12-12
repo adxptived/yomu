@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassIconButton
 import java.io.File
 
 /**
@@ -91,11 +91,11 @@ fun NowPlayingBar(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(onClick = onToggle) {
+                GlassIconButton(onClick = onToggle) {
                     if (state.playWhenReady) Icon(Icons.Default.Pause, stringResource(R.string.audio_pause))
                     else Icon(Icons.Default.PlayArrow, stringResource(R.string.audio_play))
                 }
-                IconButton(onClick = onStop) { Icon(Icons.Default.Close, stringResource(R.string.audio_stop)) }
+                GlassIconButton(onClick = onStop) { Icon(Icons.Default.Close, stringResource(R.string.audio_stop)) }
             }
             val seekLabel = stringResource(R.string.audio_seek)
             Slider(

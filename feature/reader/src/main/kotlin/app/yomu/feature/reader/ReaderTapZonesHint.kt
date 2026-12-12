@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.LocalHintStore
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.TapZoneLayout
@@ -87,7 +87,7 @@ internal fun ReaderTapZonesHint(
             EdgeStrip(stringResource(R.string.tapzones_edge_brightness), start = true)
             EdgeStrip(stringResource(R.string.tapzones_edge_warm), start = false)
         }
-        Button(onClick = ::dismiss, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl)) {
+        GlassButton(onClick = ::dismiss, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl)) {
             Text(stringResource(CoreR.string.got_it))
         }
     }

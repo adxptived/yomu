@@ -23,19 +23,15 @@ import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.WbTwilight
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -51,12 +48,15 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PreferenceSlider
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.MangaDirection
@@ -99,12 +99,12 @@ internal fun ReaderQuickPanel(
     val panelHeight = (LocalConfiguration.current.screenHeightDp * 0.56f).coerceIn(100f, 440f).dp
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 6.dp,
         modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
     ) {
-        Column(Modifier.padding(vertical = 8.dp)) {
+        Column(Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge).padding(vertical = 8.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.reader_quick_display), style = MaterialTheme.typography.titleSmall)
@@ -117,13 +117,13 @@ internal fun ReaderQuickPanel(
                 if (vm.bookId > 0 || vm.isOnline) {
                     // The scope is visible right where the first change is made; turning it on never throws away the
                     // global values, and the full sheet keeps the explicit reset with undo.
-                    FilterChip(
+                    YomuFilterChip(
                         selected = perBook,
                         onClick = { if (!perBook) vm.setPerBook(true) },
                         label = { Text(stringResource(R.string.rs_scope_book)) },
                     )
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+                GlassIconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
             }
             Column(Modifier.weight(1f, fill = false).heightIn(max = panelHeight).verticalScroll(rememberScrollState())) {
                 when {
@@ -255,9 +255,9 @@ private fun QuickTile(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.heightIn(min = 48.dp),
+        color = if (active) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
+        contentColor = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.heightIn(min = 48.dp).glassFinish(GlassFinishRole.Tool, MaterialTheme.shapes.medium),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -300,19 +300,19 @@ private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
             { v -> vm.updateManga { it.copy(webtoonGaps = v) } },
         )
     } else {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-            val options = listOf(
-                app.yomu.domain.model.ScaleType.FIT_SCREEN to R.string.rs_scale_screen,
-                app.yomu.domain.model.ScaleType.FIT_WIDTH to R.string.rs_scale_width,
-            )
-            options.forEachIndexed { i, (scale, label) ->
-                SegmentedButton(
-                    selected = s.scale == scale,
-                    onClick = { vm.updateManga { it.copy(scale = scale) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                ) { Text(stringResource(label)) }
-            }
-        }
+        val options = listOf(
+            app.yomu.domain.model.ScaleType.FIT_SCREEN to R.string.rs_scale_screen,
+            app.yomu.domain.model.ScaleType.FIT_WIDTH to R.string.rs_scale_width,
+        )
+        YomuOptions(
+            labels = options.map { stringResource(it.second) },
+            selectedIndex = options.indexOfFirst { (scale, _) -> s.scale == scale },
+            onSelect = { index ->
+                val (scale, _) = options[index]
+                vm.updateManga { it.copy(scale = scale) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
     }
     var brightness by remember(s.brightness) { mutableFloatStateOf(s.brightness) }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
@@ -343,20 +343,20 @@ private fun PdfQuick(s: PdfSettings, vm: ReaderViewModel) {
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-            val options = listOf(
-                PdfMode.SCROLL to R.string.rs_pdf_scroll,
-                PdfMode.PAGED to R.string.rs_pdf_paged,
-                PdfMode.DUAL to R.string.rs_pdf_dual,
-            )
-            options.forEachIndexed { i, (mode, label) ->
-                SegmentedButton(
-                    selected = s.mode == mode,
-                    onClick = { vm.updatePdf { it.copy(mode = mode) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                ) { Text(stringResource(label)) }
-            }
-        }
+        val options = listOf(
+            PdfMode.SCROLL to R.string.rs_pdf_scroll,
+            PdfMode.PAGED to R.string.rs_pdf_paged,
+            PdfMode.DUAL to R.string.rs_pdf_dual,
+        )
+        YomuOptions(
+            labels = options.map { stringResource(it.second) },
+            selectedIndex = options.indexOfFirst { (mode, _) -> s.mode == mode },
+            onSelect = { index ->
+                val (mode, _) = options[index]
+                vm.updatePdf { it.copy(mode = mode) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
         if (s.mode == PdfMode.DUAL) {
             Text(
                 stringResource(R.string.rs_pdf_dual_landscape_hint),
@@ -421,7 +421,7 @@ private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             Icon(Icons.Default.BrightnessMedium, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilterChip(
+            YomuFilterChip(
                 selected = true,
                 onClick = { vm.updateCommon { it.copy(brightness = 0.5f) } },
                 label = { Text(stringResource(R.string.reader_brightness_auto)) },
@@ -438,7 +438,7 @@ private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
                 onValueChangeFinished = { vm.updateCommon { it.copy(brightness = brightness.coerceAtLeast(0.01f)) } },
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = brightnessLabel },
             )
-            FilterChip(
+            YomuFilterChip(
                 selected = false,
                 onClick = { vm.updateCommon { it.copy(brightness = -1f) } },
                 label = { Text(stringResource(R.string.reader_brightness_auto)) },
@@ -458,7 +458,7 @@ private fun CommonQuick(common: CommonReaderSettings, vm: ReaderViewModel) {
         )
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.Start) {
-        FilterChip(
+        YomuFilterChip(
             selected = common.screenTimeout == ScreenTimeout.ALWAYS,
             onClick = { vm.updateCommon { it.withKeepAwake(it.screenTimeout != ScreenTimeout.ALWAYS) } },
             label = { Text(stringResource(R.string.reader_keep_awake)) },
@@ -494,7 +494,7 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
         )
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(
+        GlassIconButton(
             onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent - 10).coerceAtLeast(50)) } },
             enabled = s.fontSizePercent > 50,
             modifier = Modifier.semantics { contentDescription = smaller },
@@ -509,7 +509,7 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
                 .clickable { exact = true }
                 .padding(vertical = Dimens.xs),
         )
-        FilledTonalIconButton(
+        GlassIconButton(
             onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent + 10).coerceAtMost(250)) } },
             enabled = s.fontSizePercent < 250,
             modifier = Modifier.semantics { contentDescription = larger },

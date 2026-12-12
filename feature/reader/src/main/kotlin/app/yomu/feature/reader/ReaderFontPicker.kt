@@ -14,12 +14,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
+import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.yomu.core.common.Files
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.reader.epub.ReaderCss
@@ -82,7 +83,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
     val all = ReaderCss.BUILT_IN_FONTS + custom
     val needle = query.trim()
     val shown = if (needle.isEmpty()) all else all.filter { fontLabelText(it).contains(needle, ignoreCase = true) || it.contains(needle, ignoreCase = true) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.rs_font_pick_title)) },
         text = {
@@ -101,7 +102,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                                 .padding(vertical = Dimens.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = selected, onClick = null)
+                            YomuRadioButton(selected = selected, onClick = null)
                             Column(Modifier.weight(1f).padding(start = Dimens.m)) {
                                 Text(fontLabelText(name), style = MaterialTheme.typography.bodyLarge)
                                 Text(sample, style = MaterialTheme.typography.bodyMedium, fontFamily = previewFamily(name), maxLines = 1)
@@ -109,7 +110,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                             if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                             if (name in custom) {
                                 val deleteLabel = stringResource(R.string.rs_font_delete, fontLabelText(name))
-                                IconButton(onClick = {
+                                GlassIconButton(onClick = {
                                     vm.deleteFont(name)
                                     custom = custom - name
                                     message = R.string.rs_font_deleted to null
@@ -129,7 +130,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
+        confirmButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
     )
 }
 

@@ -6,13 +6,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
+import app.yomu.core.ui.components.GlassTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,7 +38,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.YomuTheme
 import kotlinx.coroutines.launch
@@ -79,7 +78,7 @@ fun NoteDialog(
         kotlinx.coroutines.delay(700)
         onDraft(text)
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = ::close,
         title = { Text(stringResource(R.string.note_title)) },
         text = {
@@ -93,12 +92,17 @@ fun NoteDialog(
                         modifier = Modifier.padding(bottom = Dimens.s),
                     )
                 }
-                PrimaryTabRow(selectedTabIndex = tab) {
-                    YomuTab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.note_edit)) })
-                    YomuTab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.note_preview)) })
-                }
+                YomuOptions(
+                    labels = listOf(
+                        stringResource(R.string.note_edit),
+                        stringResource(R.string.note_preview),
+                    ),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                )
                 if (tab == 0) {
-                    OutlinedTextField(
+                    GlassTextField(
+                        singleLine = false,
                         value = text,
                         onValueChange = { text = it },
                         placeholder = { Text(stringResource(R.string.note_hint)) },

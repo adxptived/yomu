@@ -28,18 +28,15 @@ import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,7 +55,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -71,6 +70,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonList
@@ -167,7 +167,7 @@ fun ReadingStatsScreen(viewModel: ReadingStatsViewModel, onBack: () -> Unit) {
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(R.string.stats_title)) },
-                    navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     actions = { ReadingStatsActions(viewModel) },
                 )
             }
@@ -186,9 +186,9 @@ fun ReadingStatsActions(viewModel: ReadingStatsViewModel) {
     var menu by remember { mutableStateOf(false) }
     var goalDialog by remember { mutableStateOf(false) }
     var resetDialog by remember { mutableStateOf(false) }
-    IconButton(onClick = { goalDialog = true }) { Icon(Icons.Outlined.Flag, stringResource(R.string.stats_goal)) }
+    GlassIconButton(onClick = { goalDialog = true }) { Icon(Icons.Outlined.Flag, stringResource(R.string.stats_goal)) }
     Box {
-        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.stats_reset),
@@ -262,15 +262,17 @@ private fun StatsContent(
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         item(key = "period") {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                val options =
-                    listOf(StatsPeriod.WEEK to R.string.stats_week, StatsPeriod.MONTH to R.string.stats_month, StatsPeriod.YEAR to R.string.stats_year, StatsPeriod.ALL to R.string.stats_all)
-                options.forEachIndexed { i, (p, label) ->
-                    SegmentedButton(selected = period == p, onClick = { onPeriod(p) }, shape = SegmentedButtonDefaults.itemShape(i, options.size)) {
-                        Text(stringResource(label), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            val options =
+                listOf(StatsPeriod.WEEK to R.string.stats_week, StatsPeriod.MONTH to R.string.stats_month, StatsPeriod.YEAR to R.string.stats_year, StatsPeriod.ALL to R.string.stats_all)
+            YomuOptions(
+                labels = options.map { stringResource(it.second) },
+                selectedIndex = options.indexOfFirst { (p, _) -> period == p },
+                onSelect = { index ->
+                    val (p, _) = options[index]
+                    onPeriod(p)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         item(key = "today") {
@@ -529,9 +531,10 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
             },
     ) {
         val gap = if (buckets.size > 20) 2.dp.toPx() else 6.dp.toPx()
-        val w = (size.width - gap * (buckets.size - 1)) / buckets.size
+        val step = (size.width + gap) / buckets.size
+        val w = (step - gap).coerceIn(1f, 44.dp.toPx())
         buckets.forEachIndexed { i, b ->
-            val x = i * (w + gap)
+            val x = step * (i + 0.5f) - (gap + w) / 2
             drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 4))
             val h = size.height * b.ms / max * barReveal.value
             if (h > 0f) drawRoundRect(if (selected == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
@@ -541,15 +544,43 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
             drawLine(goalColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
         }
     }
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        buckets.forEachIndexed { i, b ->
-            val text = when {
-                b.isMonth -> if (buckets.size <= 12 || i % 3 == 0) b.start.month.getDisplayName(TextStyle.NARROW_STANDALONE, locale) else ""
-                buckets.size <= 7 -> b.start.dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, locale)
-                else -> if (i % 5 == 0 || i == buckets.lastIndex) b.start.dayOfMonth.toString() else ""
+    // Give each tick its natural width. A two-digit day is wider than a single bar in month view.
+    val ticks = buckets.mapIndexedNotNull { index, bucket ->
+        val label = when {
+            bucket.isMonth && buckets.size <= 3 -> bucket.start.format(DateTimeFormatter.ofPattern("MMM yyyy", locale))
+            bucket.isMonth && (buckets.size <= 12 || index % 3 == 0) ->
+                bucket.start.month.getDisplayName(TextStyle.NARROW_STANDALONE, locale)
+            bucket.isMonth -> null
+            buckets.size <= 7 -> bucket.start.dayOfWeek.getDisplayName(TextStyle.SHORT_STANDALONE, locale)
+            index % 5 == 0 || index == buckets.lastIndex -> bucket.start.dayOfMonth.toString()
+            else -> null
+        }
+        label?.let { index to it }
+    }
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        content = {
+            ticks.forEach { (_, label) ->
+                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, maxLines = 1,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+    ) { measurables, constraints ->
+        val labels = measurables.map { it.measure(constraints.copy(minWidth = 0)) }
+        val width = constraints.maxWidth
+        val gap = if (buckets.size > 20) 2.dp.toPx() else 6.dp.toPx()
+        val step = (width + gap) / buckets.size
+        layout(width, labels.maxOf { it.height }) {
+            var right = width
+            // Keep the most recent date when large type would cause neighbouring ticks to overlap.
+            for (i in labels.indices.reversed()) {
+                val label = labels[i]
+                val center = step * (ticks[i].first + 0.5f) - gap / 2
+                val left = (center - label.width / 2f).roundToInt().coerceIn(0, width - label.width)
+                if (left + label.width <= right) {
+                    label.place(left, 0)
+                    right = left - 4.dp.roundToPx()
+                }
+            }
         }
     }
 }

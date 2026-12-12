@@ -44,21 +44,20 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -84,14 +83,15 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.CollapsibleSection
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceItem
@@ -100,7 +100,6 @@ import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TileOption
 import app.yomu.core.ui.components.YomuSheet
-import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.MangaSettings
@@ -176,11 +175,22 @@ fun ReaderSettingsSheet(
                 modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
             )
             if (!searching) {
-                PrimaryTabRow(selectedTabIndex = tab) {
-                    YomuTab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(if (content is ReaderContent.Text) R.string.rs_tab_text else if (content is ReaderContent.Pdf) R.string.rs_tab_pdf else R.string.rs_tab_manga)) })
-                    YomuTab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.rs_tab_display)) })
-                    YomuTab(selected = tab == 2, onClick = { tab = 2 }, text = { Text(stringResource(R.string.rs_tab_controls)) })
-                }
+                YomuOptions(
+                    labels = listOf(
+                        stringResource(
+                            when (content) {
+                                is ReaderContent.Text -> R.string.rs_tab_text
+                                is ReaderContent.Pdf -> R.string.rs_tab_pdf
+                                else -> R.string.rs_tab_manga
+                            },
+                        ),
+                        stringResource(R.string.rs_tab_display),
+                        stringResource(R.string.rs_tab_controls),
+                    ),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
             Column(Modifier.weight(1f).verticalScroll(settingsScroll)) {
                 if (content is ReaderContent.Text && !searching && tab != 2) {
@@ -198,13 +208,13 @@ fun ReaderSettingsSheet(
                         modifier = Modifier.padding(start = Dimens.l, top = Dimens.m),
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        FilterChip(
+                        YomuFilterChip(
                             selected = !perBook,
                             onClick = {},
                             enabled = !perBook,
                             label = { Text(stringResource(R.string.rs_scope_global)) },
                         )
-                        FilterChip(
+                        YomuFilterChip(
                             selected = perBook,
                             onClick = { if (!perBook) viewModel.setPerBook(true) },
                             label = { Text(stringResource(R.string.rs_scope_book)) },
@@ -413,15 +423,15 @@ private fun LineHeightOptions(s: TextReaderSettings, vm: ReaderViewModel) {
     )
     val lineOptions =
         listOf(1.3f to R.string.rs_line_compact, 1.5f to R.string.rs_line_normal, 1.8f to R.string.rs_line_loose)
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-        lineOptions.forEachIndexed { i, (value, label) ->
-            SegmentedButton(
-                selected = kotlin.math.abs(s.lineHeight - value) < 0.02f,
-                onClick = { vm.updateText { it.copy(lineHeight = value) } },
-                shape = SegmentedButtonDefaults.itemShape(i, lineOptions.size),
-            ) { Text(stringResource(label)) }
-        }
-    }
+    YomuOptions(
+        labels = lineOptions.map { stringResource(it.second) },
+        selectedIndex = lineOptions.indexOfFirst { (value, _) -> kotlin.math.abs(s.lineHeight - value) < 0.02f },
+        onSelect = { index ->
+            val (value, _) = lineOptions[index]
+            vm.updateText { it.copy(lineHeight = value) }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+    )
     if (lineOptions.none { kotlin.math.abs(s.lineHeight - it.first) < 0.02f }) {
         Text(
             "${stringResource(R.string.rs_custom_value)} · ${"%.2f×".format(s.lineHeight)}",
@@ -456,15 +466,15 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(start = Dimens.l, top = Dimens.s),
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-            weightOptions.forEachIndexed { i, (weight, label) ->
-                SegmentedButton(
-                    selected = s.fontWeight == weight,
-                    onClick = { vm.updateText { it.copy(fontWeight = weight) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, weightOptions.size),
-                ) { Text(stringResource(label)) }
-            }
-        }
+        YomuOptions(
+            labels = weightOptions.map { stringResource(it.second) },
+            selectedIndex = weightOptions.indexOfFirst { (weight, _) -> s.fontWeight == weight },
+            onSelect = { index ->
+                val (weight, _) = weightOptions[index]
+                vm.updateText { it.copy(fontWeight = weight) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
         if (weightOptions.none { it.first == s.fontWeight }) {
             Text(
                 "${stringResource(R.string.rs_weight_custom)} · ${s.fontWeight}",
@@ -494,16 +504,20 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Dimens.l),
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-            val opts = listOf(
-                TextAlignment.START to R.string.rs_align_start,
-                TextAlignment.JUSTIFY to R.string.rs_align_justify,
-                TextAlignment.CENTER to R.string.rs_align_center,
-            )
-            opts.forEachIndexed { i, (a, label) ->
-                SegmentedButton(selected = s.align == a, onClick = { vm.updateText { it.copy(align = a) } }, shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(stringResource(label)) }
-            }
-        }
+        val opts = listOf(
+            TextAlignment.START to R.string.rs_align_start,
+            TextAlignment.JUSTIFY to R.string.rs_align_justify,
+            TextAlignment.CENTER to R.string.rs_align_center,
+        )
+        YomuOptions(
+            labels = opts.map { stringResource(it.second) },
+            selectedIndex = opts.indexOfFirst { (a, _) -> s.align == a },
+            onSelect = { index ->
+                val (a, _) = opts[index]
+                vm.updateText { it.copy(align = a) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
     }
 
     CollapsibleSection(
@@ -517,15 +531,15 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             Triple(20, 28, R.string.rs_margins_medium),
             Triple(32, 40, R.string.rs_margins_wide),
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-            marginOptions.forEachIndexed { i, (h, v, label) ->
-                SegmentedButton(
-                    selected = s.marginHorizontal == h && s.marginVertical == v,
-                    onClick = { vm.updateText { it.copy(marginHorizontal = h, marginVertical = v) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, marginOptions.size),
-                ) { Text(stringResource(label)) }
-            }
-        }
+        YomuOptions(
+            labels = marginOptions.map { stringResource(it.third) },
+            selectedIndex = marginOptions.indexOfFirst { (h, v, _) -> s.marginHorizontal == h && s.marginVertical == v },
+            onSelect = { index ->
+                val (h, v, _) = marginOptions[index]
+                vm.updateText { it.copy(marginHorizontal = h, marginVertical = v) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        )
         if (marginOptions.none { s.marginHorizontal == it.first && s.marginVertical == it.second }) {
             Text(
                 stringResource(R.string.rs_custom_value) + " · ${s.marginHorizontal} / ${s.marginVertical}",
@@ -793,7 +807,7 @@ private fun PresetsRow(s: TextReaderSettings, saved: List<TextPreset>, vm: Reade
     Text(stringResource(R.string.rs_presets), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = Dimens.l, top = Dimens.m))
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
         TextPresets.builtIn.forEach { p ->
-            FilterChip(
+            YomuFilterChip(
                 selected = TextPresets.matches(s, p.settings),
                 onClick = { vm.updateText { cur -> TextPresets.apply(cur, p.settings) } },
                 label = { Text(stringResource(p.label)) },
@@ -801,35 +815,37 @@ private fun PresetsRow(s: TextReaderSettings, saved: List<TextPreset>, vm: Reade
         }
         saved.forEach { p ->
             val deleteLabel = stringResource(R.string.rs_preset_delete, p.name)
-            InputChip(
+            YomuInputChip(
                 selected = TextPresets.matches(s, p.settings, withColors = true),
                 onClick = { vm.applyPreset(p) },
                 label = { Text(p.name) },
                 trailingIcon = {
-                    Icon(Icons.Default.Close, deleteLabel, Modifier.size(18.dp).clickable(role = Role.Button) { vm.deletePreset(p.name) })
+                    GlassIconButton(onClick = { vm.deletePreset(p.name) }) {
+                        Icon(Icons.Default.Close, deleteLabel, Modifier.size(18.dp))
+                    }
                 },
             )
         }
-        AssistChip(onClick = { saving = true }, label = { Text(stringResource(R.string.rs_preset_save)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
-        AssistChip(
+        YomuAssistChip(onClick = { saving = true }, label = { Text(stringResource(R.string.rs_preset_save)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+        YomuAssistChip(
             onClick = vm::applyEinkPreset,
             label = { Text(stringResource(R.string.rs_preset_eink)) },
         )
     }
     if (saving) {
         var name by rememberSaveable { mutableStateOf("") }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { saving = false },
             title = { Text(stringResource(R.string.rs_preset_save_title)) },
             text = {
                 Column {
                     Text(stringResource(R.string.rs_preset_save_summary), style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(Dimens.m))
-                    OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text(stringResource(R.string.rs_preset_name)) })
+                    GlassTextField(name, { name = it.take(40) }, label = { Text(stringResource(R.string.rs_preset_name)) })
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.savePreset(name); saving = false }, enabled = name.isNotBlank()) { Text(stringResource(CoreR.string.save)) } },
-            dismissButton = { TextButton(onClick = { saving = false }) { Text(stringResource(CoreR.string.cancel)) } },
+            confirmButton = { GlassButton(accent = true, onClick = { vm.savePreset(name); saving = false }, enabled = name.isNotBlank()) { Text(stringResource(CoreR.string.save)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { saving = false }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
 }
@@ -949,16 +965,20 @@ private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: Strin
         )
         if (!s.reflow) {
             Text(stringResource(R.string.rs_pdf_mode), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = Dimens.l, top = Dimens.m))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-                val opts = listOf(
-                    PdfMode.SCROLL to R.string.rs_pdf_scroll,
-                    PdfMode.PAGED to R.string.rs_pdf_paged,
-                    PdfMode.DUAL to R.string.rs_pdf_dual,
-                )
-                opts.forEachIndexed { i, (m, label) ->
-                    SegmentedButton(selected = s.mode == m, onClick = { vm.updatePdf { it.copy(mode = m) } }, shape = SegmentedButtonDefaults.itemShape(i, opts.size)) { Text(stringResource(label)) }
-                }
-            }
+            val opts = listOf(
+                PdfMode.SCROLL to R.string.rs_pdf_scroll,
+                PdfMode.PAGED to R.string.rs_pdf_paged,
+                PdfMode.DUAL to R.string.rs_pdf_dual,
+            )
+            YomuOptions(
+                labels = opts.map { stringResource(it.second) },
+                selectedIndex = opts.indexOfFirst { (m, _) -> s.mode == m },
+                onSelect = { index ->
+                    val (m, _) = opts[index]
+                    vm.updatePdf { it.copy(mode = m) }
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+            )
         }
         PreferenceSwitch(stringResource(R.string.rs_pdf_night), s.night, { v -> vm.updatePdf { it.copy(night = v) } }, summary = stringResource(R.string.rs_pdf_night_summary))
         PreferenceSwitch(stringResource(R.string.rs_pdf_zoom_lock), s.zoomLock, { v -> vm.updatePdf { it.copy(zoomLock = v) } }, summary = stringResource(R.string.rs_zoom_lock_summary))

@@ -32,28 +32,26 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedIconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,9 +66,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -87,6 +85,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ChoiceDialog
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PreferenceSlider
 import app.yomu.core.ui.components.SearchField
@@ -138,7 +138,7 @@ internal fun SearchSheet(
             focusRequester = focus,
             trailing = {
                 if (query.isNotBlank() && !matchesQuery) {
-                    IconButton(onClick = { submit(query) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                    GlassIconButton(onClick = { submit(query) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
                 }
             },
         )
@@ -190,7 +190,7 @@ internal fun SearchMatchBar(
         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onPrev) {
+            GlassIconButton(onClick = onPrev) {
                 Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.reader_match_prev))
             }
             Column(Modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -202,13 +202,13 @@ internal fun SearchMatchBar(
                     Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onNext) {
+            GlassIconButton(onClick = onNext) {
                 Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.reader_match_next))
             }
-            IconButton(onClick = onList) {
+            GlassIconButton(onClick = onList) {
                 Icon(Icons.Default.FormatListBulleted, stringResource(R.string.reader_match_list))
             }
-            IconButton(onClick = onClose) {
+            GlassIconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, stringResource(R.string.reader_match_close))
             }
         }
@@ -293,7 +293,7 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val isPlaying = active && playing
-            FilledIconButton(
+            GlassIconButton(
                 onClick = { when { !active -> vm.startTts(); playing -> vm.pauseTts(); else -> vm.resumeTts() } },
                 modifier = Modifier.size(72.dp),
             ) {
@@ -303,7 +303,7 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
                     Modifier.size(36.dp),
                 )
             }
-            OutlinedIconButton(onClick = vm::stopTts, enabled = active, modifier = Modifier.size(56.dp)) {
+            GlassIconButton(onClick = vm::stopTts, enabled = active, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Default.Stop, stringResource(R.string.tts_stop))
             }
         }
@@ -355,7 +355,7 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             SleepTimer.entries.forEach { t ->
-                FilterChip(selected = timer == t, onClick = { vm.setSleepTimer(t) }, label = { Text(sleepLabel(t)) })
+                YomuFilterChip(selected = timer == t, onClick = { vm.setSleepTimer(t) }, label = { Text(sleepLabel(t)) })
             }
         }
         remaining?.let { ms ->
@@ -415,7 +415,7 @@ private fun TtsLanguageVoicesDialog(
         }
     }
     val configured = slots[selectedLang].orEmpty()
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.tts_voice)) },
         text = {
@@ -426,7 +426,7 @@ private fun TtsLanguageVoicesDialog(
                 ) {
                     languages.forEach { code ->
                         val label = Locale.forLanguageTag(code).getDisplayLanguage(Locale.getDefault()).ifBlank { code }
-                        FilterChip(
+                        YomuFilterChip(
                             selected = selectedLang == code,
                             onClick = { selectedLang = code },
                             label = { Text(label) },
@@ -457,7 +457,7 @@ private fun TtsLanguageVoicesDialog(
                                     { Text(stringResource(R.string.tts_voice_primary), color = MaterialTheme.colorScheme.primary) }
                                 } else null,
                                 trailingContent = {
-                                    Checkbox(
+                                    YomuCheckbox(
                                         checked = inSlot,
                                         onCheckedChange = { onToggleFallback(selectedLang, voice.name) },
                                     )
@@ -470,7 +470,7 @@ private fun TtsLanguageVoicesDialog(
             }
         },
         confirmButton = { TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
     )
 }
 
@@ -498,7 +498,7 @@ private fun sleepLabel(t: SleepTimer): String = when (t) {
 @Composable
 internal fun FootnoteDialog(html: String, onDismiss: () -> Unit) {
     val text = remember(html) { runCatching { AnnotatedString.fromHtml(html) }.getOrElse { AnnotatedString(html) } }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, null) },
         title = { Text(stringResource(R.string.reader_footnote)) },
@@ -507,7 +507,7 @@ internal fun FootnoteDialog(html: String, onDismiss: () -> Unit) {
                 Text(text, style = MaterialTheme.typography.bodyLarge)
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
+        confirmButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
     )
 }
 
@@ -521,7 +521,7 @@ internal fun ImageViewerDialog(model: Any, onDismiss: () -> Unit) {
                 contentDescription = stringResource(R.string.reader_image),
                 modifier = Modifier.fillMaxSize(),
             )
-            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }
@@ -535,7 +535,7 @@ internal fun PasswordDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
     var visible by rememberSaveable { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.Lock, null) },
         title = { Text(stringResource(R.string.reader_password_title)) },
@@ -543,16 +543,15 @@ internal fun PasswordDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
             Column {
                 Text(stringResource(R.string.reader_password_text), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                GlassTextField(
                     value = value,
                     onValueChange = { value = it },
-                    singleLine = true,
                     label = { Text(stringResource(R.string.reader_password_hint)) },
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { if (value.isNotEmpty()) onSubmit(value) }),
                     trailingIcon = {
-                        IconButton(onClick = { visible = !visible }) {
+                        GlassIconButton(onClick = { visible = !visible }) {
                             Icon(
                                 if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                                 stringResource(if (visible) R.string.reader_password_hide else R.string.reader_password_show),
@@ -563,21 +562,21 @@ internal fun PasswordDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
                 )
             }
         },
-        confirmButton = { TextButton(onClick = { onSubmit(value) }, enabled = value.isNotEmpty()) { Text(stringResource(R.string.reader_open)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onSubmit(value) }, enabled = value.isNotEmpty()) { Text(stringResource(R.string.reader_open)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
 /** Shown once when the last page of a book is reached. */
 @Composable
 internal fun FinishedDialog(onBack: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Icons.Outlined.Celebration, null) },
         title = { Text(stringResource(R.string.reader_finished_title)) },
         text = { Text(stringResource(R.string.reader_finished_text)) },
         confirmButton = { TextButton(onClick = onBack) { Text(stringResource(R.string.reader_finished_back)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.reader_finished_stay)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.reader_finished_stay)) } },
     )
 }
 

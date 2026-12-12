@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import app.yomu.core.ui.components.GlassIconButton
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,7 +72,6 @@ import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -1071,13 +1071,13 @@ fun ReaderScreen(
             if (autoScroll) {
                 MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
                     Text(stringResource(R.string.reader_autoscroll_speed, common.autoScrollSpeed), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
-                    IconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed - 5).coerceAtLeast(5)) } }) {
+                    GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed - 5).coerceAtLeast(5)) } }) {
                         Icon(Icons.Default.Remove, stringResource(R.string.reader_autoscroll_slower))
                     }
-                    IconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
+                    GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
                         Icon(Icons.Default.Add, stringResource(R.string.reader_autoscroll_faster))
                     }
-                    IconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
+                    GlassIconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
                 }
             }
             if (ocrRunning) {
@@ -1400,9 +1400,7 @@ fun ReaderScreen(
 
 @Composable
 internal fun Modifier.readerBarBackdrop(backdrop: HazeState?): Modifier {
-    if (backdrop == null) return this
-    // The menu effect needs a stronger surface tint over the extremes of a scanned page.
-    return barBackdrop(backdrop).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.64f))
+    return if (backdrop == null) this else barBackdrop(backdrop)
 }
 
 @Composable
@@ -1428,9 +1426,16 @@ private fun ReaderTopBar(
     onBookmark: () -> Unit,
 ) {
     ReaderBarSurface(backdrop) {
-        Row(Modifier.statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
-            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 64.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+            val labelPanel = if (backdrop == null) Modifier else Modifier
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f), MaterialTheme.shapes.extraLarge)
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+            Column(Modifier.weight(1f, fill = false).padding(horizontal = 4.dp).then(labelPanel)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank() && subtitle != title) {
                     Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1438,7 +1443,7 @@ private fun ReaderTopBar(
             }
             val bookmarkLabel =
                 stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
-            IconButton(onClick = onBookmark, modifier = Modifier.semantics { stateDescription = bookmarkLabel }) {
+            GlassIconButton(onClick = onBookmark, modifier = Modifier.semantics { stateDescription = bookmarkLabel }) {
                 Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, bookmarkLabel,
                     tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1475,7 +1480,10 @@ private fun ReaderBottomBar(
     onBarAction: (ReaderBarAction) -> Unit,
 ) {
     ReaderBarSurface(backdrop) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp)) {
+        val controls = if (backdrop == null) Modifier else Modifier
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f), MaterialTheme.shapes.extraLarge)
+            .padding(4.dp)
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp).then(controls)) {
             var dragging by remember { mutableStateOf<Float?>(null) }
             var pending by remember { mutableStateOf<PendingReaderSeek?>(null) }
             val interactionSource = remember { MutableInteractionSource() }
@@ -1514,7 +1522,7 @@ private fun ReaderBottomBar(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             ) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPrevChapter, enabled = canPrev) {
+                    GlassIconButton(onClick = onPrevChapter, enabled = canPrev) {
                         Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter))
                     }
                     if (position.bookPages > 0) {
@@ -1536,7 +1544,7 @@ private fun ReaderBottomBar(
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = onNextChapter, enabled = canNext) {
+                    GlassIconButton(onClick = onNextChapter, enabled = canNext) {
                         Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter))
                     }
                 }

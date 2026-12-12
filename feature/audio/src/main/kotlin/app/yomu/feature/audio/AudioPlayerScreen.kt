@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,23 +62,17 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.YomuDropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -102,6 +96,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -128,13 +123,19 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.RadialState
 import app.yomu.core.ui.components.SheetTitle
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.coverTint
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.data.audio.AudioDownloadProgress
 import app.yomu.data.audio.AudioDownloadState
@@ -241,8 +242,12 @@ fun AudioPlayerScreen(
         Scaffold(
             containerColor = Color.Transparent,
             topBar = {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
+                Row(
+                    Modifier.fillMaxWidth().glassFinish(GlassFinishRole.TopBar, RectangleShape)
+                        .statusBarsPadding().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassIconButton(onClick = onBack) {
                         Icon(Icons.Default.KeyboardArrowDown, stringResource(CoreR.string.back), Modifier.size(28.dp))
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -259,7 +264,7 @@ fun AudioPlayerScreen(
                         )
                     }
                     Box {
-                        IconButton(onClick = { more = true }, enabled = player != null) {
+                        GlassIconButton(onClick = { more = true }, enabled = player != null) {
                             Icon(Icons.Default.MoreVert, stringResource(R.string.audio_more))
                         }
                         YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
@@ -423,11 +428,11 @@ fun AudioPlayerScreen(
             SheetTitle(stringResource(R.string.audio_speed))
             val current = player?.speed ?: 1f
             Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { viewModel.setSpeed(current - SPEED_STEP) }, enabled = current > AudioSettings.MIN_SPEED + 0.001f) {
+                GlassIconButton(onClick = { viewModel.setSpeed(current - SPEED_STEP) }, enabled = current > AudioSettings.MIN_SPEED + 0.001f) {
                     Icon(Icons.Default.Remove, stringResource(R.string.audio_speed_down))
                 }
                 Text(speedLabel(current), style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                IconButton(onClick = { viewModel.setSpeed(current + SPEED_STEP) }, enabled = current < AudioSettings.MAX_SPEED - 0.001f) {
+                GlassIconButton(onClick = { viewModel.setSpeed(current + SPEED_STEP) }, enabled = current < AudioSettings.MAX_SPEED - 0.001f) {
                     Icon(Icons.Default.Add, stringResource(R.string.audio_speed_up))
                 }
             }
@@ -448,7 +453,8 @@ fun AudioPlayerScreen(
         }
         "bookmarks" -> YomuSheet(onDismiss = { sheet = null }) {
             SheetTitle(stringResource(R.string.audio_bookmarks))
-            Button(
+            GlassButton(
+                accent = true,
                 onClick = {
                     val point = viewModel.bookmarkPoint()
                     editingAt = null
@@ -585,13 +591,12 @@ fun AudioPlayerScreen(
                 bookmarkPos = -1L
                 editingAt = null
             }
-            AlertDialog(
+            YomuDialog(
                 onDismissRequest = close,
                 title = { Text(stringResource(R.string.audio_bookmark_here, time(at?.second ?: 0))) },
                 text = {
-                    OutlinedTextField(
-                        value = note, onValueChange = { note = it.take(200) }, singleLine = true,
-                        label = { Text(stringResource(R.string.audio_bookmark_note)) },
+                    GlassTextField(
+                        value = note, onValueChange = { note = it.take(200) }, label = { Text(stringResource(R.string.audio_bookmark_note)) },
                     )
                 },
                 confirmButton = {
@@ -605,26 +610,25 @@ fun AudioPlayerScreen(
                         },
                     ) { Text(stringResource(R.string.audio_bookmark_save)) }
                 },
-                dismissButton = { TextButton(onClick = close) { Text(stringResource(CoreR.string.cancel)) } },
+                dismissButton = { YomuSecondaryButton(onClick = close) { Text(stringResource(CoreR.string.cancel)) } },
             )
         }
         "sleep" -> {
             var minutes by rememberSaveable { mutableStateOf("") }
             val value = minutes.toIntOrNull()?.takeIf { it in 1..MAX_SLEEP_MIN }
-            AlertDialog(
+            YomuDialog(
                 onDismissRequest = { dialog = null },
                 title = { Text(stringResource(R.string.audio_sleep_custom_title)) },
                 text = {
-                    OutlinedTextField(
-                        value = minutes, onValueChange = { minutes = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    GlassTextField(
+                        value = minutes, onValueChange = { minutes = it.filter(Char::isDigit).take(4) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text(stringResource(R.string.audio_minutes_label)) },
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = { value?.let(viewModel::sleep); dialog = null }, enabled = value != null) { Text(stringResource(R.string.audio_start)) }
                 },
-                dismissButton = { TextButton(onClick = { dialog = null }) { Text(stringResource(CoreR.string.cancel)) } },
+                dismissButton = { YomuSecondaryButton(onClick = { dialog = null }) { Text(stringResource(CoreR.string.cancel)) } },
             )
         }
     }
@@ -727,7 +731,7 @@ private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit
             } else {
                 CoverImage(null, title, Modifier.fillMaxSize())
             }
-            IconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }
@@ -778,7 +782,7 @@ private fun NowPlaying(
             }
         }
         if (onBookmark != null) {
-            IconButton(onClick = onBookmark) { Icon(Icons.Default.BookmarkAdd, stringResource(R.string.audio_bookmark_add)) }
+            GlassIconButton(onClick = onBookmark) { Icon(Icons.Default.BookmarkAdd, stringResource(R.string.audio_bookmark_add)) }
         }
     }
 }
@@ -867,19 +871,19 @@ private fun PlayerControls(
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = viewModel::previous, enabled = s != null, modifier = Modifier.size(52.dp)) {
+            GlassIconButton(onClick = viewModel::previous, enabled = s != null, modifier = Modifier.size(52.dp)) {
                 Icon(Icons.Default.SkipPrevious, stringResource(R.string.audio_previous), Modifier.size(36.dp))
             }
             SkipButton(settings.skipBackSec, forward = false, enabled = s != null, onClick = viewModel::back)
             PlayButton(s, viewModel::playPause)
             SkipButton(settings.skipForwardSec, forward = true, enabled = s != null, onClick = viewModel::forward)
-            IconButton(onClick = viewModel::next, enabled = s != null, modifier = Modifier.size(52.dp)) {
+            GlassIconButton(onClick = viewModel::next, enabled = s != null, modifier = Modifier.size(52.dp)) {
                 Icon(Icons.Default.SkipNext, stringResource(R.string.audio_next), Modifier.size(36.dp))
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            AssistChip(
+            YomuAssistChip(
                 onClick = { onSheet("speed") },
                 label = { Text(speedLabel(s?.speed ?: 1f)) },
                 leadingIcon = { Icon(Icons.Default.Speed, null) },
@@ -888,7 +892,7 @@ private fun PlayerControls(
             val timerLabel = stringResource(R.string.audio_sleep)
             if (timerStatus == null) {
                 Spacer(Modifier.weight(1f))
-                IconButton(onClick = { onSheet("sleep") }) {
+                GlassIconButton(onClick = { onSheet("sleep") }) {
                     Icon(Icons.Default.Bedtime, timerLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
@@ -901,10 +905,10 @@ private fun PlayerControls(
                     Text(timerStatus, Modifier.padding(start = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = { onSheet("bookmarks") }) {
+            GlassIconButton(onClick = { onSheet("bookmarks") }) {
                 Icon(Icons.Default.Bookmarks, stringResource(R.string.audio_bookmarks), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = { onSheet("chapters") }, enabled = chapters.isNotEmpty()) {
+            GlassIconButton(onClick = { onSheet("chapters") }, enabled = chapters.isNotEmpty()) {
                 Icon(
                     Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.audio_chapters),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -914,18 +918,15 @@ private fun PlayerControls(
     }
 }
 
-/** The one big white button of the screen, as on a record sleeve. */
 @Composable
 private fun PlayButton(s: PlayerSnapshot?, onClick: () -> Unit) {
-    FilledIconButton(
+    GlassIconButton(
         onClick = onClick,
         enabled = s != null,
-        shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black),
         modifier = Modifier.size(72.dp),
     ) {
         when {
-            s == null || s.isBuffering && s.playWhenReady -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp, color = Color.Black)
+            s == null || s.isBuffering && s.playWhenReady -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.onSurface)
             s.playWhenReady -> Icon(Icons.Default.Pause, stringResource(R.string.audio_pause), Modifier.size(36.dp))
             else -> Icon(Icons.Default.PlayArrow, stringResource(R.string.audio_play), Modifier.size(40.dp))
         }
@@ -935,7 +936,7 @@ private fun PlayButton(s: PlayerSnapshot?, onClick: () -> Unit) {
 @Composable
 private fun SkipButton(seconds: Int, forward: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val label = stringResource(if (forward) R.string.audio_forward_n else R.string.audio_back_n, seconds)
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
+    GlassIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
         Box(contentAlignment = Alignment.Center) {
             // Forward is the rewind arrow mirrored; the number is drawn on top so it is not.
             Icon(Icons.Default.Replay, label, Modifier.size(40.dp).graphicsLayer { scaleX = if (forward) -1f else 1f })
@@ -951,7 +952,7 @@ private fun SkipChoices(title: String, options: List<Int>, selected: Int, onSele
         Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { sec ->
-                FilterChip(selected = sec == selected, onClick = { onSelect(sec) }, label = { Text(stringResource(R.string.audio_seconds_short, sec)) })
+                YomuFilterChip(selected = sec == selected, onClick = { onSelect(sec) }, label = { Text(stringResource(R.string.audio_seconds_short, sec)) })
             }
         }
     }
@@ -968,13 +969,13 @@ private fun RewindChoices(mode: RewindMode, seconds: Int, onMode: (RewindMode) -
                     RewindMode.ADAPTIVE -> stringResource(R.string.audio_rewind_adaptive)
                     RewindMode.CUSTOM -> stringResource(R.string.audio_rewind_custom)
                 }
-                FilterChip(selected = mode == m, onClick = { onMode(m) }, label = { Text(label) })
+                YomuFilterChip(selected = mode == m, onClick = { onMode(m) }, label = { Text(label) })
             }
         }
         if (mode == RewindMode.CUSTOM) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AudioSettings.REWIND_OPTIONS.forEach { sec ->
-                    FilterChip(selected = sec == seconds, onClick = { onSeconds(sec) }, label = { Text(stringResource(R.string.audio_seconds_short, sec)) })
+                    YomuFilterChip(selected = sec == seconds, onClick = { onSeconds(sec) }, label = { Text(stringResource(R.string.audio_seconds_short, sec)) })
                 }
             }
         }
@@ -994,12 +995,13 @@ private fun MetadataPanel(meta: AudioMetadata, gainEnabled: Boolean, onGain: (Bo
         Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        OutlinedTextField(narrator, { narrator = it }, label = { Text(stringResource(R.string.audio_metadata_narrator)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(series, { series = it }, label = { Text(stringResource(R.string.audio_metadata_series)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(language, { language = it }, label = { Text(stringResource(R.string.audio_metadata_language)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
+        GlassTextField(narrator, { narrator = it }, label = { Text(stringResource(R.string.audio_metadata_narrator)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(series, { series = it }, label = { Text(stringResource(R.string.audio_metadata_series)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(language, { language = it }, label = { Text(stringResource(R.string.audio_metadata_language)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(
             description,
             { description = it },
+            singleLine = false,
             label = { Text(stringResource(R.string.audio_metadata_description)) },
             minLines = 3,
             maxLines = 6,
@@ -1007,10 +1009,11 @@ private fun MetadataPanel(meta: AudioMetadata, gainEnabled: Boolean, onGain: (Bo
         )
         Text(stringResource(R.string.audio_metadata_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = gainEnabled, onClick = { onGain(!gainEnabled) }, label = { Text(stringResource(R.string.audio_gain)) })
+            YomuFilterChip(selected = gainEnabled, onClick = { onGain(!gainEnabled) }, label = { Text(stringResource(R.string.audio_gain)) })
         }
         Text(stringResource(R.string.audio_gain_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(
+        GlassButton(
+            accent = true,
             onClick = {
                 onSave(
                     AudioMetadata(
@@ -1073,7 +1076,7 @@ private fun ChapterRow(entry: AudioNavEntry, lengthMs: Long, current: Boolean, o
 /** "Back to 0:42:18" for the last manual jump; the full journal is in the History sheet. */
 @Composable
 private fun HistoryChip(e: AudioPositionEvent, onBack: () -> Unit) {
-    AssistChip(
+    YomuAssistChip(
         onClick = onBack,
         label = { Text(stringResource(R.string.audio_back_to, duration(e.fromMs))) },
         leadingIcon = { Icon(Icons.Default.History, null) },
@@ -1121,8 +1124,8 @@ private fun BookmarkRow(mark: Bookmark, chapters: List<AudioNavEntry>, onClick: 
             val where = listOf(chapter, time(mark.positionMs)).filter { it.isNotBlank() && it != mark.note }.joinToString(" · ")
             Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.audio_bookmark_edit)) }
-        IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.audio_bookmark_delete)) }
+        GlassIconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.audio_bookmark_edit)) }
+        GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.audio_bookmark_delete)) }
     }
 }
 
@@ -1155,13 +1158,13 @@ private fun OfflinePanel(
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = plan is AudioOfflinePlan.All, onClick = { onPlan(AudioOfflinePlan.All) }, label = { Text(stringResource(R.string.audio_offline_plan_all)) })
-            FilterChip(
+            YomuFilterChip(selected = plan is AudioOfflinePlan.All, onClick = { onPlan(AudioOfflinePlan.All) }, label = { Text(stringResource(R.string.audio_offline_plan_all)) })
+            YomuFilterChip(
                 selected = plan is AudioOfflinePlan.Next,
                 onClick = { onPlan(AudioOffline.next((plan as? AudioOfflinePlan.Next)?.count ?: AudioOffline.NEXT_DEFAULT)) },
                 label = { Text(stringResource(R.string.audio_offline_plan_next)) },
             )
-            FilterChip(
+            YomuFilterChip(
                 selected = plan is AudioOfflinePlan.Selected,
                 onClick = { onPlan(AudioOfflinePlan.Selected(selected)) },
                 label = { Text(stringResource(R.string.audio_offline_plan_selected)) },
@@ -1171,7 +1174,7 @@ private fun OfflinePanel(
             val options = (listOf(3, 5, 10) + plan.count).distinct().sorted()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { count ->
-                    FilterChip(
+                    YomuFilterChip(
                         selected = plan.count == count,
                         onClick = { onPlan(AudioOffline.next(count)) },
                         label = { Text(stringResource(R.string.audio_offline_next_count, count)) },
@@ -1191,7 +1194,7 @@ private fun OfflinePanel(
                         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onToggleTrack(track.index) }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(checked = track.index in selected, onCheckedChange = { onToggleTrack(track.index) })
+                        YomuCheckbox(checked = track.index in selected, onCheckedChange = { onToggleTrack(track.index) })
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val meta = when {
@@ -1242,8 +1245,8 @@ private fun OfflinePanel(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
-                running -> OutlinedButton(onClick = onCancel) { Text(stringResource(R.string.audio_download_cancel)) }
-                canDownload -> Button(onClick = onDownload) {
+                running -> YomuSecondaryButton(onClick = onCancel) { Text(stringResource(R.string.audio_download_cancel)) }
+                canDownload -> GlassButton(accent = true, onClick = onDownload) {
                     Text(stringResource(if (downloaded > 0) R.string.audio_download_rest else R.string.audio_download))
                 }
             }
