@@ -6,11 +6,15 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -58,6 +62,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowToast
 import java.io.File
 import javax.crypto.KeyGenerator
@@ -278,6 +283,32 @@ class CloudAndKotatsuUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun onboardingLanguageStepAndBackKeepTheChosenGoal() {
+        val settings = testCipherSettings()
+        compose.setContent { YomuTheme { OnboardingScreen(settings = settings, onDone = {}) } }
+        val next = compose.onNodeWithText("Next")
+        val skip = compose.onNodeWithText("Skip")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/onboarding_goal.png")
+        val half = next.getUnclippedBoundsInRoot().let { it.right - it.left }
+        assertEquals(half, skip.getUnclippedBoundsInRoot().let { it.right - it.left })
+        val height = next.getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        assertEquals(height, skip.getUnclippedBoundsInRoot().let { it.bottom - it.top })
+        compose.onNodeWithText("Learn a language").performScrollTo().performClick()
+        next.performClick()
+        compose.awaitText("Import from Kotatsu")
+        next.performClick()
+        compose.awaitText("Translate into")
+        skip.assertDoesNotExist()
+        val start = compose.onNodeWithText("Get started")
+        assertTrue(start.getUnclippedBoundsInRoot().let { it.right - it.left } > half)
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.awaitText("Import from Kotatsu")
+        next.assertIsDisplayed()
+    }
+
+    @Test
     fun onboardingPageShowsKotatsuImportButton() {
         val settings = testCipherSettings()
         compose.setContent {
@@ -288,6 +319,8 @@ class CloudAndKotatsuUiTest {
         compose.onNode(hasText("Next") and hasClickAction()).performClick()
         compose.awaitText("Import from Kotatsu")
         compose.onNodeWithText("Import from Kotatsu").assertIsDisplayed()
+        compose.onNodeWithText("Get started").assertIsDisplayed()
+        compose.onNodeWithText("Skip").assertDoesNotExist()
         assertEquals(SyncManager.FOLDER, runBlocking { settings.syncBackend.flow.first() })
     }
 }

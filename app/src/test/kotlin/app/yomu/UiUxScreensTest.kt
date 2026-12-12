@@ -10,6 +10,33 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.runtime.mutableStateOf
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.PreferenceSwitch
+import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSwitch
+import app.yomu.core.ui.components.GlassButton
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -65,6 +92,65 @@ class UiUxScreensTest {
 
     private val dark = ThemeConfig(mode = ThemeMode.DARK)
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun customPresetAndLargeTextOnNarrowScreen() {
+        val selected = mutableIntStateOf(-1)
+        val labels = listOf("PDF", "Отображение", "Управление")
+        compose.setContent {
+            YomuTheme(dark) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.5f)) {
+                    YomuOptions(labels, selected.intValue, { selected.intValue = it }, Modifier.width(320.dp))
+                }
+            }
+        }
+        labels.forEach { compose.onNodeWithText(it).assertIsNotSelected() }
+        compose.onNodeWithText(labels.first()).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithText(labels.last()).performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        compose.onNodeWithText(labels.first()).performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText(labels.last()).assertIsNotSelected()
+    }
+
+    @Test
+    fun multilineNoteAndSwitchKeepTheirState() {
+        val note = mutableStateOf("")
+        val toggle = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                Column {
+                    GlassTextField(note.value, { note.value = it }, singleLine = false, minLines = 3)
+                    PreferenceSwitch("Wrap", toggle.value, { toggle.value = it })
+                }
+            }
+        }
+        compose.onNode(hasSetTextAction()).performTextInput("first\nsecond")
+        compose.onNodeWithText("Wrap").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("first\nsecond").assertIsDisplayed()
+    }
+
+    @Test
+    fun formUsesPhoneWidthAndCompactSwitchKeepsTouchTarget() {
+        val checked = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                YomuDialog(
+                    onDismissRequest = {},
+                    title = { Text("Form") },
+                    text = {
+                        Column {
+                            GlassTextField("", {}, Modifier.testTag("field").fillMaxWidth())
+                            YomuSwitch(checked.value, { checked.value = it }, Modifier.testTag("switch"))
+                        }
+                    },
+                    confirmButton = { GlassButton(onClick = {}) { Text("Apply") } },
+                )
+            }
+        }
+        compose.onNodeWithTag("field").assertWidthIsAtLeast(360.dp)
+        compose.onNodeWithTag("switch").assertTouchHeightIsEqualTo(48.dp).assertTouchWidthIsEqualTo(48.dp)
+            .assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Apply").assertIsDisplayed()
+    }
 
     @After
     fun tearDown() {

@@ -98,6 +98,61 @@ class NavigationScreensTest {
         awaitText("The Tide Archive")
     }
 
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
+    fun metadataRouteHidesNavigationAndReturnsToTheSameTitle() {
+        val koin = GlobalContext.get()
+        val settings = koin.get<AppSettings>()
+        val title = "A Map of the Tides"
+        val entryId = runBlocking {
+            settings.metadataProviderManga.set(app.yomu.domain.model.MetadataProvider.MYANIMELIST)
+            val db = koin.get<app.yomu.core.database.YomuDatabase>()
+            db.catalog().insert(
+                app.yomu.core.database.CatalogItemEntity(
+                    sourceId = 424_242L,
+                    url = "/metadata/map-of-the-tides",
+                    title = title,
+                    author = "Mara Ellison",
+                    artist = null,
+                    description = null,
+                    genres = "Cartography,Fantasy,Sea",
+                    status = 1,
+                    coverUrl = null,
+                    type = "MANGA",
+                    favorite = true,
+                    categoryId = null,
+                    addedAt = System.currentTimeMillis(),
+                    lastUpdateAt = 0,
+                    initialized = true,
+                ),
+            ).also { id ->
+                settings.setManualMetadataLink(id, app.yomu.domain.model.ExternalMetadata("MangaBaka", 8L, "Winter Sea Atlas"))
+            }
+        }
+        val settingsTab = hasText("Settings") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        val tile = hasContentDescription("$title, Mara Ellison", substring = true) and hasClickAction()
+        compose.awaitNode(tile, timeoutMillis = 20_000)
+        compose.onNode(tile).performClick()
+        val details = hasText("Details", substring = false) and hasClickAction()
+        compose.awaitNode(details, timeoutMillis = 20_000)
+        compose.onAllNodes(details)[0].performClick()
+        awaitText("External details")
+        awaitText("MyAnimeList needs a client ID to search.")
+        settle()
+        compose.onNode(settingsTab).assertDoesNotExist()
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        compose.awaitNode(details, timeoutMillis = 20_000)
+        assertTrue(runBlocking { settings.metadataLinks.get()[entryId]?.id == 8L })
+        compose.onAllNodes(details)[0].performClick()
+        awaitText("External details")
+        compose.onNode(hasText("Use source details") and hasClickAction()).performClick()
+        compose.awaitNode(details, timeoutMillis = 20_000)
+        assertTrue(runBlocking {
+            settings.metadataLinks.get()[entryId] == null && entryId.toString() in settings.metadataAutoMatchDismissed.get()
+        })
+    }
+
     private fun shot(name: String) {
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")

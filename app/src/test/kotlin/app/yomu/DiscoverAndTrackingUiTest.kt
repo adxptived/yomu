@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -345,7 +346,7 @@ class DiscoverAndTrackingUiTest {
         }
 
         awaitText("Time read")
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Favorite genres"))
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Favorite genres"))
         awaitText("Favorite genres")
         awaitText("Cyberpunk")
     }

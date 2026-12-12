@@ -76,7 +76,7 @@ class NavigationUxScreensTest {
         if (compose.onAllNodes(hasText("Welcome to Yomu")).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("Where are your books?")
-            compose.onAllNodesWithText("Skip")[0].performClick()
+            compose.onAllNodesWithText("Get started")[0].performClick()
         }
         awaitText("Library")
     }

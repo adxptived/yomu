@@ -224,7 +224,7 @@ class AppSmokeTest {
             compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("Where are your books?")
             shot("02_onboarding_folder")
-            compose.onAllNodesWithText("Skip")[0].performClick()
+            compose.onAllNodesWithText("Get started")[0].performClick()
         }
 
         // The empty state proves that the database query of the library finished.
@@ -294,7 +294,7 @@ class AppSmokeTest {
         awaitText("Smoke Test Book")
         settle()
         shot("11_history")
-        compose.onNode(hasText("Overview") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
         awaitText("Today")
         compose.onNode(hasText("Today") and hasClickAction()).performClick()
         awaitText("Time read")
@@ -497,7 +497,7 @@ class AppSmokeTest {
         if (compose.onAllNodes(hasText("Welcome to Yomu", substring = true)).fetchSemanticsNodes().isNotEmpty()) {
             compose.onAllNodesWithText("Next")[0].performClick()
             awaitText("Where are your books?")
-            compose.onAllNodesWithText("Skip")[0].performClick()
+            compose.onAllNodesWithText("Get started")[0].performClick()
         }
         compose.awaitNode(tab)
 

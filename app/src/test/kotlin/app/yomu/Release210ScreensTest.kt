@@ -115,7 +115,7 @@ class Release210ScreensTest {
         awaitText("Transparent reader bars")
         val preference = compose.onNodeWithText("Transparent reader bars").performScrollTo()
         fun awaitSetting(enabled: Boolean) {
-            val state = androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Selected, enabled)
+            val state = if (enabled) androidx.compose.ui.test.isOn() else androidx.compose.ui.test.isOff()
             compose.waitUntil(30_000) { compose.onAllNodes(hasText("Transparent reader bars") and state).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(enabled, runBlocking { settings.commonReader.get().transparentBars })
         }

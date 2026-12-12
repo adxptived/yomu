@@ -2,14 +2,16 @@ package app.yomu
 
 import android.content.Context
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.database.BookEntity
 import app.yomu.core.database.CatalogItemEntity
@@ -77,18 +79,11 @@ class Release201Test {
     @OptIn(ExperimentalTestApi::class)
     private fun awaitText(text: String) = compose.awaitText(text)
 
-    /** A tab of the profile's scrollable tab row (the last ones may be off screen). */
-    private fun clickTab(label: String) {
-        compose.onNode(hasText(label, substring = true) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
-            .performScrollTo()
-            .performClick()
-        compose.waitForIdle()
-    }
-
-    /** Switches to the Tracking pill tab in the Activity hub. */
-    @OptIn(ExperimentalTestApi::class)
     private fun openTracking() {
-        clickTab("Tracking")
+        val tracking = hasText("Tracking") and hasClickAction()
+        val list = hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        compose.onNode(list).performScrollToNode(tracking)
+        compose.onNode(tracking).performClick()
     }
 
     private fun seedTitle(title: String): Long = runBlocking {

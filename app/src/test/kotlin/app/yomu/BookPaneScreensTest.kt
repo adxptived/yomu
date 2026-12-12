@@ -170,7 +170,21 @@ class BookPaneScreensTest {
             if (tips.fetchSemanticsNodes().isNotEmpty()) tips[0].performClick()
         }
         val header = compose.onNode(hasText("Library") and !hasClickAction())
-        val headerTop = header.getUnclippedBoundsInRoot().top
+        val titleCenter = header.fetchSemanticsNode().boundsInRoot.center.y
+        val search = compose.onNode(hasContentDescription("Search") and hasClickAction())
+        val actionTop = search.getUnclippedBoundsInRoot().top
+        val display = compose.onNode(hasContentDescription("Display") and hasClickAction())
+        val tabTop = display.getUnclippedBoundsInRoot().top
+        val searchCenter = search.fetchSemanticsNode().boundsInRoot.center.y
+        val spacing = display.fetchSemanticsNode().boundsInRoot.center.y - searchCenter
+        assertTrue("the title and search must share a row", kotlin.math.abs(titleCenter - searchCenter) <= 2f)
+        assertTrue("rows must be adjacent by default", kotlin.math.abs(spacing - 48f * compose.density.density) <= 2f)
+        search.performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        assertTrue("tabs must stay aligned in search", display.getUnclippedBoundsInRoot().top == tabTop)
+        compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        assertTrue("closing search must keep the tabs in place", display.getUnclippedBoundsInRoot().top == tabTop)
         val bookTitles = compose.onAllNodes(hasText("Field Notes", substring = true))
         val beforeScroll = bookTitles.fetchSemanticsNodes().associate { it.id to it.positionInRoot.y }
         compose.onRoot().performTouchInput {
@@ -180,8 +194,21 @@ class BookPaneScreensTest {
             val before = beforeScroll[it.id]
             before != null && it.positionInRoot.y < before
         })
-        assertTrue("the library header must stay pinned", header.getUnclippedBoundsInRoot().top == headerTop)
+        assertTrue("tabs must stay pinned during scroll", display.getUnclippedBoundsInRoot().top == tabTop)
+        assertTrue("title must stay centred", kotlin.math.abs(header.fetchSemanticsNode().boundsInRoot.center.y - titleCenter) <= 2f)
+        assertTrue("the search action must stay pinned", search.getUnclippedBoundsInRoot().top == actionTop)
         shot("315_library_scrolled_header")
+        val center = search.fetchSemanticsNode().boundsInRoot.center.y
+        val more = compose.onNode(hasContentDescription("More") and hasClickAction()).fetchSemanticsNode().boundsInRoot.center
+        search.performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        val input = compose.onNode(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNode().boundsInRoot.center
+        val close = compose.onNode(hasContentDescription("Close") and hasClickAction())
+        assertTrue("input must align with search", kotlin.math.abs(input.y - center) <= 1f)
+        assertTrue("close must replace more", (close.fetchSemanticsNode().boundsInRoot.center - more).getDistance() <= 1f)
+        close.performClick()
+        compose.mainClock.advanceTimeBy(1000)
+        assertTrue(search.getUnclippedBoundsInRoot().top == actionTop)
     }
 
     /** The title of a library tile opens the details; the cover is the way into the book. */
