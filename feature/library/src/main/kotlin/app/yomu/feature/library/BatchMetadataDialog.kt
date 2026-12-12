@@ -17,17 +17,15 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +40,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.BatchMetadata
 import app.yomu.domain.model.BatchOrder
@@ -91,7 +92,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
         removeTags = removeTags,
     )
 
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(pluralStringResource(R.plurals.library_batch_title, books.size, books.size)) },
         text = {
@@ -101,21 +102,20 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                 BatchTextField(stringResource(R.string.meta_series), series, { series = it }, seriesValues, seriesClear, { seriesClear = it })
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     Text(stringResource(R.string.library_batch_number), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = number, onCheckedChange = { number = it }, enabled = seriesEdit !is app.yomu.domain.model.FieldEdit.Clear)
+                    YomuSwitch(checked = number, onCheckedChange = { number = it }, enabled = seriesEdit !is app.yomu.domain.model.FieldEdit.Clear)
                 }
                 if (number && seriesEdit !is app.yomu.domain.model.FieldEdit.Clear) {
-                    OutlinedTextField(
+                    GlassTextField(
                         numberFrom,
                         { numberFrom = it },
                         label = { Text(stringResource(R.string.library_batch_number_from)) },
-                        singleLine = true,
                         isError = numberFrom.replace(',', '.').toFloatOrNull() == null,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        FilterChip(selected = !bySelection, onClick = { bySelection = false }, label = { Text(stringResource(R.string.library_batch_order_title)) })
-                        FilterChip(selected = bySelection, onClick = { bySelection = true }, label = { Text(stringResource(R.string.library_batch_order_selection)) })
+                        YomuFilterChip(selected = !bySelection, onClick = { bySelection = false }, label = { Text(stringResource(R.string.library_batch_order_title)) })
+                        YomuFilterChip(selected = bySelection, onClick = { bySelection = true }, label = { Text(stringResource(R.string.library_batch_order_selection)) })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
@@ -131,7 +131,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     Text(stringResource(R.string.library_batch_status), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                     Box {
-                        AssistChip(
+                        YomuAssistChip(
                             onClick = { statusOpen = true },
                             label = { Text(stringResource(status?.label() ?: R.string.library_batch_keep)) },
                             trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
@@ -158,7 +158,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                         tagCounts.forEach { (tag, count) ->
                             val removed = tag in removeTags
-                            FilterChip(
+                            YomuFilterChip(
                                 selected = removed,
                                 onClick = { removeTags = if (removed) removeTags - tag else removeTags + tag },
                                 label = {
@@ -176,11 +176,10 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                         }
                     }
                 }
-                OutlinedTextField(
+                GlassTextField(
                     addTags,
                     { addTags = it },
                     label = { Text(stringResource(R.string.library_batch_tags_add)) },
-                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -189,7 +188,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
             val numberOk = !number || numberFrom.replace(',', '.').toFloatOrNull() != null
             TextButton(enabled = !edit.isEmpty && numberOk, onClick = { onApply(edit) }) { Text(stringResource(R.string.library_batch_apply)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
     )
 }
 
@@ -209,7 +208,7 @@ private fun BatchTextField(
 ) {
     val common = BatchMetadata.common(values)
     val mixed = values.distinct().size > 1
-    OutlinedTextField(
+    GlassTextField(
         value = if (cleared) "" else text,
         onValueChange = {
             onCleared(false)
@@ -230,7 +229,7 @@ private fun BatchTextField(
         trailingIcon = when {
             cleared || (common != null && text.isBlank()) -> {
                 {
-                    IconButton(onClick = {
+                    GlassIconButton(onClick = {
                         onCleared(false)
                         onText(common.orEmpty())
                     }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.library_batch_keep)) }
@@ -238,7 +237,7 @@ private fun BatchTextField(
             }
             mixed || text.isNotEmpty() -> {
                 {
-                    IconButton(onClick = {
+                    GlassIconButton(onClick = {
                         onText("")
                         onCleared(true)
                     }) { Icon(Icons.Default.Clear, stringResource(R.string.library_batch_clear)) }
@@ -246,7 +245,6 @@ private fun BatchTextField(
             }
             else -> null
         },
-        singleLine = true,
         modifier = modifier.fillMaxWidth(),
     )
 }

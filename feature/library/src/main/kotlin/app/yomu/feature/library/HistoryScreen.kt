@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
@@ -32,7 +31,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -41,7 +39,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,9 +64,10 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
@@ -174,7 +172,7 @@ fun HistoryScreen(
                 scrollBehavior = scroll,
                 title = { Text(stringResource(R.string.history_title)) },
                 actions = {
-                    IconButton(onClick = onOpenStats) { Icon(Icons.Outlined.BarChart, stringResource(R.string.history_stats)) }
+                    GlassIconButton(onClick = onOpenStats) { Icon(Icons.Outlined.BarChart, stringResource(R.string.history_stats)) }
                     HistoryActions(viewModel, searching, onSearching = { searching = it })
                 },
             ) }
@@ -205,9 +203,9 @@ fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching:
     val days by viewModel.days.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    IconButton(onClick = { onSearching(true) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+    GlassIconButton(onClick = { onSearching(true) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
     Box {
-        IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.history_clear_all),
@@ -280,18 +278,15 @@ fun HistoryPane(
         onSearching(false)
     }
     BackHandler(enabled = searching, onBack = closeSearch)
-    LaunchedEffect(searching) { if (searching) searchFocus.requestFocus() }
 
     Column(modifier.fillMaxSize()) {
-        ExpandVisibility(searching) {
-            SearchField(
+        SearchTransition(searching, searchFocus) { active ->
+            if (active) CancelableSearchField(
                 query = query,
                 onQueryChange = { viewModel.query.value = it },
                 placeholder = stringResource(R.string.history_search),
                 focusRequester = searchFocus,
-                trailing = {
-                    IconButton(onClick = closeSearch) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
-                },
+                onCancel = closeSearch,
                 modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = Dimens.s),
             )
         }
@@ -413,7 +408,7 @@ private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () 
             if (item.chaptersRead > 1) add(pluralStringResource(R.plurals.history_chapters, item.chaptersRead, item.chaptersRead))
             item.sourceName?.let { add(it) }
         }
-    }.joinToString(" · ")
+    }.joinToString(" В· ")
     BookListItem(
         title = item.title,
         subtitle = item.subtitle,
@@ -425,7 +420,7 @@ private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () 
         modifier = modifier,
         trailing = {
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+                GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
                 YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     YomuMenuItem(
                         text = stringResource(if (item.bookId != null) R.string.history_book_details else R.string.history_open_title),

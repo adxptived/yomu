@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
-import androidx.compose.material3.AlertDialog
+import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,13 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.R as CoreR
 
 /** Five stars for the reader's own score; the icon row is the whole control. */
 @Composable
 fun RatingDialog(title: String, current: Int, onRate: (Int) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -42,7 +42,7 @@ fun RatingDialog(title: String, current: Int, onRate: (Int) -> Unit, onDismiss: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     for (star in 1..5) {
-                        IconButton(onClick = { onRate(star) }) {
+                        GlassIconButton(onClick = { onRate(star) }) {
                             Icon(
                                 if (star <= current) Icons.Filled.Star else Icons.Filled.StarOutline,
                                 stringResource(R.string.library_rate_n, star),

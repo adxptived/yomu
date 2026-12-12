@@ -44,29 +44,27 @@ import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuCheckbox
+import androidx.compose.ui.text.font.FontWeight
+import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.InputChip
+import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
+import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,18 +94,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ChapterPickerDialog
-import app.yomu.core.ui.components.ConnectedActionButtons
+import app.yomu.core.ui.components.ToolbarPill
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.CoverTheme
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.barBackdrop
-import app.yomu.core.ui.components.connectedLeadingShape
-import app.yomu.core.ui.components.connectedTrailingShape
 import app.yomu.core.ui.components.coverTint
+import app.yomu.core.ui.components.glassTopBarColors
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -180,6 +179,7 @@ private fun BookDetailsContent(
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(viewModel::setCover) }
 
     val current = book
+    val editable = current?.format?.let { it.isText || it.isComic } == true
     val toolbarBackdrop = rememberHazeState()
     LaunchedEffect(current) { if (current === BookDetailsViewModel.MISSING) onBack() }
     Scaffold(
@@ -189,24 +189,24 @@ private fun BookDetailsContent(
                 modifier = Modifier.barBackdrop(toolbarBackdrop),
                 title = {},
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    GlassIconButton(onClick = onBack) {
                         if (inPane) Icon(Icons.Default.Close, stringResource(app.yomu.core.ui.R.string.close))
                         else Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(app.yomu.core.ui.R.string.back))
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                colors = glassTopBarColors(),
                 actions = {
                     if (current != null && current.id > 0) {
-                        IconButton(onClick = { viewModel.setFavorite(!current.favorite) }) {
+                        GlassIconButton(onClick = { viewModel.setFavorite(!current.favorite) }) {
                             Icon(
                                 if (current.favorite) Icons.Default.Star else Icons.Default.StarOutline,
                                 stringResource(if (current.favorite) R.string.details_unfavorite else R.string.details_favorite),
-                                tint = if (current.favorite) MaterialTheme.colorScheme.tertiary else LocalContentColor.current,
+                                tint = if (current.favorite) MaterialTheme.colorScheme.onSurface else LocalContentColor.current,
                             )
                         }
-                        IconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, stringResource(R.string.details_edit_metadata)) }
+                        GlassIconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, stringResource(R.string.details_edit_metadata)) }
                         Box {
-                            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more)) }
+                            GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more)) }
                             ExpressiveMenu(
                                 expanded = menu,
                                 onDismissRequest = { menu = false },
@@ -237,12 +237,14 @@ private fun BookDetailsContent(
                                             ) { onOpenPageLayout(current) },
                                         )
                                     }
-                                    add(
-                                        ExpressiveMenuItem(
-                                            label = stringResource(R.string.details_open_editor),
-                                            icon = Icons.Default.EditNote,
-                                        ) { onOpenEditor(current) },
-                                    )
+                                    if (editable) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(R.string.details_open_editor),
+                                                icon = Icons.Default.EditNote,
+                                            ) { onOpenEditor(current) },
+                                        )
+                                    }
                                     if (current.format.isText) {
                                         add(
                                             ExpressiveMenuItem(
@@ -343,14 +345,25 @@ private fun BookDetailsContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     ) {
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f))
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.weight(1f),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                        )
                         Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                ConnectedActionButtons(Modifier.fillMaxWidth()) {
-                    Button(
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    GlassButton(
+                        accent = true,
                         onClick = { onRead(current) },
-                        shape = connectedLeadingShape,
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Icon(if (current.format.isAudio) Icons.Default.Headphones else Icons.AutoMirrored.Filled.MenuBook, null)
@@ -365,9 +378,9 @@ private fun BookDetailsContent(
                             Modifier.padding(start = Dimens.s),
                         )
                     }
-                    FilledTonalButton(
+                    GlassIconButton(
                         onClick = {
-                            if (current.format.isAudio) {
+                            if (!editable) {
                                 scope.launch(ScreenErrors) {
                                     viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
                                 }
@@ -375,12 +388,11 @@ private fun BookDetailsContent(
                                 onOpenEditor(current)
                             }
                         },
-                        shape = connectedTrailingShape,
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            if (current.format.isAudio) Icons.Default.Share else Icons.Default.EditNote,
-                            stringResource(if (current.format.isAudio) app.yomu.core.ui.R.string.share else R.string.details_open_editor),
+                            if (!editable) Icons.Default.Share else Icons.Default.EditNote,
+                            stringResource(if (!editable) app.yomu.core.ui.R.string.share else R.string.details_open_editor),
                         )
                     }
                 }
@@ -446,10 +458,10 @@ private fun BookDetailsContent(
                     Column(Modifier.padding(Dimens.m)) {
                         FlowRow(verticalArrangement = Arrangement.Center, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                             Box(Modifier.align(Alignment.CenterVertically)) {
-                                AssistChip(
+                                ToolbarPill(
+                                    icon = Icons.Filled.ArrowDropDown,
+                                    label = stringResource(current.status.label()),
                                     onClick = { statusMenu = true },
-                                    label = { Text(stringResource(current.status.label())) },
-                                    trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null) },
                                 )
                                 ExpressiveMenu(
                                     expanded = statusMenu,
@@ -500,14 +512,17 @@ private fun BookDetailsContent(
                             colors = rowColors,
                             modifier = Modifier.clickable { showOrganization = true },
                         )
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.details_annotations)) },
+                            supportingContent = {
+                                Text(stringResource(R.string.details_annotations_summary, extras.highlights, extras.notes, extras.bookmarks))
+                            },
+                            leadingContent = { Icon(Icons.Outlined.Bookmarks, null) },
+                            colors = rowColors,
+                            modifier = Modifier.clickable { onOpenAnnotations(current) },
+                        )
                     }
                 }
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.details_annotations)) },
-                    supportingContent = { Text(stringResource(R.string.details_annotations_summary, extras.highlights, extras.notes, extras.bookmarks)) },
-                    leadingContent = { Icon(Icons.Outlined.Bookmarks, null) },
-                    modifier = Modifier.clickable { onOpenAnnotations(current) },
-                )
             }
         }
     }
@@ -524,16 +539,16 @@ private fun BookDetailsContent(
                 Text(stringResource(R.string.library_tags), style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     current.tags.forEach { tag ->
-                        InputChip(selected = false, onClick = { viewModel.setTags(current.tags - tag) }, label = { Text("#$tag") }, trailingIcon = { Text("×") })
+                        YomuInputChip(selected = false, onClick = { viewModel.setTags(current.tags - tag) }, label = { Text("#$tag") }, trailingIcon = { Text("×") })
                     }
-                    AssistChip(onClick = { tagDialog = true }, label = { Text(stringResource(R.string.library_add_tag)) })
+                    YomuAssistChip(onClick = { tagDialog = true }, label = { Text(stringResource(R.string.library_add_tag)) })
                 }
                 if (collections.isNotEmpty()) {
                     Text(stringResource(R.string.details_collections), style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                         collections.forEach { collection ->
                             val member = collection.id in extras.collections
-                            FilterChip(
+                            YomuFilterChip(
                                 selected = member,
                                 onClick = { viewModel.toggleCollection(collection.id, member) },
                                 label = { Text(collection.name) },
@@ -554,7 +569,7 @@ private fun BookDetailsContent(
     }
     if (deleteDialog && current != null) {
         var withFiles by remember { mutableStateOf(false) }
-        AlertDialog(
+        YomuDialog(
             onDismissRequest = { deleteDialog = false },
             title = { Text(stringResource(R.string.details_delete_title)) },
             text = {
@@ -562,14 +577,14 @@ private fun BookDetailsContent(
                     Text(stringResource(R.string.details_delete_text))
                     if (current.isLinked) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { withFiles = !withFiles }) {
-                            Checkbox(checked = withFiles, onCheckedChange = { withFiles = it })
+                            YomuCheckbox(checked = withFiles, onCheckedChange = { withFiles = it })
                             Text(stringResource(R.string.library_delete_files))
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { viewModel.delete(withFiles); deleteDialog = false }) { Text(stringResource(app.yomu.core.ui.R.string.delete)) } },
-            dismissButton = { TextButton(onClick = { deleteDialog = false }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+            dismissButton = { YomuSecondaryButton(onClick = { deleteDialog = false }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
         )
     }
     if (translateDialog) {
@@ -587,8 +602,8 @@ private fun BookDetailsContent(
 
 @Composable
 private fun BookHeaderText(book: Book) {
-    Column {
-        Text(book.title, style = MaterialTheme.typography.titleLarge)
+    Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+        Text(book.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         if (book.authors.isNotEmpty()) {
             Text(book.authorsText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -628,7 +643,7 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
         )
         return
     }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.details_translate_book)) },
         text = {
@@ -636,17 +651,17 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
                 Text(stringResource(R.string.details_translate_hint), style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     CommonLanguages.forEach { l ->
-                        FilterChip(selected = target == l, onClick = { target = l }, label = { Text(Locale.forLanguageTag(l).getDisplayLanguage().ifBlank { l }) })
+                        YomuFilterChip(selected = target == l, onClick = { target = l }, label = { Text(Locale.forLanguageTag(l).getDisplayLanguage().ifBlank { l }) })
                     }
                 }
                 val retainHonorifics by viewModel.retainHonorifics.collectAsStateWithLifecycle()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.details_bilingual), modifier = Modifier.weight(1f))
-                    Switch(checked = bilingual, onCheckedChange = { bilingual = it })
+                    YomuSwitch(checked = bilingual, onCheckedChange = { bilingual = it })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.details_retain_honorifics), modifier = Modifier.weight(1f))
-                    Switch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
+                    YomuSwitch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
                 }
                 val list = chapters
                 if (list != null && list.size > 1) {
@@ -655,14 +670,14 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
                         Modifier.fillMaxWidth().selectable(selected = chosen == null, role = Role.RadioButton) { chosen = null },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = chosen == null, onClick = null)
+                        YomuRadioButton(selected = chosen == null, onClick = null)
                         Text(pluralStringResource(R.plurals.details_translate_all, list.size, list.size), Modifier.padding(start = Dimens.s))
                     }
                     Row(
                         Modifier.fillMaxWidth().selectable(selected = chosen != null, role = Role.RadioButton) { picking = true },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = chosen != null, onClick = null)
+                        YomuRadioButton(selected = chosen != null, onClick = null)
                         Column(Modifier.padding(start = Dimens.s)) {
                             Text(stringResource(R.string.details_translate_some))
                             chosen?.let { set ->
@@ -682,7 +697,7 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
                 Text(stringResource(R.string.details_start))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
     )
 }
 
@@ -695,26 +710,26 @@ private fun MetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (Book) -> 
     var language by rememberSaveable { mutableStateOf(book.language.orEmpty()) }
     var publisher by rememberSaveable { mutableStateOf(book.publisher.orEmpty()) }
     var description by rememberSaveable { mutableStateOf(book.description.orEmpty()) }
-    AlertDialog(
+    YomuDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.details_edit_metadata)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.meta_title)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(authors, { authors = it }, label = { Text(stringResource(R.string.meta_authors)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(title, { title = it }, singleLine = false, label = { Text(stringResource(R.string.meta_title)) }, modifier = Modifier.fillMaxWidth())
+                GlassTextField(authors, { authors = it }, singleLine = false, label = { Text(stringResource(R.string.meta_authors)) }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    OutlinedTextField(series, { series = it }, label = { Text(stringResource(R.string.meta_series)) }, modifier = Modifier.weight(2f))
-                    OutlinedTextField(index, { index = it }, label = { Text("#") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    GlassTextField(series, { series = it }, singleLine = false, label = { Text(stringResource(R.string.meta_series)) }, modifier = Modifier.weight(2f))
+                    GlassTextField(index, { index = it }, singleLine = false, label = { Text("#") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    OutlinedTextField(language, { language = it }, label = { Text(stringResource(R.string.meta_language)) }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(publisher, { publisher = it }, label = { Text(stringResource(R.string.meta_publisher)) }, modifier = Modifier.weight(2f))
+                    GlassTextField(language, { language = it }, singleLine = false, label = { Text(stringResource(R.string.meta_language)) }, modifier = Modifier.weight(1f))
+                    GlassTextField(publisher, { publisher = it }, singleLine = false, label = { Text(stringResource(R.string.meta_publisher)) }, modifier = Modifier.weight(2f))
                 }
-                OutlinedTextField(description, { description = it }, label = { Text(stringResource(R.string.meta_description)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                GlassTextField(description, { description = it }, singleLine = false, label = { Text(stringResource(R.string.meta_description)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            TextButton(enabled = title.isNotBlank(), onClick = {
+            GlassButton(modifier = Modifier.fillMaxWidth(), accent = true, enabled = title.isNotBlank(), onClick = {
                 onSave(
                     book.copy(
                         title = title.trim(),
@@ -728,7 +743,10 @@ private fun MetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (Book) -> 
                 )
             }) { Text(stringResource(app.yomu.core.ui.R.string.save)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
+        dismissButton = {
+            GlassButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
+        },
+        equalActions = true,
     )
 }
 
