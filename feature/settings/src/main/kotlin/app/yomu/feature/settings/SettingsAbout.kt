@@ -5,6 +5,7 @@ import android.os.Build
 import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,10 +58,12 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.theme.Dimens
 import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
@@ -134,7 +137,10 @@ internal fun ColumnScope.AboutSection(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { YomuSecondaryButton(onClick = { showLibraries = false }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = {
+                val hide = LocalSheetDismiss.current ?: { showLibraries = false }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
 }
@@ -265,12 +271,13 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
             }
         },
         dismissButton = {
+            val hide = LocalSheetDismiss.current ?: updates::dismissDialog
             Row {
                 if (release.apkUrl != null) {
                     TextButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
                 }
                 TextButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
-                TextButton(onClick = updates::dismissDialog) { Text(stringResource(R.string.set_later)) }
+                TextButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
             }
         },
     )
@@ -279,11 +286,13 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
 /** On top of the settings root while a newer version is out; [ready] says the APK is already downloaded. */
 @Composable
 internal fun UpdateCard(version: String, ready: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs).glassCardPress(interaction),
     ) {
         Row(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.l)) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
@@ -397,11 +406,13 @@ internal fun AboutHeader(version: String, code: Long, onClick: (() -> Unit)? = n
         }
     }
     if (onClick != null) {
+        val interaction = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
+            interactionSource = interaction,
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surface,
-            modifier = modifier,
+            modifier = modifier.glassCardPress(interaction),
         ) {
             val colors = MaterialTheme.colorScheme
             Box(Modifier.background(Brush.linearGradient(listOf(colors.primary.copy(alpha = 0.13f), colors.onSurface.copy(alpha = 0.04f))))) {

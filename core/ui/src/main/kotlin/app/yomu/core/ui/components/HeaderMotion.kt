@@ -2,7 +2,6 @@ package app.yomu.core.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -73,7 +72,6 @@ class HeaderMotion(
 
 // Keep the input at its final width. Only the glass behind it grows from the search action.
 internal val LocalSearchReveal = compositionLocalOf<State<Float>?> { null }
-internal val GlassEase = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
 
 @Composable
 fun Modifier.searchRevealContent(): Modifier {

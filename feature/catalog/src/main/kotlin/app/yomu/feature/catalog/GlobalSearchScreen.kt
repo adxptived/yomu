@@ -57,12 +57,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -145,22 +147,24 @@ fun GlobalSearchScreen(
                         onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
                     )
                 }
-                if (viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
-                    ActiveSearchFilters(content, stringResource(R.string.global_search_only_results), onlyWithResults) {
-                        viewModel.setContent(null)
-                        viewModel.setOnlyWithResults(false)
-                    }
-                    TextButton(
-                        onClick = { showLanguages = true },
-                        modifier = Modifier.padding(horizontal = Dimens.s),
-                    ) {
-                        Text(stringResource(R.string.global_search_languages, languagesSummary(languages)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    val all = results.orEmpty()
-                    val answered = all.count { !it.loading }
-                    when {
-                        migrating -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                        all.isNotEmpty() && answered < all.size -> LinearProgressIndicator(progress = { answered.toFloat() / all.size }, modifier = Modifier.fillMaxWidth())
+                ExpandVisibility(visible = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
+                    Column {
+                        ActiveSearchFilters(content, stringResource(R.string.global_search_only_results), onlyWithResults) {
+                            viewModel.setContent(null)
+                            viewModel.setOnlyWithResults(false)
+                        }
+                        TextButton(
+                            onClick = { showLanguages = true },
+                            modifier = Modifier.padding(horizontal = Dimens.s),
+                        ) {
+                            Text(stringResource(R.string.global_search_languages, languagesSummary(languages)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        val all = results.orEmpty()
+                        val answered = all.count { !it.loading }
+                        when {
+                            migrating -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                            all.isNotEmpty() && answered < all.size -> LinearProgressIndicator(progress = { answered.toFloat() / all.size }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             } }
@@ -172,147 +176,150 @@ fun GlobalSearchScreen(
             start = padding.calculateStartPadding(direction),
             end = padding.calculateEndPadding(direction),
         )
-        if (viewModel.migrateFrom == null && mode == GlobalSearchMode.DISCOVER) {
-            when (val dState = discoverResults) {
-                null -> {
-                    LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
-                    EmptyState(
-                        title = stringResource(R.string.global_search_empty),
-                        message = stringResource(R.string.global_search_discover_hint),
+        val activePane = if (viewModel.migrateFrom == null && mode == GlobalSearchMode.DISCOVER) 1 else 0
+        TabCrossfade(activePane) { pane ->
+            if (pane == 1) {
+                when (val dState = discoverResults) {
+                    null -> {
+                        LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
+                        EmptyState(
+                            title = stringResource(R.string.global_search_empty),
+                            message = stringResource(R.string.global_search_discover_hint),
+                            icon = Icons.Outlined.TravelExplore,
+                            modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                        )
+                    }
+                    is UiState.Loading -> Box(
+                        sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                        contentAlignment = Alignment.Center,
+                    ) { ExpressiveLoadingIndicator() }
+                    is UiState.Error -> ErrorState(
+                        error = dState.error,
+                        modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                        onRetry = viewModel::retryDiscover,
+                    )
+                    is UiState.Empty -> EmptyState(
+                        title = stringResource(R.string.global_search_discover_empty),
                         icon = Icons.Outlined.TravelExplore,
                         modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
                     )
-                }
-                is UiState.Loading -> Box(
-                    sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                    contentAlignment = Alignment.Center,
-                ) { ExpressiveLoadingIndicator() }
-                is UiState.Error -> ErrorState(
-                    error = dState.error,
-                    modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                    onRetry = viewModel::retryDiscover,
-                )
-                is UiState.Empty -> EmptyState(
-                    title = stringResource(R.string.global_search_discover_empty),
-                    icon = Icons.Outlined.TravelExplore,
-                    modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                )
-                is UiState.Data -> LazyColumn(
-                    sides.fillMaxSize().hazeSource(topBarBackdrop),
-                    contentPadding = PaddingValues(
-                        start = Dimens.l,
-                        end = Dimens.l,
-                        top = padding.calculateTopPadding() + Dimens.s,
-                        bottom = navBarBottomPadding(Dimens.xl),
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
-                ) {
-                    items(dState.value, key = { "${it.provider}:${it.id}" }) { item ->
-                        GlobalDiscoverCard(
-                            item = item,
-                            onOpen = {
-                                val service = when (item.providerKind) {
-                                    MetadataProvider.ANILIST -> TrackService.ANILIST
-                                    MetadataProvider.SHIKIMORI -> TrackService.SHIKIMORI
-                                    MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
-                                    else -> null
-                                }
-                                if (service != null) {
-                                    onOpenDiscoverTitle(service, item.id)
-                                } else {
-                                    viewModel.searchInSources(item.title)
-                                }
-                            },
-                            onFindInSources = { viewModel.searchInSources(item.title) },
-                        )
-                    }
-                }
-            }
-            return@Scaffold
-        }
-        val list = results
-        if (list == null) {
-            LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
-            EmptyState(
-                title = stringResource(R.string.global_search_empty),
-                message = stringResource(if (viewModel.migrateFrom != null) R.string.migrate_hint else R.string.global_search_empty_hint),
-                icon = Icons.Outlined.TravelExplore,
-                modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            )
-            return@Scaffold
-        }
-        val shown = if (onlyWithResults) list.filter { it.loading || it.error != null || it.items.isNotEmpty() } else list
-        val answered = list.count { !it.loading }
-        LazyColumn(
-            sides.fillMaxSize().hazeSource(topBarBackdrop),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(Dimens.xl)),
-        ) {
-            if (list.isEmpty()) item(key = "no-sources") { EmptyState(title = stringResource(R.string.sources_empty), modifier = Modifier.fillMaxWidth()) }
-            if (list.isNotEmpty()) {
-                item(key = "summary") {
-                    Text(
-                        stringResource(R.string.global_search_progress, answered, list.size, list.sumOf { it.items.size }),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    )
-                }
-            }
-            if (list.isNotEmpty() && shown.isEmpty()) {
-                item(key = "nothing") { EmptyState(title = stringResource(R.string.global_search_nothing), modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl)) }
-            }
-            items(shown, key = { it.sourceId }) { r ->
-                Column(Modifier.fillMaxWidth().padding(vertical = Dimens.s)) {
-                    Row(Modifier.fillMaxWidth().padding(start = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
-                        infos[r.sourceId]?.let { info -> SourceIcon(info, Modifier.padding(end = Dimens.m), size = 32.dp) }
-                        Column(Modifier.weight(1f)) {
-                            Text(r.sourceName, style = MaterialTheme.typography.titleSmall)
-                            val base = when {
-                                r.loading -> stringResource(R.string.global_search_loading)
-                                r.error != null -> errorMessage(r.error!!)
-                                r.items.isEmpty() -> stringResource(R.string.browse_nothing)
-                                else -> stringResource(R.string.global_search_found, r.items.size)
-                            }
-                            val unstable = !r.loading && health[r.sourceId]?.unstable == true
-                            val status = if (unstable) base + " · " + stringResource(R.string.source_unstable) else base
-                            Text(
-                                status,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (r.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = if (r.error != null) 3 else 1,
-                                overflow = TextOverflow.Ellipsis,
+                    is UiState.Data -> LazyColumn(
+                        sides.fillMaxSize().hazeSource(topBarBackdrop),
+                        contentPadding = PaddingValues(
+                            start = Dimens.l,
+                            end = Dimens.l,
+                            top = padding.calculateTopPadding() + Dimens.s,
+                            bottom = navBarBottomPadding(Dimens.xl),
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                    ) {
+                        items(dState.value, key = { "${it.provider}:${it.id}" }) { item ->
+                            GlobalDiscoverCard(
+                                item = item,
+                                onOpen = {
+                                    val service = when (item.providerKind) {
+                                        MetadataProvider.ANILIST -> TrackService.ANILIST
+                                        MetadataProvider.SHIKIMORI -> TrackService.SHIKIMORI
+                                        MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
+                                        else -> null
+                                    }
+                                    if (service != null) {
+                                        onOpenDiscoverTitle(service, item.id)
+                                    } else {
+                                        viewModel.searchInSources(item.title)
+                                    }
+                                },
+                                onFindInSources = { viewModel.searchInSources(item.title) },
                             )
                         }
-                        if (r.loading) CircularProgressIndicator(Modifier.size(20.dp).padding(end = Dimens.s), strokeWidth = 2.dp)
-                        if (!r.loading && r.error != null) {
-                            GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
-                        }
-                        GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.global_search_open_source))
-                        }
                     }
-                    if (r.items.isNotEmpty()) {
-                        LazyRow(contentPadding = PaddingValues(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                            items(r.items, key = { it.url }) { item ->
-                                val subtitle = if (viewModel.migrateFrom != null) {
-                                    val language = item.language ?: infos[r.sourceId]?.lang
-                                    listOfNotNull(
-                                        language?.takeIf { it.isNotBlank() }?.let { langLabel(it) },
-                                        when (SearchRanking.score(item.title, activeQuery)) {
-                                            0 -> stringResource(R.string.migrate_match_exact_title)
-                                            1, 2, 3 -> stringResource(R.string.migrate_match_similar_title)
-                                            else -> null
-                                        },
-                                    ).joinToString(" · ").ifBlank { item.author }
-                                } else item.author
-                                Box(Modifier.width(112.dp)) {
-                                    BookGridItem(
-                                        title = item.title,
-                                        subtitle = subtitle,
-                                        cover = item.thumbnailUrl,
-                                        progress = 0f,
-                                        onClick = { if (!migrating) viewModel.open(r.sourceId, item) },
-                                    )
+                }
+            } else {
+                val list = results
+                if (list == null) {
+                    LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
+                    EmptyState(
+                        title = stringResource(R.string.global_search_empty),
+                        message = stringResource(if (viewModel.migrateFrom != null) R.string.migrate_hint else R.string.global_search_empty_hint),
+                        icon = Icons.Outlined.TravelExplore,
+                        modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                    )
+                } else {
+                    val shown = if (onlyWithResults) list.filter { it.loading || it.error != null || it.items.isNotEmpty() } else list
+                    val answered = list.count { !it.loading }
+                    LazyColumn(
+                        sides.fillMaxSize().hazeSource(topBarBackdrop),
+                        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(Dimens.xl)),
+                    ) {
+                        if (list.isEmpty()) item(key = "no-sources") { EmptyState(title = stringResource(R.string.sources_empty), modifier = Modifier.fillMaxWidth()) }
+                        if (list.isNotEmpty()) {
+                            item(key = "summary") {
+                                Text(
+                                    stringResource(R.string.global_search_progress, answered, list.size, list.sumOf { it.items.size }),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                )
+                            }
+                        }
+                        if (list.isNotEmpty() && shown.isEmpty()) {
+                            item(key = "nothing") { EmptyState(title = stringResource(R.string.global_search_nothing), modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl)) }
+                        }
+                        items(shown, key = { it.sourceId }) { r ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = Dimens.s)) {
+                                Row(Modifier.fillMaxWidth().padding(start = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
+                                    infos[r.sourceId]?.let { info -> SourceIcon(info, Modifier.padding(end = Dimens.m), size = 32.dp) }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(r.sourceName, style = MaterialTheme.typography.titleSmall)
+                                        val base = when {
+                                            r.loading -> stringResource(R.string.global_search_loading)
+                                            r.error != null -> errorMessage(r.error!!)
+                                            r.items.isEmpty() -> stringResource(R.string.browse_nothing)
+                                            else -> stringResource(R.string.global_search_found, r.items.size)
+                                        }
+                                        val unstable = !r.loading && health[r.sourceId]?.unstable == true
+                                        val status = if (unstable) base + " · " + stringResource(R.string.source_unstable) else base
+                                        Text(
+                                            status,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (r.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = if (r.error != null) 3 else 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (r.loading) CircularProgressIndicator(Modifier.size(20.dp).padding(end = Dimens.s), strokeWidth = 2.dp)
+                                    if (!r.loading && r.error != null) {
+                                        GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                                    }
+                                    GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.global_search_open_source))
+                                    }
+                                }
+                                if (r.items.isNotEmpty()) {
+                                    LazyRow(contentPadding = PaddingValues(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                                        items(r.items, key = { it.url }) { item ->
+                                            val subtitle = if (viewModel.migrateFrom != null) {
+                                                val language = item.language ?: infos[r.sourceId]?.lang
+                                                listOfNotNull(
+                                                    language?.takeIf { it.isNotBlank() }?.let { langLabel(it) },
+                                                    when (SearchRanking.score(item.title, activeQuery)) {
+                                                        0 -> stringResource(R.string.migrate_match_exact_title)
+                                                        1, 2, 3 -> stringResource(R.string.migrate_match_similar_title)
+                                                        else -> null
+                                                    },
+                                                ).joinToString(" · ").ifBlank { item.author }
+                                            } else item.author
+                                            Box(Modifier.width(112.dp)) {
+                                                BookGridItem(
+                                                    title = item.title,
+                                                    subtitle = subtitle,
+                                                    cover = item.thumbnailUrl,
+                                                    progress = 0f,
+                                                    onClick = { if (!migrating) viewModel.open(r.sourceId, item) },
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

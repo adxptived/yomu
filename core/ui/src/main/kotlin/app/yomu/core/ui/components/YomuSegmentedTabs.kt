@@ -2,8 +2,6 @@ package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -59,8 +57,6 @@ data class YomuSegmentedTab(
     val icon: ImageVector? = null,
 )
 
-private val SegmentedIndicatorSpring = spring<Float>(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow * 1.4f)
-
 /** An index of -1 means that a custom value is active outside the preset list. */
 @Composable
 fun YomuOptions(
@@ -100,7 +96,7 @@ fun YomuSegmentedTabs(
     LaunchedEffect(selectedIndex, reduce, tabs.size) {
         if (selectedIndex < 0) return@LaunchedEffect
         val target = selectedIndex.toFloat()
-        if (reduce) indicatorPos.snapTo(target) else indicatorPos.animateTo(target, SegmentedIndicatorSpring)
+        if (reduce) indicatorPos.snapTo(target) else indicatorPos.animateTo(target, YomuMotion.segmentedSpring())
     }
 
     Box(

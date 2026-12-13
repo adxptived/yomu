@@ -3,12 +3,23 @@ package app.yomu.feature.library
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,6 +143,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
@@ -142,6 +154,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
@@ -153,9 +166,11 @@ import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.FastScroller
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.HeaderMotion
@@ -185,6 +200,7 @@ import app.yomu.core.ui.components.WheelLayout
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.animateMotionFloat
@@ -469,6 +485,8 @@ fun LibraryScreen(
             }
         }
     }.takeIf { drawBehindTopBar && !compact }
+    val reduce = LocalReduceMotion.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val refreshState = rememberPullToRefreshState()
     val showImportAction = !selecting && !inOnline && !noBooksCard && !fullEmpty
     // The actions for the selected books take the place of the floating navigation bar.
@@ -498,90 +516,108 @@ fun LibraryScreen(
                 Modifier.background(MaterialTheme.colorScheme.background)
             }
             Column(Modifier.fillMaxWidth().then(backdrop)) {
-                when {
-                    selecting -> TopAppBar(
-                        colors = glassTopBarColors(),
-                        // Local books and online entries are counted together: they share one selection.
-                        title = { Text(pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount)) },
-                        navigationIcon = {
-                            GlassIconButton(onClick = exitSelection) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
-                        },
-                        actions = {
-                            GlassIconButton(onClick = { ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection }) {
-                                Icon(Icons.Default.Star, stringResource(R.string.library_action_rate))
-                            }
-                            GlassIconButton(onClick = { haptic.confirm(); viewModel.requestDelete(selection) }) {
-                                Icon(Icons.Default.Delete, stringResource(R.string.library_remove_book))
-                            }
-                            GlassIconButton(onClick = { viewModel.openBatchEdit(selection) }) { Icon(Icons.Default.Edit, stringResource(R.string.library_edit_metadata)) }
-                            GlassIconButton(onClick = { haptic.tick(); viewModel.selectAll() }) { Icon(Icons.Default.SelectAll, stringResource(CoreR.string.select_all)) }
-                        },
-                    )
-                    else -> Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = Dimens.xs)) {
-                        SearchTransition(searching, searchFocus) { active ->
-                            if (active) {
-                                CancelableSearchField(
-                                    modifier = Modifier.padding(start = Dimens.l, end = Dimens.m),
-                                    query = search,
-                                    onQueryChange = viewModel::setSearch,
-                                    placeholder = stringResource(R.string.library_search_hint),
-                                    focusRequester = searchFocus,
-                                    glass = if (drawBehindTopBar) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
-                                    onCancel = { searching = false; viewModel.setSearch("") },
-                                )
-                            } else LibraryHeader(
-                                motion = titleMotion,
-                                onImport = if (showImportAction) ({ openDocs.launch(arrayOf("*/*")) }) else null,
-                                onSearch = { searching = true },
-                                downloads = viewModel.downloadSummary,
-                                onDownloads = onOpenDownloads,
-                            ) {
-                                Box {
-                                    GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
-                                    YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_import),
-                                            icon = Icons.Default.LibraryAdd,
-                                            onClick = { showMenu = false; showImport = true },
-                                        )
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_sources),
-                                            icon = Icons.Default.TravelExplore,
-                                            onClick = { showMenu = false; onOpenSources() },
-                                        )
-                                        HorizontalDivider()
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_select_mode),
-                                            icon = Icons.Outlined.Checklist,
-                                            onClick = { showMenu = false; haptic.tick(); bulkSelect = true },
-                                        )
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_downloads),
-                                            icon = Icons.Default.Download,
-                                            onClick = { showMenu = false; onOpenDownloads() },
-                                        )
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_new_collection),
-                                            icon = Icons.Default.CreateNewFolder,
-                                            onClick = { showMenu = false; newTab = true },
-                                        )
-                                        YomuMenuItem(
-                                            text = stringResource(R.string.library_rescan),
-                                            icon = Icons.Default.Refresh,
-                                            onClick = { showMenu = false; viewModel.rescan() },
-                                        )
-                                        HorizontalDivider()
-                                        YomuMenuItem(
-                                            text = stringResource(CoreR.string.incognito_mode),
-                                            icon = Icons.Outlined.VisibilityOff,
-                                            trailing = { YomuSwitch(checked = incognito, onCheckedChange = null) },
-                                            onClick = { showMenu = false; viewModel.setIncognito(!incognito) },
-                                        )
-                                        YomuMenuItem(
-                                            text = stringResource(CoreR.string.settings),
-                                            icon = Icons.Default.Settings,
-                                            onClick = { showMenu = false; onOpenSettings() },
-                                        )
+                AnimatedContent(
+                    targetState = selecting,
+                    contentAlignment = Alignment.TopStart,
+                    transitionSpec = {
+                        if (reduce) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            (fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                                fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)))
+                                .using(SizeTransform(clip = false) { _, _ -> tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase) })
+                        }
+                    },
+                    label = "library-top-bar",
+                ) { isSelecting ->
+                    val barModifier = if (isSelecting == selecting) Modifier else Modifier.clearAndSetSemantics {}
+                    if (isSelecting) {
+                        TopAppBar(
+                            modifier = barModifier,
+                            colors = glassTopBarColors(),
+                            // Local books and online entries are counted together: they share one selection.
+                            title = { Text(pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount)) },
+                            navigationIcon = {
+                                GlassIconButton(onClick = exitSelection) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+                            },
+                            actions = {
+                                GlassIconButton(onClick = { ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection }) {
+                                    Icon(Icons.Default.Star, stringResource(R.string.library_action_rate))
+                                }
+                                GlassIconButton(onClick = { haptic.confirm(); viewModel.requestDelete(selection) }) {
+                                    Icon(Icons.Default.Delete, stringResource(R.string.library_remove_book))
+                                }
+                                GlassIconButton(onClick = { viewModel.openBatchEdit(selection) }) { Icon(Icons.Default.Edit, stringResource(R.string.library_edit_metadata)) }
+                                GlassIconButton(onClick = { haptic.tick(); viewModel.selectAll() }) { Icon(Icons.Default.SelectAll, stringResource(CoreR.string.select_all)) }
+                            },
+                        )
+                    } else {
+                        Column(barModifier.fillMaxWidth().statusBarsPadding().padding(top = Dimens.xs)) {
+                            SearchTransition(searching, searchFocus) { active ->
+                                if (active) {
+                                    CancelableSearchField(
+                                        modifier = Modifier.padding(start = Dimens.l, end = Dimens.m),
+                                        query = search,
+                                        onQueryChange = viewModel::setSearch,
+                                        placeholder = stringResource(R.string.library_search_hint),
+                                        focusRequester = searchFocus,
+                                        glass = if (drawBehindTopBar) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
+                                        onCancel = { searching = false; viewModel.setSearch("") },
+                                    )
+                                } else LibraryHeader(
+                                    motion = titleMotion,
+                                    onImport = if (showImportAction) ({ openDocs.launch(arrayOf("*/*")) }) else null,
+                                    onSearch = { searching = true },
+                                    downloads = viewModel.downloadSummary,
+                                    onDownloads = onOpenDownloads,
+                                ) {
+                                    Box {
+                                        GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
+                                        YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_import),
+                                                icon = Icons.Default.LibraryAdd,
+                                                onClick = { showMenu = false; showImport = true },
+                                            )
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_sources),
+                                                icon = Icons.Default.TravelExplore,
+                                                onClick = { showMenu = false; onOpenSources() },
+                                            )
+                                            HorizontalDivider()
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_select_mode),
+                                                icon = Icons.Outlined.Checklist,
+                                                onClick = { showMenu = false; haptic.tick(); bulkSelect = true },
+                                            )
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_downloads),
+                                                icon = Icons.Default.Download,
+                                                onClick = { showMenu = false; onOpenDownloads() },
+                                            )
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_new_collection),
+                                                icon = Icons.Default.CreateNewFolder,
+                                                onClick = { showMenu = false; newTab = true },
+                                            )
+                                            YomuMenuItem(
+                                                text = stringResource(R.string.library_rescan),
+                                                icon = Icons.Default.Refresh,
+                                                onClick = { showMenu = false; viewModel.rescan() },
+                                            )
+                                            HorizontalDivider()
+                                            YomuMenuItem(
+                                                text = stringResource(CoreR.string.incognito_mode),
+                                                icon = Icons.Outlined.VisibilityOff,
+                                                trailing = { YomuSwitch(checked = incognito, onCheckedChange = null) },
+                                                onClick = { showMenu = false; viewModel.setIncognito(!incognito) },
+                                            )
+                                            YomuMenuItem(
+                                                text = stringResource(CoreR.string.settings),
+                                                icon = Icons.Default.Settings,
+                                                onClick = { showMenu = false; onOpenSettings() },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -615,7 +651,23 @@ fun LibraryScreen(
                         onAdd = { newTab = true },
                         modifier = Modifier.weight(1f),
                     )
-                    if (!selecting && !inOnline) {
+                    AnimatedVisibility(
+                        visible = !selecting && !inOnline,
+                        enter = if (reduce) {
+                            EnterTransition.None
+                        } else {
+                            expandHorizontally(tween(240, easing = GlassEase), expandFrom = Alignment.End) +
+                                fadeIn(tween(220, easing = GlassEase)) +
+                                scaleIn(tween(240, easing = GlassEase), initialScale = 0.85f)
+                        },
+                        exit = if (reduce) {
+                            ExitTransition.None
+                        } else {
+                            shrinkHorizontally(tween(200, easing = GlassEase), shrinkTowards = Alignment.End) +
+                                fadeOut(tween(160, easing = GlassEase)) +
+                                scaleOut(tween(200, easing = GlassEase), targetScale = 0.85f)
+                        },
+                    ) {
                         BadgedBox(
                             modifier = Modifier.padding(end = Dimens.m),
                             badge = { if (activeFilters > 0) Badge() },
@@ -626,9 +678,11 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (searching && !selecting && search.isNotBlank()) LibrarySearchHint()
+                ExpandVisibility(searching && !selecting && search.isNotBlank()) { LibrarySearchHint() }
+                ExpandVisibility(!inOnline && !selecting && !searching && activeFilters > 0) {
+                    ActiveFilters(filter, types, viewModel)
+                }
                 if (!inOnline && !selecting && !searching) {
-                    if (activeFilters > 0) ActiveFilters(filter, types, viewModel)
                     if (shelves.isNotEmpty() || activeFilters > 0 || search.isNotBlank()) {
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = Dimens.l),
@@ -670,8 +724,18 @@ fun LibraryScreen(
         bottomBar = {
             AnimatedVisibility(
                 selecting,
-                enter = if (LocalReduceMotion.current) EnterTransition.None else fadeIn(tween(180)),
-                exit = if (LocalReduceMotion.current) ExitTransition.None else fadeOut(tween(140)),
+                enter = if (reduce) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(tween(YomuMotion.NAV_BAR_ENTER_MS, easing = YomuMotion.EmphasizedDecelerate)) { it } +
+                        fadeIn(tween(200, easing = GlassEase))
+                },
+                exit = if (reduce) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(tween(YomuMotion.NAV_BAR_EXIT_MS, easing = YomuMotion.EmphasizedAccelerate)) { it } +
+                        fadeOut(tween(150, easing = GlassEase))
+                },
             ) {
                 // Three signed actions instead of seven icons: what changes the selection most often stays in front,
                 // the rarer ones (favorite, tag, metadata, both kinds of deletion) live in "More".
@@ -739,145 +803,174 @@ fun LibraryScreen(
                 },
             ) {
                 val emptyPane = Modifier.fillMaxSize().padding(bottom = navBarBottomPadding())
-                when {
-                    inOnline -> online.pane(snackbar, search)
-                    loading -> if (grid) SkeletonGrid() else SkeletonList()
-                    fullEmpty -> EmptyState(
-                        title = stringResource(R.string.library_empty_title),
-                        modifier = emptyPane.verticalScroll(rememberScrollState()),
-                        message = stringResource(R.string.library_empty_text),
-                        icon = Icons.Outlined.AutoStories,
-                        // Both ways the text promises are visible: importing and the catalog.
-                        actionLabel = stringResource(R.string.library_import),
-                        onAction = { showImport = true },
-                        secondaryActionLabel = stringResource(R.string.library_find_online),
-                        onSecondaryAction = onFindBooksOnline,
-                    )
-                    emptyResults -> when {
-                        filtered -> EmptyState(
-                            title = stringResource(R.string.library_nothing_found),
-                            modifier = emptyPane.verticalScroll(rememberScrollState()),
-                            icon = Icons.Default.Search,
-                            actionLabel = stringResource(
-                                when {
-                                    search.isBlank() -> R.string.library_clear_filters
-                                    activeFilters == 0 -> R.string.library_clear_search
-                                    else -> R.string.library_clear_search_filters
-                                },
-                            ),
-                            onAction = {
-                                viewModel.setSearch("")
-                                if (activeFilters > 0) viewModel.clearFilters()
-                            },
-                        )
-                        else -> EmptyState(
-                            title = stringResource(R.string.library_tab_empty_title),
-                            modifier = emptyPane.verticalScroll(rememberScrollState()),
-                            message = stringResource(R.string.library_tab_empty_text),
-                            icon = Icons.Outlined.Bookmarks,
-                        )
+                val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
+                AnimatedContent(
+                    targetState = inOnline,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        if (reduce) {
+                            EnterTransition.None togetherWith ExitTransition.None
+                        } else {
+                            val dir = if ((targetState) != rtl) 1 else -1
+                            (slideInHorizontally(tween(YomuMotion.TAB_SWITCH_MS, easing = GlassEase)) { dir * shiftPx } +
+                                fadeIn(tween(220, easing = GlassEase))) togetherWith
+                                (slideOutHorizontally(tween(YomuMotion.TAB_SWITCH_MS, easing = GlassEase)) { -dir * (shiftPx / 2) } +
+                                    fadeOut(tween(180, delayMillis = 30, easing = GlassEase)))
+                        }
+                    },
+                    label = "library-pane-switch",
+                ) { paneOnline ->
+                    val paneModifier = if (paneOnline == inOnline) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(paneOnline) {
+                            awaitPointerEventScope {
+                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                            }
+                        }
                     }
-                    else -> {
-                        LibraryGrid(
-                            gridState = gridState,
-                            listState = listState,
-                            books = items,
-                            showBooks = showBooks,
-                            grid = grid,
-                            columns = columns,
-                            topInset = topInset,
-                            selection = selection,
-                            selectionMode = selecting,
-                            highlightBookId = highlightBookId,
-                            onlineSelection = typedSelection.keys.filterIsInstance<LibraryItemKey.OnlineEntry>().mapTo(mutableSetOf()) { it.id },
-                            onlineTiles = onlineTiles,
-                            header = {
-                                if (continueRow) ContinueReading(continueItems, continuePositions, onOpenBook, viewModel::continueOnline, onOpenDetails)
-                                if (shelf) {
-                                    OnlineShelf(
-                                        onlineShown, onlineTotal, onOpenTitle, onLongPress = { onlineMenu = it }, onShowAll = { onlineTab = true },
-                                        below = false,
-                                        onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
-                                        onMove = { viewModel.setShelfBelow(true) },
-                                    )
-                                }
-                                if (noBooksCard) NoBooksCard(onImport = { showImport = true })
-                            },
-                            footer = {
-                                if (shelfBottom) {
-                                    OnlineShelf(
-                                        onlineShown, onlineTotal, onOpenTitle, onLongPress = { onlineMenu = it }, onShowAll = { onlineTab = true },
-                                        below = true,
-                                        onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
-                                        onMove = { viewModel.setShelfBelow(false) },
-                                    )
-                                }
-                            },
-                            sectionLabels = (onlineTiles.isNotEmpty() || shelfShown) && bookCount > 0,
-                            // While selecting, an online tile toggles its own key: the same controller serves local
-                            // books and online entries, so both can be selected at once.
-                            onOpenTitle = { id -> if (selecting) { haptic.tick(); viewModel.toggleSelectOnline(id) } else onOpenTitle(id) },
-                            onOnlineLongPress = { onlineMenu = it },
-                            // A tile tap opens the card, like the online tiles: the reader is reached by the explicit
-                            // read action (the wheel, the card's main button or a swipe), so one tap never starts
-                            // reading a book the user only meant to look at.
-                            onClick = { book -> if (selecting) { haptic.tick(); viewModel.toggleSelect(book.id) } else onOpenDetails(book) },
-                            onLongClick = { book ->
-                                if (selecting) {
-                                    onOpenDetails(book)
-                                } else {
-                                    haptic.perform()
-                                    val local = pressAt.get()
-                                    val at = rootCoords.get()?.takeIf { it.isAttached }?.let { coords ->
-                                        if (local.isSpecified) coords.localToWindow(local) else Offset.Unspecified
-                                    } ?: Offset.Unspecified
-                                    // In the drag style the wheel waits for the finger that opened it; otherwise it is
-                                    // tappable at once.
-                                    wheel = RadialState(at, wheelActions(book), book.title).also { it.dragging = radialDrag }
-                                }
-                            },
-                            bookDrag = { book ->
-                                Modifier.wheelGesture(
-                                    key = book.id,
-                                    enabled = radialDrag && !selecting,
-                                    wheelOpen = { wheel?.dragging == true },
-                                    onMove = { at ->
-                                        wheel?.let { w -> w.active = wheelIndexAt(w, at) }
-                                    },
-                                    onEnd = {
-                                        val w = wheel
-                                        val sector = w?.active
-                                        if (w != null && sector != null) {
-                                            if (WheelLayout.isMore(w.actions.size, sector)) {
-                                                // The ring stays open and swaps itself for the list of the rest.
-                                                w.overflow = true
-                                                w.dragging = false
-                                            } else {
-                                                val index = WheelLayout.ringIndices(w.actions.size).getOrNull(sector)
-                                                val picked = index?.let(w.actions::getOrNull)
-                                                wheel = null
-                                                picked?.onClick()
-                                            }
-                                        } else {
-                                            // Lifted in the middle: nothing runs, but the ring stays for a tap.
-                                            w?.dragging = false
-                                        }
+                    Box(paneModifier) {
+                        when {
+                            paneOnline && online != null -> online.pane(snackbar, search)
+                            loading -> if (grid) SkeletonGrid() else SkeletonList()
+                            fullEmpty -> EmptyState(
+                                title = stringResource(R.string.library_empty_title),
+                                modifier = emptyPane.verticalScroll(rememberScrollState()),
+                                message = stringResource(R.string.library_empty_text),
+                                icon = Icons.Outlined.AutoStories,
+                                // Both ways the text promises are visible: importing and the catalog.
+                                actionLabel = stringResource(R.string.library_import),
+                                onAction = { showImport = true },
+                                secondaryActionLabel = stringResource(R.string.library_find_online),
+                                onSecondaryAction = onFindBooksOnline,
+                            )
+                            emptyResults -> when {
+                                filtered -> EmptyState(
+                                    title = stringResource(R.string.library_nothing_found),
+                                    modifier = emptyPane.verticalScroll(rememberScrollState()),
+                                    icon = Icons.Default.Search,
+                                    actionLabel = stringResource(
+                                        when {
+                                            search.isBlank() -> R.string.library_clear_filters
+                                            activeFilters == 0 -> R.string.library_clear_search
+                                            else -> R.string.library_clear_search_filters
+                                        },
+                                    ),
+                                    onAction = {
+                                        viewModel.setSearch("")
+                                        if (activeFilters > 0) viewModel.clearFilters()
                                     },
                                 )
-                            },
-                            onInfoClick = { book -> if (selecting) { haptic.tick(); viewModel.toggleSelect(book.id) } else onOpenDetails(book) },
-                            onDetails = onOpenDetails,
-                            sort = sort,
-                            swipeEnabled = !selecting,
-                            onToggleRead = { book ->
-                                haptic.confirm()
-                                viewModel.setStatus(setOf(book.id), if (book.status == ReadingStatus.FINISHED) ReadingStatus.NEW else ReadingStatus.FINISHED)
-                            },
-                            onRemove = { book ->
-                                swipeDeleteTitle = book.title
-                                swipeDeleteId = book.id
-                            },
-                        )
+                                else -> EmptyState(
+                                    title = stringResource(R.string.library_tab_empty_title),
+                                    modifier = emptyPane.verticalScroll(rememberScrollState()),
+                                    message = stringResource(R.string.library_tab_empty_text),
+                                    icon = Icons.Outlined.Bookmarks,
+                                )
+                            }
+                            else -> {
+                                LibraryGrid(
+                                    gridState = gridState,
+                                    listState = listState,
+                                    books = items,
+                                    showBooks = showBooks,
+                                    grid = grid,
+                                    columns = columns,
+                                    topInset = topInset,
+                                    selection = selection,
+                                    selectionMode = selecting,
+                                    highlightBookId = highlightBookId,
+                                    onlineSelection = typedSelection.keys.filterIsInstance<LibraryItemKey.OnlineEntry>().mapTo(mutableSetOf()) { it.id },
+                                    onlineTiles = onlineTiles,
+                                    header = {
+                                        if (continueRow) ContinueReading(continueItems, continuePositions, onOpenBook, viewModel::continueOnline, onOpenDetails)
+                                        if (shelf) {
+                                            OnlineShelf(
+                                                onlineShown, onlineTotal, onOpenTitle, onLongPress = { onlineMenu = it }, onShowAll = { onlineTab = true },
+                                                below = false,
+                                                onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
+                                                onMove = { viewModel.setShelfBelow(true) },
+                                            )
+                                        }
+                                        if (noBooksCard) NoBooksCard(onImport = { showImport = true })
+                                    },
+                                    footer = {
+                                        if (shelfBottom) {
+                                            OnlineShelf(
+                                                onlineShown, onlineTotal, onOpenTitle, onLongPress = { onlineMenu = it }, onShowAll = { onlineTab = true },
+                                                below = true,
+                                                onHide = { viewModel.setShelfHidden(true); viewModel.message(R.string.library_shelf_hidden) },
+                                                onMove = { viewModel.setShelfBelow(false) },
+                                            )
+                                        }
+                                    },
+                                    sectionLabels = (onlineTiles.isNotEmpty() || shelfShown) && bookCount > 0,
+                                    // While selecting, an online tile toggles its own key: the same controller serves local
+                                    // books and online entries, so both can be selected at once.
+                                    onOpenTitle = { id -> if (selecting) { haptic.tick(); viewModel.toggleSelectOnline(id) } else onOpenTitle(id) },
+                                    onOnlineLongPress = { onlineMenu = it },
+                                    // A tile tap opens the card, like the online tiles: the reader is reached by the explicit
+                                    // read action (the wheel, the card's main button or a swipe), so one tap never starts
+                                    // reading a book the user only meant to look at.
+                                    onClick = { book -> if (selecting) { haptic.tick(); viewModel.toggleSelect(book.id) } else onOpenDetails(book) },
+                                    onLongClick = { book ->
+                                        if (selecting) {
+                                            onOpenDetails(book)
+                                        } else {
+                                            haptic.perform()
+                                            val local = pressAt.get()
+                                            val at = rootCoords.get()?.takeIf { it.isAttached }?.let { coords ->
+                                                if (local.isSpecified) coords.localToWindow(local) else Offset.Unspecified
+                                            } ?: Offset.Unspecified
+                                            // In the drag style the wheel waits for the finger that opened it; otherwise it is
+                                            // tappable at once.
+                                            wheel = RadialState(at, wheelActions(book), book.title).also { it.dragging = radialDrag }
+                                        }
+                                    },
+                                    bookDrag = { book ->
+                                        Modifier.wheelGesture(
+                                            key = book.id,
+                                            enabled = radialDrag && !selecting,
+                                            wheelOpen = { wheel?.dragging == true },
+                                            onMove = { at ->
+                                                wheel?.let { w -> w.active = wheelIndexAt(w, at) }
+                                            },
+                                            onEnd = {
+                                                val w = wheel
+                                                val sector = w?.active
+                                                if (w != null && sector != null) {
+                                                    if (WheelLayout.isMore(w.actions.size, sector)) {
+                                                        // The ring stays open and swaps itself for the list of the rest.
+                                                        w.overflow = true
+                                                        w.dragging = false
+                                                    } else {
+                                                        val index = WheelLayout.ringIndices(w.actions.size).getOrNull(sector)
+                                                        val picked = index?.let(w.actions::getOrNull)
+                                                        wheel = null
+                                                        picked?.onClick()
+                                                    }
+                                                } else {
+                                                    // Lifted in the middle: nothing runs, but the ring stays for a tap.
+                                                    w?.dragging = false
+                                                }
+                                            },
+                                        )
+                                    },
+                                    onInfoClick = { book -> if (selecting) { haptic.tick(); viewModel.toggleSelect(book.id) } else onOpenDetails(book) },
+                                    onDetails = onOpenDetails,
+                                    sort = sort,
+                                    swipeEnabled = !selecting,
+                                    onToggleRead = { book ->
+                                        haptic.confirm()
+                                        viewModel.setStatus(setOf(book.id), if (book.status == ReadingStatus.FINISHED) ReadingStatus.NEW else ReadingStatus.FINISHED)
+                                    },
+                                    onRemove = { book ->
+                                        swipeDeleteTitle = book.title
+                                        swipeDeleteId = book.id
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
                 if (bookCount > 0 && !selecting && !inOnline) {

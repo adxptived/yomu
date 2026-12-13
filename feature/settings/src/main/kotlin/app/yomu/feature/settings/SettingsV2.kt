@@ -50,6 +50,8 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -59,6 +61,7 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuDialog
@@ -406,7 +409,10 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
                 GlassTextField(password, { password = it }, label = { Text(stringResource(R.string.set_track_password)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
             } },
             confirmButton = { GlassButton(accent = true, enabled = username.isNotBlank() && password.isNotEmpty(), onClick = { vm.trackerPasswordLogin(service, username, password); dismiss() }) { Text(stringResource(R.string.set_track_sign_in)) } },
-            dismissButton = { YomuSecondaryButton(onClick = { dismiss() }) { Text(stringResource(CoreR.string.cancel)) } },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { dismiss() }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+            },
         )
     }
     signOut?.let { service ->
@@ -424,7 +430,10 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
             title = { Text(service.displayName) },
             text = { Text(stringResource(R.string.set_track_no_key, service.displayName, vm.trackers.tracker(service).redirectUri)) },
             confirmButton = { GlassButton(accent = true, onClick = { noKey = null; editKey = service to false }) { Text(stringResource(R.string.set_track_enter_key)) } },
-            dismissButton = { YomuSecondaryButton(onClick = { noKey = null }) { Text(stringResource(CoreR.string.cancel)) } },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { noKey = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+            },
         )
     }
     editKey?.let { (service, secret) ->
@@ -452,7 +461,7 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
 // region Long-press menus
 
 @Composable
-internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> Unit) {
+internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> Unit, topInset: Dp = 0.dp) {
     val s = vm.settings
     val stored by s.pageActions.state()
     val actions = remember(stored) { QuickActions.normalize(stored) }
@@ -470,7 +479,7 @@ internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> U
         if (j in l.indices) l.add(j, l.removeAt(i))
         l
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "radial-drag") {
             SwitchPref(vm, s.radialDrag, R.string.set_radial_drag, R.string.set_radial_drag_sum)
         }
@@ -583,7 +592,10 @@ internal fun MihonImportItem(vm: SettingsViewModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { vm.mihonResult.value = null; vm.checkLibraryUpdates() }) { Text(stringResource(R.string.set_mihon_check_updates)) } },
-            dismissButton = { YomuSecondaryButton(onClick = { vm.mihonResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { vm.mihonResult.value = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
 }
@@ -635,7 +647,10 @@ internal fun MihonExportItem() {
                     }
                 }
             },
-            confirmButton = { YomuSecondaryButton(onClick = { result = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = {
+                val hide = LocalSheetDismiss.current ?: { result = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
     error?.let { message ->
@@ -643,7 +658,10 @@ internal fun MihonExportItem() {
             onDismissRequest = { error = null },
             title = { Text(stringResource(R.string.set_mihon_export)) },
             text = { Text(message) },
-            confirmButton = { YomuSecondaryButton(onClick = { error = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = {
+                val hide = LocalSheetDismiss.current ?: { error = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
 }
@@ -695,7 +713,10 @@ internal fun KotatsuImportItem(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { YomuSecondaryButton(onClick = { vm.kotatsuResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = {
+                val hide = LocalSheetDismiss.current ?: { vm.kotatsuResult.value = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
 }
@@ -739,7 +760,10 @@ internal fun KotatsuExportItem(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { YomuSecondaryButton(onClick = { vm.kotatsuExportResult.value = null }) { Text(stringResource(CoreR.string.close)) } },
+            confirmButton = {
+                val hide = LocalSheetDismiss.current ?: { vm.kotatsuExportResult.value = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
 }

@@ -5,6 +5,15 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -19,13 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.AppLockController
 import app.yomu.MainViewModel
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.LauncherIcons
 import app.yomu.core.ui.components.LocalHapticsEnabled
@@ -37,6 +49,7 @@ import app.yomu.core.ui.theme.ThemeReveal
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.feature.settings.AppLockScreen
 import app.yomu.navigation.YomuNavigation
+import kotlin.math.roundToInt
 
 /** Theme, global locals, onboarding, the navigation shell and the app lock overlay. */
 @Composable
@@ -78,10 +91,42 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        if (s.onboardingDone) {
-                            YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
-                        } else {
-                            OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
+                        AnimatedContent(
+                            targetState = s.onboardingDone,
+                            modifier = Modifier.fillMaxSize(),
+                            transitionSpec = {
+                                if (reduceMotion) {
+                                    EnterTransition.None togetherWith ExitTransition.None
+                                } else if (targetState) {
+                                    ((fadeIn(tween(280, easing = GlassEase)) +
+                                        scaleIn(tween(340, easing = GlassEase), initialScale = 0.96f)) togetherWith
+                                        (slideOutVertically(tween(320, easing = GlassEase)) { (it * 0.12f).roundToInt() } +
+                                            fadeOut(tween(260, easing = GlassEase))))
+                                        .apply { targetContentZIndex = -1f }
+                                } else {
+                                    fadeIn(tween(220, easing = GlassEase)) togetherWith fadeOut(tween(180, easing = GlassEase))
+                                }
+                            },
+                            label = "onboarding-handoff",
+                        ) { done ->
+                            val isCurrent = done == s.onboardingDone
+                            Box(
+                                if (isCurrent) {
+                                    Modifier.fillMaxSize()
+                                } else {
+                                    Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(done) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                },
+                            ) {
+                                if (done) {
+                                    YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
+                                } else {
+                                    OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
+                                }
+                            }
                         }
                         when (locked) {
                             true -> Box(

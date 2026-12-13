@@ -1,5 +1,13 @@
 package app.yomu.feature.dictionary
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,11 +59,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -83,6 +94,7 @@ fun DictionaryScreen(
     val glossaryViewModel: GlossaryViewModel = koinViewModel()
     androidx.compose.runtime.LaunchedEffect(initialQuery) { if (!initialQuery.isNullOrBlank()) { tab = 0; viewModel.search(initialQuery) } }
     val topBarBackdrop = rememberHazeState()
+    val reduce = LocalReduceMotion.current
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
@@ -91,7 +103,19 @@ fun DictionaryScreen(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(R.string.dict_title)) },
                     actions = {
-                        if (tab == 1 && wordCount > 0) {
+                        AnimatedVisibility(
+                            visible = tab == 1 && wordCount > 0,
+                            enter = if (reduce) {
+                                EnterTransition.None
+                            } else {
+                                fadeIn(tween(200, easing = GlassEase)) + scaleIn(tween(220, easing = GlassEase), initialScale = 0.85f)
+                            },
+                            exit = if (reduce) {
+                                ExitTransition.None
+                            } else {
+                                fadeOut(tween(150, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
+                            },
+                        ) {
                             GlassIconButton(onClick = onStartReview) { Icon(Icons.Default.School, stringResource(R.string.review_title)) }
                         }
                         GlassIconButton(onClick = onOpenDictionaries) { Icon(Icons.AutoMirrored.Filled.LibraryBooks, stringResource(R.string.dicts_title)) }

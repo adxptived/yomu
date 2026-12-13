@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.IntSize
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.navBarBottomPadding
 import kotlinx.coroutines.delay
@@ -145,9 +146,9 @@ internal fun SettingsAnchor(title: String, content: @Composable () -> Unit) {
             delay(650)
             flash.snapTo(0f)
         } else {
-            flash.animateTo(1f, tween(180))
+            flash.animateTo(1f, tween(180, easing = GlassEase))
             delay(300)
-            flash.animateTo(0f, tween(240))
+            flash.animateTo(0f, tween(240, easing = GlassEase))
         }
         focus.request(null)
     }

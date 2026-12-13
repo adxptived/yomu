@@ -2,21 +2,26 @@ package app.yomu.navigation
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
@@ -32,22 +38,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
@@ -67,16 +77,35 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.FloatingNavBarDefaults
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.IncognitoBanner
 import app.yomu.core.ui.components.LocalNavAnimatedScope
 import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSharedTransitionScope
 import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.item
+import app.yomu.core.ui.components.yomuCoverDetailEnter
+import app.yomu.core.ui.components.yomuCoverDetailExit
+import app.yomu.core.ui.components.yomuCoverDetailPopEnter
+import app.yomu.core.ui.components.yomuCoverDetailPopExit
+import app.yomu.core.ui.components.yomuImmersiveEnter
+import app.yomu.core.ui.components.yomuImmersiveExit
+import app.yomu.core.ui.components.yomuImmersivePopEnter
+import app.yomu.core.ui.components.yomuImmersivePopExit
+import app.yomu.core.ui.components.yomuModalEnter
+import app.yomu.core.ui.components.yomuModalExit
+import app.yomu.core.ui.components.yomuModalPopEnter
+import app.yomu.core.ui.components.yomuModalPopExit
+import app.yomu.core.ui.components.yomuPopEnter
+import app.yomu.core.ui.components.yomuPopExit
+import app.yomu.core.ui.components.yomuPushEnter
+import app.yomu.core.ui.components.yomuPushExit
 import app.yomu.data.audio.YouTubeAuth
 import app.yomu.data.repository.toJson
 import app.yomu.data.source.SourceManager
@@ -335,19 +364,30 @@ private fun Shell(
 private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tabSlide: Boolean) {
     val back: () -> Unit = { nav.popBackStack() }
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
+    val reduceState = rememberUpdatedState(reduceMotion)
+    val rtlState = rememberUpdatedState(LocalLayoutDirection.current == LayoutDirection.Rtl)
     NavHost(
         navController = nav,
         startDestination = HomeRoute,
-        enterTransition = { if (reduceMotion) EnterTransition.None else fadeIn(tween(220, delayMillis = 60)) + scaleIn(tween(220, delayMillis = 60), initialScale = 0.97f) },
-        exitTransition = { if (reduceMotion) ExitTransition.None else fadeOut(tween(90)) },
-        // During a predictive back gesture NavHost seeks these two with the finger: the screen shrinks away like a card
-        // and the one below comes up from a slight zoom, the Android 14+ "peek" look.
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        enterTransition = { yomuPushEnter(rtlState.value, reduceState.value) },
+        exitTransition = {
+            when {
+                targetState.destination.hasRoute(BookDetailsRoute::class) -> yomuCoverDetailExit(reduceState.value)
+                targetState.destination.isImmersiveRoute() -> yomuImmersiveExit(reduceState.value)
+                targetState.destination.isModalRoute() -> yomuModalExit(reduceState.value)
+                else -> yomuPushExit(rtlState.value, reduceState.value)
+            }
+        },
         popEnterTransition = {
-            if (reduceMotion) EnterTransition.None else fadeIn(tween(240)) + scaleIn(tween(300), initialScale = 0.94f)
+            when {
+                initialState.destination.hasRoute(BookDetailsRoute::class) -> yomuCoverDetailPopEnter(reduceState.value)
+                initialState.destination.isImmersiveRoute() -> yomuImmersivePopEnter(reduceState.value)
+                initialState.destination.isModalRoute() -> yomuModalPopEnter(reduceState.value)
+                else -> yomuPopEnter(rtlState.value, reduceState.value)
+            }
         },
-        popExitTransition = {
-            if (reduceMotion) ExitTransition.None else fadeOut(tween(220, delayMillis = 60)) + scaleOut(tween(300), targetScale = 0.88f)
-        },
+        popExitTransition = { yomuPopExit(rtlState.value, reduceState.value) },
     ) {
         // ---------------------------------------------------------------- tabs
         val settingsLinks = SettingsLinks(
@@ -358,7 +398,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             onOpenStats = { nav.navigate(StatsRoute) },
             onOpenYouTubeLogin = { nav.navigate(WebViewRoute(YouTubeAuth.SIGN_IN_URL)) },
         )
-        screen<HomeRoute> {
+        screen<HomeRoute>(reduceState) {
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
             var settingsPane by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE.name) }
             TabsHost(tabs, reduceMotion, slideTransition = tabSlide, tabOrder = shown) { tab ->
@@ -435,7 +475,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 }
             }
         }
-        screen<SettingsSectionRoute> { entry ->
+        screen<SettingsSectionRoute>(reduceState) { entry ->
             val section = entry.toRoute<SettingsSectionRoute>().section
             SettingsScreen(
                 viewModel = koinViewModel(),
@@ -446,7 +486,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
         }
 
         // ---------------------------------------------------------------- library & reading
-        screen<BookDetailsRoute> { entry ->
+        screen<BookDetailsRoute>(reduceState, ScreenTransitionStyle.COVER_DETAIL) { entry ->
             val r = entry.toRoute<BookDetailsRoute>()
             BookDetailsScreen(
                 viewModel = koinViewModel { parametersOf(r.bookId) },
@@ -458,7 +498,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
             )
         }
-        screen<ReaderRoute> { entry ->
+        screen<ReaderRoute>(reduceState, ScreenTransitionStyle.IMMERSIVE) { entry ->
             val r = entry.toRoute<ReaderRoute>()
             // Audiobooks open in the player; everything else in the reader.
             val books: BookRepository = koinInject()
@@ -513,7 +553,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 )
             }
         }
-        screen<DocxLayoutRoute> { entry ->
+        screen<DocxLayoutRoute>(reduceState, ScreenTransitionStyle.IMMERSIVE) { entry ->
             val r = entry.toRoute<DocxLayoutRoute>()
             DocxLayoutScreen(
                 koinViewModel { parametersOf(r.bookId) }, back,
@@ -529,7 +569,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 },
             )
         }
-        screen<AnnotationsRoute> { entry ->
+        screen<AnnotationsRoute>(reduceState) { entry ->
             val r = entry.toRoute<AnnotationsRoute>()
             AnnotationsScreen(
                 viewModel = koinViewModel { parametersOf(r.bookId) },
@@ -542,14 +582,14 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 },
             )
         }
-        screen<StatsRoute> { ReadingStatsScreen(koinViewModel(), back) }
-        screen<EditorRoute> { entry ->
+        screen<StatsRoute>(reduceState) { ReadingStatsScreen(koinViewModel(), back) }
+        screen<EditorRoute>(reduceState, ScreenTransitionStyle.IMMERSIVE) { entry ->
             val r = entry.toRoute<EditorRoute>()
             EditorScreen(koinViewModel { parametersOf(r.bookId) }, back)
         }
 
         // ---------------------------------------------------------------- dictionary & translation
-        screen<LookupRoute> { entry ->
+        screen<LookupRoute>(reduceState) { entry ->
             val r = entry.toRoute<LookupRoute>()
             DictionaryScreen(
                 viewModel = koinViewModel(),
@@ -560,12 +600,12 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 initialQuery = r.query,
             )
         }
-        screen<DictionariesRoute> { DictionariesScreen(koinViewModel(), back) }
-        screen<ReviewRoute> { ReviewScreen(koinViewModel(), back) }
-        screen<LanguagePacksRoute> { LanguagePacksScreen(koinViewModel(), back) }
+        screen<DictionariesRoute>(reduceState) { DictionariesScreen(koinViewModel(), back) }
+        screen<ReviewRoute>(reduceState) { ReviewScreen(koinViewModel(), back) }
+        screen<LanguagePacksRoute>(reduceState) { LanguagePacksScreen(koinViewModel(), back) }
 
         // ---------------------------------------------------------------- catalog
-        screen<SourceRoute> { entry ->
+        screen<SourceRoute>(reduceState) { entry ->
             val r = entry.toRoute<SourceRoute>()
             val ready by koinInject<SourceManager>().ready.collectAsStateWithLifecycle()
             if (!ready) {
@@ -575,7 +615,10 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             // Wide windows keep the grid and show the tapped title in a pane beside it.
             val twoPane = windowWidthDp() >= 840.dp
             var paneTitle by rememberSaveable { mutableStateOf<Long?>(null) }
-            val pane = paneTitle
+            var lastPaneTitle by remember { mutableStateOf<Long?>(null) }
+            if (paneTitle != null) lastPaneTitle = paneTitle
+            val showPane = twoPane && paneTitle != null
+            val reduce = LocalReduceMotion.current
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxSize()) {
                     SourceBrowseScreen(
@@ -590,32 +633,51 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                         },
                     )
                 }
-                if (twoPane && pane != null) {
-                    VerticalDivider()
-                    key(pane) {
-                        Box(Modifier.width(440.dp).fillMaxSize()) {
-                            TitleScreen(
-                                viewModel = koinViewModel(key = "pane-$pane") { parametersOf(pane) },
-                                onBack = { paneTitle = null },
-                                onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
-                                onPreviewChapter = { nav.navigate(ReaderRoute(chapterId = it, preview = true)) },
-                                onOpenSavedEdition = { paneTitle = it },
-                                onReplaceSavedEdition = { from, to -> nav.navigate(GlobalSearchRoute(migrateFrom = from, migrateTo = to)) },
-                                onMigrate = { id, title -> nav.navigate(GlobalSearchRoute(query = title, migrateFrom = id)) },
-                                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
-                                onOpenDownloads = { nav.navigate(DownloadsRoute) },
-                                inPane = true,
-                                onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
-                                onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
-                                onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
-                                onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(pane, fromPane = true)) { launchSingleTop = true } },
-                            )
+                AnimatedVisibility(
+                    visible = showPane,
+                    enter = if (reduce) EnterTransition.None else expandHorizontally(tween(YomuMotion.SCREEN_ENTER_MS, easing = GlassEase), expandFrom = Alignment.End) + fadeIn(tween(220, easing = GlassEase)),
+                    exit = if (reduce) ExitTransition.None else shrinkHorizontally(tween(YomuMotion.SCREEN_EXIT_MS, easing = GlassEase), shrinkTowards = Alignment.End) + fadeOut(tween(160, easing = GlassEase)),
+                ) {
+                    val activePane = lastPaneTitle
+                    if (activePane != null) {
+                        Row(Modifier.fillMaxHeight()) {
+                            VerticalDivider()
+                            AnimatedContent(
+                                targetState = activePane,
+                                modifier = Modifier.width(440.dp).fillMaxSize(),
+                                transitionSpec = {
+                                    if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                                    else fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                                },
+                                label = "source-two-pane-title",
+                            ) { pane ->
+                                key(pane) {
+                                    Box(Modifier.fillMaxSize()) {
+                                        TitleScreen(
+                                            viewModel = koinViewModel(key = "pane-$pane") { parametersOf(pane) },
+                                            onBack = { paneTitle = null },
+                                            onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
+                                            onPreviewChapter = { nav.navigate(ReaderRoute(chapterId = it, preview = true)) },
+                                            onOpenSavedEdition = { paneTitle = it },
+                                            onReplaceSavedEdition = { from, to -> nav.navigate(GlobalSearchRoute(migrateFrom = from, migrateTo = to)) },
+                                            onMigrate = { id, title -> nav.navigate(GlobalSearchRoute(query = title, migrateFrom = id)) },
+                                            onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                                            onOpenDownloads = { nav.navigate(DownloadsRoute) },
+                                            inPane = true,
+                                            onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
+                                            onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
+                                            onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                                            onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(pane, fromPane = true)) { launchSingleTop = true } },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        screen<GlobalSearchRoute> { entry ->
+        screen<GlobalSearchRoute>(reduceState) { entry ->
             val r = entry.toRoute<GlobalSearchRoute>()
             val migrate = r.migrateFrom.takeIf { it >= 0 }
             val viewModel: app.yomu.feature.catalog.GlobalSearchViewModel = koinViewModel { parametersOf(SearchArgs(r.query, migrate)) }
@@ -643,7 +705,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenDiscoverTitle = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
             )
         }
-        screen<TitleRoute> { entry ->
+        screen<TitleRoute>(reduceState) { entry ->
             val r = entry.toRoute<TitleRoute>()
             TitleScreen(
                 viewModel = koinViewModel { parametersOf(r.entryId) },
@@ -661,7 +723,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(r.entryId)) { launchSingleTop = true } },
             )
         }
-        screen<MetadataMatchRoute> { entry ->
+        screen<MetadataMatchRoute>(reduceState, ScreenTransitionStyle.MODAL) { entry ->
             val route = entry.toRoute<MetadataMatchRoute>()
             // Reuse the title's ViewModel, including the per-title key of the wide source pane.
             val owner = remember(entry) { nav.previousBackStackEntry } ?: return@screen
@@ -673,7 +735,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
         }
         // C3: a tracker title opens in Yomu too. A confirmed local link goes to its card; otherwise the reader can
         // look for a source of the same title without leaving the app.
-        screen<TrackerTitleRoute> { entry ->
+        screen<TrackerTitleRoute>(reduceState) { entry ->
             val r = entry.toRoute<TrackerTitleRoute>()
             TrackerTitleScreen(
                 viewModel = koinViewModel { parametersOf(r.service, r.remoteId) },
@@ -685,7 +747,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenWeb = { nav.navigate(WebViewRoute(it)) },
             )
         }
-        screen<ExtensionsRoute> { entry ->
+        screen<ExtensionsRoute>(reduceState) { entry ->
             val r = entry.toRoute<ExtensionsRoute>()
             ExtensionsScreen(
                 viewModel = koinViewModel(),
@@ -695,7 +757,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenSource = { nav.navigate(SourceRoute(it)) },
             )
         }
-        screen<SourceConnectionRoute> { entry ->
+        screen<SourceConnectionRoute>(reduceState, ScreenTransitionStyle.MODAL) { entry ->
             SourceConnectionScreen(
                 viewModel = koinViewModel(),
                 onBack = back,
@@ -718,16 +780,16 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 },
             )
         }
-        screen<UpcomingRoute> {
+        screen<UpcomingRoute>(reduceState) {
             UpcomingScreen(
                 viewModel = koinViewModel(),
                 onBack = back,
                 onOpenTitle = { nav.navigate(TitleRoute(it)) },
             )
         }
-        screen<SourceSettingsRoute> { entry -> SourceSettingsScreen(entry.toRoute<SourceSettingsRoute>().sourceId, back) }
-        screen<WebViewRoute> { entry -> WebViewScreen(entry.toRoute<WebViewRoute>().url, back) }
-        screen<DownloadsRoute> { DownloadsScreen(koinViewModel(), back, onOpenTitle = { nav.navigate(TitleRoute(it)) }) }
+        screen<SourceSettingsRoute>(reduceState) { entry -> SourceSettingsScreen(entry.toRoute<SourceSettingsRoute>().sourceId, back) }
+        screen<WebViewRoute>(reduceState, ScreenTransitionStyle.MODAL) { entry -> WebViewScreen(entry.toRoute<WebViewRoute>().url, back) }
+        screen<DownloadsRoute>(reduceState) { DownloadsScreen(koinViewModel(), back, onOpenTitle = { nav.navigate(TitleRoute(it)) }) }
     }
 }
 
@@ -744,9 +806,46 @@ private val LocalTabBarInset = compositionLocalOf { 0.dp }
 @Composable
 private fun windowWidthDp(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
+private fun NavDestination.isImmersiveRoute(): Boolean =
+    hasRoute(ReaderRoute::class) || hasRoute(EditorRoute::class) || hasRoute(DocxLayoutRoute::class)
+
+private fun NavDestination.isModalRoute(): Boolean =
+    hasRoute(MetadataMatchRoute::class) || hasRoute(SourceConnectionRoute::class) || hasRoute(WebViewRoute::class)
+
+private enum class ScreenTransitionStyle { STANDARD, COVER_DETAIL, IMMERSIVE, MODAL }
+
 /** A destination that exposes its animation scope for shared cover transitions. */
-private inline fun <reified T : Any> NavGraphBuilder.screen(crossinline content: @Composable AnimatedContentScope.(androidx.navigation.NavBackStackEntry) -> Unit) {
-    composable<T> { entry ->
+private inline fun <reified T : Any> NavGraphBuilder.screen(
+    reduceMotion: State<Boolean>,
+    style: ScreenTransitionStyle = ScreenTransitionStyle.STANDARD,
+    crossinline content: @Composable AnimatedContentScope.(androidx.navigation.NavBackStackEntry) -> Unit,
+) {
+    composable<T>(
+        enterTransition = when (style) {
+            ScreenTransitionStyle.STANDARD -> null
+            ScreenTransitionStyle.COVER_DETAIL -> ({ yomuCoverDetailEnter(reduceMotion.value) })
+            ScreenTransitionStyle.IMMERSIVE -> ({ yomuImmersiveEnter(reduceMotion.value) })
+            ScreenTransitionStyle.MODAL -> ({ yomuModalEnter(reduceMotion.value) })
+        },
+        exitTransition = when (style) {
+            ScreenTransitionStyle.STANDARD -> null
+            ScreenTransitionStyle.COVER_DETAIL -> ({ yomuCoverDetailExit(reduceMotion.value) })
+            ScreenTransitionStyle.IMMERSIVE -> ({ yomuImmersiveExit(reduceMotion.value) })
+            ScreenTransitionStyle.MODAL -> ({ yomuModalExit(reduceMotion.value) })
+        },
+        popEnterTransition = when (style) {
+            ScreenTransitionStyle.STANDARD -> null
+            ScreenTransitionStyle.COVER_DETAIL -> ({ yomuCoverDetailPopEnter(reduceMotion.value) })
+            ScreenTransitionStyle.IMMERSIVE -> ({ yomuImmersivePopEnter(reduceMotion.value) })
+            ScreenTransitionStyle.MODAL -> ({ yomuModalPopEnter(reduceMotion.value) })
+        },
+        popExitTransition = when (style) {
+            ScreenTransitionStyle.STANDARD -> null
+            ScreenTransitionStyle.COVER_DETAIL -> ({ yomuCoverDetailPopExit(reduceMotion.value) })
+            ScreenTransitionStyle.IMMERSIVE -> ({ yomuImmersivePopExit(reduceMotion.value) })
+            ScreenTransitionStyle.MODAL -> ({ yomuModalPopExit(reduceMotion.value) })
+        },
+    ) { entry ->
         CompositionLocalProvider(LocalNavAnimatedScope provides this) { content(entry) }
     }
 }
@@ -764,6 +863,10 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
     // Wide windows keep the grid and show the details of the tapped book in a pane beside it.
     val twoPane = windowWidthDp() >= 840.dp
     var paneBook by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lastPaneBook by remember { mutableStateOf<Long?>(null) }
+    if (paneBook != null) lastPaneBook = paneBook
+    val showPane = twoPane && paneBook != null
+    val reduce = LocalReduceMotion.current
     val library: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier) {
             LibraryScreen(
@@ -785,27 +888,43 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
             )
         }
     }
-    val pane = paneBook
-    if (twoPane && pane != null) {
-        Row(Modifier.fillMaxSize()) {
-            library(Modifier.weight(1f).fillMaxSize())
-            VerticalDivider()
-            key(pane) {
-                Box(Modifier.width(420.dp).fillMaxSize()) {
-                    BookDetailsScreen(
-                        viewModel = koinViewModel(key = "pane-$pane") { parametersOf(pane) },
-                        onBack = { paneBook = null },
-                        onRead = { nav.navigate(ReaderRoute(bookId = it.id)) },
-                        onOpenEditor = { nav.navigate(EditorRoute(it.id)) },
-                        onOpenAnnotations = { nav.navigate(AnnotationsRoute(it.id)) },
-                        onOpenPageLayout = { nav.navigate(DocxLayoutRoute(it.id)) },
-                        inPane = true,
-                        onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
-                    )
+    Row(Modifier.fillMaxSize()) {
+        library(Modifier.weight(1f).fillMaxSize())
+        AnimatedVisibility(
+            visible = showPane,
+            enter = if (reduce) EnterTransition.None else expandHorizontally(tween(YomuMotion.SCREEN_ENTER_MS, easing = GlassEase), expandFrom = Alignment.End) + fadeIn(tween(220, easing = GlassEase)),
+            exit = if (reduce) ExitTransition.None else shrinkHorizontally(tween(YomuMotion.SCREEN_EXIT_MS, easing = GlassEase), shrinkTowards = Alignment.End) + fadeOut(tween(160, easing = GlassEase)),
+        ) {
+            val activePane = lastPaneBook
+            if (activePane != null) {
+                Row(Modifier.fillMaxHeight()) {
+                    VerticalDivider()
+                    AnimatedContent(
+                        targetState = activePane,
+                        modifier = Modifier.width(420.dp).fillMaxSize(),
+                        transitionSpec = {
+                            if (reduce) EnterTransition.None togetherWith ExitTransition.None
+                            else fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                        },
+                        label = "library-two-pane-details",
+                    ) { pane ->
+                        key(pane) {
+                            Box(Modifier.fillMaxSize()) {
+                                BookDetailsScreen(
+                                    viewModel = koinViewModel(key = "pane-$pane") { parametersOf(pane) },
+                                    onBack = { paneBook = null },
+                                    onRead = { nav.navigate(ReaderRoute(bookId = it.id)) },
+                                    onOpenEditor = { nav.navigate(EditorRoute(it.id)) },
+                                    onOpenAnnotations = { nav.navigate(AnnotationsRoute(it.id)) },
+                                    onOpenPageLayout = { nav.navigate(DocxLayoutRoute(it.id)) },
+                                    inPane = true,
+                                    onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
-    } else {
-        library(Modifier.fillMaxSize())
     }
 }

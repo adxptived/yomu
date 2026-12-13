@@ -149,6 +149,7 @@ import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.KeyBus
@@ -163,6 +164,7 @@ import app.yomu.core.ui.components.QuickMenuItem
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.errorMessage
@@ -967,8 +969,8 @@ fun ReaderScreen(
         if (data != null && common.footer && sheet == ReaderSheet.NONE && (data is ReaderContent.Text || data is ReaderContent.Pdf)) {
             AnimatedVisibility(
                 visible = !chrome,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(250)),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(240, easing = GlassEase)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
                 ReaderFooter(
@@ -1059,8 +1061,18 @@ fun ReaderScreen(
         // ---------------------------------------------------------------- top bar
         bars.AnimatedVisibility(
             visible = { it },
-            enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220)) { -it } + fadeIn(tween(220)),
-            exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(200)) { -it } + fadeOut(tween(200)),
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(tween(260, easing = YomuMotion.EmphasizedDecelerate)) { -it } +
+                    fadeIn(tween(220, easing = GlassEase))
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(tween(200, easing = YomuMotion.EmphasizedAccelerate)) { -it } +
+                    fadeOut(tween(180, easing = GlassEase))
+            },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderControlsTheme(common.transparentBars, readingLight) {
@@ -1140,8 +1152,8 @@ fun ReaderScreen(
             resumeFrom?.let { page ->
                 AnimatedVisibility(
                     visible = seekDrag == null,
-                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200)),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(200)),
+                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
+                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(180, easing = GlassEase)),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 ) {
                     MiniPill {
@@ -1159,8 +1171,13 @@ fun ReaderScreen(
             // The result of a search stays on the page: previous / next / all results, without reopening the sheet.
             AnimatedVisibility(
                 visible = searchState.active != null && sheet == ReaderSheet.NONE && seekDrag == null,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)) + slideInVertically(tween(160)) { it / 2 },
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(180, easing = GlassEase)) +
+                        slideInVertically(tween(200, easing = YomuMotion.EmphasizedDecelerate)) { it / 2 }
+                },
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140, easing = GlassEase)),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 SearchMatchBar(
@@ -1174,16 +1191,26 @@ fun ReaderScreen(
             val jump = jumpBack
             AnimatedVisibility(
                 visible = chrome && data != null && jump != null && seekDrag == null,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200)),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150)),
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 JumpBackChip(page = jump?.page ?: 0, onBack = viewModel::jumpBack, onDismiss = viewModel::dismissJumpBack)
             }
             bars.AnimatedVisibility(
                 visible = { it },
-                enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220)) { it } + fadeIn(tween(220)),
-                exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(tween(260, easing = YomuMotion.EmphasizedDecelerate)) { it } +
+                        fadeIn(tween(220, easing = GlassEase))
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(tween(200, easing = YomuMotion.EmphasizedAccelerate)) { it } +
+                        fadeOut(tween(180, easing = GlassEase))
+                },
             ) {
                 val pdfController = (data as? ReaderContent.Pdf)?.controller
                 val textController = (data as? ReaderContent.Text)?.controller

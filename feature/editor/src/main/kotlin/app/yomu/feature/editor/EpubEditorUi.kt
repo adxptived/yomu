@@ -102,6 +102,7 @@ import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
+import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuFab
 import app.yomu.core.ui.components.YomuSheet
@@ -239,19 +240,21 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (tab) {
-                    EpubTab.CHAPTERS -> ChaptersTab(
-                        viewModel, s, status,
-                        onEdit = { overlay = Overlay.Visual(it.path, it.title) },
-                        onSource = { overlay = Overlay.Source(it, CodeLang.MARKUP) },
-                        onTranslate = { translateChapters = setOf(it.path) },
-                    )
-                    EpubTab.CONTENTS -> TocTab(viewModel, s)
-                    EpubTab.METADATA -> MetadataTab(viewModel, s)
-                    EpubTab.SEARCH -> SearchTab(viewModel, s) { path, q -> overlay = Overlay.Source(path, CodeLang.MARKUP, q) }
-                    EpubTab.IMAGES -> ImagesTab(viewModel, s)
-                    EpubTab.STYLES -> StylesTab(viewModel, s) { overlay = Overlay.Source(it, CodeLang.CSS) }
-                    EpubTab.TOOLS -> ToolsTab(viewModel, s) { translate = true }
+                TabCrossfade(tab.ordinal) { idx ->
+                    when (EpubTab.entries[idx]) {
+                        EpubTab.CHAPTERS -> ChaptersTab(
+                            viewModel, s, status,
+                            onEdit = { overlay = Overlay.Visual(it.path, it.title) },
+                            onSource = { overlay = Overlay.Source(it, CodeLang.MARKUP) },
+                            onTranslate = { translateChapters = setOf(it.path) },
+                        )
+                        EpubTab.CONTENTS -> TocTab(viewModel, s)
+                        EpubTab.METADATA -> MetadataTab(viewModel, s)
+                        EpubTab.SEARCH -> SearchTab(viewModel, s) { path, q -> overlay = Overlay.Source(path, CodeLang.MARKUP, q) }
+                        EpubTab.IMAGES -> ImagesTab(viewModel, s)
+                        EpubTab.STYLES -> StylesTab(viewModel, s) { overlay = Overlay.Source(it, CodeLang.CSS) }
+                        EpubTab.TOOLS -> ToolsTab(viewModel, s) { translate = true }
+                    }
                 }
             }
         }

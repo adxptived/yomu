@@ -105,6 +105,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuSheet
@@ -249,123 +250,125 @@ fun ExtensionsScreen(
     ) { padding ->
         val topInset = padding.calculateTopPadding()
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            when (tab) {
-                0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-                    installedTab(
-                        installed = installed, updates = updates, installing = installing, query = query,
-                        onUpdate = viewModel::update, onUpdateAll = viewModel::updateAll,
-                        onTrust = { trustFor = it }, onTrustAll = { trustAll = it },
-                        onUninstall = { uninstallFor = it }, onOpen = { detailsFor = it.pkg },
-                        onBrowse = { tab = 1 },
-                        hidden = hiddenExtensions,
-                        onHide = { ext, hide -> viewModel.setExtensionHidden(ext.pkg, hide) },
-                    )
-                }
-                1 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-                    item {
-                        LanguageChips(languages, onClick = { pickLanguages = true })
-                    }
-                    if (stores.isEmpty()) {
-                        item {
-                            EmptyState(
-                                title = stringResource(R.string.ext_no_repos),
-                                message = stringResource(R.string.ext_no_repos_hint),
-                                icon = Icons.Outlined.Storage,
-                                actionLabel = stringResource(R.string.ext_add_repo),
-                                onAction = { tab = 2 },
-                            )
-                        }
-                    } else if (available.isEmpty() && !refreshing) {
-                        item {
-                            EmptyState(
-                                title = stringResource(if (query.isBlank()) R.string.ext_nothing_available else R.string.ext_no_results),
-                                icon = Icons.Outlined.Language,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                    }
-                    available.forEach { group ->
-                        item(key = "h-" + group.lang) { SectionHeader(langLabel(group.lang) + " В· " + group.items.size) }
-                        items(group.items, key = { "a-" + it.storeUrl + it.pkg }) { a ->
-                            AvailableRow(a, installing.containsKey(a.pkg), installing[a.pkg], multiStore = stores.size > 1) { viewModel.install(a) }
-                        }
-                    }
-                }
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp))) {
-                    item(key = "ln-js") {
-                        LnPluginsSection(
-                            plugins = lnInstalled,
-                            savedRepos = lnRepos,
-                            repoPreview = lnRepoPreview,
-                            installing = lnInstalling,
-                            concurrency = lnConcurrency,
-                            delayMs = lnDelayMs,
-                            onLoadRepo = viewModel::previewLnRepository,
-                            onSaveRepo = viewModel::saveLnRepository,
-                            onRemoveRepo = viewModel::removeLnRepository,
-                            onDismissPreview = viewModel::dismissLnPreview,
-                            onRequestInstall = { confirmLnInstall = it },
-                            onOpenSettings = { lnSettingsFor = it },
-                            onRemovePlugin = viewModel::removeLnPlugin,
-                            onConcurrencyChange = viewModel::setLnConcurrency,
-                            onDelayChange = viewModel::setLnDelayMs,
+            TabCrossfade(tab) { pane ->
+                when (pane) {
+                    0 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
+                        installedTab(
+                            installed = installed, updates = updates, installing = installing, query = query,
+                            onUpdate = viewModel::update, onUpdateAll = viewModel::updateAll,
+                            onTrust = { trustFor = it }, onTrustAll = { trustAll = it },
+                            onUninstall = { uninstallFor = it }, onOpen = { detailsFor = it.pkg },
+                            onBrowse = { tab = 1 },
+                            hidden = hiddenExtensions,
+                            onHide = { ext, hide -> viewModel.setExtensionHidden(ext.pkg, hide) },
                         )
                     }
-                    // Adding a repository right in the tab: paste a link, see the name, size and key, add вЂ” no dialog.
-                    item(key = "add") {
-                        AddStoreCard(
-                            initial = addStoreInitial,
-                            preview = preview,
-                            onCheck = viewModel::previewStore,
-                            onConfirm = { viewModel.confirmStore(); addStoreInitial = "" },
-                            onDismiss = { viewModel.dismissPreview(); addStoreInitial = "" },
-                        )
-                    }
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                        ) {
-                            Row(Modifier.padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                                Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary)
-                                Text(stringResource(R.string.ext_repo_warning), style = MaterialTheme.typography.bodySmall)
+                    1 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
+                        item {
+                            LanguageChips(languages, onClick = { pickLanguages = true })
+                        }
+                        if (stores.isEmpty()) {
+                            item {
+                                EmptyState(
+                                    title = stringResource(R.string.ext_no_repos),
+                                    message = stringResource(R.string.ext_no_repos_hint),
+                                    icon = Icons.Outlined.Storage,
+                                    actionLabel = stringResource(R.string.ext_add_repo),
+                                    onAction = { tab = 2 },
+                                )
+                            }
+                        } else if (available.isEmpty() && !refreshing) {
+                            item {
+                                EmptyState(
+                                    title = stringResource(if (query.isBlank()) R.string.ext_nothing_available else R.string.ext_no_results),
+                                    icon = Icons.Outlined.Language,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                        available.forEach { group ->
+                            item(key = "h-" + group.lang) { SectionHeader(langLabel(group.lang) + " В· " + group.items.size) }
+                            items(group.items, key = { "a-" + it.storeUrl + it.pkg }) { a ->
+                                AvailableRow(a, installing.containsKey(a.pkg), installing[a.pkg], multiStore = stores.size > 1) { viewModel.install(a) }
                             }
                         }
                     }
-                    if (stores.isEmpty()) {
+                    else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp))) {
+                        item(key = "ln-js") {
+                            LnPluginsSection(
+                                plugins = lnInstalled,
+                                savedRepos = lnRepos,
+                                repoPreview = lnRepoPreview,
+                                installing = lnInstalling,
+                                concurrency = lnConcurrency,
+                                delayMs = lnDelayMs,
+                                onLoadRepo = viewModel::previewLnRepository,
+                                onSaveRepo = viewModel::saveLnRepository,
+                                onRemoveRepo = viewModel::removeLnRepository,
+                                onDismissPreview = viewModel::dismissLnPreview,
+                                onRequestInstall = { confirmLnInstall = it },
+                                onOpenSettings = { lnSettingsFor = it },
+                                onRemovePlugin = viewModel::removeLnPlugin,
+                                onConcurrencyChange = viewModel::setLnConcurrency,
+                                onDelayChange = viewModel::setLnDelayMs,
+                            )
+                        }
+                        // Adding a repository right in the tab: paste a link, see the name, size and key, add вЂ” no dialog.
+                        item(key = "add") {
+                            AddStoreCard(
+                                initial = addStoreInitial,
+                                preview = preview,
+                                onCheck = viewModel::previewStore,
+                                onConfirm = { viewModel.confirmStore(); addStoreInitial = "" },
+                                onDismiss = { viewModel.dismissPreview(); addStoreInitial = "" },
+                            )
+                        }
                         item {
-                            EmptyState(
-                                title = stringResource(R.string.ext_no_repos),
-                                message = stringResource(R.string.ext_no_repos_hint),
-                                icon = Icons.Outlined.Storage,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                            ) {
+                                Row(Modifier.padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                                    Icon(Icons.Outlined.VerifiedUser, null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(stringResource(R.string.ext_repo_warning), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
-                    }
-                    items(stores, key = { it.url }) { s -> StoreRow(s, onRemove = { removeStore = s }) }
-                    val suggested = RECOMMENDED_STORES.filter { rec -> stores.none { rec.matches(it.url) } }
-                    if (suggested.isNotEmpty()) {
-                        item(key = "rec-h") { SectionHeader(stringResource(R.string.ext_rec_title)) }
-                        items(suggested, key = { "rec-" + it.url }) { rec ->
-                            ListItem(
-                                leadingContent = { Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary) },
-                                headlineContent = { Text(rec.name) },
-                                supportingContent = { Text(stringResource(rec.description), style = MaterialTheme.typography.bodySmall) },
-                                trailingContent = {
-                                    YomuSecondaryButton(onClick = {
-                                        addStoreInitial = rec.url
-                                        viewModel.previewStore(rec.url)
-                                    }) { Text(stringResource(CoreR.string.add)) }
-                                },
-                            )
+                        if (stores.isEmpty()) {
+                            item {
+                                EmptyState(
+                                    title = stringResource(R.string.ext_no_repos),
+                                    message = stringResource(R.string.ext_no_repos_hint),
+                                    icon = Icons.Outlined.Storage,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
-                        item(key = "rec-note") {
-                            Text(
-                                stringResource(R.string.ext_rec_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                            )
+                        items(stores, key = { it.url }) { s -> StoreRow(s, onRemove = { removeStore = s }) }
+                        val suggested = RECOMMENDED_STORES.filter { rec -> stores.none { rec.matches(it.url) } }
+                        if (suggested.isNotEmpty()) {
+                            item(key = "rec-h") { SectionHeader(stringResource(R.string.ext_rec_title)) }
+                            items(suggested, key = { "rec-" + it.url }) { rec ->
+                                ListItem(
+                                    leadingContent = { Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary) },
+                                    headlineContent = { Text(rec.name) },
+                                    supportingContent = { Text(stringResource(rec.description), style = MaterialTheme.typography.bodySmall) },
+                                    trailingContent = {
+                                        YomuSecondaryButton(onClick = {
+                                            addStoreInitial = rec.url
+                                            viewModel.previewStore(rec.url)
+                                        }) { Text(stringResource(CoreR.string.add)) }
+                                    },
+                                )
+                            }
+                            item(key = "rec-note") {
+                                Text(
+                                    stringResource(R.string.ext_rec_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                )
+                            }
                         }
                     }
                 }

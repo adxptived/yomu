@@ -3,11 +3,6 @@ package app.yomu.profile
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,11 +62,13 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.HeaderMotion
+import app.yomu.core.ui.components.HierarchicalDeck
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuAlertDialog
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.catalog.ActivityUpdatesPane
@@ -145,7 +142,6 @@ fun ProfileScreen(
     val snackbar = remember { SnackbarHostState() }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val recent by historyViewModel.recent.collectAsStateWithLifecycle()
-    val reduce = LocalReduceMotion.current
     val resources = LocalResources.current
     val overviewList = rememberLazyListState()
     val historyList = rememberLazyListState()
@@ -174,11 +170,6 @@ fun ProfileScreen(
     }
 
     fun back() {
-        if (page == ActivitySection.HISTORY && searching) {
-            historyViewModel.query.value = ""
-            searching = false
-            return
-        }
         page = when (page) {
             ActivitySection.STATS -> statsReturn
             else -> ActivitySection.OVERVIEW
@@ -199,151 +190,163 @@ fun ProfileScreen(
     val showRecent by settings.profileShowRecent.flow.collectAsStateWithLifecycle(initialValue = true)
     val showShare by settings.profileShowShare.flow.collectAsStateWithLifecycle(initialValue = true)
 
-    BackHandler(enabled = page != ActivitySection.OVERVIEW, onBack = ::back)
-    val topBarBackdrop = rememberHazeState()
-    val titleMotion = remember(overviewList) {
-        HeaderMotion {
-            if (overviewList.firstVisibleItemIndex > 0) Int.MAX_VALUE else overviewList.firstVisibleItemScrollOffset
-        }
-    }.takeIf { page == ActivitySection.OVERVIEW && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
+    Box(Modifier.fillMaxSize()) {
+        HierarchicalDeck(
+            current = page,
+            canGoBack = { p -> p != ActivitySection.OVERVIEW },
+            parentOf = { p -> if (p == ActivitySection.STATS) statsReturn else ActivitySection.OVERVIEW },
+            depthOf = { p ->
+                when (p) {
+                    ActivitySection.OVERVIEW -> 0
+                    ActivitySection.STATS -> if (statsReturn != ActivitySection.OVERVIEW) 2 else 1
+                    else -> 1
+                }
+            },
+            onBackCommit = { page = it },
+            modifier = Modifier.fillMaxSize(),
+            label = "activity-page",
+        ) { activePage ->
+            val pageBackdrop = rememberHazeState()
+            val titleMotion = remember(overviewList, activePage) {
+                HeaderMotion {
+                    if (overviewList.firstVisibleItemIndex > 0) Int.MAX_VALUE else overviewList.firstVisibleItemScrollOffset
+                }
+            }.takeIf { activePage == ActivitySection.OVERVIEW && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
 
-    Scaffold(
-        contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            GlassTopBarBackground(topBarBackdrop) {
-                if (titleMotion != null) {
-                    Box(
-                        Modifier.fillMaxWidth().statusBarsPadding()
-                            .height(56.dp).padding(horizontal = Dimens.l),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(stringResource(page.title), modifier = titleMotion.title(translate = false), style = MaterialTheme.typography.headlineSmall)
-                    }
-                } else TopAppBar(
-                    colors = glassTopBarColors(),
-                    navigationIcon = {
-                        if (page != ActivitySection.OVERVIEW) {
-                            GlassIconButton(onClick = ::back) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+            Scaffold(
+                contentWindowInsets = topLevelContentInsets(),
+                topBar = {
+                    GlassTopBarBackground(pageBackdrop) {
+                        if (titleMotion != null) {
+                            Box(
+                                Modifier.fillMaxWidth().statusBarsPadding()
+                                    .height(56.dp).padding(horizontal = Dimens.l),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(stringResource(activePage.title), modifier = titleMotion.title(translate = false), style = MaterialTheme.typography.headlineSmall)
                             }
-                        }
-                    },
-                    title = { Text(stringResource(page.title)) },
-                    actions = {
-                        when (page) {
-                            ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
-                            ActivitySection.HISTORY -> {
-                                if (!searching) {
-                                    GlassIconButton(onClick = { open(ActivitySection.STATS) }) {
-                                        Icon(Icons.Outlined.BarChart, stringResource(R.string.profile_tab_stats))
+                        } else TopAppBar(
+                            colors = glassTopBarColors(),
+                            navigationIcon = {
+                                if (activePage != ActivitySection.OVERVIEW) {
+                                    GlassIconButton(onClick = ::back) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
                                     }
                                 }
-                                HistoryActions(historyViewModel, searching, onSearching = { searching = it })
-                            }
-                            ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
-                            ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
-                            ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                                TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
-                            }
-                        }
-                    },
-                )
-            }
-        },
-    ) { padding ->
-        val topInset = padding.calculateTopPadding()
-        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-            val content: @Composable (ActivitySection) -> Unit = { p ->
-                stateHolder.SaveableStateProvider(p.name) {
-                    when (p) {
-                        ActivitySection.OVERVIEW -> ActivityOverviewPane(
-                            state = state,
-                            recent = recent,
-                            listState = overviewList,
-                            snackbar = snackbar,
-                            viewModel = viewModel,
-                            historyViewModel = historyViewModel,
-                            showStats = showStats,
-                            showMilestones = showMilestones,
-                            showRecent = showRecent,
-                            showShare = showShare,
-                            onEdit = { editing = true },
-                            onOpenStats = { open(ActivitySection.STATS) },
-                            onOpenHistory = { open(ActivitySection.HISTORY) },
-                            onOpenDownloads = { open(ActivitySection.DOWNLOADS) },
-                            onOpenUpdates = { open(ActivitySection.UPDATES) },
-                            onOpenTracking = { open(ActivitySection.TRACKING) },
-                            onOpenNotes = onOpenNotes,
-                            onOpenLibrary = onOpenLibrary,
-                            onOpenCatalog = onOpenCatalog,
-                            onOpenBook = onOpenBook,
-                            onReadChapter = onReadChapter,
-                            onOpenTitle = onOpenTitle,
-                            onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
-                            topInset = topInset,
+                            },
+                            title = { Text(stringResource(activePage.title)) },
+                            actions = {
+                                when (activePage) {
+                                    ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
+                                    ActivitySection.HISTORY -> {
+                                        if (!searching) {
+                                            GlassIconButton(onClick = { open(ActivitySection.STATS) }) {
+                                                Icon(Icons.Outlined.BarChart, stringResource(R.string.profile_tab_stats))
+                                            }
+                                        }
+                                        HistoryActions(historyViewModel, searching, onSearching = { searching = it })
+                                    }
+                                    ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
+                                    ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
+                                    ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                                        TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
+                                    }
+                                }
+                            },
                         )
-                        ActivitySection.HISTORY -> HistoryPane(
-                            viewModel = historyViewModel,
-                            searching = searching,
-                            onSearching = { searching = it },
-                            snackbar = snackbar,
-                            onOpenBook = onOpenBook,
-                            onBookDetails = onBookDetails,
-                            onReadChapter = onReadChapter,
-                            onOpenTitle = onOpenTitle,
-                            onOpenStats = { open(ActivitySection.STATS) },
-                            modifier = Modifier.fillMaxSize(),
-                            showToday = false,
-                            listState = historyList,
-                            topInset = topInset,
-                        )
-                        ActivitySection.UPDATES -> {
-                            ActivityUpdatesPane(koinViewModel<CatalogHomeViewModel>(), snackbar, onReadChapter, onOpenTitle, topInset)
-                        }
-                        ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
-                            DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = topInset)
-                        }
-                        ActivitySection.STATS -> {
-                            val ui = state
-                            ReadingStatsPane(
-                                statsViewModel,
-                                Modifier.fillMaxSize(),
-                                showTopTitles = showTop,
-                                achievements = if (showMilestones && ui != null) {
-                                    { MilestonesCard(ui.milestones) }
-                                } else {
-                                    null
-                                },
-                                topInset = topInset,
-                            )
-                        }
-                        ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
-                            TrackingPane(
-                                viewModel = vm,
+                    }
+                },
+            ) { padding ->
+                val topInset = padding.calculateTopPadding()
+                TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(pageBackdrop), drawBehindTopBar = true) {
+                    stateHolder.SaveableStateProvider(activePage.name) {
+                        when (activePage) {
+                            ActivitySection.OVERVIEW -> ActivityOverviewPane(
+                                state = state,
+                                recent = recent,
+                                listState = overviewList,
                                 snackbar = snackbar,
+                                viewModel = viewModel,
+                                historyViewModel = historyViewModel,
+                                showStats = showStats,
+                                showMilestones = showMilestones,
+                                showRecent = showRecent,
+                                showShare = showShare,
+                                onEdit = { editing = true },
+                                onOpenStats = { open(ActivitySection.STATS) },
+                                onOpenHistory = { open(ActivitySection.HISTORY) },
+                                onOpenDownloads = { open(ActivitySection.DOWNLOADS) },
+                                onOpenUpdates = { open(ActivitySection.UPDATES) },
+                                onOpenTracking = { open(ActivitySection.TRACKING) },
+                                onOpenNotes = onOpenNotes,
+                                onOpenLibrary = onOpenLibrary,
+                                onOpenCatalog = onOpenCatalog,
+                                onOpenBook = onOpenBook,
+                                onReadChapter = onReadChapter,
                                 onOpenTitle = onOpenTitle,
-                                onBookDetails = onBookDetails,
-                                onOpenTrackerPage = onOpenTrackerPage,
-                                onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
-                                modifier = Modifier.fillMaxSize(),
+                                onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
                                 topInset = topInset,
                             )
+                            ActivitySection.HISTORY -> HistoryPane(
+                                viewModel = historyViewModel,
+                                searching = searching,
+                                onSearching = { searching = it },
+                                snackbar = snackbar,
+                                onOpenBook = onOpenBook,
+                                onBookDetails = onBookDetails,
+                                onReadChapter = onReadChapter,
+                                onOpenTitle = onOpenTitle,
+                                onOpenStats = { open(ActivitySection.STATS) },
+                                modifier = Modifier.fillMaxSize(),
+                                showToday = false,
+                                listState = historyList,
+                                topInset = topInset,
+                            )
+                            ActivitySection.UPDATES -> {
+                                ActivityUpdatesPane(koinViewModel<CatalogHomeViewModel>(), snackbar, onReadChapter, onOpenTitle, topInset)
+                            }
+                            ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
+                                DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = topInset)
+                            }
+                            ActivitySection.STATS -> {
+                                val ui = state
+                                ReadingStatsPane(
+                                    statsViewModel,
+                                    Modifier.fillMaxSize(),
+                                    showTopTitles = showTop,
+                                    achievements = if (showMilestones && ui != null) {
+                                        { MilestonesCard(ui.milestones) }
+                                    } else {
+                                        null
+                                    },
+                                    topInset = topInset,
+                                )
+                            }
+                            ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
+                                TrackingPane(
+                                    viewModel = vm,
+                                    snackbar = snackbar,
+                                    onOpenTitle = onOpenTitle,
+                                    onBookDetails = onBookDetails,
+                                    onOpenTrackerPage = onOpenTrackerPage,
+                                    onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) },
+                                    modifier = Modifier.fillMaxSize(),
+                                    topInset = topInset,
+                                )
+                            }
                         }
                     }
                 }
             }
-            if (reduce) {
-                content(page)
-            } else {
-                AnimatedContent(
-                    targetState = page,
-                    modifier = Modifier.fillMaxSize(),
-                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
-                    label = "activity-page",
-                ) { p -> content(p) }
-            }
         }
+        BackHandler(enabled = page == ActivitySection.HISTORY && searching) {
+            historyViewModel.query.value = ""
+            searching = false
+        }
+        SnackbarHost(
+            hostState = snackbar,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
+        )
     }
 
     if (editing) {

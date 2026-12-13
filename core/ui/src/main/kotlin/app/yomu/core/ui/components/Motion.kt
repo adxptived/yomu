@@ -8,6 +8,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -53,7 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Expressive motion tokens shared by menus, dialogs, tabs and overlays. */
+/** Expressive motion tokens shared by menus, dialogs, tabs, routes and overlays. */
 object YomuMotion {
     const val SEARCH_OPEN_MS = 600
     const val SEARCH_CLOSE_MS = 480
@@ -67,20 +69,41 @@ object YomuMotion {
     const val SELECTION_MOVE_MS = 280
     const val MENU_OPEN_MS = 500
     const val MENU_CLOSE_MS = 360
-    const val BACK_SETTLE_MS = 160
+    const val BACK_SETTLE_MS = 180
     const val NAV_BAR_ENTER_MS = 380
     const val NAV_BAR_EXIT_MS = 200
+    const val TAB_SWITCH_MS = 280
+    const val SCREEN_ENTER_MS = 340
+    const val SCREEN_EXIT_MS = 300
+    const val SCREEN_POP_MS = 320
+    const val MODAL_ENTER_MS = 340
+    const val MODAL_EXIT_MS = 260
+    const val CONTENT_ENTER_MS = 240
+    const val CONTENT_EXIT_MS = 170
+    const val EXPAND_MS = 280
+    const val COLLAPSE_MS = 220
 
-    fun <T> spatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.80f, stiffness = 460f)
+    val GlassEase: Easing = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
+    val ScreenEase: Easing = CubicBezierEasing(0.20f, 0.90f, 0.20f, 1f)
+    val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-    fun <T> fastSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.76f, stiffness = 540f)
+    fun <T> navBarSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.86f, stiffness = 360f)
+
+    fun <T> segmentedSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = 440f)
+
+    fun <T> spatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.84f, stiffness = 420f)
+
+    fun <T> fastSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 520f)
 
     fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = 260f)
 
     fun <T> pressReturnSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.87f, stiffness = 240f)
 
-    fun <T> effectsTween(durationMs: Int = 180): FiniteAnimationSpec<T> = tween(durationMs)
+    fun <T> effectsTween(durationMs: Int = 220): FiniteAnimationSpec<T> = tween(durationMs, easing = GlassEase)
 }
+
+val GlassEase: Easing get() = YomuMotion.GlassEase
 
 /** The "Reduce motion" setting: decorative animations are skipped when it is on (provided by the app root). */
 val LocalReduceMotion = staticCompositionLocalOf { false }
@@ -103,7 +126,7 @@ fun <T> motionSpec(spec: FiniteAnimationSpec<T> = spring()): FiniteAnimationSpec
 /** Float animation that jumps straight to the target when motion is reduced (progress bars, rotations). */
 @Composable
 fun animateMotionFloat(target: Float, label: String = "motion"): State<Float> =
-    animateFloatAsState(target, motionSpec(tween(durationMillis = 350)), label = label)
+    animateFloatAsState(target, motionSpec(tween(durationMillis = YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)), label = label)
 
 /** Shows [content] with an expand-and-fade (sections, filter groups); without animation when motion is reduced. */
 @Composable
@@ -112,8 +135,18 @@ fun ExpandVisibility(visible: Boolean, modifier: Modifier = Modifier, content: @
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = if (reduce) EnterTransition.None else expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-        exit = if (reduce) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+        enter = if (reduce) {
+            EnterTransition.None
+        } else {
+            expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
+        },
+        exit = if (reduce) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+                fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+        },
         content = content,
     )
 }
@@ -134,7 +167,8 @@ fun <S> MotionContent(
             if (reduce) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.8f)) togetherWith fadeOut(tween(120))
+                (fadeIn(tween(220, easing = GlassEase)) + scaleIn(tween(240, easing = GlassEase), initialScale = 0.90f)) togetherWith
+                    fadeOut(tween(140, easing = GlassEase))
             }
         },
         contentAlignment = Alignment.Center,
@@ -197,12 +231,12 @@ fun Modifier.pressPulse(
     val duration = if (active) 75 else YomuMotion.PRESS_UP_MS
     val tone by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f) else Color.Transparent,
-        animationSpec = motionSpec(tween(durationMillis = duration)),
+        animationSpec = motionSpec(tween(durationMillis = duration, easing = GlassEase)),
         label = "press-pulse-tone",
     )
     val factor by animateFloatAsState(
         targetValue = if (active && scaleOnPress && !reduce) 0.97f else 1f,
-        animationSpec = motionSpec(tween(durationMillis = duration)),
+        animationSpec = motionSpec(tween(durationMillis = duration, easing = GlassEase)),
         label = "press-pulse-scale",
     )
     return this
@@ -252,7 +286,7 @@ fun rememberMorphingShape(
 ): Shape {
     val radius by animateDpAsState(
         targetValue = if (active) activeCorner else restingCorner,
-        animationSpec = motionSpec(tween(180)),
+        animationSpec = motionSpec(tween(200, easing = GlassEase)),
         label = "morph-corner",
     )
     return RoundedCornerShape(radius)
@@ -260,17 +294,26 @@ fun rememberMorphingShape(
 
 /** Animate only the drawing layer so the hit area and surrounding layout stay put. */
 @Composable
-internal fun Modifier.glassPress(source: InteractionSource): Modifier {
+fun Modifier.glassPress(source: InteractionSource): Modifier =
+    glassPressScale(source, pressedScale = 0.94f, label = "glass-press")
+
+/** Gentler press compression for full-width cards so tiles feel responsive without excessive shrink. */
+@Composable
+fun Modifier.glassCardPress(source: InteractionSource): Modifier =
+    glassPressScale(source, pressedScale = 0.975f, label = "glass-card-press")
+
+@Composable
+private fun Modifier.glassPressScale(source: InteractionSource, pressedScale: Float, label: String): Modifier {
     if (LocalReduceMotion.current) return this
     val down by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (down) 0.94f else 1f,
+        if (down) pressedScale else 1f,
         animationSpec = if (down) {
             tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase)
         } else {
             YomuMotion.pressReturnSpring()
         },
-        label = "glass-press",
+        label = label,
     )
     return graphicsLayer {
         scaleX = scale

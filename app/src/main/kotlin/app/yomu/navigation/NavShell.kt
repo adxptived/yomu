@@ -1,7 +1,6 @@
 package app.yomu.navigation
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,9 +32,6 @@ import app.yomu.core.ui.components.navEdgeBackdrop
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
-/** Material 3 "emphasized" curves: a quick start for elements that leave, a long soft landing for those that arrive. */
-private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 private const val BAR_ENTER_MS = YomuMotion.NAV_BAR_ENTER_MS
 private const val BAR_EXIT_MS = YomuMotion.NAV_BAR_EXIT_MS
 
@@ -71,8 +67,8 @@ fun NavShell(
         val target = if (visible) 1f else 0f
         when {
             reduce -> shown.snapTo(target)
-            visible -> shown.animateTo(target, tween(BAR_ENTER_MS, delayMillis = 40, easing = EmphasizedDecelerate))
-            else -> shown.animateTo(target, tween(BAR_EXIT_MS, easing = EmphasizedAccelerate))
+            visible -> shown.animateTo(target, tween(BAR_ENTER_MS, delayMillis = 40, easing = YomuMotion.EmphasizedDecelerate))
+            else -> shown.animateTo(target, tween(BAR_EXIT_MS, easing = YomuMotion.EmphasizedAccelerate))
         }
     }
     // Composed while visible or still sliding away.

@@ -7,10 +7,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.yomu.core.common.ErrorLog
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalSharedElementsEnabled
 import app.yomu.core.ui.components.LocalTabReselect
 import app.yomu.core.ui.components.YomuMotion
@@ -104,15 +105,12 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
     }
 }
 
-/** Sibling destinations fade in place rather than shifting or zooming the whole page. */
+/** Sibling destinations glide and cross-dissolve in place without detaching full-bleed glass headers. */
 
 private const val BACK_SETTLE_MS = YomuMotion.BACK_SETTLE_MS
 private const val BACK_SHIFT = 24
-private const val BACK_PEEK_SCALE = 0.94f
-private const val BACK_CARD_SHRINK = 0.1f
-private const val OUT_PART = 0.35f
-private const val IN_DELAY = 0.15f
-private const val IN_SCALE = 0.965f
+private const val BACK_PEEK_SCALE = 0.96f
+private const val BACK_CARD_SHRINK = 0.08f
 
 /**
  * The top-level tabs inside one destination (1.9.0).
@@ -148,18 +146,23 @@ fun TabsHost(
     var onTop by remember { mutableStateOf(selected) }
     var leaving by remember { mutableStateOf<TopLevel?>(null) }
     val progress = remember { Animatable(1f) }
+    var leavingStartAlpha by remember { mutableFloatStateOf(1f) }
+    var leavingStartOffset by remember { mutableFloatStateOf(0f) }
     // Predictive back: the start tab shows under the current one while the gesture is on; [back] is its progress.
     var peek by remember { mutableStateOf<TopLevel?>(null) }
     val back = remember { Animatable(0f) }
     var backDirection by remember { mutableFloatStateOf(1f) }
     var backCommitted by remember { mutableStateOf(false) }
     val shift = with(LocalDensity.current) { BACK_SHIFT.dp.toPx() }
-    val slideShift = with(LocalDensity.current) { 28.dp.toPx() }
+    val slideShift = with(LocalDensity.current) { 12.dp.toPx() }
+    val exitShift = with(LocalDensity.current) { 8.dp.toPx() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     LaunchedEffect(selected, reduceMotion) {
         if (selected == onTop) {
             if (reduceMotion) {
                 leaving = null
+                leavingStartAlpha = 1f
+                leavingStartOffset = 0f
                 peek = null
                 progress.snapTo(1f)
                 back.snapTo(0f)
@@ -169,22 +172,36 @@ fun TabsHost(
         val from = onTop
         // A text field of the old tab must not keep the keyboard while its tab is gone.
         focus.clearFocus(force = true)
-        onTop = selected
         // The gesture already played the exit of the old tab.
         if (reduceMotion || backCommitted) {
+            onTop = selected
             backCommitted = false
             peek = null
             back.snapTo(0f)
             leaving = null
+            leavingStartAlpha = 1f
+            leavingStartOffset = 0f
             progress.snapTo(1f)
             return@LaunchedEffect
         }
+        val p = progress.value.coerceIn(0f, 1f)
+        val prevFromIndex = leaving?.let(tabOrder::indexOf) ?: -1
+        val oldIndex = tabOrder.indexOf(from)
+        val prevDirection = if ((oldIndex > prevFromIndex) != rtl) 1f else -1f
+        leavingStartAlpha = if (leaving != null) ((p - 0.20f) / 0.72f).coerceIn(0f, 1f) else 1f
+        leavingStartOffset = if (slideTransition && leaving != null) {
+            prevDirection * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
+        } else {
+            0f
+        }
+        onTop = selected
         leaving = from
         progress.snapTo(0f)
-        try {
-            progress.animateTo(1f, tween(app.yomu.core.ui.components.TAB_SWITCH_MS, easing = LinearEasing))
-        } finally {
-            if (leaving == from) leaving = null
+        progress.animateTo(1f, tween(YomuMotion.TAB_SWITCH_MS, easing = YomuMotion.ScreenEase))
+        if (leaving == from) {
+            leaving = null
+            leavingStartAlpha = 1f
+            leavingStartOffset = 0f
         }
     }
     // Tabs measured at least once: a tab off screen is measured only until then (its list composes its first rows).
@@ -195,12 +212,11 @@ fun TabsHost(
     DisposableEffect(state) { onDispose { state.keepOnlySelected() } }
 
     Layout(
-        modifier = modifier,
+        modifier = modifier.background(MaterialTheme.colorScheme.background),
         content = {
             for (tab in state.composed) {
                 key(tab) {
                     val active = tab == selected
-                    val shown = tab == onTop || tab == leaving || tab == peek
                     TabSlot(
                         tab = tab,
                         active = active,
@@ -209,7 +225,7 @@ fun TabsHost(
                         backOwner = backOwner,
                         modifier = Modifier
                             .layoutId(tab)
-                            .then(if (shown) Modifier else Modifier.clearAndSetSemantics {})
+                            .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
                             // The tab on top takes every touch in its bounds, so none reaches the one fading out below.
                             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
                     ) {
@@ -227,12 +243,12 @@ fun TabsHost(
                                     }
                                 } catch (c: CancellationException) {
                                     withContext(NonCancellable) {
-                                        back.animateTo(0f, tween(BACK_SETTLE_MS))
+                                        back.animateTo(0f, tween(BACK_SETTLE_MS, easing = GlassEase))
                                         peek = null
                                     }
                                     throw c
                                 }
-                                back.animateTo(1f, tween(BACK_SETTLE_MS))
+                                back.animateTo(1f, tween(BACK_SETTLE_MS, easing = GlassEase))
                                 backCommitted = true
                                 state.select(state.start)
                             }
@@ -263,14 +279,15 @@ fun TabsHost(
             val fromIndex = below?.let(tabOrder::indexOf) ?: -1
             val toIndex = tabOrder.indexOf(top)
             val direction = if ((toIndex > fromIndex) != rtl) 1f else -1f
+            val p = progress.value.coerceIn(0f, 1f)
             belowPlaceable?.placeWithLayer(0, 0) {
                 if (peeking) {
                     val s = BACK_PEEK_SCALE + (1f - BACK_PEEK_SCALE) * back.value
                     scaleX = s
                     scaleY = s
                 } else {
-                    alpha = (1f - progress.value / OUT_PART).coerceIn(0f, 1f)
-                    if (slide) translationX = -direction * slideShift * progress.value
+                    alpha = leavingStartAlpha * (1f - (p / 0.38f).coerceIn(0f, 1f))
+                    if (slide) translationX = leavingStartOffset + (-direction * exitShift * (p / 0.45f).coerceIn(0f, 1f))
                 }
             }
             topPlaceable?.placeWithLayer(0, 0) {
@@ -283,12 +300,8 @@ fun TabsHost(
                     alpha = 1f - back.value
                     return@placeWithLayer
                 }
-                val t = FastOutSlowInEasing.transform(((progress.value - IN_DELAY) / (1f - IN_DELAY)).coerceIn(0f, 1f))
-                alpha = t
-                if (slide) translationX = direction * slideShift * (1f - t)
-                val s = IN_SCALE + (1f - IN_SCALE) * t
-                scaleX = s
-                scaleY = s
+                alpha = ((p - 0.20f) / 0.72f).coerceIn(0f, 1f)
+                if (slide) translationX = direction * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
             }
         }
     }

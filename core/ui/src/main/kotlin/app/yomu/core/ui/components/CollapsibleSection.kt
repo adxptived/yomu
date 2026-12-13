@@ -67,9 +67,9 @@ fun CollapsibleSection(
                 if (icon != null) PrefIcon(icon)
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    if (!expanded && !summary.isNullOrBlank()) {
+                    ExpandVisibility(!expanded && !summary.isNullOrBlank()) {
                         Text(
-                            summary,
+                            summary.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -4,6 +4,18 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,15 +28,16 @@ import androidx.compose.foundation.layout.height
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import app.yomu.core.ui.components.GlassIconButton
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -53,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -67,7 +83,9 @@ import app.yomu.R
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.data.backup.BackupManager
@@ -112,7 +130,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     val reduceMotion = LocalReduceMotion.current
 
     suspend fun moveToPage(page: Int) {
-        if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(600))
+        if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(460, easing = GlassEase))
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
@@ -149,7 +167,19 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     BackHandler(enabled = pager.currentPage > 0, onBack = goBack)
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp)) {
-            if (pager.currentPage > 0) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = pager.currentPage > 0,
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(200, easing = GlassEase)) + scaleIn(tween(220, easing = GlassEase), initialScale = 0.85f)
+                },
+                exit = if (reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(150, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
+                },
+            ) {
                 GlassIconButton(onClick = goBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
                 }
@@ -261,20 +291,50 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             repeat(pages) { index ->
-                val color = MaterialTheme.colorScheme.onSurface
-                Box(Modifier.size(7.dp).background(if (pager.currentPage == index) color else color.copy(alpha = 0.24f), CircleShape))
+                key(index) {
+                    val selected = pager.currentPage == index
+                    val color = MaterialTheme.colorScheme.onSurface
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (selected) 20.dp else 7.dp,
+                        animationSpec = motionSpec(tween(240, easing = GlassEase)),
+                        label = "onboarding-dot-width-$index",
+                    )
+                    val dotColor by animateColorAsState(
+                        targetValue = if (selected) color else color.copy(alpha = 0.24f),
+                        animationSpec = motionSpec(tween(240, easing = GlassEase)),
+                        label = "onboarding-dot-color-$index",
+                    )
+                    Box(Modifier.height(7.dp).width(dotWidth).background(dotColor, CircleShape))
+                }
             }
         }
+        val last = pager.currentPage == pages - 1
+        val skipFraction by animateFloatAsState(
+            targetValue = if (last) 0f else 1f,
+            animationSpec = motionSpec(tween(280, easing = GlassEase)),
+            label = "onboarding-skip",
+        )
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val last = pager.currentPage == pages - 1
-            if (!last) {
-                GlassButton(onClick = { finish() }, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
-                    Text(stringResource(R.string.onboarding_skip), style = MaterialTheme.typography.labelLarge)
+            if (skipFraction > 0.005f) {
+                Box(
+                    Modifier
+                        .weight(skipFraction)
+                        .clipToBounds()
+                        .graphicsLayer { alpha = ((skipFraction - 0.25f) / 0.75f).coerceIn(0f, 1f) },
+                ) {
+                    GlassButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                        Text(
+                            stringResource(R.string.onboarding_skip),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
+                Spacer(Modifier.width(8.dp * skipFraction))
             }
             GlassButton(
                 accent = true,
@@ -286,7 +346,20 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                     }
                 },
             ) {
-                Text(stringResource(if (last) R.string.onboarding_start else R.string.onboarding_next))
+                AnimatedContent(
+                    targetState = last,
+                    transitionSpec = {
+                        if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+                        else fadeIn(tween(200, easing = GlassEase)) togetherWith fadeOut(tween(140, easing = GlassEase))
+                    },
+                    label = "onboarding-cta",
+                ) { isLast ->
+                    Text(
+                        stringResource(if (isLast) R.string.onboarding_start else R.string.onboarding_next),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }

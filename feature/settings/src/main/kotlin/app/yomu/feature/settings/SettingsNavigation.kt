@@ -43,6 +43,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.yomu.core.datastore.NavContinueMode
@@ -108,7 +109,7 @@ private class TabDragState(initial: List<NavTab>, private val rowPx: Float, priv
  * bottom of the screen shows every change at once.
  */
 @Composable
-internal fun NavigationSection(vm: SettingsViewModel) {
+internal fun NavigationSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     val s = vm.settings
     val order by s.navTabOrder.state()
     val hidden by s.navTabsHidden.state()
@@ -121,7 +122,7 @@ internal fun NavigationSection(vm: SettingsViewModel) {
     val firstShown = drag.tabs.firstOrNull { !it.canHide || it.name !in hidden }
     val reduceMotion = LocalReduceMotion.current
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "labels") { SwitchPref(vm, s.navLabels, R.string.set_nav_labels, R.string.set_nav_labels_sum) }
         item(key = "resume") { SwitchPref(vm, s.navContinue, R.string.set_nav_continue, R.string.set_nav_continue_sum) }
         item(key = "resume-mode") {

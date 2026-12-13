@@ -115,6 +115,7 @@ import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
@@ -124,6 +125,7 @@ import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
@@ -224,7 +226,7 @@ fun SourceBrowseScreen(
                 if (viewModel.exists && tabs.size > 1) {
                     BrowseTabRow(tabs, pager) { index ->
                         scope.launch {
-                            if (reduce) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = tween(320))
+                            if (reduce) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = tween(340, easing = GlassEase))
                             // Tapping "Search" before anything was searched: straight to typing.
                             if (tabs[index] == BrowseTab.SEARCH && viewModel.results.value == null && viewModel.supportsSearch) {
                                 runCatching { focus.requestFocus() }
@@ -531,7 +533,8 @@ private fun SearchPage(
             targetState = showPanel,
             transitionSpec = {
                 if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                else fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(110))
+                else fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
             },
             modifier = Modifier.weight(1f),
             label = "searchPage",

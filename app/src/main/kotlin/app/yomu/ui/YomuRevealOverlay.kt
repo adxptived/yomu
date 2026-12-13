@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 
 /** Short cold-start handoff from the system splash to the first composed screen. */
@@ -24,7 +25,7 @@ fun YomuRevealOverlay(visible: Boolean, modifier: Modifier = Modifier, onFinishe
             return@LaunchedEffect
         }
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(280))
+        progress.animateTo(1f, tween(320, easing = GlassEase))
         onFinished()
     }
     if (!visible || reduceMotion) return

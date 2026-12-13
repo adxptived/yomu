@@ -104,12 +104,12 @@ fun PillTabRow(
             val isSelected = tab.key == selected
             val bg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
-                animationSpec = motionSpec(tween(360, easing = GlassEase)),
+                animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                 label = "pill-tab-bg",
             )
             val fg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = motionSpec(tween(360, easing = GlassEase)),
+                animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                 label = "pill-tab-fg",
             )
             val longPress = onLongPress?.let { { it(tab.key) } }
@@ -148,12 +148,14 @@ fun PillTabRow(
             }
         }
         if (onAdd != null) {
+            val addInteraction = remember { MutableInteractionSource() }
             Box(
                 Modifier
                     .minimumInteractiveComponentSize()
                     .size(36.dp)
+                    .glassPress(addInteraction)
                     .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
-                    .combinedClickable(onClick = onAdd)
+                    .combinedClickable(interactionSource = addInteraction, indication = LocalIndication.current, onClick = onAdd)
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
@@ -175,7 +177,7 @@ fun GlassPill(
     val source = remember { MutableInteractionSource() }
     val highlight by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
-        motionSpec(tween(360, easing = GlassEase)),
+        motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "glass-pill-selection",
     )
     Box(

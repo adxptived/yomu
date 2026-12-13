@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import kotlin.math.hypot
 
@@ -35,7 +36,7 @@ fun ThemeReveal(
     LaunchedEffect(active, reduceMotion) {
         if (active && !reduceMotion) {
             progress.snapTo(0f)
-            progress.animateTo(1f, tween(340))
+            progress.animateTo(1f, tween(340, easing = GlassEase))
         } else {
             progress.snapTo(0f)
         }
@@ -76,7 +77,7 @@ fun ThemeReveal(
             return@LaunchedEffect
         }
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(320))
+        progress.animateTo(1f, tween(320, easing = GlassEase))
     }
     Box(modifier) {
         content()

@@ -275,8 +275,18 @@ fun ErrorState(
                 val reduce = LocalReduceMotion.current
                 AnimatedVisibility(
                     visible = expanded,
-                    enter = if (reduce) EnterTransition.None else expandVertically(expandFrom = Alignment.Top) + fadeIn(tween(180)),
-                    exit = if (reduce) ExitTransition.None else shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(tween(140)),
+                    enter = if (reduce) {
+                        EnterTransition.None
+                    } else {
+                        expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+                            fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
+                    },
+                    exit = if (reduce) {
+                        ExitTransition.None
+                    } else {
+                        shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+                            fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                    },
                 ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
@@ -383,7 +393,10 @@ fun <T> StateContent(
         AnimatedContent(
             targetState = state,
             contentKey = { it::class },
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+            transitionSpec = {
+                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+            },
             label = "state-content",
         ) { current ->
             when (current) {

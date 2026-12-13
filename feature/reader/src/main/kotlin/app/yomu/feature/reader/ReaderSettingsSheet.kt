@@ -2,6 +2,7 @@ package app.yomu.feature.reader
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +67,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -80,14 +83,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.CollapsibleSection
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
@@ -103,6 +109,7 @@ import app.yomu.core.ui.components.YomuInputChip
 import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.yomuTabTransition
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.model.MangaSettings
@@ -198,14 +205,21 @@ fun ReaderSettingsSheet(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+                val reduce = LocalReduceMotion.current
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
                 Column(Modifier.weight(1f).verticalScroll(settingsScroll)) {
-                    if (content is ReaderContent.Text && !searching && tab != 2) {
-                        ReaderPreview(previewText, previewSnippet)
-                        if (tab == 0) {
-                            FontSizeRow(text, viewModel)
-                            LineHeightOptions(text, viewModel)
+                    ExpandVisibility(visible = content is ReaderContent.Text && !searching && tab != 2) {
+                        Column {
+                            ReaderPreview(previewText, previewSnippet)
+                            ExpandVisibility(visible = tab == 0) {
+                                Column {
+                                    FontSizeRow(text, viewModel)
+                                    LineHeightOptions(text, viewModel)
+                                }
+                            }
+                            PresetsRow(text, presets, viewModel)
                         }
-                        PresetsRow(text, presets, viewModel)
                     }
                     if (viewModel.bookId > 0 || viewModel.isOnline) {
                         Text(
@@ -235,24 +249,26 @@ fun ReaderSettingsSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
                         )
-                        if (perBook) {
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s),
-                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                            ) {
-                                TextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
-                                    Text(stringResource(R.string.rs_book_scope_apply_global))
+                        ExpandVisibility(visible = perBook) {
+                            Column {
+                                Row(
+                                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                ) {
+                                    TextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
+                                        Text(stringResource(R.string.rs_book_scope_apply_global))
+                                    }
+                                    TextButton(onClick = { viewModel.setPerBook(false) }) {
+                                        Text(stringResource(R.string.rs_book_scope_reset))
+                                    }
                                 }
-                                TextButton(onClick = { viewModel.setPerBook(false) }) {
-                                    Text(stringResource(R.string.rs_book_scope_reset))
-                                }
+                                Text(
+                                    stringResource(R.string.rs_book_scope_apply_global_sum),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                )
                             }
-                            Text(
-                                stringResource(R.string.rs_book_scope_apply_global_sum),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                            )
                         }
                     }
                     if (searching) {
@@ -284,17 +300,26 @@ fun ReaderSettingsSheet(
                             }
                         }
                     } else {
-                        when (tab) {
-                            0 -> when (content) {
-                                is ReaderContent.Text -> TextSettings(text, viewModel, query)
-                                is ReaderContent.Pdf -> PdfSettingsContent(pdf, viewModel, query)
-                                is ReaderContent.Manga -> MangaSettingsContent(manga, viewModel, query)
+                        AnimatedContent(
+                            targetState = tab,
+                            modifier = Modifier.fillMaxWidth(),
+                            transitionSpec = { yomuTabTransition(targetState >= initialState, rtl, reduce, shiftPx) },
+                            label = "reader-settings-tabs",
+                        ) { activeTab ->
+                            Column(Modifier.fillMaxWidth()) {
+                                when (activeTab) {
+                                    0 -> when (content) {
+                                        is ReaderContent.Text -> TextSettings(text, viewModel, query)
+                                        is ReaderContent.Pdf -> PdfSettingsContent(pdf, viewModel, query)
+                                        is ReaderContent.Manga -> MangaSettingsContent(manga, viewModel, query)
+                                    }
+                                    1 -> {
+                                        if (content is ReaderContent.Text) ThemeSection(text, viewModel, query)
+                                        DisplaySettings(common, viewModel, showFooter = content !is ReaderContent.Manga, perBook = perBook, query = query)
+                                    }
+                                    else -> ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
+                                }
                             }
-                            1 -> {
-                                if (content is ReaderContent.Text) ThemeSection(text, viewModel, query)
-                                DisplaySettings(common, viewModel, showFooter = content !is ReaderContent.Manga, perBook = perBook, query = query)
-                            }
-                            else -> ControlSettings(content, common, manga, wordTap, viewModel, perBook = perBook, query = query)
                         }
                     }
                     Spacer(Modifier.height(Dimens.l))

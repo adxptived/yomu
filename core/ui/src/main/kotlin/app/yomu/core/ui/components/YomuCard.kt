@@ -1,7 +1,10 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,10 +40,15 @@ import app.yomu.core.ui.theme.LocalIsAmoled
 
 @Composable
 fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val containerColor by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+        label = "settings-group-color",
+    )
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        color = containerColor,
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
     ) {
         Column(Modifier.padding(vertical = Dimens.xs), content = content)
@@ -83,10 +93,12 @@ fun YomuCard(
     border: BorderStroke? = yomuCardBorder(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        interactionSource = interaction,
+        modifier = modifier.glassCardPress(interaction),
         shape = shape,
         color = color,
         contentColor = contentColor,
@@ -129,10 +141,12 @@ fun YomuCompactCard(
     border: BorderStroke? = yomuCardBorder(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        interactionSource = interaction,
+        modifier = modifier.glassCardPress(interaction),
         shape = shape,
         color = color,
         contentColor = contentColor,

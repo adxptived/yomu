@@ -5,9 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -22,6 +20,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -143,12 +143,6 @@ enum class NavTab(@StringRes val label: Int, val icon: ImageVector, val selected
 fun NavTab.item(): NavItem = NavItem(stringResource(label), icon, selectedIcon)
 
 /**
- * Motion of the bar: a soft spring without visible bounce. Unlike a fixed-length tween it keeps its speed when the
- * next tap interrupts it, so quick taps on several tabs flow into each other instead of jumping.
- */
-private val NavBarSpring: AnimationSpec<Float> = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessLow * 1.6f)
-
-/**
  * A floating pill above the system navigation. Its box is transparent: on the top-level screens the content runs on
  * under it (see [LocalNavBarInset]) and touches beside the pill reach that content. The selected destination is a lavender capsule with its icon and name
  * that slides and stretches to the tapped one while the neighbours make room; [showLabels] keeps the names under every
@@ -208,8 +202,20 @@ fun FloatingNavBar(
             val reduce = LocalReduceMotion.current
             AnimatedVisibility(
                 visible = resume != null,
-                enter = if (reduce) EnterTransition.None else fadeIn(tween(180)) + scaleIn(tween(200), initialScale = 0.85f) + expandHorizontally(expandFrom = Alignment.End),
-                exit = if (reduce) ExitTransition.None else fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.85f) + shrinkHorizontally(shrinkTowards = Alignment.End),
+                enter = if (reduce) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(240, easing = GlassEase)) +
+                        scaleIn(tween(240, easing = GlassEase), initialScale = 0.85f) +
+                        expandHorizontally(tween(240, easing = GlassEase), expandFrom = Alignment.End)
+                },
+                exit = if (reduce) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(180, easing = GlassEase)) +
+                        scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f) +
+                        shrinkHorizontally(tween(180, easing = GlassEase), shrinkTowards = Alignment.End)
+                },
             ) {
                 lastResume?.let { NavResumeButton(it, backdrop = backdrop, diameter = FloatingNavBarDefaults.pillHeight(showLabels)) }
             }
@@ -275,15 +281,33 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
     val configuration = LocalConfiguration.current
     val iconsOnly = configuration.screenWidthDp < 520 && configuration.fontScale >= 1.35f
     val interactions = rememberPressReports(items.size, onPress)
+    val pressScales = items.indices.map { i ->
+        key(i) {
+            val pressed by interactions[i].collectIsPressedAsState()
+            animateFloatAsState(
+                targetValue = if (pressed && !reduce) 0.95f else 1f,
+                animationSpec = if (pressed) {
+                    tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase)
+                } else {
+                    YomuMotion.pressReturnSpring()
+                },
+                label = "nav-tab-press-$i",
+            )
+        }
+    }
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnPress by rememberUpdatedState(onPress)
+    val currentOnSelect by rememberUpdatedState(onSelect)
     val haptic = rememberHaptic()
     val colors = MaterialTheme.colorScheme
     // How "selected" each item is, from 0 to 1: its width, the indicator, the icon and the name all follow this value.
     val progress =
         remember(items.map { it.label }) { List(items.size) { i -> Animatable(if (i == selected) 1f else 0f) } }
     LaunchedEffect(progress, selected, reduce) {
+        val spec = YomuMotion.navBarSpring<Float>()
         progress.fastForEachIndexed { i, a ->
             val target = if (i == selected) 1f else 0f
-            launch { if (reduce) a.snapTo(target) else a.animateTo(target, NavBarSpring) }
+            launch { if (reduce) a.snapTo(target) else a.animateTo(target, spec) }
         }
     }
     val e: (Int) -> Float = { i -> progress[i].value.coerceIn(0f, 1f) }
@@ -321,7 +345,12 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                         item.icon,
                         null,
                         tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer { alpha = 1f - e(i) }
+                        modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer {
+                            alpha = 1f - e(i)
+                            val s = pressScales[i].value
+                            scaleX = s
+                            scaleY = s
+                        }
                             .then(if (item.badge) Modifier.badgeDot(colors.error, colors.surfaceContainerHigh) else Modifier),
                     )
                 }
@@ -337,7 +366,12 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                         item.selectedIcon,
                         null,
                         tint = colors.onSurface,
-                        modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer { alpha = e(i) }
+                        modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer {
+                            alpha = e(i)
+                            val s = pressScales[i].value
+                            scaleX = s
+                            scaleY = s
+                        }
                             .then(if (item.badge) Modifier.badgeDot(colors.error, colors.glassSelection()) else Modifier),
                     )
                 }
@@ -354,11 +388,22 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                             color = colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clearAndSetSemantics {},
+                            modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                                val s = pressScales[i].value
+                                scaleX = s
+                                scaleY = s
+                            },
                         )
                     } else {
                         // Clipped to the part of the name the opening capsule has room for; the text keeps its layout.
-                        Box(Modifier.clipToBounds().clearAndSetSemantics {}.graphicsLayer { alpha = ((e(i) - 0.3f) / 0.7f).coerceIn(0f, 1f) }) {
+                        Box(
+                            Modifier.clipToBounds().clearAndSetSemantics {}.graphicsLayer {
+                                alpha = ((e(i) - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                                val s = pressScales[i].value
+                                scaleX = s
+                                scaleY = s
+                            },
+                        ) {
                             Text(
                                 item.label,
                                 style = labelStyle,
@@ -374,16 +419,17 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
         ),
         modifier = modifier.let { m ->
             if (items.size <= 1) m else m.pointerInput(items.size) {
-                var lastIndex = selected
+                var lastIndex = currentSelected
                 detectHorizontalDragGestures(
-                    onDragStart = { lastIndex = selected },
+                    onDragStart = { lastIndex = currentSelected },
                     onHorizontalDrag = { change, _ ->
                         val slot = (size.width.toFloat() / items.size).coerceAtLeast(1f)
                         val idx = (change.position.x / slot).toInt().coerceIn(0, items.lastIndex)
                         if (idx != lastIndex) {
                             lastIndex = idx
                             haptic.tick()
-                            onSelect(idx)
+                            currentOnPress(idx)
+                            currentOnSelect(idx)
                         }
                     },
                 )

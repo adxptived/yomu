@@ -4,15 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -107,24 +103,30 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
-import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.HeaderMotion
+import app.yomu.core.ui.components.HierarchicalDeck
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -224,109 +226,117 @@ fun SettingsScreen(
         }
     }
     BackHandler(enabled = section == null && query.isNotEmpty()) { query = "" }
-    BackHandler(enabled = section != null && section != initialSection) {
-        section = if (section == SettingsSection.LOGS) SettingsSection.ADVANCED
-        else if (section == SettingsSection.STORAGE) SettingsSection.DOWNLOADS
-        else if (section == SettingsSection.SYNC_PROBLEMS) SettingsSection.SYNC
-        else null
-    }
 
-    val current = section
-    val topBarBackdrop = rememberHazeState()
     val rootList = rememberLazyListState()
-    val rootHeader = current == null && onBack == null
-    if (rootHeader) OnTabReselect { reduced ->
+    if (section == null && onBack == null) OnTabReselect { reduced ->
         if (reduced) rootList.scrollToItem(0) else rootList.animateScrollToItem(0)
     }
-    val titleMotion = remember(rootList) {
-        HeaderMotion {
-            if (rootList.firstVisibleItemIndex > 0) Int.MAX_VALUE else rootList.firstVisibleItemScrollOffset
-        }
-    }.takeIf { rootHeader && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
-    Scaffold(
-        contentWindowInsets = topLevelContentInsets(),
-        topBar = {
-            GlassTopBarBackground(topBarBackdrop) { Column {
-                if (rootHeader) {
-                    Box(
-                        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            stringResource(CoreR.string.settings),
-                            modifier = titleMotion?.title(translate = false) ?: Modifier,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+
+    CompositionLocalProvider(LocalSettingsFocus provides focus) {
+        Box(Modifier.fillMaxSize()) {
+            HierarchicalDeck(
+                current = section,
+                canGoBack = { s -> s != null && s != initialSection },
+                parentOf = { s -> s?.parentSection() },
+                depthOf = { it.depth() },
+                onBackCommit = { section = it },
+                modifier = Modifier.fillMaxSize(),
+                label = "settings",
+            ) { page ->
+                val pageBackdrop = rememberHazeState()
+                val isRootHeader = page == null && onBack == null
+                val titleMotion = remember(rootList, isRootHeader) {
+                    HeaderMotion {
+                        if (rootList.firstVisibleItemIndex > 0) Int.MAX_VALUE else rootList.firstVisibleItemScrollOffset
                     }
-                } else TopAppBar(
-                    colors = glassTopBarColors(),
-                    title = { Text(stringResource(current?.title ?: CoreR.string.settings)) },
-                    navigationIcon = {
-                        val back: (() -> Unit)? = when {
-                            current != null && current != initialSection -> ({
-                                section = when (current) {
-                                    SettingsSection.LOGS -> SettingsSection.ADVANCED
-                                    SettingsSection.STORAGE -> SettingsSection.DOWNLOADS
-                                    SettingsSection.SYNC_PROBLEMS -> SettingsSection.SYNC
-                                    else -> null
+                }.takeIf { isRootHeader && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
+
+                Scaffold(
+                    contentWindowInsets = topLevelContentInsets(),
+                    topBar = {
+                        GlassTopBarBackground(pageBackdrop) {
+                            Column {
+                                if (isRootHeader) {
+                                    Box(
+                                        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
+                                        contentAlignment = Alignment.CenterStart,
+                                    ) {
+                                        Text(
+                                            stringResource(CoreR.string.settings),
+                                            modifier = titleMotion?.title(translate = false) ?: Modifier,
+                                            style = MaterialTheme.typography.headlineSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    TopAppBar(
+                                        colors = glassTopBarColors(),
+                                        title = { Text(stringResource(page?.title ?: CoreR.string.settings)) },
+                                        navigationIcon = {
+                                            val back: (() -> Unit)? = when {
+                                                page != null && page != initialSection -> ({ section = page.parentSection() })
+                                                else -> onBack
+                                            }
+                                            if (back != null) {
+                                                GlassIconButton(onClick = back) {
+                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                                                }
+                                            }
+                                        },
+                                    )
                                 }
-                            })
-                            else -> onBack
+                                if (page == null) {
+                                    SearchField(
+                                        query = query,
+                                        onQueryChange = { query = it },
+                                        placeholder = stringResource(R.string.set_search),
+                                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                    )
+                                }
+                                if (busy) LinearProgressIndicator(Modifier.padding(horizontal = Dimens.l))
+                            }
                         }
-                        if (back != null) GlassIconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
                     },
-                )
-                if (current == null) {
-                    SearchField(
-                        query = query,
-                        onQueryChange = { query = it },
-                        placeholder = stringResource(R.string.set_search),
-                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                    )
-                }
-                if (busy) LinearProgressIndicator(Modifier.padding(horizontal = Dimens.l))
-            } }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        val reduceMotion = app.yomu.core.ui.components.LocalReduceMotion.current
-        TopLevelBody(padding, Modifier.hazeSource(topBarBackdrop), drawBehindTopBar = current == null) { CompositionLocalProvider(LocalSettingsFocus provides focus) { AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None
-                else fadeIn(tween(170)) togetherWith fadeOut(tween(110))
-            },
-            label = "settings",
-        ) { s ->
-            if (s == null) {
-                SettingsRoot(
-                    query = query,
-                    listState = rootList,
-                    settings = viewModel.settings,
-                    topInset = padding.calculateTopPadding(),
-                    update = updateAvailable,
-                    updateReady = updateReady,
-                    onUpdate = {
-                        if (onSelectSection != null) onSelectSection(SettingsSection.ABOUT, null) else section = SettingsSection.ABOUT
-                        viewModel.updates.openDetails()
-                    },
-                    onOpen = { if (onSelectSection != null) onSelectSection(it, null) else section = it },
-                    onOpenResult = { e ->
-                        if (onSelectSection != null) onSelectSection(e.section, e.anchor)
-                        else { focus.request(e.anchor); section = e.section }
-                    },
-                    incognito = viewModel.settings.incognito.state().value,
-                    onIncognito = { on -> viewModel.set(viewModel.settings.incognito, on) },
-                )
-            } else {
-                CompositionLocalProvider(app.yomu.core.ui.components.LocalSettingsStyle provides true) {
-                    SectionContent(s, viewModel, links, onOpen = { section = it })
+                ) { padding ->
+                    TopLevelBody(padding, Modifier.hazeSource(pageBackdrop), drawBehindTopBar = true) {
+                        if (page == null) {
+                            SettingsRoot(
+                                query = query,
+                                listState = rootList,
+                                settings = viewModel.settings,
+                                topInset = padding.calculateTopPadding(),
+                                update = updateAvailable,
+                                updateReady = updateReady,
+                                onUpdate = {
+                                    if (onSelectSection != null) onSelectSection(SettingsSection.ABOUT, null) else section = SettingsSection.ABOUT
+                                    viewModel.updates.openDetails()
+                                },
+                                onOpen = { if (onSelectSection != null) onSelectSection(it, null) else section = it },
+                                onOpenResult = { e ->
+                                    if (onSelectSection != null) onSelectSection(e.section, e.anchor)
+                                    else {
+                                        focus.request(e.anchor)
+                                        section = e.section
+                                    }
+                                },
+                                incognito = viewModel.settings.incognito.state().value,
+                                onIncognito = { on -> viewModel.set(viewModel.settings.incognito, on) },
+                            )
+                        } else {
+                            CompositionLocalProvider(app.yomu.core.ui.components.LocalSettingsStyle provides true) {
+                                SectionContent(page, viewModel, links, onOpen = { section = it }, topInset = padding.calculateTopPadding())
+                            }
+                        }
+                    }
                 }
             }
-        } } }
+            SnackbarHost(
+                hostState = snackbar,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
+            )
+        }
     }
 
     updateDialog?.let { release -> UpdateDialog(release, viewModel.updates) }
@@ -374,7 +384,10 @@ fun SettingsScreen(
             confirmButton = {
                 GlassButton(accent = true, onClick = { restoreResult = null; restartApp(context) }, enabled = !busy) { Text(stringResource(R.string.set_restart)) }
             },
-            dismissButton = { YomuSecondaryButton(onClick = { restoreResult = null }) { Text(stringResource(R.string.set_later)) } },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { restoreResult = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
+            },
         )
     }
 }
@@ -495,9 +508,11 @@ private fun PersonalizationCards(
         sections.forEach { section ->
             val appearance = section == SettingsSection.APPEARANCE
             val accent = if (appearance) colors.primary else colors.secondary
+            val interaction = remember(section) { MutableInteractionSource() }
             Surface(
                 onClick = { onOpen(section) },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                interactionSource = interaction,
+                modifier = Modifier.weight(1f).fillMaxHeight().glassCardPress(interaction),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = Color.Transparent,
             ) {
@@ -563,11 +578,16 @@ internal fun Modifier.settingsListSurface(): Modifier =
 @Composable
 internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
     val colors = MaterialTheme.colorScheme
+    val tint by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onSurface,
+        animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+        label = "settings-icon-tint",
+    )
     Box(
         Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = if (active) colors.primary else colors.onSurface)
+        Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 }
 
@@ -587,15 +607,28 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
     }
 }
 
+private fun SettingsSection.parentSection(): SettingsSection? = when (this) {
+    SettingsSection.LOGS -> SettingsSection.ADVANCED
+    SettingsSection.STORAGE -> SettingsSection.DOWNLOADS
+    SettingsSection.SYNC_PROBLEMS -> SettingsSection.SYNC
+    else -> null
+}
+
+private fun SettingsSection?.depth(): Int = when (this) {
+    null -> 0
+    SettingsSection.LOGS, SettingsSection.STORAGE, SettingsSection.SYNC_PROBLEMS -> 2
+    else -> 1
+}
+
 @Composable
 private fun SectionContent(s: SettingsSection, vm: SettingsViewModel, links: SettingsLinks, onOpen: (SettingsSection) -> Unit, topInset: Dp = 0.dp) {
     when (s) {
-        SettingsSection.LOGS -> ErrorLogSection(vm)
-        SettingsSection.FONTS -> FontsSection(vm)
-        SettingsSection.SELECTION -> SelectionSection(vm)
-        SettingsSection.NAVIGATION -> NavigationSection(vm)
-        SettingsSection.QUICK_ACTIONS -> QuickActionsSection(vm, onOpenSelection = { onOpen(SettingsSection.SELECTION) })
-        SettingsSection.SYNC_PROBLEMS -> SyncProblemsSection(vm)
+        SettingsSection.LOGS -> ErrorLogSection(vm, topInset = topInset)
+        SettingsSection.FONTS -> FontsSection(vm, topInset = topInset)
+        SettingsSection.SELECTION -> SelectionSection(vm, topInset = topInset)
+        SettingsSection.NAVIGATION -> NavigationSection(vm, topInset = topInset)
+        SettingsSection.QUICK_ACTIONS -> QuickActionsSection(vm, onOpenSelection = { onOpen(SettingsSection.SELECTION) }, topInset = topInset)
+        SettingsSection.SYNC_PROBLEMS -> SyncProblemsSection(vm, topInset = topInset)
         else -> ScrollSection(topInset) {
             when (s) {
                 SettingsSection.APPEARANCE -> AppearanceSection(vm)

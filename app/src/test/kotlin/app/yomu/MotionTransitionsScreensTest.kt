@@ -1,0 +1,434 @@
+package app.yomu
+
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import app.yomu.core.database.BookEntity
+import app.yomu.core.database.YomuDatabase
+import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.ChoiceDialog
+import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalNavBarInset
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.TabCrossfade
+import app.yomu.core.ui.components.TopLevelBody
+import app.yomu.core.ui.components.glassTopBarColors
+import app.yomu.core.ui.components.item
+import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.theme.ThemeConfig
+import app.yomu.core.ui.theme.ThemeMode
+import app.yomu.core.ui.theme.YomuTheme
+import app.yomu.domain.repository.StatsRepository
+import app.yomu.navigation.TabsHost
+import app.yomu.navigation.TabsState
+import app.yomu.navigation.TopLevel
+import app.yomu.profile.ProfileScreen
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.context.GlobalContext
+import org.koin.core.context.stopKoin
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@OptIn(ExperimentalRoborazziApi::class, ExperimentalTestApi::class, ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi", application = IsolatedSettingsApplication::class)
+class MotionTransitionsScreensTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val dark = ThemeConfig(mode = ThemeMode.DARK)
+
+    @After
+    fun tearDown() {
+        stopKoin()
+    }
+
+    @Test
+    fun settingsDrillDownSupportsBackAndPredictiveBackCancelAndCommit() {
+        val settings = GlobalContext.get().get<AppSettings>()
+        val koin = GlobalContext.get()
+        runBlocking {
+            settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
+            settings.onboardingDone.set(true)
+        }
+        compose.setContent {
+            YomuTheme(dark) {
+                app.yomu.feature.settings.SettingsScreen(
+                    viewModel = koinViewModel(),
+                    links = app.yomu.feature.settings.SettingsLinks(),
+                )
+            }
+        }
+        compose.awaitText("Search settings")
+        val initialSearchTop = compose.onAllNodes(hasSetTextAction())[0].getUnclippedBoundsInRoot().top
+
+        compose.onNode(hasText("Appearance") and hasClickAction()).performClick()
+        compose.awaitText("Theme")
+
+        // Cancel predictive back inside section: section stays open.
+        compose.activityRule.scenario.onActivity { activity ->
+            val dispatcher = activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(140f, 300f, 0.45f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Theme").assertIsDisplayed()
+
+        // Commit predictive back: returns to Settings root with identical resting search position.
+        compose.activityRule.scenario.onActivity { activity ->
+            val dispatcher = activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(240f, 300f, 0.78f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.awaitText("Search settings")
+        val returnedSearchTop = compose.onAllNodes(hasSetTextAction())[0].getUnclippedBoundsInRoot().top
+        assertEquals(initialSearchTop, returnedSearchTop)
+
+        // Ensure Koin stays initialized cleanly until tearDown.
+        assertTrue(koin.getOrNull<AppSettings>() != null)
+    }
+
+    @Test
+    fun activityOverviewToHistorySupportsPredictiveBackCancelAndCommit() {
+        val db = GlobalContext.get().get<YomuDatabase>()
+        val stats = GlobalContext.get().get<StatsRepository>()
+        runBlocking {
+            val bookId = db.books().insert(
+                BookEntity(
+                    title = "Motion Book", sortTitle = "Motion Book", authorsText = "Author", seriesName = null,
+                    seriesId = null, seriesIndex = null, language = "en", description = null, publisher = null,
+                    format = "EPUB", uri = "file:///motion-book.epub", isLinked = false, fileSize = 10,
+                    fileHash = "motion-book", coverPath = null, status = "READING", isManga = false,
+                    addedAt = 1, lastReadAt = null, progress = 0.2f, readerSettingsJson = null,
+                ),
+            )
+            val now = System.currentTimeMillis()
+            stats.recordSession(bookId, now - 15 * 60_000L, 15 * 60_000L, pages = 10, chars = 9_000L)
+        }
+        compose.setContent {
+            YomuTheme(dark) {
+                ProfileScreen(
+                    viewModel = koinViewModel(),
+                    historyViewModel = koinViewModel(),
+                    statsViewModel = koinViewModel(),
+                    onOpenBook = {},
+                    onBookDetails = {},
+                    onReadChapter = {},
+                    onOpenTitle = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+        compose.awaitText("Motion Book")
+        compose.onNode(hasText("History") and hasClickAction()).performClick()
+        compose.awaitNode(hasText("History") and !hasClickAction())
+
+        compose.activityRule.scenario.onActivity { activity ->
+            val dispatcher = activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(120f, 300f, 0.4f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNode(hasText("History") and !hasClickAction()).assertIsDisplayed()
+
+        compose.activityRule.scenario.onActivity { activity ->
+            val dispatcher = activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 300f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(240f, 300f, 0.8f, BackEventCompat.EDGE_LEFT))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.awaitText("Motion Book")
+        compose.onNode(hasText("Activity sections")).assertIsDisplayed()
+    }
+
+    @Test
+    fun tabsHostRapidInterruptionAndReduceMotionSettleCleanly() {
+        val state = TabsState(TopLevel.LIBRARY)
+        val reduceMotion = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                TabsHost(state, reduceMotion = reduceMotion.value, slideTransition = true) { tab ->
+                    Text("Tab ${tab.name}")
+                }
+            }
+        }
+        compose.onNodeWithText("Tab LIBRARY").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { state.select(TopLevel.CATALOG) }
+        compose.mainClock.advanceTimeBy(80)
+        compose.runOnUiThread { state.select(TopLevel.SETTINGS) }
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithText("Tab SETTINGS").assertIsDisplayed()
+        compose.onAllNodesWithText("Tab LIBRARY").assertCountEquals(0)
+        compose.onAllNodesWithText("Tab CATALOG").assertCountEquals(0)
+
+        compose.runOnIdle {
+            reduceMotion.value = true
+            state.select(TopLevel.LIBRARY)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Tab LIBRARY").assertIsDisplayed()
+        compose.onAllNodesWithText("Tab SETTINGS").assertCountEquals(0)
+    }
+
+    @Test
+    fun tabCrossfadePreservesSaveableStateAndRespectsReduceMotion() {
+        val selected = mutableIntStateOf(0)
+        val reduced = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(dark) {
+                CompositionLocalProvider(LocalReduceMotion provides reduced.value) {
+                    TabCrossfade(selected.intValue) { pane ->
+                        var count by rememberSaveable { mutableIntStateOf(0) }
+                        Column {
+                            Text("Pane $pane count=$count")
+                            Button(onClick = { count++ }) { Text("Inc $pane") }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Inc 0").performClick()
+        compose.onNodeWithText("Pane 0 count=1").assertIsDisplayed()
+
+        compose.runOnIdle { selected.intValue = 2 }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Pane 2 count=0").assertIsDisplayed()
+        compose.onAllNodesWithText("Pane 0", substring = true).assertCountEquals(0)
+
+        compose.runOnIdle {
+            reduced.value = true
+            selected.intValue = 0
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Pane 0 count=1").assertIsDisplayed()
+    }
+
+    @Test
+    fun choiceDialogOptionTapSelectsAndDismisses() {
+        var open by mutableStateOf(true)
+        var picked by mutableStateOf("A")
+        compose.setContent {
+            YomuTheme(dark) {
+                if (open) {
+                    ChoiceDialog(
+                        title = "Pick one",
+                        options = listOf("A" to "Alpha", "B" to "Beta"),
+                        selected = picked,
+                        onSelect = { picked = it },
+                        onDismiss = { open = false },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Beta").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals("B", picked)
+        assertTrue(!open)
+    }
+
+    @Test
+    fun settingsPushAndPopMotionFramesRenderCleanly() {
+        val settings = GlobalContext.get().get<AppSettings>()
+        runBlocking {
+            settings.whatsNewSeen.set(BuildConfig.VERSION_CODE.toLong())
+            settings.onboardingDone.set(true)
+        }
+        compose.setContent {
+            YomuTheme(dark) {
+                app.yomu.feature.settings.SettingsScreen(
+                    viewModel = koinViewModel(),
+                    links = app.yomu.feature.settings.SettingsLinks(),
+                )
+            }
+        }
+        compose.awaitText("Search settings")
+        compose.waitForIdle()
+        val initialSearchTop = compose.onAllNodes(hasSetTextAction())[0].getUnclippedBoundsInRoot().top
+
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_00_root.png")
+
+        compose.onNode(hasText("Appearance") and hasClickAction()).performClick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_02_push.png")
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_05_push.png")
+        repeat(5) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_10_section.png")
+
+        compose.mainClock.autoAdvance = true
+        compose.awaitText("Theme")
+        compose.waitForIdle()
+
+        compose.mainClock.autoAdvance = false
+        compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_13_pop.png")
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_16_pop.png")
+        repeat(6) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/settings_22_rest.png")
+
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.awaitText("Search settings")
+        val returnedSearchTop = compose.onAllNodes(hasSetTextAction())[0].getUnclippedBoundsInRoot().top
+        assertEquals(initialSearchTop, returnedSearchTop)
+    }
+
+    @Test
+    fun tabsHostWithNavBarMotionFramesRenderCleanly() {
+        val tabOrder = listOf(TopLevel.LIBRARY, TopLevel.SETTINGS)
+        val state = TabsState(TopLevel.LIBRARY)
+        compose.setContent {
+            YomuTheme(dark) {
+                val backdrop = rememberHazeState()
+                val shownTabs = listOf(NavTab.LIBRARY, NavTab.SETTINGS)
+                val items = shownTabs.map { it.item() }
+                Box(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalNavBarInset provides 84.dp) {
+                        TabsHost(
+                            state = state,
+                            reduceMotion = false,
+                            slideTransition = true,
+                            tabOrder = tabOrder,
+                            modifier = Modifier.fillMaxSize().hazeSource(backdrop),
+                        ) { tab ->
+                            val tabBackdrop = rememberHazeState()
+                            Scaffold(
+                                contentWindowInsets = topLevelContentInsets(),
+                                topBar = {
+                                    GlassTopBarBackground(tabBackdrop) {
+                                        TopAppBar(
+                                            colors = glassTopBarColors(),
+                                            title = { Text(if (tab == TopLevel.LIBRARY) "Library pane" else "Settings pane") },
+                                        )
+                                    }
+                                },
+                            ) { padding ->
+                                TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(tabBackdrop), drawBehindTopBar = true) {
+                                    LazyColumn(
+                                        contentPadding = PaddingValues(
+                                            start = 16.dp,
+                                            end = 16.dp,
+                                            top = padding.calculateTopPadding() + 12.dp,
+                                            bottom = padding.calculateBottomPadding() + 16.dp,
+                                        ),
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        items(4) { idx ->
+                                            Surface(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                shape = MaterialTheme.shapes.large,
+                                            ) {
+                                                Text(
+                                                    "${if (tab == TopLevel.LIBRARY) "Book card" else "Option row"} $idx",
+                                                    modifier = Modifier.padding(16.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    FloatingNavBar(
+                        items = items,
+                        selected = tabOrder.indexOf(state.selected),
+                        showLabels = true,
+                        onSelect = { index -> tabOrder.getOrNull(index)?.let(state::select) },
+                        onPress = { index -> tabOrder.getOrNull(index)?.let(state::prepare) },
+                        backdrop = backdrop,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+        compose.awaitText("Library pane")
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(1_000)
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/tabs_00_start.png")
+
+        val settingsTab = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText("Settings")
+        compose.onNode(settingsTab).performClick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/tabs_03_exit.png")
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/tabs_06_enter.png")
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        captureScreenRoboImage("build/outputs/roborazzi/motion_audit/tabs_12_end.png")
+        compose.onNodeWithText("Settings pane").assertIsDisplayed()
+        compose.onAllNodesWithText("Library pane").assertCountEquals(0)
+    }
+}

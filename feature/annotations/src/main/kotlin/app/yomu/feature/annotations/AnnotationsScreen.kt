@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -70,6 +71,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
@@ -86,9 +90,11 @@ import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OneTimeHint
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SheetAction
@@ -104,6 +110,7 @@ import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.yomuTabTransition
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.export.AnnotationFormat
 import app.yomu.domain.model.HighlightColor
@@ -270,7 +277,7 @@ fun AnnotationsScreen(
                     )
                 }
             }
-            if (filter.tab == AnnotationTab.HIGHLIGHTS || filter.tab == AnnotationTab.QUOTES) {
+            ExpandVisibility(visible = filter.tab == AnnotationTab.HIGHLIGHTS || filter.tab == AnnotationTab.QUOTES) {
                 val chips = buildList {
                     add(ChipItem(stringResource(R.string.annotations_all_colors), filter.color == null, { viewModel.setColor(null) }))
                     HighlightColor.entries.forEach { c ->
@@ -280,48 +287,65 @@ fun AnnotationsScreen(
                 }
                 FilterChipsRow(chips, Modifier.padding(vertical = Dimens.xs))
             }
-            when (val s = items) {
-                UiState.Loading -> SkeletonList()
-                UiState.Empty -> {
-                    val filtered = filter.query.isNotBlank() || filter.color != null || filter.favoritesOnly
-                    EmptyState(
-                        title = stringResource(if (filtered) R.string.annotations_no_results else R.string.annotations_empty_title),
-                        message = if (filtered) null else stringResource(if (filter.tab == AnnotationTab.BOOKMARKS) R.string.annotations_bookmarks_empty else R.string.annotations_empty_message),
-                        icon = if (filter.tab == AnnotationTab.BOOKMARKS) Icons.Outlined.BookmarkBorder else Icons.Default.FormatQuote,
-                        actionLabel = if (filtered) stringResource(R.string.annotations_reset_filters) else null,
-                        onAction = if (filtered) viewModel::clearFilters else null,
-                    )
+            val reduce = LocalReduceMotion.current
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
+            val cachedTabItems = remember(viewModel) { HashMap<AnnotationTab, UiState<List<AnnotationEntry>>>() }
+            AnimatedContent(
+                targetState = filter.tab,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = { yomuTabTransition(targetState.ordinal >= initialState.ordinal, rtl, reduce, shiftPx) },
+                label = "annotations-tabs",
+            ) { activeTab ->
+                val tabItems = if (activeTab == filter.tab) {
+                    cachedTabItems[activeTab] = items
+                    items
+                } else {
+                    cachedTabItems[activeTab] ?: items
                 }
-                is UiState.Error -> ErrorState(s.error, onRetry = viewModel::retry)
-                is UiState.Data -> LazyColumn(
-                    contentPadding = PaddingValues(start = Dimens.l, top = Dimens.s, end = Dimens.l, bottom = navBarBottomPadding(Dimens.s)),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    item(key = "swipe-hint") { OneTimeHint("annotations_swipe", stringResource(R.string.hint_annotations_swipe), Modifier.fillMaxWidth()) }
-                    var lastBook: Long? = null
-                    s.value.forEach { e ->
-                        if (viewModel.allBooks && filter.sort == AnnotationSort.POSITION && e.bookId != lastBook) {
-                            lastBook = e.bookId
-                            item(key = "header-${e.bookId}-${e.key}") {
-                                Text(
-                                    e.bookTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(top = Dimens.m, bottom = Dimens.xs),
-                                )
+                when (val s = tabItems) {
+                    UiState.Loading -> SkeletonList()
+                    UiState.Empty -> {
+                        val filtered = filter.query.isNotBlank() || filter.color != null || filter.favoritesOnly
+                        EmptyState(
+                            title = stringResource(if (filtered) R.string.annotations_no_results else R.string.annotations_empty_title),
+                            message = if (filtered) null else stringResource(if (activeTab == AnnotationTab.BOOKMARKS) R.string.annotations_bookmarks_empty else R.string.annotations_empty_message),
+                            icon = if (activeTab == AnnotationTab.BOOKMARKS) Icons.Outlined.BookmarkBorder else Icons.Default.FormatQuote,
+                            actionLabel = if (filtered) stringResource(R.string.annotations_reset_filters) else null,
+                            onAction = if (filtered) viewModel::clearFilters else null,
+                        )
+                    }
+                    is UiState.Error -> ErrorState(s.error, onRetry = viewModel::retry)
+                    is UiState.Data -> LazyColumn(
+                        contentPadding = PaddingValues(start = Dimens.l, top = Dimens.s, end = Dimens.l, bottom = navBarBottomPadding(Dimens.s)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        item(key = "swipe-hint") { OneTimeHint("annotations_swipe", stringResource(R.string.hint_annotations_swipe), Modifier.fillMaxWidth()) }
+                        var lastBook: Long? = null
+                        s.value.forEach { e ->
+                            if (viewModel.allBooks && filter.sort == AnnotationSort.POSITION && e.bookId != lastBook) {
+                                lastBook = e.bookId
+                                item(key = "header-${e.bookId}-${e.key}") {
+                                    Text(
+                                        e.bookTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(top = Dimens.m, bottom = Dimens.xs),
+                                    )
+                                }
                             }
-                        }
-                        item(key = e.key) {
-                            SwipeActionsBox(
-                                modifier = motionItem(),
-                                end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(e) },
-                            ) {
-                                AnnotationCard(
-                                    entry = e,
-                                    showBook = viewModel.allBooks && filter.sort == AnnotationSort.DATE,
-                                    onClick = { onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}") },
-                                    onLongClick = { sheetFor = e },
-                                )
+                            item(key = e.key) {
+                                SwipeActionsBox(
+                                    modifier = motionItem(),
+                                    end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(e) },
+                                ) {
+                                    AnnotationCard(
+                                        entry = e,
+                                        showBook = viewModel.allBooks && filter.sort == AnnotationSort.DATE,
+                                        onClick = { onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}") },
+                                        onLongClick = { sheetFor = e },
+                                    )
+                                }
                             }
                         }
                     }

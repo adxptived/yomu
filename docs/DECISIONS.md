@@ -24,6 +24,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Shared glass controls** — toolbars share one blurred backdrop where content scrolls behind them. Static bars and popup windows use solid surfaces. Navigation and toolbar selections use neutral contrast, leaving accent colours for content and status.
 - **Search motion** — animate the glass behind a fixed-width input so text stays readable. The separate close button exits search, Clear edits the query and reduced motion skips the reveal.
 - **Glass motion tokens stay in `core:ui`** — search, press, selection, menu, navigation and reduced-motion timing are shared by components and shells instead of being redefined in features.
+- **Unified `GlassEase` navigation, tab and hierarchical deck motion** — top-level tab switches (`TabsHost`), app-wide route classes (`YomuNavHost`) and nested `Settings`/`Activity` sections (`HierarchicalDeck` with `SeekableTransitionState` predictive back) share `YomuMotion` curves and own per-page scaffolds/top bars so header changes never jump exiting content.
 
 ## Catalog and extensions
 

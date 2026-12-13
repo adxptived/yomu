@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.yomu.R
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.settings.ProjectLinks
 
@@ -121,7 +122,8 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
-                GlassButton(accent = true, onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                val hide = LocalSheetDismiss.current ?: onDismiss
+                GlassButton(accent = true, onClick = hide, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
                     Text(stringResource(R.string.whats_new_ok))
                 }
             }

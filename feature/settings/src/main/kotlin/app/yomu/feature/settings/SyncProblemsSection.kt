@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.GlassIconButton
@@ -39,13 +41,13 @@ import app.yomu.data.backup.SyncProblemInfo
  * the failed run; resolutions appear here as the corresponding sync features land.
  */
 @Composable
-internal fun SyncProblemsSection(vm: SettingsViewModel) {
+internal fun SyncProblemsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     LaunchedEffect(Unit) { vm.loadSyncProblems() }
     val problems by vm.syncProblems.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val timeFormat by vm.settings.timeFormat.state()
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "hint") {
             Text(
                 stringResource(R.string.set_sync_problems_hint),

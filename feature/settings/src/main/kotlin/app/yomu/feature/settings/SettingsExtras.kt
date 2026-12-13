@@ -82,6 +82,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -100,6 +101,7 @@ import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -188,7 +190,10 @@ internal fun SecretInputDialog(title: String, initial: String, onConfirm: (Strin
             }
         },
         confirmButton = { GlassButton(accent = true, onClick = { onConfirm(text) }) { Text(stringResource(CoreR.string.save)) } },
-        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = {
+            val hide = LocalSheetDismiss.current ?: onDismiss
+            YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+        },
     )
 }
 
@@ -201,7 +206,10 @@ internal fun TimeDialog(hour: Int, minute: Int, onDismiss: () -> Unit, onConfirm
         onDismissRequest = onDismiss,
         text = { TimePicker(state) },
         confirmButton = { GlassButton(accent = true, onClick = { onConfirm(state.hour, state.minute) }) { Text(stringResource(CoreR.string.ok)) } },
-        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = {
+            val hide = LocalSheetDismiss.current ?: onDismiss
+            YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+        },
     )
 }
 
@@ -248,7 +256,7 @@ internal fun OrderedSetting(
 }
 
 @Composable
-internal fun SelectionSection(vm: SettingsViewModel) {
+internal fun SelectionSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     val s = vm.settings
     val actions by s.selectionActions.state()
     val custom by s.customActions.state()
@@ -258,7 +266,7 @@ internal fun SelectionSection(vm: SettingsViewModel) {
         val j = i + d
         if (j !in list.indices) list else list.toMutableList().also { it.add(j, it.removeAt(i)) }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "hint") {
             Text(stringResource(R.string.set_selection_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
         }
@@ -335,7 +343,10 @@ private fun CustomActionDialog(initial: CustomAction, onDismiss: () -> Unit, onS
                 onSave(initial.copy(label = label.trim(), urlTemplate = url.trim().takeIf { it.startsWith("http") && "{text}" in it }.orEmpty(), packageName = pkg.trim()))
             }) { Text(stringResource(CoreR.string.save)) }
         },
-        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = {
+            val hide = LocalSheetDismiss.current ?: onDismiss
+            YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+        },
     )
 }
 
@@ -344,13 +355,13 @@ private fun CustomActionDialog(initial: CustomAction, onDismiss: () -> Unit, onS
 // region Fonts
 
 @Composable
-internal fun FontsSection(vm: SettingsViewModel) {
+internal fun FontsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     val fonts by vm.fonts.collectAsStateWithLifecycle()
     var delete by remember { mutableStateOf<File?>(null) }
     val pick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importFont) }
     LaunchedEffect(Unit) { vm.loadFonts() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "hint") {
             Text(stringResource(R.string.set_fonts_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
         }
@@ -378,7 +389,7 @@ internal fun FontsSection(vm: SettingsViewModel) {
 // region Error log
 
 @Composable
-internal fun ErrorLogSection(vm: SettingsViewModel) {
+internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     val context = LocalContext.current
     val logs by vm.logs.collectAsStateWithLifecycle()
     val timeFormat by vm.settings.timeFormat.state()
@@ -386,7 +397,7 @@ internal fun ErrorLogSection(vm: SettingsViewModel) {
     var confirmClear by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { vm.loadLogs() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "hint") {
             Text(stringResource(R.string.set_error_log_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
         }
@@ -419,7 +430,10 @@ internal fun ErrorLogSection(vm: SettingsViewModel) {
                 }
             },
             confirmButton = { TextButton(onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) } },
-            dismissButton = { YomuSecondaryButton(onClick = { open = null }) { Text(stringResource(CoreR.string.close)) } },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { open = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
+            },
         )
     }
     if (confirmClear) {
@@ -560,7 +574,10 @@ private fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: suspend (String) ->
                 },
             ) { Text(stringResource(CoreR.string.save)) }
         },
-        dismissButton = { YomuSecondaryButton(enabled = !saving, onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
+        dismissButton = {
+            val hide = LocalSheetDismiss.current ?: onDismiss
+            YomuSecondaryButton(enabled = !saving, onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+        },
     )
 }
 

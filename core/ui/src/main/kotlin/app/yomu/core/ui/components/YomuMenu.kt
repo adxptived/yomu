@@ -80,8 +80,8 @@ fun YomuDropdownMenu(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(300)
-                else -> tween(270, delayMillis = 60)
+                targetState -> tween(300, easing = GlassEase)
+                else -> tween(270, delayMillis = 60, easing = GlassEase)
             }
         },
         label = "menu-alpha",

@@ -3,11 +3,17 @@ package app.yomu.feature.catalog
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -80,18 +86,24 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.YomuSegmentedTab
@@ -103,15 +115,22 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.components.yomuPopEnter
+import app.yomu.core.ui.components.yomuPopExit
+import app.yomu.core.ui.components.yomuPushEnter
+import app.yomu.core.ui.components.yomuPushExit
+import kotlin.math.roundToInt
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
@@ -241,279 +260,373 @@ fun CatalogSmartFeedScreen(
         }
     }
 
-    if (state.mode == CatalogMode.Discover && hasActiveSearch) {
-        val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-        Scaffold(
-            contentWindowInsets = topLevelContentInsets(),
-            snackbarHost = { SnackbarHost(snackbar) },
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                CancelableSearchField(
-                    query = state.searchQuery,
-                    onQueryChange = viewModel::setSearchQuery,
-                    placeholder = stringResource(R.string.catalog_search_hint),
-                    focusRequester = focus,
-                    onSearch = { keyboard?.hide(); viewModel.submitSearch() },
-                    onCancel = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        viewModel.clearSearch()
-                    },
-                    modifier = Modifier.padding(horizontal = Dimens.l),
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    YomuSegmentedTabs(
-                        tabs = CatalogSearchScope.entries.map { YomuSegmentedTab(it.name, stringResource(it.labelRes())) },
-                        selectedKey = state.searchScope.name,
-                        onSelect = { viewModel.setSearchScope(CatalogSearchScope.valueOf(it)) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(0.dp),
-                    )
-                    if (state.searchScope == CatalogSearchScope.GLOBAL) {
-                        SearchFilterMenu(
-                            types = availableHubTypes.ifEmpty { SourceContent.entries },
-                            content = searchContentFilter,
-                            onContent = viewModel::setSearchContentFilter,
-                            toggleLabel = stringResource(R.string.catalog_search_pinned_only),
-                            toggled = searchPinnedOnly,
-                            onToggle = { viewModel.setSearchPinnedOnly(!searchPinnedOnly) },
-                            standalone = true,
-                        )
-                    } else {
-                        androidx.compose.foundation.layout.Spacer(Modifier.width(48.dp))
-                    }
+    val discoverSearch = state.mode == CatalogMode.Discover && hasActiveSearch
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    AnimatedContent(
+        targetState = discoverSearch,
+        modifier = Modifier.fillMaxSize(),
+        transitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else if (targetState) {
+                (fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) +
+                    slideInVertically(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) { (it * 0.04f).roundToInt() }) togetherWith
+                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+            } else {
+                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                    (fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)) +
+                        slideOutVertically(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)) { (it * 0.04f).roundToInt() })
+            }
+        },
+        label = "catalog-discover-search",
+    ) { inSearch ->
+        val paneModifier = if (inSearch == discoverSearch) {
+            Modifier.fillMaxSize()
+        } else {
+            Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(inSearch) {
+                awaitPointerEventScope {
+                    while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                 }
-                if (state.searchScope == CatalogSearchScope.GLOBAL) {
-                    ActiveSearchFilters(
-                        searchContentFilter, stringResource(R.string.catalog_search_pinned_only), searchPinnedOnly,
-                        onReset = {
-                            viewModel.setSearchContentFilter(null)
-                            viewModel.setSearchPinnedOnly(false)
-                        },
-                    )
-                }
-                DiscoverOmnisearchBody(
-                    query = state.searchQuery,
-                    submittedGlobalQuery = submittedGlobalQuery,
-                    scope = state.searchScope,
-                    topInset = 0.dp,
-                    recentQueries = state.recentQueries,
-                    instantSources = instantSources,
-                    instantLocalTitles = instantLocalTitles,
-                    globalResults = globalResults,
-                    sourceGroups = state.allGroups,
-                    historyResults = localHistoryResults,
-                    libraryResults = localLibraryResults,
-                    onSubmitGlobalSearch = {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        viewModel.submitGlobalSearch()
-                    },
-                    onCancelGlobalSearch = viewModel::cancelGlobalSearch,
-                    onPickHistory = { q ->
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        viewModel.submitGlobalSearch(q)
-                    },
-                    onClearHistory = viewModel::clearSearchHistory,
-                    onOpenSourceById = { id ->
-                        val q = state.searchQuery.trim().takeIf { it.isNotEmpty() }
-                        viewModel.selectSourceById(id, initialQuery = q)
-                    },
-                    onOpenGroup = { group -> viewModel.selectSource(group) },
-                    onOpenGlobalItem = viewModel::openGlobalResult,
-                    onRetryGlobalSource = viewModel::retryGlobalSearchSource,
-                    onReadChapter = onReadChapter,
-                    onOpenTitle = onOpenTitle,
-                )
             }
         }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        return
-    }
-
-    val topBarBackdrop = rememberHazeState()
-    Scaffold(
-        contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        val topInset = with(density) { (statusBarHeightPx + headerHeightPx).toDp() }
-        Box(Modifier.fillMaxSize()) {
-            TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
-                when (state.mode) {
-                    is CatalogMode.Discover -> {
-                        SourceHubFeed(
-                            ready = state.ready,
-                            heroSlides = heroSlides,
-                            sections = sourceHubSections,
-                            availableTypes = availableHubTypes,
-                            selectedType = hubContentFilter,
-                            refreshing = hubRefreshing,
-                            topInset = topInset,
-                            listState = discoverListState,
-                            onRefresh = viewModel::refreshHub,
-                            onSelectType = viewModel::setHubContentFilter,
-                            onOpenHeroSlide = { slide -> viewModel.openItem(slide.item, overrideSourceId = slide.source.id) },
-                            onOpenSource = { shelf ->
-                                viewModel.selectSource(shelf.group, overrideSourceId = shelf.source.id, initialTab = shelf.browseTab)
+        Box(paneModifier) {
+            if (inSearch) {
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                Scaffold(
+                    contentWindowInsets = topLevelContentInsets(),
+                    snackbarHost = { SnackbarHost(snackbar) },
+                ) { padding ->
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        CancelableSearchField(
+                            query = state.searchQuery,
+                            onQueryChange = viewModel::setSearchQuery,
+                            placeholder = stringResource(R.string.catalog_search_hint),
+                            focusRequester = focus,
+                            onSearch = { keyboard?.hide(); viewModel.submitSearch() },
+                            onCancel = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                viewModel.clearSearch()
                             },
-                            onOpenItem = { sourceId, item -> viewModel.openItem(item, overrideSourceId = sourceId) },
-                            onQuickPreview = { source, item ->
-                                viewModel.openQuickPreview(item, overrideSourceId = source.id, overrideSourceName = source.name)
+                            modifier = Modifier.padding(horizontal = Dimens.l),
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            YomuSegmentedTabs(
+                                tabs = CatalogSearchScope.entries.map { YomuSegmentedTab(it.name, stringResource(it.labelRes())) },
+                                selectedKey = state.searchScope.name,
+                                onSelect = { viewModel.setSearchScope(CatalogSearchScope.valueOf(it)) },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(0.dp),
+                            )
+                            if (state.searchScope == CatalogSearchScope.GLOBAL) {
+                                SearchFilterMenu(
+                                    types = availableHubTypes.ifEmpty { SourceContent.entries },
+                                    content = searchContentFilter,
+                                    onContent = viewModel::setSearchContentFilter,
+                                    toggleLabel = stringResource(R.string.catalog_search_pinned_only),
+                                    toggled = searchPinnedOnly,
+                                    onToggle = { viewModel.setSearchPinnedOnly(!searchPinnedOnly) },
+                                    standalone = true,
+                                )
+                            } else {
+                                androidx.compose.foundation.layout.Spacer(Modifier.width(48.dp))
+                            }
+                        }
+                        if (state.searchScope == CatalogSearchScope.GLOBAL) {
+                            ActiveSearchFilters(
+                                searchContentFilter, stringResource(R.string.catalog_search_pinned_only), searchPinnedOnly,
+                                onReset = {
+                                    viewModel.setSearchContentFilter(null)
+                                    viewModel.setSearchPinnedOnly(false)
+                                },
+                            )
+                        }
+                        DiscoverOmnisearchBody(
+                            query = state.searchQuery,
+                            submittedGlobalQuery = submittedGlobalQuery,
+                            scope = state.searchScope,
+                            topInset = 0.dp,
+                            recentQueries = state.recentQueries,
+                            instantSources = instantSources,
+                            instantLocalTitles = instantLocalTitles,
+                            globalResults = globalResults,
+                            sourceGroups = state.allGroups,
+                            historyResults = localHistoryResults,
+                            libraryResults = localLibraryResults,
+                            onSubmitGlobalSearch = {
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                viewModel.submitGlobalSearch()
                             },
-                            onRetrySection = viewModel::retryHubSection,
-                            onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                            onAddSource = onAddSource,
-                            headerItems = {
-                                if (updateBanner != null) {
-                                    item(key = "update-banner") { updateBanner() }
+                            onCancelGlobalSearch = viewModel::cancelGlobalSearch,
+                            onPickHistory = { q ->
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                viewModel.submitGlobalSearch(q)
+                            },
+                            onClearHistory = viewModel::clearSearchHistory,
+                            onOpenSourceById = { id ->
+                                val q = state.searchQuery.trim().takeIf { it.isNotEmpty() }
+                                viewModel.selectSourceById(id, initialQuery = q)
+                            },
+                            onOpenGroup = { group -> viewModel.selectSource(group) },
+                            onOpenGlobalItem = viewModel::openGlobalResult,
+                            onRetryGlobalSource = viewModel::retryGlobalSearchSource,
+                            onReadChapter = onReadChapter,
+                            onOpenTitle = onOpenTitle,
+                        )
+                    }
+                }
+                if (discoverSearch) {
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                }
+            } else {
+                val topBarBackdrop = rememberHazeState()
+                Scaffold(
+                    contentWindowInsets = topLevelContentInsets(),
+                    snackbarHost = { SnackbarHost(snackbar) },
+                ) { padding ->
+                    val topInset = with(density) { (statusBarHeightPx + headerHeightPx).toDp() }
+                    Box(Modifier.fillMaxSize()) {
+                        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
+                            AnimatedContent(
+                                targetState = state.mode,
+                                contentKey = { mode ->
+                                    when (mode) {
+                                        is CatalogMode.Discover -> "discover"
+                                        is CatalogMode.SourceScope -> "source:${mode.groupKey}"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                transitionSpec = {
+                                    if (reduceMotion) {
+                                        EnterTransition.None togetherWith ExitTransition.None
+                                    } else if (targetState is CatalogMode.SourceScope && initialState is CatalogMode.Discover) {
+                                        yomuPushEnter(rtl, reduceMotion = false) togetherWith yomuPushExit(rtl, reduceMotion = false)
+                                    } else if (targetState is CatalogMode.Discover && initialState is CatalogMode.SourceScope) {
+                                        yomuPopEnter(rtl, reduceMotion = false) togetherWith yomuPopExit(rtl, reduceMotion = false)
+                                    } else {
+                                        fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                                            fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                                    }
+                                },
+                                label = "catalog-mode",
+                            ) { activeMode ->
+                                val modeCurrent = when {
+                                    activeMode is CatalogMode.Discover && state.mode is CatalogMode.Discover -> true
+                                    activeMode is CatalogMode.SourceScope && state.mode is CatalogMode.SourceScope ->
+                                        activeMode.groupKey == (state.mode as CatalogMode.SourceScope).groupKey
+                                    else -> false
                                 }
-                                if (state.isOnlineLibraryEmpty) {
-                                    item(key = "online-library-onboarding") {
-                                        EmptyOnlineLibraryBanner(
-                                            onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                                            onOpenLibrary = onOpenLibrary,
+                                val modeModifier = if (modeCurrent) {
+                                    Modifier.fillMaxSize()
+                                } else {
+                                    Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(activeMode) {
+                                        awaitPointerEventScope {
+                                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                        }
+                                    }
+                                }
+                                Box(modeModifier) {
+                                    when (activeMode) {
+                                        is CatalogMode.Discover -> {
+                                            SourceHubFeed(
+                                                ready = state.ready,
+                                                heroSlides = heroSlides,
+                                                sections = sourceHubSections,
+                                                availableTypes = availableHubTypes,
+                                                selectedType = hubContentFilter,
+                                                refreshing = hubRefreshing,
+                                                topInset = topInset,
+                                                listState = discoverListState,
+                                                onRefresh = viewModel::refreshHub,
+                                                onSelectType = viewModel::setHubContentFilter,
+                                                onOpenHeroSlide = { slide -> viewModel.openItem(slide.item, overrideSourceId = slide.source.id) },
+                                                onOpenSource = { shelf ->
+                                                    viewModel.selectSource(shelf.group, overrideSourceId = shelf.source.id, initialTab = shelf.browseTab)
+                                                },
+                                                onOpenItem = { sourceId, item -> viewModel.openItem(item, overrideSourceId = sourceId) },
+                                                onQuickPreview = { source, item ->
+                                                    viewModel.openQuickPreview(item, overrideSourceId = source.id, overrideSourceName = source.name)
+                                                },
+                                                onRetrySection = viewModel::retryHubSection,
+                                                onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                                onAddSource = onAddSource,
+                                                headerItems = {
+                                                    if (updateBanner != null) {
+                                                        item(key = "update-banner") { updateBanner() }
+                                                    }
+                                                    if (state.isOnlineLibraryEmpty) {
+                                                        item(key = "online-library-onboarding") {
+                                                            EmptyOnlineLibraryBanner(
+                                                                onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                                                onOpenLibrary = onOpenLibrary,
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        is CatalogMode.SourceScope -> {
+                                            val scopeName = state.activeSource?.name ?: state.activeGroup?.title.orEmpty()
+                                            SourceScopeContent(
+                                                state = state,
+                                                feedSlot = feedSlot,
+                                                inLibrary = inLibrary,
+                                                topInset = topInset,
+                                                resetScrollTrigger = sourceScrollResetTick,
+                                                cachedItems = cachedForSource,
+                                                sourceWebUrl = state.activeSource?.webUrl,
+                                                sourceName = scopeName,
+                                                onOpenFilters = viewModel::openFilterSheet,
+                                                onCycleQuickTag = viewModel::cycleQuickTag,
+                                                onRemoveActiveFilter = viewModel::removeActiveFilter,
+                                                onResetAllFilters = viewModel::resetAllAppliedFilters,
+                                                onSelectSortMode = viewModel::setBrowseMode,
+                                                onSelectFilterSort = viewModel::selectFilterSort,
+                                                onSwitchLanguage = viewModel::switchGroupLanguage,
+                                                onCycleViewLayout = {
+                                                    val next = when (state.viewLayout) {
+                                                        SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
+                                                        SourceViewLayout.GRID_2 -> SourceViewLayout.LIST
+                                                        SourceViewLayout.LIST -> SourceViewLayout.GRID_3
+                                                    }
+                                                    viewModel.setViewLayout(next)
+                                                },
+                                                onClearSearch = {
+                                                    focusManager.clearFocus()
+                                                    keyboard?.hide()
+                                                    viewModel.clearSearch()
+                                                },
+                                                onScrollSettled = viewModel::onSourceScroll,
+                                                onOpenItem = { item -> viewModel.openItem(item) },
+                                                onQuickPreview = { item -> viewModel.openQuickPreview(item) },
+                                                onOpenNavigation = onOpenNavigation,
+                                                onOpenWebView = onOpenWebView,
+                                                onOpenCachedEntry = onOpenTitle,
+                                                onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                                onSearchOtherSources = {
+                                                    viewModel.submitGlobalSearch(state.searchQuery)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter)) {
+                            Column(Modifier.fillMaxWidth().statusBarsPadding().onSizeChanged { headerHeightPx = it.height }) {
+                                val placeholder = when (state.mode) {
+                                    CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)
+                                    is CatalogMode.SourceScope -> {
+                                        val name = state.activeSource?.name ?: state.activeGroup?.title ?: ""
+                                        if (name.isNotBlank()) stringResource(R.string.search_in_source, name)
+                                        else stringResource(R.string.catalog_search_hint)
+                                    }
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = if (state.isIncognito) Dimens.xxs else 2.dp),
+                                ) {
+                                    CatalogCompactTopBar(
+                                        query = state.searchQuery,
+                                        placeholder = placeholder,
+                                        searchActive = state.searchActive,
+                                        isIncognito = state.isIncognito,
+                                        extensionUpdates = state.extensionUpdates,
+                                        showMenu = showMenu,
+                                        onToggleMenu = { showMenu = it },
+                                        onQueryChange = viewModel::setSearchQuery,
+                                        onFocusSearch = { viewModel.setSearchActive(true) },
+                                        onSubmitSearch = {
+                                            focusManager.clearFocus()
+                                            keyboard?.hide()
+                                            viewModel.submitSearch()
+                                        },
+                                        onClearQuery = { viewModel.setSearchQuery("") },
+                                        onCloseSearch = {
+                                            focusManager.clearFocus()
+                                            keyboard?.hide()
+                                            viewModel.clearSearch()
+                                        },
+                                        onDisableIncognito = { viewModel.setIncognito(false) },
+                                        onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                        onToggleIncognito = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
+                                        onOpenLibrary = { showMenu = false; onOpenLibrary() },
+                                        onOpenDownloads = { showMenu = false; onOpenDownloads() },
+                                        onPickLocalFolder = { showMenu = false; pickFolder.launch(null) },
+                                        onOpenHistory = { showMenu = false; viewModel.openSheet(CatalogSheet.RecentHistory) },
+                                        onOpenUpdates = { showMenu = false; viewModel.openSheet(CatalogSheet.Updates) },
+                                        onCheckUpdates = { showMenu = false; viewModel.checkUpdates() },
+                                        onOpenUpdatesPlan = { showMenu = false; onOpenUpdatesPlan() },
+                                    )
+
+                                    AnimatedVisibility(
+                                        visible = state.mode is CatalogMode.SourceScope &&
+                                            state.searchActive &&
+                                            state.searchQuery.isBlank() &&
+                                            state.recentQueries.isNotEmpty(),
+                                        enter = if (reduceMotion) {
+                                            EnterTransition.None
+                                        } else {
+                                            expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+                                                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
+                                        },
+                                        exit = if (reduceMotion) {
+                                            ExitTransition.None
+                                        } else {
+                                            shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+                                                fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                                        },
+                                    ) {
+                                        SearchHistoryRow(
+                                            history = state.recentQueries,
+                                            onPick = {
+                                                focusManager.clearFocus()
+                                                keyboard?.hide()
+                                                viewModel.searchFromHistory(it)
+                                            },
+                                            onClear = viewModel::clearSearchHistory,
+                                            modifier = Modifier.padding(vertical = Dimens.xs),
+                                        )
+                                    }
+
+                                    AnimatedVisibility(
+                                        visible = !hasActiveSearch,
+                                        enter = if (reduceMotion) {
+                                            EnterTransition.None
+                                        } else {
+                                            expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+                                                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
+                                        },
+                                        exit = if (reduceMotion) {
+                                            ExitTransition.None
+                                        } else {
+                                            shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+                                                fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                                        },
+                                    ) {
+                                        PinnedSourcesRail(
+                                            mode = state.mode,
+                                            railSources = state.railSources,
+                                            extensionUpdates = state.extensionUpdates,
+                                            onSelectAll = {
+                                                discoverListState.requestScrollToItem(0)
+                                                viewModel.returnToDiscover()
+                                            },
+                                            onSelectSource = viewModel::selectSource,
+                                            onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+                                            onAddSource = onAddSource,
                                         )
                                     }
                                 }
-                            },
-                        )
-                    }
-                    is CatalogMode.SourceScope -> {
-                        val scopeName = state.activeSource?.name ?: state.activeGroup?.title.orEmpty()
-                        SourceScopeContent(
-                            state = state,
-                            feedSlot = feedSlot,
-                            inLibrary = inLibrary,
-                            topInset = topInset,
-                            resetScrollTrigger = sourceScrollResetTick,
-                            cachedItems = cachedForSource,
-                            sourceWebUrl = state.activeSource?.webUrl,
-                            sourceName = scopeName,
-                            onOpenFilters = viewModel::openFilterSheet,
-                            onCycleQuickTag = viewModel::cycleQuickTag,
-                            onRemoveActiveFilter = viewModel::removeActiveFilter,
-                            onResetAllFilters = viewModel::resetAllAppliedFilters,
-                            onSelectSortMode = viewModel::setBrowseMode,
-                            onSelectFilterSort = viewModel::selectFilterSort,
-                            onSwitchLanguage = viewModel::switchGroupLanguage,
-                            onCycleViewLayout = {
-                                val next = when (state.viewLayout) {
-                                    SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
-                                    SourceViewLayout.GRID_2 -> SourceViewLayout.LIST
-                                    SourceViewLayout.LIST -> SourceViewLayout.GRID_3
-                                }
-                                viewModel.setViewLayout(next)
-                            },
-                            onClearSearch = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                viewModel.clearSearch()
-                            },
-                            onScrollSettled = viewModel::onSourceScroll,
-                            onOpenItem = { item -> viewModel.openItem(item) },
-                            onQuickPreview = { item -> viewModel.openQuickPreview(item) },
-                            onOpenNavigation = onOpenNavigation,
-                            onOpenWebView = onOpenWebView,
-                            onOpenCachedEntry = onOpenTitle,
-                            onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                            onSearchOtherSources = {
-                                viewModel.submitGlobalSearch(state.searchQuery)
-                            },
-                        )
-                    }
-                }
-            }
-
-            GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter)) {
-                Column(Modifier.fillMaxWidth().statusBarsPadding().onSizeChanged { headerHeightPx = it.height }) {
-                    val placeholder = when (state.mode) {
-                        CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)
-                        is CatalogMode.SourceScope -> {
-                            val name = state.activeSource?.name ?: state.activeGroup?.title ?: ""
-                            if (name.isNotBlank()) stringResource(R.string.search_in_source, name)
-                            else stringResource(R.string.catalog_search_hint)
-                        }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = if (state.isIncognito) Dimens.xxs else 2.dp),
-                    ) {
-                        CatalogCompactTopBar(
-                            query = state.searchQuery,
-                            placeholder = placeholder,
-                            searchActive = state.searchActive,
-                            isIncognito = state.isIncognito,
-                            extensionUpdates = state.extensionUpdates,
-                            showMenu = showMenu,
-                            onToggleMenu = { showMenu = it },
-                            onQueryChange = viewModel::setSearchQuery,
-                            onFocusSearch = { viewModel.setSearchActive(true) },
-                            onSubmitSearch = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                viewModel.submitSearch()
-                            },
-                            onClearQuery = { viewModel.setSearchQuery("") },
-                            onCloseSearch = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                viewModel.clearSearch()
-                            },
-                            onDisableIncognito = { viewModel.setIncognito(false) },
-                            onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                            onToggleIncognito = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
-                            onOpenLibrary = { showMenu = false; onOpenLibrary() },
-                            onOpenDownloads = { showMenu = false; onOpenDownloads() },
-                            onPickLocalFolder = { showMenu = false; pickFolder.launch(null) },
-                            onOpenHistory = { showMenu = false; viewModel.openSheet(CatalogSheet.RecentHistory) },
-                            onOpenUpdates = { showMenu = false; viewModel.openSheet(CatalogSheet.Updates) },
-                            onCheckUpdates = { showMenu = false; viewModel.checkUpdates() },
-                            onOpenUpdatesPlan = { showMenu = false; onOpenUpdatesPlan() },
-                        )
-
-                        AnimatedVisibility(
-                            visible = state.mode is CatalogMode.SourceScope &&
-                                state.searchActive &&
-                                state.searchQuery.isBlank() &&
-                                state.recentQueries.isNotEmpty(),
-                            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)),
-                            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
-                        ) {
-                            SearchHistoryRow(
-                                history = state.recentQueries,
-                                onPick = {
-                                    focusManager.clearFocus()
-                                    keyboard?.hide()
-                                    viewModel.searchFromHistory(it)
-                                },
-                                onClear = viewModel::clearSearchHistory,
-                                modifier = Modifier.padding(vertical = Dimens.xs),
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = !hasActiveSearch,
-                            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180)),
-                            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
-                        ) {
-                            PinnedSourcesRail(
-                                mode = state.mode,
-                                railSources = state.railSources,
-                                extensionUpdates = state.extensionUpdates,
-                                onSelectAll = {
-                                    discoverListState.requestScrollToItem(0)
-                                    viewModel.returnToDiscover()
-                                },
-                                onSelectSource = viewModel::selectSource,
-                                onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
-                                onAddSource = onAddSource,
-                            )
+                            }
                         }
                     }
                 }
@@ -645,8 +758,9 @@ private fun DiscoverOmnisearchBody(
     onOpenTitle: (Long) -> Unit,
 ) {
     val clean = query.trim()
-    when (scope) {
-        CatalogSearchScope.GLOBAL -> {
+    TabCrossfade(scope.ordinal) { pane ->
+        when (CatalogSearchScope.entries[pane]) {
+            CatalogSearchScope.GLOBAL -> {
             var showOtherSources by rememberSaveable(submittedGlobalQuery) { mutableStateOf(false) }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -983,6 +1097,7 @@ private fun DiscoverOmnisearchBody(
                     }
                 }
             }
+        }
         }
     }
 }

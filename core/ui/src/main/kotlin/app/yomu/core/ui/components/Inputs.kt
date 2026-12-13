@@ -211,13 +211,18 @@ fun YomuSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartial)
     val scope = rememberCoroutineScope()
-    val dismiss = remember(state, onDismiss) {
+    val reduce = LocalReduceMotion.current
+    val dismiss = remember(state, onDismiss, reduce) {
         {
-            scope.launch {
-                try {
-                    state.hide()
-                } finally {
-                    onDismiss()
+            if (reduce) {
+                onDismiss()
+            } else {
+                scope.launch {
+                    try {
+                        state.hide()
+                    } finally {
+                        onDismiss()
+                    }
                 }
             }
             Unit
@@ -325,6 +330,7 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
         title = title,
         onDismiss = onDismiss,
         text = {
+            val hide = LocalSheetDismiss.current ?: onDismiss
             Column {
                 if (message != null) {
                     Text(
@@ -340,7 +346,7 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
                     items(options) { (value, label) ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                                .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value); onDismiss() }),
+                                .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value); hide() }),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             YomuRadioButton(selected = value == selected, onClick = null)
