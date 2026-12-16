@@ -42,16 +42,17 @@ import app.yomu.core.ui.theme.LocalIsAmoled
 fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val containerColor by animateColorAsState(
         targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        else MaterialTheme.colorScheme.surfaceContainerHigh,
         animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "settings-group-color",
     )
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = MaterialTheme.shapes.large,
         color = containerColor,
+        border = yomuCardBorder(),
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
     ) {
-        Column(Modifier.padding(vertical = Dimens.xs), content = content)
+        Column(content = content)
     }
 }
 
@@ -168,6 +169,7 @@ fun YomuSectionHeader(
     leading: (@Composable () -> Unit)? = null,
     count: Int? = null,
     countLabel: String? = null,
+    accentBadge: Boolean = false,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
@@ -208,7 +210,10 @@ fun YomuSectionHeader(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(
+                            if (accentBadge) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        )
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -216,7 +221,8 @@ fun YomuSectionHeader(
                         text = badgeText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (accentBadge) MaterialTheme.colorScheme.onPrimaryContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }

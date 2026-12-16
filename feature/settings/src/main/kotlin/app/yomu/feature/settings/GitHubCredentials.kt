@@ -5,7 +5,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.yomu.core.network.NetworkClients
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -63,6 +63,7 @@ internal fun GitHubCredentialRow(vm: SettingsViewModel, onChanged: () -> Unit = 
     }
     YomuDialog(
         onDismissRequest = { open = false },
+        equalActions = !failed && code != null,
         title = { Text(stringResource(R.string.set_github_sign_in)) },
         text = {
             when {
@@ -76,7 +77,7 @@ internal fun GitHubCredentialRow(vm: SettingsViewModel, onChanged: () -> Unit = 
         },
         confirmButton = {
             if (!failed && code != null) {
-                TextButton(onClick = {
+                GlassButton(accent = true, onClick = {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/login/device"))) }
                 }) { Text(stringResource(R.string.set_github_open_device_page)) }
             }

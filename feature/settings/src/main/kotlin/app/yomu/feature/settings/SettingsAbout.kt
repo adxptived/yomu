@@ -226,6 +226,7 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     }
     YomuDialog(
         onDismissRequest = updates::dismissDialog,
+        equalActions = false,
         icon = { Icon(Icons.Outlined.SystemUpdate, null) },
         title = { Text(stringResource(R.string.set_update_dialog_title, release.version)) },
         text = {
@@ -265,20 +266,18 @@ internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
         },
         confirmButton = {
             if (release.apkUrl != null) {
-                GlassButton(onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
+                GlassButton(accent = true, onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
             } else {
-                GlassButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
+                GlassButton(accent = true, onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
             }
         },
         dismissButton = {
             val hide = LocalSheetDismiss.current ?: updates::dismissDialog
-            Row {
-                if (release.apkUrl != null) {
-                    TextButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
-                }
-                TextButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
-                TextButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
+            if (release.apkUrl != null) {
+                YomuSecondaryButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
             }
+            YomuSecondaryButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
+            YomuSecondaryButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
         },
     )
 }

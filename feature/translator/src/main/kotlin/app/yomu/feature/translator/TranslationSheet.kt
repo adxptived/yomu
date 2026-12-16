@@ -1,5 +1,6 @@
 package app.yomu.feature.translator
 
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -84,6 +85,7 @@ fun TranslationSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val detected = (state.result as? UiState.Data)?.value?.from
                 LanguageButton(
+                    current = state.from,
                     label = state.from?.let { Languages.name(it) } ?: (stringResource(R.string.tr_auto) + (detected?.let { " (" + Languages.name(it) + ")" } ?: "")),
                     options = listOf<String?>(null) + CommonLanguages,
                     onSelect = viewModel::setFrom,
@@ -91,6 +93,7 @@ fun TranslationSheet(
                 )
                 GlassIconButton(onClick = viewModel::swap) { Icon(Icons.Default.SwapHoriz, stringResource(R.string.tr_swap)) }
                 LanguageButton(
+                    current = state.to,
                     label = Languages.name(state.to),
                     options = CommonLanguages,
                     onSelect = { it?.let(viewModel::setTo) },
@@ -184,14 +187,17 @@ fun TranslationSheet(
 }
 
 @Composable
-private fun LanguageButton(label: String, options: List<String?>, onSelect: (String?) -> Unit, modifier: Modifier = Modifier) {
+private fun LanguageButton(current: String?, label: String, options: List<String?>, onSelect: (String?) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         YomuAssistChip(onClick = { open = true }, label = { Text(label, maxLines = 1) }, modifier = Modifier.fillMaxWidth())
         YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             val auto = stringResource(R.string.tr_auto)
             options.forEach { code ->
-                DropdownMenuItem(text = { Text(code?.let { Languages.name(it) } ?: auto) }, onClick = { open = false; onSelect(code) })
+                YomuMenuItem(
+                    text = code?.let { Languages.name(it) } ?: auto, icon = Icons.Filled.Translate, selected = code == current,
+                    onClick = { open = false; onSelect(code) },
+                )
             }
         }
     }

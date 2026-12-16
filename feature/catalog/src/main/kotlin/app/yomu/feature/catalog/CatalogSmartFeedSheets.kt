@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.filled.Translate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -80,8 +81,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
+import androidx.compose.ui.layout.ContentScale
 import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,14 +120,22 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.PulseClickable
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.components.SheetSectionHeader as SharedSheetSectionHeader
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.source.SourceHealth
 import app.yomu.data.source.SourceInfo
@@ -205,9 +214,95 @@ internal fun SourcesManagerSheet(
         showingExcluded = state.showingExcludedGroups,
     )
     val filtered = !state.showingExcludedGroups && state.excludedGroupsCount > 0
+    val sheetWheel = rememberRadialWheelController()
+    val sheetHaptic = rememberHaptic()
+    val wheelOpenLabel = stringResource(R.string.ext_open_source)
+    val wheelOpenShort = stringResource(R.string.library_open_short)
+    val wheelPin = stringResource(R.string.source_pin)
+    val wheelPinShort = stringResource(R.string.catalog_wheel_pin_short)
+    val wheelUnpin = stringResource(R.string.source_unpin)
+    val wheelUnpinShort = stringResource(R.string.catalog_wheel_unpin_short)
+    val wheelSettings = stringResource(R.string.source_settings)
+    val wheelSettingsShort = stringResource(R.string.catalog_wheel_settings_short)
+    val wheelBrowser = stringResource(R.string.source_open_browser)
+    val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
+    val wheelCheck = stringResource(R.string.source_check_availability)
+    val wheelCheckShort = stringResource(R.string.catalog_wheel_check_short)
+    val wheelHide = stringResource(R.string.source_hide)
+    val wheelHideShort = stringResource(R.string.catalog_wheel_hide_short)
+    val wheelShow = stringResource(R.string.source_unhide)
+    val wheelShowShort = stringResource(R.string.catalog_wheel_show_short)
+    val wheelDisable = stringResource(R.string.source_disable)
+    val wheelEnable = stringResource(R.string.source_enable)
+    val wheelMore = stringResource(CoreR.string.more)
+
+    fun openSourceWheel(group: GroupedSource) {
+        val s = group.active
+        sheetHaptic.perform()
+        val actions = buildList {
+            add(
+                RadialAction(Icons.Outlined.Public, wheelOpenLabel, shortLabel = wheelOpenShort) {
+                    onSelectGroup(group)
+                },
+            )
+            add(
+                RadialAction(
+                    if (group.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                    if (group.pinned) wheelUnpin else wheelPin,
+                    shortLabel = if (group.pinned) wheelUnpinShort else wheelPinShort,
+                ) { viewModel.setPinned(s.id, !group.pinned) },
+            )
+            if (s.hasSettings) {
+                add(
+                    RadialAction(Icons.Outlined.Tune, wheelSettings, shortLabel = wheelSettingsShort) {
+                        onDismiss()
+                        onOpenSourceSettings(s.id)
+                    },
+                )
+            }
+            s.webUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                add(
+                    RadialAction(Icons.Filled.OpenInBrowser, wheelBrowser, shortLabel = wheelBrowserShort) {
+                        onDismiss()
+                        onOpenWebView(url)
+                    },
+                )
+            }
+            if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && s.id !in checkingSources) {
+                add(
+                    RadialAction(Icons.Filled.Refresh, wheelCheck, shortLabel = wheelCheckShort) {
+                        viewModel.checkSourceAvailability(s)
+                    },
+                )
+            }
+            if (!s.extensionHidden || s.individuallyHidden) {
+                add(
+                    RadialAction(
+                        if (s.individuallyHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        if (s.individuallyHidden) wheelShow else wheelHide,
+                        shortLabel = if (s.individuallyHidden) wheelShowShort else wheelHideShort,
+                    ) { viewModel.setHidden(s.id, !s.individuallyHidden) },
+                )
+            }
+            add(
+                RadialAction(
+                    if (s.enabled) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
+                    if (s.enabled) wheelDisable else wheelEnable,
+                    shortLabel = if (s.enabled) wheelDisable else wheelEnable,
+                ) { viewModel.setEnabled(s.id, !s.enabled) },
+            )
+            add(
+                RadialAction(Icons.Filled.MoreVert, wheelMore, shortLabel = wheelMore) {
+                    menuFor = s
+                },
+            )
+        }
+        sheetWheel.open(actions, group.title)
+    }
 
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.88f)) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.88f).radialHost(sheetWheel)) {
+        Column(Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
@@ -375,6 +470,7 @@ internal fun SourcesManagerSheet(
                                     },
                                     onPin = { viewModel.setPinned(group.active.id, !group.pinned) },
                                     onMenu = { menuFor = group.active },
+                                    onLongClick = { openSourceWheel(group) },
                                 )
                             }
                         } else {
@@ -394,7 +490,7 @@ internal fun SourcesManagerSheet(
                                                 onOpen = {
                                                     if (editing) toggleSelect(group.active.id) else onSelectGroup(group)
                                                 },
-                                                onMenu = { menuFor = group.active },
+                                                onMenu = { openSourceWheel(group) },
                                                 modifier = Modifier.weight(1f),
                                             )
                                         }
@@ -421,6 +517,10 @@ internal fun SourcesManagerSheet(
                     }
                 }
             }
+        }
+        sheetWheel.state?.let { w ->
+            RadialMenu(state = w, dragSelect = sheetWheel.dragSelect, onDismiss = sheetWheel::dismiss)
+        }
         }
     }
 
@@ -475,6 +575,7 @@ internal fun SourcesManagerSheet(
             confirmLabel = stringResource(CoreR.string.delete),
             onConfirm = { viewModel.removeOpds(s.id) },
             onDismiss = { removeFor = null },
+            destructive = true,
         )
     }
     if (showBulk && selectedVisible.isNotEmpty()) {
@@ -502,6 +603,7 @@ private fun GroupedSourceRow(
     onSwitchLanguage: (SourceInfo) -> Unit,
     onPin: () -> Unit,
     onMenu: () -> Unit,
+    onLongClick: () -> Unit = onMenu,
 ) {
     val s = group.active
     val details = listOfNotNull(
@@ -589,11 +691,7 @@ private fun GroupedSourceRow(
                                     val isSelected = variant.id == s.id
                                     YomuMenuItem(
                                         text = langLabel(variant.lang, single = true),
-                                        trailing = if (isSelected) {
-                                            { Icon(Icons.Filled.Check, null) }
-                                        } else {
-                                            null
-                                        },
+                                        icon = Icons.Filled.Translate, selected = isSelected,
                                         onClick = {
                                             langMenuOpen = false
                                             if (!isSelected) onSwitchLanguage(variant)
@@ -620,7 +718,7 @@ private fun GroupedSourceRow(
             .padding(horizontal = Dimens.m, vertical = Dimens.xxs)
             .clip(MaterialTheme.shapes.large)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
-            .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onMenu),
+            .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick),
     )
 }
 
@@ -747,47 +845,67 @@ private fun SourceContextMenuSheet(
 ) {
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(s.name)
-        if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && !checking) {
-            SheetAction(Icons.Filled.Refresh, stringResource(R.string.source_check_availability), onClick = onCheck)
-        }
-        s.webUrl?.let { url ->
-            SheetAction(Icons.Filled.OpenInBrowser, stringResource(R.string.source_open_browser)) { onWebView(url) }
-        }
-        if (s.hasSettings) {
-            SheetAction(Icons.Outlined.Tune, stringResource(R.string.source_settings), onClick = onSettings)
-        }
-        SheetAction(
-            if (s.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
-            stringResource(if (s.pinned) R.string.source_unpin else R.string.source_pin),
-            onClick = onTogglePin,
-        )
-        SheetAction(
-            if (s.enabled) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
-            stringResource(if (s.enabled) R.string.source_disable else R.string.source_enable),
-            onClick = onToggleEnabled,
-        )
-        if (!s.extensionHidden || s.individuallyHidden) {
-            SheetAction(
-                if (s.individuallyHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                stringResource(if (s.individuallyHidden) R.string.source_unhide else R.string.source_hide),
-                onClick = onToggleHidden,
-            )
-        }
-        s.extensionPkg?.let { pkg ->
-            SheetAction(
-                if (s.extensionHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                stringResource(
-                    if (s.extensionHidden) R.string.source_unhide_extension else R.string.source_hide_extension,
-                    s.extensionName ?: pkg,
-                ),
-                onClick = { onToggleExtHidden(pkg) },
-            )
-        }
-        if (s.kind == SourceInfo.Kind.LOCAL) {
-            SheetAction(Icons.Filled.Folder, stringResource(R.string.catalog_local_folder), onClick = onPickFolder)
-        }
-        if (s.kind == SourceInfo.Kind.OPDS) {
-            SheetAction(Icons.Filled.Delete, stringResource(R.string.source_remove), destructive = true, onClick = onRemoveOpds)
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+            val actions = buildList<@Composable () -> Unit> {
+                if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && !checking) {
+                    add { SheetAction(Icons.Filled.Refresh, stringResource(R.string.source_check_availability), onClick = onCheck) }
+                }
+                s.webUrl?.let { url ->
+                    add { SheetAction(Icons.Filled.OpenInBrowser, stringResource(R.string.source_open_browser)) { onWebView(url) } }
+                }
+                if (s.hasSettings) {
+                    add { SheetAction(Icons.Outlined.Tune, stringResource(R.string.source_settings), onClick = onSettings) }
+                }
+                add {
+                    SheetAction(
+                        if (s.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                        stringResource(if (s.pinned) R.string.source_unpin else R.string.source_pin),
+                        onClick = onTogglePin,
+                    )
+                }
+                add {
+                    SheetAction(
+                        if (s.enabled) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
+                        stringResource(if (s.enabled) R.string.source_disable else R.string.source_enable),
+                        onClick = onToggleEnabled,
+                    )
+                }
+                if (!s.extensionHidden || s.individuallyHidden) {
+                    add {
+                        SheetAction(
+                            if (s.individuallyHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            stringResource(if (s.individuallyHidden) R.string.source_unhide else R.string.source_hide),
+                            onClick = onToggleHidden,
+                        )
+                    }
+                }
+                s.extensionPkg?.let { pkg ->
+                    add {
+                        SheetAction(
+                            if (s.extensionHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            stringResource(
+                                if (s.extensionHidden) R.string.source_unhide_extension else R.string.source_hide_extension,
+                                s.extensionName ?: pkg,
+                            ),
+                            onClick = { onToggleExtHidden(pkg) },
+                        )
+                    }
+                }
+                if (s.kind == SourceInfo.Kind.LOCAL) {
+                    add { SheetAction(Icons.Filled.Folder, stringResource(R.string.catalog_local_folder), onClick = onPickFolder) }
+                }
+            }
+            SettingsGroup {
+                actions.forEachIndexed { idx, row ->
+                    if (idx > 0) SheetRowDivider()
+                    row()
+                }
+            }
+            if (s.kind == SourceInfo.Kind.OPDS) {
+                SettingsGroup {
+                    SheetAction(Icons.Filled.Delete, stringResource(R.string.source_remove), destructive = true, onClick = onRemoveOpds)
+                }
+            }
         }
     }
 }
@@ -803,37 +921,61 @@ private fun SourceBulkActionsSheet(
 ) {
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.source_bulk_title, selectedCount))
-        SheetAction(Icons.Filled.PushPin, stringResource(R.string.source_bulk_pin)) {
-            viewModel.setPinned(selectedIds, true); onApplied()
-        }
-        SheetAction(Icons.Outlined.PushPin, stringResource(R.string.source_bulk_unpin)) {
-            viewModel.setPinned(selectedIds, false); onApplied()
-        }
-        SheetAction(Icons.Outlined.CheckCircle, stringResource(R.string.source_bulk_enable)) {
-            viewModel.setEnabled(selectedIds, true); onApplied()
-        }
-        SheetAction(Icons.Outlined.Block, stringResource(R.string.source_bulk_disable)) {
-            viewModel.setEnabled(selectedIds, false); onApplied()
-        }
-        SheetAction(Icons.Outlined.VisibilityOff, stringResource(R.string.source_bulk_hide)) {
-            viewModel.setHidden(selectedIds, true); onApplied()
-        }
-        val individuallyHidden = selectedSources.filter { it.individuallyHidden }.map { it.id }
-        if (individuallyHidden.isNotEmpty()) {
-            SheetAction(Icons.Outlined.Visibility, stringResource(R.string.source_bulk_show)) {
-                viewModel.setHidden(individuallyHidden, false); onApplied()
+        val actions = buildList<@Composable () -> Unit> {
+            add {
+                SheetAction(Icons.Filled.PushPin, stringResource(R.string.source_bulk_pin)) {
+                    viewModel.setPinned(selectedIds, true); onApplied()
+                }
+            }
+            add {
+                SheetAction(Icons.Outlined.PushPin, stringResource(R.string.source_bulk_unpin)) {
+                    viewModel.setPinned(selectedIds, false); onApplied()
+                }
+            }
+            add {
+                SheetAction(Icons.Outlined.CheckCircle, stringResource(R.string.source_bulk_enable)) {
+                    viewModel.setEnabled(selectedIds, true); onApplied()
+                }
+            }
+            add {
+                SheetAction(Icons.Outlined.Block, stringResource(R.string.source_bulk_disable)) {
+                    viewModel.setEnabled(selectedIds, false); onApplied()
+                }
+            }
+            add {
+                SheetAction(Icons.Outlined.VisibilityOff, stringResource(R.string.source_bulk_hide)) {
+                    viewModel.setHidden(selectedIds, true); onApplied()
+                }
+            }
+            val individuallyHidden = selectedSources.filter { it.individuallyHidden }.map { it.id }
+            if (individuallyHidden.isNotEmpty()) {
+                add {
+                    SheetAction(Icons.Outlined.Visibility, stringResource(R.string.source_bulk_show)) {
+                        viewModel.setHidden(individuallyHidden, false); onApplied()
+                    }
+                }
+            }
+            val hiddenPackages = selectedSources.filter { it.extensionHidden }.mapNotNull { it.extensionPkg }.toSet()
+            if (hiddenPackages.isNotEmpty()) {
+                add {
+                    SheetAction(Icons.Outlined.Visibility, stringResource(R.string.source_bulk_show_extensions)) {
+                        viewModel.setExtensionsHidden(hiddenPackages, false); onApplied()
+                    }
+                }
+            }
+            val extensionsToHide = selectedSources.filterNot { it.extensionHidden }.mapNotNull { it.extensionPkg }.toSet()
+            if (extensionsToHide.isNotEmpty()) {
+                add {
+                    SheetAction(Icons.Outlined.VisibilityOff, stringResource(R.string.source_bulk_hide_extensions)) {
+                        viewModel.setExtensionsHidden(extensionsToHide, true); onApplied()
+                    }
+                }
             }
         }
-        val hiddenPackages = selectedSources.filter { it.extensionHidden }.mapNotNull { it.extensionPkg }.toSet()
-        if (hiddenPackages.isNotEmpty()) {
-            SheetAction(Icons.Outlined.Visibility, stringResource(R.string.source_bulk_show_extensions)) {
-                viewModel.setExtensionsHidden(hiddenPackages, false); onApplied()
-            }
-        }
-        val extensionsToHide = selectedSources.filterNot { it.extensionHidden }.mapNotNull { it.extensionPkg }.toSet()
-        if (extensionsToHide.isNotEmpty()) {
-            SheetAction(Icons.Outlined.VisibilityOff, stringResource(R.string.source_bulk_hide_extensions)) {
-                viewModel.setExtensionsHidden(extensionsToHide, true); onApplied()
+        SettingsGroup {
+            actions.forEachIndexed { idx, row ->
+                if (idx > 0) SheetRowDivider()
+                row()
             }
         }
     }
@@ -841,12 +983,7 @@ private fun SourceBulkActionsSheet(
 
 @Composable
 private fun SheetSectionHeader(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
-    )
+    SharedSheetSectionHeader(text, Modifier.padding(top = Dimens.s))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -882,7 +1019,7 @@ internal fun SourceScopeFilterSheet(
                     Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
                 }
-                GlassButton(onClick = onApply) {
+                GlassButton(accent = true, onClick = onApply) {
                     Text(stringResource(R.string.filters_apply))
                 }
             }
@@ -1057,6 +1194,7 @@ internal fun RecentHistorySheet(
             confirmLabel = stringResource(CoreR.string.clear),
             onConfirm = onClearAll,
             onDismiss = { confirmClear = false },
+            destructive = true,
         )
     }
 }
@@ -1144,7 +1282,12 @@ internal fun QuickPreviewSheet(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 verticalAlignment = Alignment.Top,
             ) {
-                CoverImage(cover, title, Modifier.width(88.dp))
+                CoverImage(
+                    cover,
+                    title,
+                    Modifier.size(width = 88.dp, height = 128.dp).clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop,
+                )
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(Dimens.xs),
@@ -1185,11 +1328,18 @@ internal fun QuickPreviewSheet(
                     verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
                     genres.take(8).forEach { genre ->
-                        SuggestionChip(
-                            onClick = {},
-                            enabled = false,
-                            label = { Text(genre, maxLines = 1) },
-                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Text(
+                                text = genre,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1225,6 +1375,7 @@ internal fun QuickPreviewSheet(
                     )
                 }
                 GlassButton(
+                    accent = true,
                     onClick = onOpen,
                     modifier = Modifier.weight(1f),
                 ) {

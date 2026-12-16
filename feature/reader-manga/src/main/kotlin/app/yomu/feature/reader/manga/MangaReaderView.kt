@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.domain.model.MangaBackground
 import app.yomu.domain.model.MangaDirection
@@ -361,8 +362,8 @@ fun MangaReaderView(
         }
         AnimatedVisibility(
             zonesVisible && s.tapZones != TapZoneLayout.DISABLED,
-            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160)),
-            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120)),
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(160, easing = GlassEase)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120, easing = GlassEase)),
         ) {
             TapZonesOverlay(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, rtl = s.direction == MangaDirection.RTL)
         }
@@ -443,7 +444,7 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     val scope = rememberCoroutineScope()
     val animate by rememberUpdatedState(s.pageAnimation && !LocalReduceMotion.current)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
-    val tween = tween<Float>((320 / speed).toInt().coerceIn(60, 1_200))
+    val tween = tween<Float>((320 / speed).toInt().coerceIn(60, 1_200), easing = GlassEase)
     // The effects below outlive one composition; a layout change (single pages ↔ split ↔ spreads) must be read from
     // the current one instead of the copy captured when the effect started.
     val layoutNow by rememberUpdatedState(layout)
@@ -796,7 +797,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
     val animate by rememberUpdatedState(s.pageAnimation && !reduceMotion)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
     suspend fun scrollBy(px: Float) {
-        if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200))) else state.scrollBy(px)
+        if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200), easing = GlassEase)) else state.scrollBy(px)
     }
     LaunchedEffect(Unit) {
         controller.pageRequests.collect { target ->

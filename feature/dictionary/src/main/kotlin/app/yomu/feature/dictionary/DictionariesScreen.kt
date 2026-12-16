@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Card
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -182,7 +183,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = viewModel::dismissImportReport) { Text(stringResource(UiR.string.done)) }
+                GlassButton(accent = true, onClick = viewModel::dismissImportReport) { Text(stringResource(UiR.string.done)) }
             },
         )
     }
@@ -193,6 +194,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
             confirmLabel = stringResource(UiR.string.delete),
             onConfirm = { viewModel.delete(d.id); confirm = null },
             onDismiss = { confirm = null },
+            destructive = true,
         )
     }
 }

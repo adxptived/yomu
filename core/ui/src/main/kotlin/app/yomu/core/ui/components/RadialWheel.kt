@@ -1,25 +1,27 @@
 package app.yomu.core.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -34,7 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,21 +49,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -70,12 +88,22 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.ui.R
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+/** How labels are shown on [RadialMenu] ring buttons. */
+enum class RadialWheelLabelMode { SHORT, ICONS_ONLY, FULL }
+
+/** User preference for how labels are displayed inside [RadialMenu]. */
+val LocalRadialLabelMode = compositionLocalOf { RadialWheelLabelMode.SHORT }
+
+/** User preference for drag-to-select steering inside [RadialMenu]. */
+val LocalRadialDrag = compositionLocalOf { true }
 
 /** One entry of [RadialMenu]. */
 data class RadialAction(
@@ -84,8 +112,57 @@ data class RadialAction(
     val destructive: Boolean = false,
     /** Icon colour for actions that carry a colour of their own (a highlight). */
     val tint: Color? = null,
+    /** Optional 1–2 word label for [RadialWheelLabelMode.SHORT]; falls back to [label]. */
+    val shortLabel: String? = null,
     val onClick: () -> Unit,
 )
+
+/**
+ * Shared controller for a screen's radial wheel so any nested scrollable or clickable child can open the wheel while
+ * [radialHost] handles press-tracking and drag-steering on [PointerEventPass.Initial].
+ */
+@Stable
+class RadialWheelController(val dragSelect: Boolean) {
+    var state by mutableStateOf<RadialState?>(null)
+        internal set
+    internal val rootCoords = AtomicReference<LayoutCoordinates?>(null)
+    internal val pressAt = AtomicReference(Offset.Unspecified)
+    internal val fingerDown = AtomicBoolean(false)
+
+    /** True while a tracked pointer is currently held down inside the attached [radialHost]. */
+    val isFingerDown: Boolean get() = fingerDown.get()
+
+    /** Resolves the press point in window coordinates, or [Offset.Unspecified] when unavailable. */
+    fun pressWindowOffset(): Offset {
+        val local = pressAt.get()
+        return rootCoords.get()?.takeIf { it.isAttached }?.let { c ->
+            if (local.isSpecified) c.localToWindow(local) else Offset.Unspecified
+        } ?: Offset.Unspecified
+    }
+
+    /** Opens the wheel at [anchorOverride] or the last tracked pointer-down coordinate. */
+    fun open(
+        actions: List<RadialAction>,
+        title: String? = null,
+        anchorOverride: Offset = Offset.Unspecified,
+    ) {
+        if (actions.isEmpty()) return
+        val anchor = if (anchorOverride.isSpecified) anchorOverride else pressWindowOffset()
+        state = RadialState(anchor, actions, title).also {
+            it.dragging = dragSelect && anchor.isSpecified && fingerDown.get()
+        }
+    }
+
+    fun dismiss() {
+        state = null
+    }
+}
+
+@Composable
+fun rememberRadialWheelController(): RadialWheelController {
+    val dragSelect = LocalRadialDrag.current
+    return remember(dragSelect) { RadialWheelController(dragSelect) }
+}
 
 /**
  * An open long-press wheel: where the finger went down, the actions and which one the finger is over now.
@@ -110,21 +187,28 @@ private object WheelOrigin : PopupPositionProvider {
 
 /** Distance of the ring from the centre, in dp, for [count] actions. */
 fun radialRadiusDp(count: Int) = when {
-    count <= 5 -> 92.dp
-    count <= 7 -> 106.dp
-    else -> 122.dp
+    count <= 5 -> 74.dp
+    count <= 7 -> 84.dp
+    else -> 92.dp
 }
+
+/** Margin around the button ring inside the disc, in dp. */
+val RADIAL_DISC_MARGIN_DP = 8.dp
 
 /** Size of an action button on the ring, in dp. */
 val RADIAL_BUTTON_DP = 54.dp
 
-/** Radius of the central "cancel" button, in dp. */
-val RADIAL_CENTER_DP = 56.dp
+/** Diameter of the central "cancel" button, in dp. */
+val RADIAL_CENTER_DP = 48.dp
+
+fun Density.wheelFits(count: Int, window: IntSize): Boolean =
+    fontScale <= 1.3f && minOf(window.width, window.height) >=
+        (radialRadiusDp(count) * 2 + RADIAL_BUTTON_DP + RADIAL_DISC_MARGIN_DP * 2 + 24.dp).roundToPx()
 
 /**
- * Where the ring is drawn for a finger at [anchor]: under it, unless that would push the ring off the screen —
- * then just close enough to the edge that every action stays visible. Both the drawing and the choice of the action
- * use this function, so a sector is always where it looks.
+ * Where the ring is drawn for a finger at [anchor]: under it, unless that would push the ring off the screen or into
+ * system safe insets — then just close enough to the edge that every action stays visible. Both the drawing and the
+ * choice of the action use this function, so a sector is always where it looks.
  */
 fun wheelCenter(
     anchor: Offset,
@@ -133,11 +217,50 @@ fun wheelCenter(
     marginPx: Float,
     widthPx: Float,
     heightPx: Float,
+    insetLeftPx: Float = 0f,
+    insetTopPx: Float = 0f,
+    insetRightPx: Float = 0f,
+    insetBottomPx: Float = 0f,
 ): Offset {
-    val reach = radiusPx + buttonPx / 2 + marginPx
-    val x = if (widthPx <= reach * 2f) widthPx / 2f else anchor.x.coerceIn(reach, widthPx - reach)
-    val y = if (heightPx <= reach * 2f) heightPx / 2f else anchor.y.coerceIn(reach, heightPx - reach)
+    val reach = radiusPx + buttonPx / 2f + marginPx
+    val minX = insetLeftPx + reach
+    val maxX = widthPx - insetRightPx - reach
+    val x = if (maxX <= minX) (insetLeftPx + widthPx - insetRightPx) / 2f else anchor.x.coerceIn(minX, maxX)
+    val minY = insetTopPx + reach
+    val maxY = heightPx - insetBottomPx - reach
+    val y = if (maxY <= minY) (insetTopPx + heightPx - insetBottomPx) / 2f else anchor.y.coerceIn(minY, maxY)
     return Offset(x, y)
+}
+
+/** The action index on the visible ring under [finger], using the same safe-inset center geometry [RadialMenu] draws with. */
+fun Density.wheelSectorAt(
+    state: RadialState,
+    finger: Offset,
+    window: IntSize,
+    insetLeftPx: Float = 0f,
+    insetTopPx: Float = 0f,
+    insetRightPx: Float = 0f,
+    insetBottomPx: Float = 0f,
+): Int? {
+    if (state.actions.isEmpty()) return null
+    val count = WheelLayout.ringIndices(state.actions.size).count().coerceAtLeast(1)
+    if (!wheelFits(count, window)) return null
+    val radius = radialRadiusDp(count).toPx()
+    val button = RADIAL_BUTTON_DP.toPx()
+    val margin = RADIAL_DISC_MARGIN_DP.toPx()
+    val center = wheelCenter(
+        if (state.anchor.isSpecified) state.anchor else Offset(window.width / 2f, window.height / 2f),
+        radius,
+        button,
+        margin,
+        window.width.toFloat(),
+        window.height.toFloat(),
+        insetLeftPx,
+        insetTopPx,
+        insetRightPx,
+        insetBottomPx,
+    )
+    return radialSector(count, center, finger, RADIAL_CENTER_DP.toPx() / 2f)
 }
 
 /**
@@ -182,10 +305,19 @@ fun RadialMenu(
         }
     }
     val count = ring.count().coerceAtLeast(1)
-    val item = 88.dp
+    val labelMode = LocalRadialLabelMode.current
+    val window = LocalWindowInfo.current.containerSize
+    val layoutDir = LocalLayoutDirection.current
+    val safeDrawing = WindowInsets.safeDrawing
+    val insetLeftPx = safeDrawing.getLeft(density, layoutDir).toFloat()
+    val insetTopPx = safeDrawing.getTop(density).toFloat()
+    val insetRightPx = safeDrawing.getRight(density, layoutDir).toFloat()
+    val insetBottomPx = safeDrawing.getBottom(density).toFloat()
+    val listOnly = !density.wheelFits(count, window)
+    val showList = state.overflow || listOnly
     val base = radialRadiusDp(count)
     // While the finger that opened the wheel is still down nothing can be tapped; once it lifts, everything can.
-    val tappable = !state.dragging
+    val tappable = !dragSelect || !state.dragging
 
     // A tic per sector: the finger feels the wheel change before the eye catches it.
     LaunchedEffect(state.active) { if (state.active != null) haptic.tick() }
@@ -195,6 +327,40 @@ fun RadialMenu(
     var closing by remember { mutableStateOf(false) }
     LaunchedEffect(reduce) {
         if (reduce) progress.snapTo(1f) else progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 580f))
+    }
+    val colors = MaterialTheme.colorScheme
+    val over = state.active?.let(ringActions::getOrNull)
+    var lastWedgeColor by remember { mutableStateOf(colors.primary) }
+    val targetWedgeColor = when {
+        over == null -> lastWedgeColor
+        over.destructive -> colors.error
+        else -> over.tint ?: colors.primary
+    }
+    LaunchedEffect(over) {
+        if (over != null) lastWedgeColor = targetWedgeColor
+    }
+    val wedgeColor by animateColorAsState(
+        targetValue = targetWedgeColor,
+        animationSpec = motionSpec(tween(110, easing = GlassEase)),
+        label = "radial-wedge-color",
+    )
+    val wedgeAlpha = remember { Animatable(0f) }
+    val wedgeAngleDeg = remember { Animatable(-90f) }
+    LaunchedEffect(state.active, count, reduce) {
+        val idx = state.active
+        if (idx != null) {
+            val target = -90f + 360f * idx / count
+            if (reduce || wedgeAlpha.value < 0.05f) {
+                wedgeAngleDeg.snapTo(target)
+            } else {
+                val raw = ((target - wedgeAngleDeg.value) % 360f + 360f) % 360f
+                val delta = if (raw > 180f) raw - 360f else raw
+                launch { wedgeAngleDeg.animateTo(wedgeAngleDeg.value + delta, YomuMotion.fastSpatialSpring()) }
+            }
+            if (reduce) wedgeAlpha.snapTo(1f) else wedgeAlpha.animateTo(1f, tween(120, easing = GlassEase))
+        } else {
+            if (reduce) wedgeAlpha.snapTo(0f) else wedgeAlpha.animateTo(0f, tween(110, easing = GlassEase))
+        }
     }
     val dismissLatest by rememberUpdatedState(onDismiss)
     val chosenLatest by rememberUpdatedState(onActionChosen)
@@ -212,6 +378,8 @@ fun RadialMenu(
     }
     val cancelLabel = stringResource(R.string.close)
 
+    BackHandler(enabled = !closing) { closeWith(dismissLatest) }
+
     Popup(
         popupPositionProvider = WheelOrigin,
         onDismissRequest = { closeWith(dismissLatest) },
@@ -220,68 +388,109 @@ fun RadialMenu(
         // lands outside the popup, and the ring shows up somewhere far from the finger.
         properties = PopupProperties(focusable = tappable, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
-        val p = progress.value
+        val p = progress.value.coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.45f * p))
-                // Steering: press the scrim (not a button) and slide — the sector under the finger highlights and
-                // lifting the finger runs it; a plain tap on the scrim still closes the wheel. While an external
-                // gesture (the long press that opened the wheel) owns the stream, this does nothing: that finger
-                // is steered by the item it started on ([wheelGesture]).
-                .pointerInput(state, tappable, count, base, RADIAL_BUTTON_DP) {
+                .background(Color.Black.copy(alpha = 0.38f * p))
+                // Steering on the open wheel: preview a sector on press, drag to steer seamlessly, or lift without
+                // moving to trigger the sector/button under the finger (tapping scrim outside closes). While the long-press
+                // gesture that opened the wheel owns the stream, this stays inactive ([wheelGesture] steers instead).
+                .pointerInput(state, tappable, showList, count, base, insetLeftPx, insetTopPx, insetRightPx, insetBottomPx) {
                     if (!tappable) return@pointerInput
-                    val deadZone = 30.dp.toPx()
-                    val marginPx = 10.dp.toPx()
+                    // Once "More" is open the ring is gone. Keep the scrim as a plain dismiss target instead of
+                    // steering the hidden sectors behind the overflow list.
+                    if (showList) {
+                        detectTapGestures(onTap = { closeWith(dismissLatest) })
+                        return@pointerInput
+                    }
+                    val deadZone = RADIAL_CENTER_DP.toPx() / 2f
+                    val marginPx = RADIAL_DISC_MARGIN_DP.toPx()
+                    val radiusPx = base.toPx()
+                    val buttonPx = RADIAL_BUTTON_DP.toPx()
+                    val discRadius = radiusPx + buttonPx / 2f + marginPx
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = true)
-                        // A stale sector from an earlier gesture must not run on a fresh tap.
-                        state.active = null
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val center = wheelCenter(
+                            if (state.anchor.isSpecified) state.anchor else Offset(size.width / 2f, size.height / 2f),
+                            radiusPx,
+                            buttonPx,
+                            marginPx,
+                            size.width.toFloat(),
+                            size.height.toFloat(),
+                            insetLeftPx,
+                            insetTopPx,
+                            insetRightPx,
+                            insetBottomPx,
+                        )
+                        val startedInDisc = (down.position - center).getDistance() <= discRadius
+                        val downSector = if (startedInDisc) radialSector(count, center, down.position, deadZone) else null
+                        state.active = downSector
                         var steering = false
                         try {
                             while (true) {
-                                val event = awaitPointerEvent()
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) {
-                                    when (val index = state.active) {
-                                        null -> closeWith(dismissLatest)
+                                    when {
+                                        steering -> {
+                                            change.consume()
+                                            when (val index = state.active) {
+                                                null -> closeWith(dismissLatest)
+                                                else -> if (WheelLayout.isMore(actions.size, index)) {
+                                                    state.active = null
+                                                    state.overflow = true
+                                                } else {
+                                                    ringActions.getOrNull(index)?.let { action ->
+                                                        closeWith {
+                                                            chosenLatest()
+                                                            action.onClick()
+                                                        }
+                                                    } ?: closeWith(dismissLatest)
+                                                }
+                                            }
+                                        }
+                                        !startedInDisc -> {
+                                            change.consume()
+                                            closeWith(dismissLatest)
+                                        }
                                         else -> {
-                                            if (WheelLayout.isMore(actions.size, index)) {
-                                                // The ring stays open and swaps itself for the list of the rest.
-                                                state.overflow = true
-                                            } else {
-                                                ringActions.getOrNull(index)?.let { action ->
-                                                    closeWith {
-                                                        chosenLatest()
-                                                        action.onClick()
+                                            // Let child WheelButton / Center Hub handle direct clicks first; handle annular
+                                            // sector taps outside child bounds on the Final pass.
+                                            val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                                            val consumed = finalEvent.changes.firstOrNull { it.id == down.id }?.isConsumed == true
+                                            if (!consumed) {
+                                                if (downSector != null) {
+                                                    haptic.perform()
+                                                    if (WheelLayout.isMore(actions.size, downSector)) {
+                                                        state.active = null
+                                                        state.overflow = true
+                                                    } else {
+                                                        ringActions.getOrNull(downSector)?.let { action ->
+                                                            closeWith {
+                                                                chosenLatest()
+                                                                action.onClick()
+                                                            }
+                                                        } ?: closeWith(dismissLatest)
                                                     }
-                                                } ?: closeWith(dismissLatest)
+                                                } else {
+                                                    closeWith(dismissLatest)
+                                                }
                                             }
                                         }
                                     }
                                     break
                                 }
-                                // Steering needs a deliberate slide: a jittering tap near the ring must not run a sector.
                                 if (!steering) {
                                     val dx = change.position.x - down.position.x
                                     val dy = change.position.y - down.position.y
                                     if (dx * dx + dy * dy < slop * slop) continue
-                                }
-                                val center = wheelCenter(
-                                    if (state.anchor.isSpecified) state.anchor else Offset(size.width / 2f, size.height / 2f),
-                                    base.toPx(), RADIAL_BUTTON_DP.toPx(), marginPx, size.width.toFloat(), size.height.toFloat(),
-                                )
-                                val index = radialSector(count, center, change.position, deadZone)
-                                if (index != null) {
                                     steering = true
                                     state.steering = true
-                                    if (state.active != index) state.active = index
-                                } else if (steering) {
-                                    // Slid back into the middle: the centre is the cancel button again.
-                                    state.active = null
                                 }
-                                // A steering finger owns the stream: no child under it starts a press on the way.
-                                if (steering) change.consume()
+                                change.consume()
+                                val index = radialSector(count, center, change.position, deadZone)
+                                if (state.active != index) state.active = index
                             }
                         } finally {
                             state.steering = false
@@ -294,188 +503,231 @@ fun RadialMenu(
                 val heightPx = with(density) { maxHeight.toPx() }
                 val radiusPx = with(density) { base.toPx() }
                 val buttonPx = with(density) { RADIAL_BUTTON_DP.toPx() }
-                val marginPx = with(density) { 10.dp.toPx() }
+                val marginPx = with(density) { RADIAL_DISC_MARGIN_DP.toPx() }
                 // Under the finger, or as close to it as the screen permits: the same point the sectors use.
                 val center = wheelCenter(
                     if (state.anchor.isSpecified) state.anchor else Offset(widthPx / 2f, heightPx / 2f),
-                    radiusPx, buttonPx, marginPx, widthPx, heightPx,
+                    radiusPx,
+                    buttonPx,
+                    marginPx,
+                    widthPx,
+                    heightPx,
+                    insetLeftPx,
+                    insetTopPx,
+                    insetRightPx,
+                    insetBottomPx,
                 )
-                val disc = radiusPx + buttonPx / 2 + marginPx
-                val itemW = with(density) { item.toPx() }
-                val centerPx = with(density) { RADIAL_CENTER_DP.toPx() }
-
-                Box(
-                    Modifier.offset { IntOffset((center.x - disc).roundToInt(), (center.y - disc).roundToInt()) }
-                        .size(with(density) { disc.toDp() } * 2)
-                        .alpha(p)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f), CircleShape)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
-                )
-                ringActions.forEachIndexed { index, action ->
-                    val angle = -PI / 2 + 2 * PI * index / count
-                    val x = center.x + radiusPx * cos(angle).toFloat()
-                    val y = center.y + radiusPx * sin(angle).toFloat()
-                    val active = state.active == index
-                    val sectorScale by animateFloatAsState(
-                        targetValue = if (active) 1.1f else 1f,
-                        animationSpec = motionSpec(spring(dampingRatio = 0.75f, stiffness = 520f)),
-                        label = "radial-sector-scale",
-                    )
-                    Column(
-                        Modifier
-                            .offset { IntOffset((x - itemW / 2).roundToInt(), (y - buttonPx / 2).roundToInt()) }
-                            .width(item)
-                            .alpha(p * if (state.active == null || active) 1f else 0.55f)
-                            .scale(sectorScale)
-                            // The whole item (button and label) is the touch target once the finger is up, so a tap
-                            // on the name works as well as a tap on the icon — and TalkBack sees one button.
-                            .then(
-                                if (tappable) {
-                                    Modifier.clickable(role = Role.Button) {
-                                        // "More" does not close the menu: it swaps the ring for the list of the rest.
-                                        if (WheelLayout.isMore(actions.size, index)) {
-                                            state.overflow = true
-                                        } else {
-                                            closeWith {
-                                                chosenLatest()
-                                                action.onClick()
+                val disc = radiusPx + buttonPx / 2f + marginPx
+                val revealScale = 0.88f + 0.12f * p
+                if (!showList) {
+                    Box(
+                        Modifier.absoluteOffset { IntOffset((center.x - disc).roundToInt(), (center.y - disc).roundToInt()) }
+                            .size(with(density) { disc.toDp() } * 2)
+                            .scale(revealScale).alpha(p),
+                    ) {
+                        Box(
+                            Modifier.matchParentSize()
+                                .glassFinish(GlassFinishRole.Menu, CircleShape)
+                                .drawBehind {
+                                    val outerR = size.minDimension / 2f
+                                    val innerR = (outerR - RADIAL_BUTTON_DP.toPx() - RADIAL_DISC_MARGIN_DP.toPx() - 4.dp.toPx())
+                                        .coerceAtLeast(RADIAL_CENTER_DP.toPx() / 2f + 4.dp.toPx())
+                                    val a = wedgeAlpha.value
+                                    if (a > 0.005f) {
+                                        val rInner = innerR + 2.dp.toPx()
+                                        val rOuter = outerR - 3.dp.toPx()
+                                        val outerRect = Rect(
+                                            this.center.x - rOuter,
+                                            this.center.y - rOuter,
+                                            this.center.x + rOuter,
+                                            this.center.y + rOuter,
+                                        )
+                                        val innerRect = Rect(
+                                            this.center.x - rInner,
+                                            this.center.y - rInner,
+                                            this.center.x + rInner,
+                                            this.center.y + rInner,
+                                        )
+                                        val wedgePath = Path().apply {
+                                            if (count == 1) {
+                                                fillType = PathFillType.EvenOdd
+                                                addOval(outerRect)
+                                                addOval(innerRect)
+                                            } else {
+                                                val halfSweep = (360f / count) / 2f - 1.5f
+                                                val startDeg = wedgeAngleDeg.value - halfSweep
+                                                val sweepDeg = halfSweep * 2f
+                                                arcTo(outerRect, startDeg, sweepDeg, forceMoveTo = true)
+                                                arcTo(innerRect, startDeg + sweepDeg, -sweepDeg, forceMoveTo = false)
+                                                close()
                                             }
                                         }
+                                        drawPath(
+                                            path = wedgePath,
+                                            brush = Brush.radialGradient(
+                                                colorStops = arrayOf(
+                                                    (rInner / rOuter).coerceIn(0f, 0.99f) to wedgeColor.copy(alpha = 0.13f * a),
+                                                    1f to wedgeColor.copy(alpha = 0.25f * a),
+                                                ),
+                                                center = this.center,
+                                                radius = rOuter,
+                                            ),
+                                        )
+                                        if (count == 1) {
+                                            drawCircle(
+                                                color = wedgeColor.copy(alpha = 0.65f * a),
+                                                radius = rOuter,
+                                                style = Stroke(2.dp.toPx()),
+                                            )
+                                        } else {
+                                            val halfSweep = (360f / count) / 2f - 1.5f
+                                            val startDeg = wedgeAngleDeg.value - halfSweep
+                                            val sweepDeg = halfSweep * 2f
+                                            drawArc(
+                                                color = wedgeColor.copy(alpha = 0.65f * a),
+                                                startAngle = startDeg,
+                                                sweepAngle = sweepDeg,
+                                                useCenter = false,
+                                                topLeft = Offset(this.center.x - rOuter, this.center.y - rOuter),
+                                                size = Size(rOuter * 2f, rOuter * 2f),
+                                                style = Stroke(2.dp.toPx(), cap = StrokeCap.Round),
+                                            )
+                                        }
                                     }
-                                } else {
-                                    Modifier.semantics(mergeDescendants = true) { contentDescription = action.label }
+                                    val stroke = 1.dp.toPx()
+                                    drawCircle(colors.onSurface.copy(alpha = 0.09f), innerR, style = Stroke(stroke))
+                                    if (count > 1) repeat(count) { i ->
+                                        val angle = -PI / 2 + (i + 0.5) * 2 * PI / count
+                                        val ray = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                                        drawLine(
+                                            colors.onSurface.copy(alpha = 0.10f),
+                                            this.center + ray * (innerR + 5.dp.toPx()),
+                                            this.center + ray * (outerR - 6.dp.toPx()),
+                                            stroke,
+                                        )
+                                    }
                                 },
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        WheelButton(action, active)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            action.label,
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = item),
                         )
-                    }
-                }
-                // The central button: "cancel", or the icon of the action the finger is over.
-                val over = state.active?.let(ringActions::getOrNull)
-                Surface(
-                    shape = CircleShape,
-                    color = if (over == null) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primary,
-                    contentColor = if (over == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier
-                        .offset { IntOffset((center.x - centerPx / 2).roundToInt(), (center.y - centerPx / 2).roundToInt()) }
-                        .size(RADIAL_CENTER_DP)
-                        .alpha(p)
-                        .then(if (tappable) Modifier.clickable { closeWith(dismissLatest) } else Modifier)
-                        .semantics { contentDescription = if (over != null) over.label else cancelLabel },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(over?.icon ?: Icons.Filled.Close, null, Modifier.size(if (over != null) 26.dp else 22.dp))
-                    }
-                }
-                // With a steering or dragging finger on the ring, the name of the action it is over is the important
-                // thing; it sits under the central button, where the finger does not cover it.
-                if ((dragSelect && state.dragging) || state.steering) {
-                    val label = over?.label ?: title
-                    if (label != null) {
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        (center.x - with(density) { 180.dp.toPx() } / 2).roundToInt(),
-                                        (center.y + centerPx / 2 + with(density) { 10.dp.toPx() }).roundToInt(),
-                                    )
-                                }
-                                .widthIn(max = 180.dp)
-                                .alpha(p),
-                        ) {
-                            Text(
-                                label,
-                                style = MaterialTheme.typography.labelLarge,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            )
+                        val caption = over?.label ?: title
+                        val hubIcon = over?.icon ?: Icons.Filled.Close
+                        val hubTint = when {
+                            over?.destructive == true -> colors.error
+                            over != null -> over.tint ?: colors.primary
+                            else -> colors.onSurface
                         }
-                    }
-                } else if (title != null) {
-                    Text(
-                        title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .offset {
-                                IntOffset(
-                                    (center.x - with(density) { 220.dp.toPx() } / 2).roundToInt(),
-                                    (center.y - disc - with(density) { 46.dp.toPx() }).coerceAtLeast(0f).roundToInt(),
+                        Column(
+                            Modifier.align(Alignment.Center).width(if (count <= 5) 78.dp else 94.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            val closeInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                Modifier
+                                    .size(RADIAL_CENTER_DP)
+                                    .then(
+                                        if (tappable) {
+                                            Modifier.clickable(
+                                                interactionSource = closeInteraction,
+                                                indication = null,
+                                                role = Role.Button,
+                                            ) { closeWith(dismissLatest) }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier.size(38.dp).clip(CircleShape).glassFinish(GlassFinishRole.Dock, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(hubIcon, if (over == null) cancelLabel else null, tint = hubTint, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                            if (caption != null) {
+                                Text(
+                                    caption,
+                                    color = if (over != null) hubTint else colors.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = if (over != null) 2 else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 3.dp),
                                 )
                             }
-                            .width(220.dp)
-                            .alpha(p),
-                    )
-                }
-                // "More" replaces the ring with a scrollable list of the same buttons, so every action stays one
-                // tap away and TalkBack can walk them linearly. The list uses the wheel's own tokens.
-                if (state.overflow) {
-                    val rest = remember(actions, ring) {
-                        WheelLayout.overflowIndices(actions.size).mapNotNull { actions.getOrNull(it) }
+                        }
+                        ringActions.forEachIndexed { index, action ->
+                            val angle = -PI / 2 + 2 * PI * index / count
+                            val active = state.active == index
+                            val scale by animateFloatAsState(
+                                if (active) 1.06f else 1f,
+                                motionSpec(spring(dampingRatio = 0.84f, stiffness = 520f)),
+                                label = "radial-focus",
+                            )
+                            WheelButton(
+                                action = action,
+                                active = active,
+                                tappable = tappable,
+                                labelMode = labelMode,
+                                modifier = Modifier.align(Alignment.Center).absoluteOffset {
+                                    IntOffset((radiusPx * cos(angle)).roundToInt(), (radiusPx * sin(angle)).roundToInt())
+                                }.scale(scale).alpha(if (over == null || active) 1f else 0.64f),
+                            ) {
+                                if (WheelLayout.isMore(actions.size, index)) {
+                                    state.active = null
+                                    state.overflow = true
+                                } else {
+                                    closeWith { chosenLatest(); action.onClick() }
+                                }
+                            }
+                        }
                     }
+                } else {
+                    val rest = if (listOnly) actions else WheelLayout.overflowIndices(actions.size).mapNotNull(actions::getOrNull)
+                    val scrub = remember { MenuScrubState() }
+                    val scrollState = rememberScrollState()
                     Surface(
                         shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                        color = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         shadowElevation = 12.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .widthIn(max = 300.dp)
+                            .widthIn(min = 210.dp, max = 300.dp)
                             .heightIn(max = 420.dp)
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp)
+                            .scale(0.94f + 0.06f * p)
+                            .alpha(p),
                     ) {
-                        Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-                            if (title != null) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                )
-                            }
-                            rest.forEach { action ->
-                                Surface(
-                                    onClick = {
-                                        closeWith {
-                                            chosenLatest()
-                                            action.onClick()
-                                        }
-                                    },
-                                    color = Color.Transparent,
-                                ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    ) {
-                                        Icon(
-                                            action.icon,
-                                            null,
-                                            tint = action.tint ?: if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        CompositionLocalProvider(LocalMenuScrubState provides scrub) {
+                            Box(
+                                Modifier
+                                    .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large, GlassBackdrop.AlreadyBlurred)
+                                    .verticalMenuScrub(scrub, scrollState, haptic),
+                            ) {
+                                Column(Modifier.verticalScroll(scrollState).padding(vertical = 6.dp)) {
+                                    if (title != null) {
+                                        Text(
+                                            title,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                         )
-                                        Text(action.label, style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                    rest.forEach { action ->
+                                        YomuMenuItem(
+                                            text = action.label,
+                                            icon = action.icon,
+                                            iconTint = action.tint,
+                                            destructive = action.destructive,
+                                            onClick = {
+                                                closeWith {
+                                                    chosenLatest()
+                                                    action.onClick()
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }
@@ -488,28 +740,162 @@ fun RadialMenu(
 }
 
 @Composable
-private fun WheelButton(action: RadialAction, active: Boolean) {
-    val color = when {
-        action.destructive -> MaterialTheme.colorScheme.errorContainer
-        active -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.primaryContainer
+private fun WheelButton(
+    action: RadialAction,
+    active: Boolean,
+    tappable: Boolean,
+    labelMode: RadialWheelLabelMode,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val tint = when {
+        action.destructive -> colors.error
+        active -> colors.primary
+        else -> action.tint ?: colors.onSurface
     }
-    val content = when {
-        action.destructive -> MaterialTheme.colorScheme.onErrorContainer
-        active -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onPrimaryContainer
+    val interaction = remember { MutableInteractionSource() }
+    val sizeModifier = when (labelMode) {
+        RadialWheelLabelMode.ICONS_ONLY -> Modifier.size(RADIAL_BUTTON_DP)
+        RadialWheelLabelMode.SHORT -> Modifier.widthIn(min = RADIAL_BUTTON_DP, max = 66.dp).heightIn(min = RADIAL_BUTTON_DP)
+        RadialWheelLabelMode.FULL -> Modifier.widthIn(min = RADIAL_BUTTON_DP, max = 68.dp).heightIn(min = RADIAL_BUTTON_DP)
     }
-    Surface(
-        shape = CircleShape,
-        color = color,
-        contentColor = content,
-        shadowElevation = if (active) 12.dp else 6.dp,
-        modifier = Modifier.size(if (active) 60.dp else RADIAL_BUTTON_DP),
+    Column(
+        modifier
+            .then(sizeModifier)
+            .then(
+                if (tappable) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .semantics(mergeDescendants = true) {
+                if (labelMode == RadialWheelLabelMode.ICONS_ONLY || action.shortLabel != null) {
+                    contentDescription = action.label
+                }
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(action.icon, null, Modifier.size(if (active) 28.dp else 24.dp), tint = action.tint ?: content)
+        val iconSize = if (labelMode == RadialWheelLabelMode.ICONS_ONLY) 23.dp else 20.dp
+        Icon(action.icon, null, Modifier.size(iconSize), tint = tint)
+        val shownLabel = when (labelMode) {
+            RadialWheelLabelMode.ICONS_ONLY -> null
+            RadialWheelLabelMode.SHORT -> action.shortLabel ?: action.label
+            RadialWheelLabelMode.FULL -> action.label
+        }
+        if (shownLabel != null) {
+            Text(
+                shownLabel,
+                color = if (active || action.destructive) tint else colors.onSurface,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (labelMode == RadialWheelLabelMode.FULL) 9.sp else 10.sp,
+                    lineHeight = if (labelMode == RadialWheelLabelMode.FULL) 10.5.sp else 11.5.sp,
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
+}
+
+/**
+ * Tracks finger down position and steers the active [RadialWheelController] on [PointerEventPass.Initial] once open.
+ * Consumes nothing until a drag-select wheel opens, so clicks, scrolls, swipes and zoom behave identically.
+ */
+@Composable
+fun Modifier.radialHost(
+    controller: RadialWheelController,
+    enabled: Boolean = true,
+    activeState: (() -> RadialState?)? = null,
+    onMove: ((RadialState, Offset) -> Unit)? = null,
+    onEnd: ((RadialState) -> Unit)? = null,
+): Modifier {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val window = LocalWindowInfo.current.containerSize
+    val safeDrawing = WindowInsets.safeDrawing
+    val insetLeft = safeDrawing.getLeft(density, layoutDirection).toFloat()
+    val insetTop = safeDrawing.getTop(density).toFloat()
+    val insetRight = safeDrawing.getRight(density, layoutDirection).toFloat()
+    val insetBottom = safeDrawing.getBottom(density).toFloat()
+    val latestStateProvider by rememberUpdatedState(activeState)
+    val latestOnMove by rememberUpdatedState(onMove)
+    val latestOnEnd by rememberUpdatedState(onEnd)
+
+    fun currentWheel(): RadialState? = latestStateProvider?.invoke() ?: controller.state
+
+    fun defaultMove(w: RadialState, at: Offset) {
+        w.active = with(density) {
+            wheelSectorAt(w, at, window, insetLeft, insetTop, insetRight, insetBottom)
+        }
+    }
+
+    fun defaultEnd(w: RadialState) {
+        val sector = w.active
+        if (sector != null) {
+            if (WheelLayout.isMore(w.actions.size, sector)) {
+                w.active = null
+                w.overflow = true
+                w.dragging = false
+            } else {
+                val index = WheelLayout.ringIndices(w.actions.size).getOrNull(sector)
+                val picked = index?.let(w.actions::getOrNull)
+                if (latestStateProvider == null) controller.dismiss()
+                picked?.onClick()
+            }
+        } else {
+            w.dragging = false
+        }
+    }
+
+    return this
+        .onGloballyPositioned { if (it.isAttached) controller.rootCoords.set(it) }
+        .pointerInput(controller, enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                controller.fingerDown.set(true)
+                controller.pressAt.set(down.position)
+                var tracking = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val w = currentWheel()
+                        if (!change.pressed) {
+                            controller.fingerDown.set(false)
+                            if (tracking || (w != null && w.dragging)) {
+                                change.consume()
+                                if (w != null) {
+                                    (latestOnEnd ?: ::defaultEnd)(w)
+                                }
+                            }
+                            break
+                        }
+                        if (!tracking && w != null && w.dragging) {
+                            tracking = true
+                        }
+                        if (tracking && w != null) {
+                            change.consume()
+                            controller.rootCoords.get()?.takeIf { it.isAttached }?.localToWindow(change.position)?.let { pos ->
+                                (latestOnMove ?: ::defaultMove)(w, pos)
+                            }
+                        }
+                    }
+                } finally {
+                    controller.fingerDown.set(false)
+                }
+            }
+        }
 }
 
 /**
@@ -528,24 +914,30 @@ fun Modifier.wheelGesture(
 ): Modifier {
     if (!enabled) return this
     val coords = remember(key) { AtomicReference<LayoutCoordinates?>(null) }
+    val latestWheelOpen by rememberUpdatedState(wheelOpen)
+    val latestOnMove by rememberUpdatedState(onMove)
+    val latestOnEnd by rememberUpdatedState(onEnd)
     return this
         .onGloballyPositioned { if (it.isAttached) coords.set(it) }
         .pointerInput(key) {
             awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 var tracking = false
                 while (true) {
-                    val event = awaitPointerEvent()
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) {
                         // Also on a release without a move: the wheel then stays open, tappable.
-                        if (tracking || wheelOpen()) onEnd()
+                        if (tracking || latestWheelOpen()) {
+                            change.consume()
+                            latestOnEnd()
+                        }
                         break
                     }
-                    if (!tracking && wheelOpen()) tracking = true
+                    if (!tracking && latestWheelOpen()) tracking = true
                     if (tracking) {
                         change.consume()
-                        coords.get()?.takeIf { it.isAttached }?.localToWindow(change.position)?.let(onMove)
+                        coords.get()?.takeIf { it.isAttached }?.localToWindow(change.position)?.let(latestOnMove)
                     }
                 }
             }

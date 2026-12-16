@@ -3,8 +3,12 @@ package app.yomu.core.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,27 +30,36 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.theme.Dimens
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** One destination inside [YomuSegmentedTabs]. */
@@ -90,13 +103,103 @@ fun YomuSegmentedTabs(
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
     val reduce = LocalReduceMotion.current
     val scrollState = rememberScrollState()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val indicatorPos = remember(tabs.size) { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
-    LaunchedEffect(selectedIndex, reduce, tabs.size) {
-        if (selectedIndex < 0) return@LaunchedEffect
+    var draggingPos by remember(tabs.size) { mutableStateOf<Float?>(null) }
+    val tabLefts = remember(tabs.size) { IntArray(tabs.size) }
+    val tabWidths = remember(tabs.size) { IntArray(tabs.size) }
+    val currentTabs by rememberUpdatedState(tabs)
+    val currentSelected by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    LaunchedEffect(selectedIndex, draggingPos, reduce, tabs.size) {
+        if (draggingPos != null || selectedIndex < 0) return@LaunchedEffect
         val target = selectedIndex.toFloat()
         if (reduce) indicatorPos.snapTo(target) else indicatorPos.animateTo(target, YomuMotion.segmentedSpring())
+    }
+
+    val scrubEnabled = tabs.size > 1 && scrollState.maxValue == 0
+    val scrubModifier = if (!scrubEnabled) {
+        Modifier
+    } else {
+        Modifier.pointerInput(tabs.size, rtl, scrubEnabled) {
+            var lastIndex = currentSelected
+            fun resolve(pointerX: Float, totalW: Int): Pair<Int, Float> {
+                val n = currentTabs.size
+                val relX = if (rtl) totalW - pointerX else pointerX
+                var idx = 0
+                var bestDist = Float.MAX_VALUE
+                for (i in 0 until n) {
+                    val left = tabLefts[i].toFloat()
+                    val w = tabWidths[i].toFloat().coerceAtLeast(1f)
+                    if (relX in left..(left + w)) {
+                        idx = i
+                        break
+                    }
+                    val dist = abs(relX - (left + w / 2f))
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        idx = i
+                    }
+                }
+                val firstCenter = tabLefts[0] + tabWidths[0] / 2f
+                val lastCenter = tabLefts[n - 1] + tabWidths[n - 1] / 2f
+                val cont = when {
+                    relX <= firstCenter -> 0f
+                    relX >= lastCenter -> (n - 1).toFloat()
+                    else -> {
+                        var p = idx.toFloat()
+                        for (i in 0 until n - 1) {
+                            val c0 = tabLefts[i] + tabWidths[i] / 2f
+                            val c1 = tabLefts[i + 1] + tabWidths[i + 1] / 2f
+                            if (relX in c0..c1 && c1 > c0) {
+                                p = i + (relX - c0) / (c1 - c0)
+                                break
+                            }
+                        }
+                        p
+                    }
+                }
+                return idx to cont
+            }
+
+            fun finishDrag() {
+                val endPos = draggingPos
+                scope.launch {
+                    if (!reduce && endPos != null) indicatorPos.snapTo(endPos)
+                    draggingPos = null
+                }
+            }
+
+            detectHorizontalDragGestures(
+                onDragStart = { offset ->
+                    lastIndex = currentSelected
+                    val (idx, cont) = resolve(offset.x, size.width)
+                    draggingPos = cont
+                    if (idx != lastIndex) {
+                        lastIndex = idx
+                        haptic.tick()
+                        currentOnSelect(currentTabs[idx].key)
+                    }
+                },
+                onDragEnd = ::finishDrag,
+                onDragCancel = ::finishDrag,
+                onHorizontalDrag = { change, _ ->
+                    change.consume()
+                    val (idx, cont) = resolve(change.position.x, size.width)
+                    draggingPos = cont
+                    if (idx != lastIndex) {
+                        lastIndex = idx
+                        haptic.tick()
+                        currentOnSelect(currentTabs[idx].key)
+                    }
+                },
+            )
+        }
     }
 
     Box(
@@ -121,8 +224,11 @@ fun YomuSegmentedTabs(
             SegmentedTabsLayout(
                 tabs = tabs,
                 selectedIndex = selectedIndex,
-                indicatorPosition = { indicatorPos.value },
-                indicatorColor = if (selectedIndex < 0) androidx.compose.ui.graphics.Color.Transparent else indicatorColor,
+                indicatorPosition = { draggingPos ?: indicatorPos.value },
+                indicatorColor = if (selectedIndex < 0 && draggingPos == null) Color.Transparent else indicatorColor,
+                tabLefts = tabLefts,
+                tabWidths = tabWidths,
+                modifier = scrubModifier,
                 onSelect = onSelect,
             )
         }
@@ -134,13 +240,17 @@ private fun SegmentedTabsLayout(
     tabs: List<YomuSegmentedTab>,
     selectedIndex: Int,
     indicatorPosition: () -> Float,
-    indicatorColor: androidx.compose.ui.graphics.Color,
+    indicatorColor: Color,
+    tabLefts: IntArray,
+    tabWidths: IntArray,
+    modifier: Modifier = Modifier,
     onSelect: (String) -> Unit,
 ) {
-    val gapPx = with(androidx.compose.ui.platform.LocalDensity.current) { 2.dp.roundToPx() }
-    val inset = with(androidx.compose.ui.platform.LocalDensity.current) { 7.dp.roundToPx() }
-    val minHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.roundToPx() }
+    val gapPx = with(LocalDensity.current) { 2.dp.roundToPx() }
+    val inset = with(LocalDensity.current) { 7.dp.roundToPx() }
+    val minHeightPx = with(LocalDensity.current) { 36.dp.roundToPx() }
     Layout(
+        modifier = modifier,
         contents = listOf(
             {
                 Box(
@@ -179,6 +289,8 @@ private fun SegmentedTabsLayout(
         var x = 0
         tabPlaceables.forEachIndexed { i, p ->
             lefts[i] = x
+            if (i < tabLefts.size) tabLefts[i] = x
+            if (i < tabWidths.size) tabWidths[i] = p.width
             x += p.width + gapPx
         }
 
@@ -209,6 +321,7 @@ private fun SegmentedTabCell(
 ) {
     val requester = remember(tab.key) { BringIntoViewRequester() }
     var placed by remember(tab.key) { mutableStateOf(false) }
+    val interaction = remember(tab.key) { MutableInteractionSource() }
     LaunchedEffect(selected, placed) {
         if (selected && placed) requester.bringIntoView()
     }
@@ -218,54 +331,65 @@ private fun SegmentedTabCell(
         label = "seg-tab-fg",
     )
     val spoken = tab.count?.let { "${tab.label} ($it)" } ?: tab.label
-    Row(
+    Box(
         modifier = Modifier
             .then(if (selected) Modifier.bringIntoViewRequester(requester).onPlaced { placed = true } else Modifier)
             .heightIn(min = Dimens.touch)
-            .clip(CircleShape)
+            .glassPress(interaction)
             .selectable(
                 selected = selected,
+                interactionSource = interaction,
+                indication = null,
                 role = Role.Tab,
                 onClick = onClick,
             )
             .semantics(mergeDescendants = true) {
                 contentDescription = spoken
-            }
-            .padding(horizontal = 5.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        tab.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg) }
-        Text(
-            text = tab.label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
-        tab.count?.let { count ->
-            val badgeBg = if (selected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-            val badgeFg = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onPrimary
-            }
+        Row(
+            modifier = Modifier
+                .padding(vertical = 7.dp)
+                .heightIn(min = 34.dp)
+                .clip(CircleShape)
+                .indication(interaction, LocalIndication.current)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
+            tab.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg) }
             Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                fontWeight = FontWeight.SemiBold,
-                color = badgeFg,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(badgeBg)
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                text = tab.label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
+            tab.count?.let { count ->
+                val badgeBg = if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.primary
+                }
+                val badgeFg = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onPrimary
+                }
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeFg,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(badgeBg)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                )
+            }
         }
     }
 }

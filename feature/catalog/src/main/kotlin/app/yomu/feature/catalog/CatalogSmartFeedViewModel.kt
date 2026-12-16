@@ -36,7 +36,9 @@ import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
+import app.yomu.source.CatalogSource
 import app.yomu.source.FilterList
+import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
 import app.yomu.source.ProbeResult
 import app.yomu.source.SItem
@@ -78,8 +80,11 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.Collections
 import java.util.Locale
+import java.util.Random
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /** Deduplicated source group binding [SourceInfo] instances for UI rendering and language switching. */
 data class GroupedSource(
@@ -153,6 +158,7 @@ data class HeroSlide(
     val group: GroupedSource,
     val item: SItem,
     val enrichment: HeroEnrichment? = null,
+    val browseTab: BrowseTab = BrowseTab.POPULAR,
 )
 
 private data class ShelfKey(val sourceId: Long, val tab: BrowseTab)
@@ -231,6 +237,7 @@ class CatalogSmartFeedViewModel(
     private val downloads: DownloadRepository,
     extensions: ExtensionManager,
     network: NetworkMonitor,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
     private val _events = Channel<CatalogEvent>(Channel.BUFFERED)
@@ -678,6 +685,11 @@ class CatalogSmartFeedViewModel(
     private val heroEnrichmentAttempted = ConcurrentHashMap.newKeySet<String>()
     private val heroEnrichmentVersion = MutableStateFlow(0)
     private val heroEnrichSemaphore = Semaphore(2)
+    private val heroRotationSeed = MutableStateFlow(clockMs() / HERO_ROTATION_WINDOW_MS)
+    @Volatile
+    private var lastRotationBucket = clockMs() / HERO_ROTATION_WINDOW_MS
+    private val recentlyShownHeroKeys = AtomicReference<List<String>>(emptyList())
+    private val persistedHeroKeys = AtomicReference<List<String>>(emptyList())
 
     private val eligibleHubGroups: StateFlow<List<GroupedSource>> = combine(
         allUnfilteredGroups,
@@ -740,10 +752,24 @@ class CatalogSmartFeedViewModel(
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val heroSlidesBase: StateFlow<List<HeroSlide>> = sourceHubSections
-        .map { sections -> buildHeroSlides(sections) }
+    private data class HubShowcase(
+        val hero: List<HeroSlide> = emptyList(),
+        val fresh: List<HeroSlide> = emptyList(),
+    )
+
+    private val hubShowcase: StateFlow<HubShowcase> = combine(
+        sourceHubSections,
+        favoriteUrlsBySource,
+        heroRotationSeed,
+    ) { sections, favs, seed ->
+        val hero = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
+        val fresh = buildFreshReleases(sections, hero)
+        HubShowcase(hero, fresh)
+    }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HubShowcase())
+
+    private val heroSlidesBase: Flow<List<HeroSlide>> = hubShowcase.map { it.hero }.distinctUntilChanged()
 
     val heroSlides: StateFlow<List<HeroSlide>> = combine(
         heroSlidesBase,
@@ -754,6 +780,12 @@ class CatalogSmartFeedViewModel(
             slide.copy(enrichment = enrichment)
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Fresh items from LATEST source feeds, excluding items already featured in [heroSlides]. */
+    val freshReleases: StateFlow<List<HeroSlide>> = hubShowcase
+        .map { it.fresh }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val debouncedQuery = _searchQuery
         .map { it.trim() }
@@ -880,12 +912,25 @@ class CatalogSmartFeedViewModel(
 
     init {
         viewModelScope.launch {
+            val incog = runCatching { settings.incognito.get() }.getOrDefault(false)
+            if (!incog) {
+                val stored = runCatching { settings.catalogHeroRecentKeys.get() }.getOrDefault(emptySet()).toList()
+                if (stored.isNotEmpty()) {
+                    persistedHeroKeys.set(stored.takeLast(HERO_RECENT_LIMIT))
+                    recentlyShownHeroKeys.updateAndGet { cur ->
+                        (stored + cur).distinct().takeLast(HERO_RECENT_LIMIT)
+                    }
+                    heroRotationSeed.update { it + 1L }
+                }
+            }
+        }
+        viewModelScope.launch {
             combine(
                 hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),
                 hubReloadNonce,
             ) { targets, _ -> targets }
                 .collect { targets ->
-                    val now = System.currentTimeMillis()
+                    val now = clockMs()
                     val jobs = targets.mapNotNull { key ->
                         val cached = hubSectionCache[key]
                         val fresh = cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
@@ -897,6 +942,18 @@ class CatalogSmartFeedViewModel(
                         _hubRefreshing.value = false
                     }
                 }
+        }
+        viewModelScope.launch {
+            heroSlidesBase.collect { slides ->
+                if (slides.isEmpty()) return@collect
+                val incog = runCatching { settings.incognito.get() }.getOrDefault(false)
+                if (incog) return@collect
+                val keys = slides.map { heroKey(it.source.id, it.item.url) }
+                val updated = persistedHeroKeys.updateAndGet { prev ->
+                    (prev.filterNot { it in keys } + keys).takeLast(HERO_RECENT_LIMIT)
+                }
+                runCatching { settings.catalogHeroRecentKeys.set(updated.toSet()) }
+            }
         }
         viewModelScope.launch {
             combine(
@@ -1156,7 +1213,41 @@ class CatalogSmartFeedViewModel(
         scheduleHubSectionLoad(key)
     }
 
+    fun onHubVisible() {
+        val now = clockMs()
+        val bucket = now / HERO_ROTATION_WINDOW_MS
+        if (bucket != lastRotationBucket) {
+            lastRotationBucket = bucket
+            recordCurrentHeroAsShown()
+            heroRotationSeed.update { it + 1L }
+        }
+        val activeKeys = hubTargetGroups.value.flatMap { it.shelfKeys() }
+        val hasStale = activeKeys.any { key ->
+            val cached = hubSectionCache[key]
+            cached != null && now - cached.fetchedAtMs >= HUB_CACHE_TTL_MS
+        }
+        if (hasStale) {
+            hubReloadNonce.update { it + 1 }
+        }
+    }
+
+    private fun recordCurrentHeroAsShown() {
+        val current = heroSlides.value.map { heroKey(it.source.id, it.item.url) }
+        if (current.isNotEmpty()) {
+            recentlyShownHeroKeys.updateAndGet { prev ->
+                (prev.filterNot { it in current } + current).takeLast(HERO_RECENT_LIMIT)
+            }
+        }
+    }
+
+    fun shuffleHeroSlides() {
+        recordCurrentHeroAsShown()
+        heroRotationSeed.update { it + 1L }
+    }
+
     fun refreshHub() {
+        recordCurrentHeroAsShown()
+        heroRotationSeed.update { it + 1L }
         _hubRefreshing.value = true
         hubSectionCache.clear()
         hubReloadNonce.update { it + 1 }
@@ -1347,6 +1438,16 @@ class CatalogSmartFeedViewModel(
                 _events.send(CatalogEvent.Message(if (added) R.string.title_added else R.string.title_removed))
             }.onFailure { _events.send(CatalogEvent.Failure(it)) }
         }
+    }
+
+    fun itemWebUrl(sourceId: Long, item: SItem): String? {
+        val source = sources.get(sourceId)
+        source?.let { s ->
+            runCatching { s.webUrl(item) }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        if (item.url.startsWith("http://") || item.url.startsWith("https://")) return item.url
+        val base = source?.homeUrl ?: (source as? HttpSource)?.baseUrl ?: return null
+        return base.trimEnd('/') + "/" + item.url.trimStart('/')
     }
 
     // endregion
@@ -1749,7 +1850,7 @@ class CatalogSmartFeedViewModel(
             val result = hubLoadSemaphore.withPermit {
                 runCatching { catalog.browsePreview(sourceId, browseMode) }
             }
-            val now = System.currentTimeMillis()
+            val now = clockMs()
             val entry = result.fold(
                 onSuccess = { page ->
                     val items = page.items.distinctBy { it.url }.take(HUB_SECTION_ITEMS)
@@ -1774,22 +1875,104 @@ class CatalogSmartFeedViewModel(
         return job
     }
 
-    private fun buildHeroSlides(sections: List<SourceFeedSection>): List<HeroSlide> {
+    private fun buildFreshReleases(sections: List<SourceFeedSection>, hero: List<HeroSlide>): List<HeroSlide> {
+        val heroKeys = hero.mapTo(HashSet()) { heroKey(it.source.id, it.item.url) }
+        val latest = sections.filter { it.browseTab == BrowseTab.LATEST && it.items.isNotEmpty() }
+        if (latest.isEmpty()) return emptyList()
+        val seen = HashSet<String>(heroKeys)
+        val out = mutableListOf<HeroSlide>()
+        val maxDepth = latest.maxOf { it.items.size }
+        for (depth in 0 until maxDepth) {
+            for (section in latest) {
+                val item = section.items.getOrNull(depth) ?: continue
+                val key = heroKey(section.source.id, item.url)
+                if (!seen.add(key)) continue
+                out += HeroSlide(section.source, section.group, item, browseTab = BrowseTab.LATEST)
+                if (out.size >= FRESH_SHELF_LIMIT) return out
+            }
+        }
+        return out
+    }
+
+    private fun buildHeroSlides(
+        sections: List<SourceFeedSection>,
+        favoriteUrls: Map<Long, Set<String>>,
+        seed: Long,
+        recentlyShown: Set<String>,
+    ): List<HeroSlide> {
         val populated = sections.filter { it.items.isNotEmpty() }
         if (populated.isEmpty()) return emptyList()
+        val rng = Random(seed)
+        val latestSections = populated.filter { it.browseTab == BrowseTab.LATEST }.toMutableList()
+        val popularSections = populated.filter { it.browseTab != BrowseTab.LATEST }.toMutableList()
+        Collections.shuffle(latestSections, rng)
+        Collections.shuffle(popularSections, rng)
+        fun shuffled(list: List<SourceFeedSection>) = list.map { section ->
+            section.items.toMutableList().also { Collections.shuffle(it, rng) }
+        }
+        val latestShuffled = shuffled(latestSections)
+        val popularShuffled = shuffled(popularSections)
+
         val withCovers = mutableListOf<HeroSlide>()
         val fallback = mutableListOf<HeroSlide>()
         val seenKeys = HashSet<String>()
-        val maxDepth = populated.maxOf { it.items.size }
-        for (depth in 0 until maxDepth) {
-            for (section in populated) {
-                val item = section.items.getOrNull(depth) ?: continue
-                val key = heroKey(section.source.id, item.url)
-                if (!seenKeys.add(key)) continue
-                val slide = HeroSlide(section.source, section.group, item)
-                if (!item.thumbnailUrl.isNullOrBlank()) withCovers += slide else fallback += slide
-                if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+        val seenCoverSources = HashSet<Long>()
+
+        fun addForTier(
+            tier: List<SourceFeedSection>,
+            rotatedItems: List<List<SItem>>,
+            bucket: Int,
+            onePerSource: Boolean,
+            requireCover: Boolean,
+        ) {
+            if (tier.isEmpty()) return
+            val maxDepth = rotatedItems.maxOf { it.size }
+            for (depth in 0 until maxDepth) {
+                for (i in tier.indices) {
+                    val section = tier[i]
+                    if (onePerSource && requireCover && section.source.id in seenCoverSources) continue
+                    val item = rotatedItems[i].getOrNull(depth) ?: continue
+                    val hasCover = !item.thumbnailUrl.isNullOrBlank()
+                    if (hasCover != requireCover) continue
+                    val key = heroKey(section.source.id, item.url)
+                    if (key in seenKeys) continue
+                    val inFav = item.url in favoriteUrls[section.source.id].orEmpty()
+                    val itemBucket = when {
+                        inFav -> 2
+                        key in recentlyShown -> 1
+                        else -> 0
+                    }
+                    if (itemBucket != bucket) continue
+                    seenKeys += key
+                    val slide = HeroSlide(section.source, section.group, item, browseTab = section.browseTab)
+                    if (requireCover) {
+                        seenCoverSources += section.source.id
+                        withCovers += slide
+                        if (withCovers.size >= HERO_MAX_SLIDES) return
+                    } else {
+                        fallback += slide
+                        if (withCovers.size + fallback.size >= HERO_MAX_SLIDES) return
+                    }
+                }
             }
+        }
+
+        // Fresh LATEST items first inside each bucket, diversifying across sources before taking extras.
+        for (bucket in 0..2) {
+            addForTier(latestSections, latestShuffled, bucket, onePerSource = true, requireCover = true)
+            if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+            addForTier(popularSections, popularShuffled, bucket, onePerSource = true, requireCover = true)
+            if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+            addForTier(latestSections, latestShuffled, bucket, onePerSource = false, requireCover = true)
+            if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+            addForTier(popularSections, popularShuffled, bucket, onePerSource = false, requireCover = true)
+            if (withCovers.size >= HERO_MAX_SLIDES) return withCovers
+        }
+        for (bucket in 0..2) {
+            addForTier(latestSections, latestShuffled, bucket, onePerSource = false, requireCover = false)
+            if (withCovers.size + fallback.size >= HERO_MAX_SLIDES) break
+            addForTier(popularSections, popularShuffled, bucket, onePerSource = false, requireCover = false)
+            if (withCovers.size + fallback.size >= HERO_MAX_SLIDES) break
         }
         return (withCovers + fallback).take(HERO_MAX_SLIDES)
     }
@@ -1847,10 +2030,13 @@ class CatalogSmartFeedViewModel(
         private const val INSTANT_SOURCE_LIMIT = 6
         private const val INSTANT_TITLE_LIMIT = 8
         private const val HUB_MAX_SECTIONS = 8
-        private const val HUB_SECTION_ITEMS = 12
+        private const val HUB_SECTION_ITEMS = 20
         private const val HUB_LOAD_CONCURRENCY = 4
         private const val HUB_CACHE_TTL_MS = 300_000L
         private const val HERO_MAX_SLIDES = 6
+        private const val HERO_ROTATION_WINDOW_MS = 2L * 3_600_000L
+        private const val HERO_RECENT_LIMIT = 24
+        private const val FRESH_SHELF_LIMIT = 14
         private const val FALLBACK_RAIL_LIMIT = 6
         private const val SEARCH_HISTORY_MAX = 10
         private const val MAX_TEMPLATE_NAME = 40

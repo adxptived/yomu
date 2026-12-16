@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -50,6 +51,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -196,7 +198,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showRunDetails = false }) { Text(stringResource(app.yomu.core.ui.R.string.close)) }
+                YomuSecondaryButton(onClick = { showRunDetails = false }) { Text(stringResource(app.yomu.core.ui.R.string.close)) }
             },
         )
     }
@@ -358,7 +360,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
 private fun CheckRow(check: PlannedCheck, timeFormat: String, onClick: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {

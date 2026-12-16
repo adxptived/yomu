@@ -83,6 +83,8 @@ class CatalogSmartFeedViewModelTest {
     private val favoritesFlow = MutableStateFlow<List<CatalogEntry>>(emptyList())
     private val newCountFlow = MutableStateFlow(0)
     private val onlineFlow = MutableStateFlow(true)
+    private val heroRecentKeysFlow = MutableStateFlow<Set<String>>(emptySet())
+    private var nowMs = 1_000_000_000L
 
     @BeforeEach
     fun setup() {
@@ -117,6 +119,7 @@ class CatalogSmartFeedViewModelTest {
         every { settings.sourceSort } returns mockPref(sourceSortFlow)
         every { settings.catalogSourcesGrid } returns mockPref(sourceGridFlow)
         every { settings.catalogSourceViewLayout } returns mockPref(viewLayoutFlow)
+        every { settings.catalogHeroRecentKeys } returns mockPref(heroRecentKeysFlow)
     }
 
     @AfterEach
@@ -166,6 +169,7 @@ class CatalogSmartFeedViewModelTest {
         downloads = downloads,
         extensions = extensions,
         network = network,
+        clockMs = { nowMs },
     )
 
     @Test
@@ -369,6 +373,41 @@ class CatalogSmartFeedViewModelTest {
     }
 
     @Test
+    fun `hero spotlight prioritizes latest releases, rotates on shuffle, and freshReleases excludes hero items`() = runTest(dispatcher) {
+        val src = sourceInfo(42L, "FreshManga", pinned = true)
+        infosFlow.value = listOf(src)
+        val latestItems = (1..8).map { i ->
+            SItem(url = "/latest/$i", title = "Latest $i", thumbnailUrl = "https://img/latest-$i.jpg")
+        }
+        val popularItems = (1..4).map { i ->
+            SItem(url = "/pop/$i", title = "Popular $i", thumbnailUrl = "https://img/pop-$i.jpg")
+        }
+        coEvery { catalog.browsePreview(42L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(latestItems, false)
+        coEvery { catalog.browsePreview(42L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(popularItems, false)
+
+        val vm = createVm()
+        val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
+        val freshCollector = backgroundScope.launch { vm.freshReleases.collect {} }
+
+        val initialHero = vm.heroSlides.first { it.size == 6 }
+        assertTrue(initialHero.all { it.browseTab == BrowseTab.LATEST })
+        val initialFresh = vm.freshReleases.first { it.isNotEmpty() }
+        val initialHeroUrls = initialHero.map { it.item.url }.toSet()
+        assertTrue(initialFresh.none { it.item.url in initialHeroUrls })
+        assertEquals(2, initialFresh.size)
+
+        vm.shuffleHeroSlides()
+        val shuffledHero = vm.heroSlides.first { slides -> slides.map { it.item.url }.toSet() != initialHeroUrls }
+        assertTrue(initialFresh.all { prevFresh -> shuffledHero.any { it.item.url == prevFresh.item.url } })
+
+        freshCollector.cancel()
+        heroCollector.cancel()
+        secCollector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
     fun `global search does not query network until explicit submit and supports cancel`() = runTest(dispatcher) {
         val info = sourceInfo(50L, "SearchSource", pinned = true)
         infosFlow.value = listOf(info)
@@ -400,6 +439,119 @@ class CatalogSmartFeedViewModelTest {
         instantCollector.cancel()
         searchCollector.cancel()
         uiCollector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `hero spotlight diversifies across popular-only and latest sources`() = runTest(dispatcher) {
+        val latestSource = sourceInfo(60L, "LatestSource", pinned = true)
+        val popularOnlySource = sourceInfo(61L, "PopularOnlySource", pinned = true)
+            .copy(capabilities = SourceCapabilities(popular = true, latest = false))
+        infosFlow.value = listOf(latestSource, popularOnlySource)
+
+        coEvery { catalog.browsePreview(60L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(
+            (1..6).map { i -> SItem(url = "/l/$i", title = "Latest $i", thumbnailUrl = "https://img/l-$i.jpg") },
+            hasNextPage = false,
+        )
+        coEvery { catalog.browsePreview(60L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(emptyList(), false)
+        coEvery { catalog.browsePreview(61L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(
+            (1..6).map { i -> SItem(url = "/p/$i", title = "PopOnly $i", thumbnailUrl = "https://img/p-$i.jpg") },
+            hasNextPage = false,
+        )
+
+        val vm = createVm()
+        val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
+
+        val slides = vm.heroSlides.first { it.size == 6 }
+        val sourceIds = slides.map { it.source.id }.toSet()
+        assertTrue(60L in sourceIds)
+        assertTrue(61L in sourceIds)
+
+        heroCollector.cancel()
+        secCollector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `persisted hero recent keys deprioritize previous picks and incognito skips persistence`() = runTest(dispatcher) {
+        val src = sourceInfo(62L, "PersistSource", pinned = true)
+        infosFlow.value = listOf(src)
+        val latestItems = (1..12).map { i ->
+            SItem(url = "/item/$i", title = "Title $i", thumbnailUrl = "https://img/$i.jpg")
+        }
+        coEvery { catalog.browsePreview(62L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(latestItems, false)
+        coEvery { catalog.browsePreview(62L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(emptyList(), false)
+
+        // Seed first 6 items as already shown previously.
+        val previouslyShown = (1..6).map { "62:/item/$it" }.toSet()
+        heroRecentKeysFlow.value = previouslyShown
+
+        val vm = createVm()
+        val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
+
+        val freshSlides = vm.heroSlides.first { it.size == 6 }
+        assertTrue(freshSlides.none { "62:${it.item.url}" in previouslyShown })
+        // Non-incognito run persists the newly shown spotlight picks.
+        assertTrue(freshSlides.all { "62:${it.item.url}" in heroRecentKeysFlow.value })
+
+        heroCollector.cancel()
+        secCollector.cancel()
+        vm.clearAndAwaitForTest()
+
+        // Incognito must not write spotlight history.
+        heroRecentKeysFlow.value = emptySet()
+        incognitoFlow.value = true
+        val incogVm = createVm()
+        val incogSec = backgroundScope.launch { incogVm.sourceHubSections.collect {} }
+        val incogHero = backgroundScope.launch { incogVm.heroSlides.collect {} }
+        incogVm.heroSlides.first { it.size == 6 }
+        assertTrue(heroRecentKeysFlow.value.isEmpty())
+
+        incogHero.cancel()
+        incogSec.cancel()
+        incogVm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `onHubVisible rotates spotlight after two-hour window and reloads stale cache`() = runTest(dispatcher) {
+        val src = sourceInfo(63L, "TimedSource", pinned = true)
+        infosFlow.value = listOf(src)
+        val batch1 = (1..10).map { i ->
+            SItem(url = "/b1/$i", title = "Batch1 $i", thumbnailUrl = "https://img/b1-$i.jpg")
+        }
+        val batch2 = (1..10).map { i ->
+            SItem(url = "/b2/$i", title = "Batch2 $i", thumbnailUrl = "https://img/b2-$i.jpg")
+        }
+        var fetchCall = 0
+        coEvery { catalog.browsePreview(63L, CatalogRepository.BrowseMode.LATEST) } answers {
+            fetchCall++
+            ItemsPage(if (fetchCall <= 1) batch1 else batch2, false)
+        }
+        coEvery { catalog.browsePreview(63L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(emptyList(), false)
+
+        val vm = createVm()
+        val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
+
+        val firstSlides = vm.heroSlides.first { it.size == 6 }
+        val firstUrls = firstSlides.map { it.item.url }.toSet()
+
+        // Same 2h window and fresh cache -> no rotation or refetch.
+        nowMs += 30L * 60_000L
+        vm.onHubVisible()
+        assertEquals(firstUrls, vm.heroSlides.value.map { it.item.url }.toSet())
+        assertEquals(1, fetchCall)
+
+        // Advance >= 2h -> reloads stale cache and rotates spotlight.
+        nowMs += 2L * 3_600_000L
+        vm.onHubVisible()
+        val refreshed = vm.heroSlides.first { slides -> slides.any { it.item.url.startsWith("/b2/") } }
+        assertTrue(refreshed.all { it.item.url.startsWith("/b2/") })
+
+        heroCollector.cancel()
+        secCollector.cancel()
         vm.clearAndAwaitForTest()
     }
 }

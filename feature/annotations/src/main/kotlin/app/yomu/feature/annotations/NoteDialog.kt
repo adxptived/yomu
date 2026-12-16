@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.MaterialTheme
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuSecondaryButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,10 +132,17 @@ fun NoteDialog(
                         modifier = Modifier.padding(top = Dimens.s),
                     )
                 }
+                if (onDelete != null) {
+                    YomuSecondaryButton(
+                        onClick = onDelete,
+                        modifier = Modifier.padding(top = Dimens.s),
+                    ) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
+                }
             }
         },
         confirmButton = {
-            TextButton(
+            GlassButton(
+                accent = true,
                 enabled = status != NoteStatus.SAVING,
                 onClick = {
                     status = NoteStatus.SAVING
@@ -147,10 +155,7 @@ fun NoteDialog(
             ) { Text(stringResource(UiR.string.save)) }
         },
         dismissButton = {
-            if (onDelete != null) {
-                TextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
-            }
-            TextButton(onClick = ::close) { Text(stringResource(UiR.string.cancel)) }
+            YomuSecondaryButton(onClick = ::close) { Text(stringResource(UiR.string.cancel)) }
         },
     )
 }

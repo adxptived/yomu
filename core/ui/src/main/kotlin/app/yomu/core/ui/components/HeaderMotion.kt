@@ -43,7 +43,8 @@ class HeaderMotion(
     /** Add space under fixed actions. The title settles alongside them as the page moves up. */
     fun actionRow(): Modifier = Modifier.layout { measurable, constraints ->
         val child = measurable.measure(constraints)
-        val extra = (travel.roundToPx() - scrolledPixels()).coerceAtLeast(0)
+        val hidden = scrolledPixels().coerceIn(0, travel.roundToPx())
+        val extra = travel.roundToPx() - hidden
         layout(child.width, (child.height + extra).coerceAtMost(constraints.maxHeight)) { child.place(0, 0) }
     }
 
@@ -51,7 +52,8 @@ class HeaderMotion(
     fun title(translate: Boolean = true): Modifier {
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         return Modifier.graphicsLayer {
-            val remaining = (travel.toPx() - scrolledPixels()).coerceAtLeast(0f)
+            val hidden = scrolledPixels().coerceIn(0, travel.roundToPx())
+            val remaining = travel.toPx() - hidden
             translationY = if (translate) remaining else 0f
             scaleX = 1f + 0.20f * remaining / travel.toPx()
             scaleY = scaleX
@@ -109,8 +111,18 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
     transition.AnimatedContent(
         contentAlignment = Alignment.TopStart,
         transitionSpec = {
-            val enter = if (targetState) fadeIn(tween(250)) else fadeIn(tween(320, delayMillis = 100))
-            val exit = if (initialState) fadeOut(tween(300, delayMillis = 110)) else fadeOut(tween(260))
+            // Keep the text and close action on the same GlassEase curve as the capsule. A linear fade here
+            // made the content appear to drift behind the expanding glass, especially on the 0.5× reference pass.
+            val enter = if (targetState) {
+                fadeIn(tween(250, easing = GlassEase))
+            } else {
+                fadeIn(tween(320, delayMillis = 100, easing = GlassEase))
+            }
+            val exit = if (initialState) {
+                fadeOut(tween(300, delayMillis = 110, easing = GlassEase))
+            } else {
+                fadeOut(tween(260, easing = GlassEase))
+            }
             (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
                 tween(
                     if (targetState) YomuMotion.SEARCH_OPEN_MS else YomuMotion.SEARCH_CLOSE_MS,

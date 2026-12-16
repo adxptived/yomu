@@ -40,13 +40,18 @@ import app.yomu.MainViewModel
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.LauncherIcons
+import app.yomu.core.ui.components.LocalCoverAccentEnabled
 import app.yomu.core.ui.components.LocalHapticsEnabled
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalHintStore
 import app.yomu.core.ui.components.LocalLauncherIcons
+import app.yomu.core.ui.components.LocalRadialDrag
+import app.yomu.core.ui.components.LocalRadialLabelMode
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.RadialWheelLabelMode
 import app.yomu.core.ui.theme.ThemeReveal
 import app.yomu.core.ui.theme.YomuTheme
+import app.yomu.domain.model.RadialLabelStyle
 import app.yomu.feature.settings.AppLockScreen
 import app.yomu.navigation.YomuNavigation
 import kotlin.math.roundToInt
@@ -60,6 +65,14 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val hideCovers by viewModel.hideCovers.collectAsStateWithLifecycle()
     val paperPress by viewModel.settings.paperPressIndicationEnabled.flow.collectAsStateWithLifecycle(initialValue = true)
+    val coverAccent by viewModel.settings.coverAccentColors.flow.collectAsStateWithLifecycle(initialValue = false)
+    val radialDrag by viewModel.settings.radialDrag.flow.collectAsStateWithLifecycle(initialValue = true)
+    val radialLabelStyle by viewModel.settings.radialLabelStyle.flow.collectAsStateWithLifecycle(initialValue = RadialLabelStyle.SHORT)
+    val radialLabelMode = when (radialLabelStyle) {
+        RadialLabelStyle.SHORT -> RadialWheelLabelMode.SHORT
+        RadialLabelStyle.ICONS_ONLY -> RadialWheelLabelMode.ICONS_ONLY
+        RadialLabelStyle.FULL -> RadialWheelLabelMode.FULL
+    }
     // Android's own "Remove animations" (animator duration scale 0) is respected next to the app setting.
     val systemReduceMotion = rememberSystemReduceMotion()
     val s = state ?: return
@@ -80,6 +93,9 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
             LocalHintStore provides hints,
             LocalLauncherIcons provides launcherIcons,
             LocalReduceMotion provides reduceMotion,
+            LocalCoverAccentEnabled provides coverAccent,
+            LocalRadialDrag provides radialDrag,
+            LocalRadialLabelMode provides radialLabelMode,
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 var showReveal by rememberSaveable { mutableStateOf(true) }

@@ -33,7 +33,7 @@ import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuFilterChip
@@ -244,7 +244,7 @@ fun DiscoverTab(
                         enabled = !state.surprising,
                     ) {
                         if (state.surprising) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            ExpressiveLoadingIndicator(Modifier.size(16.dp))
                         } else {
                             Icon(Icons.Outlined.Casino, null, Modifier.size(18.dp))
                         }
@@ -359,7 +359,7 @@ fun DiscoverTab(
                                 Modifier.fillMaxWidth().padding(vertical = Dimens.s),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                                ExpressiveLoadingIndicator(Modifier.size(24.dp))
                             }
                             state.activeLoadMoreError != null -> Row(
                                 Modifier.fillMaxWidth().padding(vertical = Dimens.xs),

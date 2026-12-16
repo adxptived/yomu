@@ -1,13 +1,19 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,67 +25,81 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.TravelExplore
-import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.Card
-import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import app.yomu.core.common.UiState
-import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.data.source.SourceManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.common.UiState
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
-import app.yomu.core.ui.components.YomuSegmentedTab
-import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TabCrossfade
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
+import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.theme.Dimens
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.catalog.MigrationCategory
 import app.yomu.data.catalog.MigrationPlan
+import app.yomu.data.catalog.SearchRanking
+import app.yomu.data.source.SourceManager
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.tracking.TrackService
 import app.yomu.source.SourceContent
-import app.yomu.data.catalog.SearchRanking
 import coil3.compose.AsyncImage
-import app.yomu.core.ui.R as CoreR
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** Searches every enabled source at once; in migration mode picking a result moves the reading state there. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +111,7 @@ fun GlobalSearchScreen(
     onOpenSource: (sourceId: Long, query: String) -> Unit,
     focusSearchOnOpen: Boolean = true,
     onOpenDiscoverTitle: (TrackService, Long) -> Unit = { _, _ -> },
+    onOpenWebView: ((String) -> Unit)? = null,
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
@@ -109,9 +130,20 @@ fun GlobalSearchScreen(
     val health by viewModel.health.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val focus = remember { FocusRequester() }
+    val haptic = rememberHaptic()
+    val wheel = rememberRadialWheelController()
+    val wheelOpen = stringResource(R.string.title_open)
+    val wheelOpenShort = stringResource(R.string.library_open_short)
+    val wheelFindInSources = stringResource(R.string.global_search_find_in_sources)
+    val wheelSearchShort = stringResource(R.string.catalog_wheel_search_short)
+    val wheelOpenSource = stringResource(R.string.catalog_wheel_source)
+    val wheelSourceShort = stringResource(R.string.catalog_wheel_source_short)
+    val wheelBrowser = stringResource(R.string.title_open_browser)
+    val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
 
     val topBarBackdrop = rememberHazeState()
+    Box(Modifier.fillMaxSize().radialHost(wheel, enabled = viewModel.migrateFrom == null)) {
     Scaffold(
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { Column {
@@ -230,6 +262,33 @@ fun GlobalSearchScreen(
                                     }
                                 },
                                 onFindInSources = { viewModel.searchInSources(item.title) },
+                                onLongClick = if (viewModel.migrateFrom == null) {
+                                    {
+                                        haptic.perform()
+                                        val openAction = {
+                                            val service = when (item.providerKind) {
+                                                MetadataProvider.ANILIST -> TrackService.ANILIST
+                                                MetadataProvider.SHIKIMORI -> TrackService.SHIKIMORI
+                                                MetadataProvider.MYANIMELIST -> TrackService.MYANIMELIST
+                                                else -> null
+                                            }
+                                            if (service != null) {
+                                                onOpenDiscoverTitle(service, item.id)
+                                            } else {
+                                                viewModel.searchInSources(item.title)
+                                            }
+                                        }
+                                        val actions = listOf(
+                                            RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort, onClick = openAction),
+                                            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                                                viewModel.searchInSources(item.title)
+                                            },
+                                        )
+                                        wheel.open(actions, item.title)
+                                    }
+                                } else {
+                                    null
+                                },
                             )
                         }
                     }
@@ -287,7 +346,7 @@ fun GlobalSearchScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (r.loading) CircularProgressIndicator(Modifier.size(20.dp).padding(end = Dimens.s), strokeWidth = 2.dp)
+                                    if (r.loading) CircularProgressIndicator(Modifier.padding(end = Dimens.s).size(20.dp), strokeWidth = 2.dp)
                                     if (!r.loading && r.error != null) {
                                         GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
                                     }
@@ -316,6 +375,38 @@ fun GlobalSearchScreen(
                                                     cover = item.thumbnailUrl,
                                                     progress = 0f,
                                                     onClick = { if (!migrating) viewModel.open(r.sourceId, item) },
+                                                    onLongClick = if (viewModel.migrateFrom == null && !migrating) {
+                                                        {
+                                                            haptic.perform()
+                                                            val itemUrl = item.url.takeIf {
+                                                                it.startsWith("http://") || it.startsWith("https://")
+                                                            } ?: infos[r.sourceId]?.webUrl?.trimEnd('/')?.let { base ->
+                                                                "$base/${item.url.trimStart('/')}"
+                                                            }
+                                                            val actions = buildList {
+                                                                add(
+                                                                    RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) {
+                                                                        viewModel.open(r.sourceId, item)
+                                                                    },
+                                                                )
+                                                                add(
+                                                                    RadialAction(Icons.Outlined.Public, wheelOpenSource, shortLabel = wheelSourceShort) {
+                                                                        onOpenSource(r.sourceId, activeQuery)
+                                                                    },
+                                                                )
+                                                                if (itemUrl != null && onOpenWebView != null) {
+                                                                    add(
+                                                                        RadialAction(Icons.Filled.OpenInBrowser, wheelBrowser, shortLabel = wheelBrowserShort) {
+                                                                            onOpenWebView(itemUrl)
+                                                                        },
+                                                                    )
+                                                                }
+                                                            }
+                                                            wheel.open(actions, item.title)
+                                                        }
+                                                    } else {
+                                                        null
+                                                    },
                                                 )
                                             }
                                         }
@@ -352,6 +443,10 @@ fun GlobalSearchScreen(
             onApply = viewModel::applyMigration,
             onCancel = viewModel::cancelMigration,
         )
+    }
+    wheel.state?.let { w ->
+        RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
+    }
     }
 }
 
@@ -402,10 +497,10 @@ private fun MigrationPreviewDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onApply, enabled = !busy) { Text(stringResource(R.string.migrate_apply)) }
+            GlassButton(accent = true, onClick = onApply, enabled = !busy) { Text(stringResource(R.string.migrate_apply)) }
         },
         dismissButton = {
-            TextButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.migrate_cancel)) }
+            YomuSecondaryButton(onClick = onCancel, enabled = !busy) { Text(stringResource(R.string.migrate_cancel)) }
         },
     )
 }
@@ -418,14 +513,34 @@ private fun migrationCategoryLabel(category: MigrationCategory): String = when (
     MigrationCategory.FAVORITE -> stringResource(R.string.migrate_category_favorite)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GlobalDiscoverCard(
     item: ExternalMetadata,
     onOpen: () -> Unit,
     onFindInSources: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
-    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = yomuCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassCardPress(interaction)
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onOpen,
+                onLongClick = onLongClick,
+            ),
+    ) {
         ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
                 if (!LocalHideCovers.current && !item.coverUrl.isNullOrBlank()) {
                     AsyncImage(

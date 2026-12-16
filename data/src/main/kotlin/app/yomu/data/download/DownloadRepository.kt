@@ -585,7 +585,11 @@ class DownloadRepository(
             RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))?.let { validatorFile.writeText(it) } ?: validatorFile.delete()
             val base = if (append) start else 0L
             val length = r.body.contentLength()
-            val total = if (length > 0) base + length else -1L
+            // A bounded 206 may contain only one segment of an open-ended Range request. The
+            // body length is the segment length, not the complete book length; prefer the
+            // server's complete length from Content-Range so a partial book is never imported.
+            val rangeTotal = RangeResume.totalFromContentRange(r.header("Content-Range"))
+            val total = rangeTotal ?: if (length > 0) base + length else -1L
             val disposition = r.header("Content-Disposition")?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1) }
             val contentType = r.body.contentType()?.toString()
             val ext = extensionFor(t.mimeType ?: contentType, disposition ?: t.url)
@@ -609,7 +613,9 @@ class DownloadRepository(
                 }
                 dao.progress(t.id, done, total, 0, 0, System.currentTimeMillis())
             }
-            if (total > 0 && part.length() < total) throw java.io.IOException("Connection closed after ${part.length()} of $total bytes")
+            if (total > 0 && part.length() != total) {
+                throw java.io.IOException("Incomplete download: ${part.length()} of $total bytes")
+            }
             // A sign-in or error page instead of the book: importing it would add a broken "book" to the library.
             val expectsText = ext == ".html" || ext == ".txt" || ext == ".fb2" || "html" in t.mimeType.orEmpty()
             if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {

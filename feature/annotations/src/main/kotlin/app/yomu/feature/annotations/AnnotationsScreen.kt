@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -46,7 +50,7 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -67,6 +71,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -75,6 +80,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
@@ -97,7 +103,9 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OneTimeHint
 import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
@@ -228,22 +236,22 @@ fun AnnotationsScreen(
                     Box {
                         GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.annotations_export)) },
-                                leadingIcon = { Icon(Icons.Default.FileDownload, null) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.annotations_export),
+                                icon = Icons.Default.FileDownload,
                                 onClick = { menu = false; exportMenu = true },
                             )
                             if (viewModel.allBooks) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.annotations_import_readwise)) },
-                                    leadingIcon = { Icon(Icons.Default.FileUpload, null) },
+                                YomuMenuItem(
+                                    text = stringResource(R.string.annotations_import_readwise),
+                                    icon = Icons.Default.FileUpload,
                                     onClick = { menu = false; importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
                                 )
                             }
                         }
                         YomuDropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
                             AnnotationFormat.entries.forEach { f ->
-                                DropdownMenuItem(text = { Text(stringResource(f.label())) }, onClick = {
+                                YomuMenuItem(text = stringResource(f.label()), icon = Icons.Default.FileDownload, onClick = {
                                     exportMenu = false
                                     val base = (bookTitle ?: "yomu-annotations").replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
                                     exporters.getValue(f).launch("$base.${f.extension}")
@@ -357,25 +365,63 @@ fun AnnotationsScreen(
     sheetFor?.let { e ->
         YomuSheet(onDismiss = { sheetFor = null }) {
             SheetTitle(e.text.take(80))
-            SheetAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.annotations_open)) { sheetFor = null; onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}") }
-            when (e) {
-                is AnnotationEntry.H -> {
-                    SheetAction(Icons.Default.Edit, stringResource(if (e.highlight.note.isNullOrBlank()) R.string.annotations_add_note else R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
-                    SheetAction(Icons.Default.Palette, stringResource(R.string.action_highlight)) { sheetFor = null; colorFor = e }
-                    SheetAction(if (e.highlight.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder, stringResource(if (e.highlight.isFavorite) R.string.annotations_unfavorite else R.string.annotations_favorite)) { sheetFor = null; viewModel.toggleFavorite(e) }
-                    SheetAction(Icons.Default.FormatQuote, stringResource(if (e.highlight.isQuote) R.string.annotations_unmark_quote else R.string.annotations_mark_quote)) { sheetFor = null; viewModel.toggleQuote(e) }
-                    SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
+            val actions = buildList<@Composable () -> Unit> {
+                add {
+                    SheetAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.annotations_open)) {
                         sheetFor = null
-                        scope.launch(ScreenErrors) { QuoteImage.share(context, e.text, e.bookTitle, viewModel.authorsOf(e.bookId), dark, resources.getString(R.string.quote_share_title)) }
+                        onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}")
                     }
                 }
-                is AnnotationEntry.N -> SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
-                is AnnotationEntry.B -> SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
+                when (e) {
+                    is AnnotationEntry.H -> {
+                        add {
+                            SheetAction(
+                                Icons.Default.Edit,
+                                stringResource(if (e.highlight.note.isNullOrBlank()) R.string.annotations_add_note else R.string.annotations_edit_note),
+                            ) { sheetFor = null; noteFor = e }
+                        }
+                        add { SheetAction(Icons.Default.Palette, stringResource(R.string.action_highlight)) { sheetFor = null; colorFor = e } }
+                        add {
+                            SheetAction(
+                                if (e.highlight.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                stringResource(if (e.highlight.isFavorite) R.string.annotations_unfavorite else R.string.annotations_favorite),
+                            ) { sheetFor = null; viewModel.toggleFavorite(e) }
+                        }
+                        add {
+                            SheetAction(
+                                Icons.Default.FormatQuote,
+                                stringResource(if (e.highlight.isQuote) R.string.annotations_unmark_quote else R.string.annotations_mark_quote),
+                            ) { sheetFor = null; viewModel.toggleQuote(e) }
+                        }
+                        add {
+                            SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
+                                sheetFor = null
+                                scope.launch(ScreenErrors) {
+                                    QuoteImage.share(context, e.text, e.bookTitle, viewModel.authorsOf(e.bookId), dark, resources.getString(R.string.quote_share_title))
+                                }
+                            }
+                        }
+                    }
+                    is AnnotationEntry.N -> add {
+                        SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
+                    }
+                    is AnnotationEntry.B -> add {
+                        SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
+                    }
+                }
+                add { SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) { sheetFor = null; copyToClipboard(context, e.shareText()) } }
+                add { SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) } }
             }
-            SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) { sheetFor = null; copyToClipboard(context, e.shareText()) }
-            SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) }
-            SheetAction(Icons.Default.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
-            Spacer(Modifier.height(Dimens.l))
+            SettingsGroup {
+                actions.forEachIndexed { idx, row ->
+                    if (idx > 0) SheetRowDivider()
+                    row()
+                }
+            }
+            SettingsGroup {
+                SheetAction(Icons.Default.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
+            }
+            Spacer(Modifier.height(Dimens.s))
         }
     }
 
@@ -408,22 +454,34 @@ fun AnnotationsScreen(
     colorFor?.let { h ->
         YomuSheet(onDismiss = { colorFor = null }) {
             SheetTitle(stringResource(R.string.action_highlight))
-            HighlightColor.entries.forEach { c ->
-                SheetAction(Icons.Default.Palette, stringResource(c.label())) { colorFor = null; viewModel.recolor(h, c) }
+            SettingsGroup {
+                HighlightColor.entries.forEachIndexed { idx, c ->
+                    if (idx > 0) SheetRowDivider()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                            .clickable(role = Role.Button) { colorFor = null; viewModel.recolor(h, c) }
+                            .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+                    ) {
+                        Box(Modifier.size(18.dp).clip(CircleShape).background(Color(c.argb)))
+                        Text(stringResource(c.label()), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
             }
-            Spacer(Modifier.height(Dimens.l))
+            Spacer(Modifier.height(Dimens.s))
         }
     }
 }
 
 private fun AnnotationEntry.shareText(): String = when (this) {
     is AnnotationEntry.H -> buildString {
-        append("вЂњ").append(highlight.text).append("вЂќ")
-        if (bookTitle.isNotBlank()) append(" вЂ” ").append(bookTitle)
+        append("“").append(highlight.text).append("”")
+        if (bookTitle.isNotBlank()) append(" — ").append(bookTitle)
         highlight.note?.takeIf { it.isNotBlank() }?.let { append("\n\n").append(it) }
     }
     is AnnotationEntry.N -> note.text
-    is AnnotationEntry.B -> "$text вЂ” $bookTitle"
+    is AnnotationEntry.B -> "$text — $bookTitle"
 }
 
 fun AnnotationTab.label(): Int = when (this) {
@@ -485,7 +543,7 @@ fun AnnotationCard(entry: AnnotationEntry, showBook: Boolean, onClick: () -> Uni
                         loc?.chapterTitle?.takeIf { it.isNotBlank() },
                         loc?.let { "${(it.totalProgression * 100).toInt()}%" },
                         dateFormat.format(Date(entry.createdAt)),
-                    ).joinToString(" В· ")
+                    ).joinToString(" · ")
                     Text(where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (h?.isFavorite == true) Icon(Icons.Default.Star, stringResource(R.string.annotations_favorites_only), Modifier.padding(start = 4.dp).height(16.dp), tint = MaterialTheme.colorScheme.tertiary)
                 }

@@ -24,11 +24,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.PreferenceChoice
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuRadioButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.backup.SyncManager
 import app.yomu.domain.sync.SyncCategory
@@ -196,16 +198,17 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
         },
         confirmButton = {
             if (current.step == SyncStep.READY) {
-                TextButton(onClick = { vm.wizardFinish() }) { Text(stringResource(R.string.set_sync_wizard_finish)) }
+                GlassButton(accent = true, onClick = { vm.wizardFinish() }) { Text(stringResource(R.string.set_sync_wizard_finish)) }
             } else {
-                TextButton(
+                GlassButton(
+                    accent = true,
                     enabled = SyncWizard.canAdvance(current) && !busy,
                     onClick = vm::wizardAdvance,
                 ) { Text(stringResource(R.string.set_sync_wizard_next)) }
             }
         },
         dismissButton = {
-            TextButton(
+            YomuSecondaryButton(
                 onClick = { if (current.step == SyncStep.BACKEND) vm.closeSyncWizard() else vm.wizardBack() },
             ) {
                 Text(

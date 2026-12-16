@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,6 +16,8 @@ fun OnlineLibraryPane(
     viewModel: CatalogHomeViewModel,
     snackbar: SnackbarHostState,
     query: String,
+    topInset: Dp,
+    gridState: LazyGridState,
     onOpenTitle: (Long) -> Unit,
     onBrowse: () -> Unit,
 ) {
@@ -24,5 +28,7 @@ fun OnlineLibraryPane(
     val tabMembers by viewModel.tabMembers.collectAsStateWithLifecycle()
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
     // The library screen draws the tab row itself, so the pane shows every online title.
-    LibraryTab(favorites, total, display, tabs, tabMembers, viewModel, onOpenTitle, onBrowse, query, showTabs = false)
+    LibraryTab(favorites, total, display, tabs, tabMembers, viewModel, onOpenTitle, onBrowse, query, showTabs = false,
+        topInset = topInset, gridState = gridState,
+    )
 }

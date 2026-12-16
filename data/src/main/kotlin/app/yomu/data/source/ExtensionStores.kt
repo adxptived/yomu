@@ -1,6 +1,7 @@
 package app.yomu.data.source
 
 import app.yomu.compat.tachiyomi.TachiyomiCompat
+import app.yomu.data.importing.readBounded
 import app.yomu.source.await
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -11,6 +12,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.GZIPInputStream
 
@@ -148,14 +150,21 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
 
     private suspend fun get(url: String): ByteArray {
         val response = client().newCall(Request.Builder().url(url).header("Accept", "*/*").build()).await()
-        val bytes = response.use { r ->
+        return response.use { r ->
             if (!r.isSuccessful) throw IOException("HTTP ${r.code} for $url")
-            r.body.bytes()
+            r.body.byteStream().use(::readStoreBytes)
         }
-        return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) GZIPInputStream(bytes.inputStream()).readBytes() else bytes
     }
 
     private fun hostOf(url: String) = url.substringAfter("://").substringBefore('/')
+
+    companion object {
+        /**
+         * Store indexes are remote input. Keep both the compressed response and a gzip expansion bounded so a
+         * malicious repository cannot make an index fetch allocate until the process is killed.
+         */
+        const val MAX_STORE_BYTES: Long = 32L * 1024 * 1024
+    }
 
     // region network models (same wire format as Mihon's extension stores)
 
@@ -245,4 +254,14 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
         )
     }
     // endregion
+}
+
+/** Reads one extension-store response, accepting the optional gzip encoding without an unbounded readBytes(). */
+internal fun readStoreBytes(input: InputStream, maxBytes: Long = ExtensionStores.MAX_STORE_BYTES): ByteArray {
+    val bytes = input.readBounded(maxBytes)
+    return if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+        GZIPInputStream(bytes.inputStream()).use { it.readBounded(maxBytes) }
+    } else {
+        bytes
+    }
 }

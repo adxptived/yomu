@@ -41,14 +41,21 @@ data class PlayerSnapshot(
     val sleepEndOfChapter: Boolean,
     val skipSilence: Boolean,
     val error: String?,
+    /** The source used by the current track: local file, network, cache, or an offline copy. */
+    val source: AudioPlaybackSource = AudioPlaybackSource.LOCAL,
     /** Recent manual jumps of this book, oldest first. */
     val history: List<AudioPositionEvent> = emptyList(),
 )
 
 /** The app's connection to [AudioPlaybackService]. Created on first use; all calls on the main thread. */
-class AudioController(private val context: Context) {
+class AudioController(
+    private val context: Context,
+    private val clockMs: () -> Long = android.os.SystemClock::elapsedRealtime,
+) {
     private var future: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var stopping = false
+    private var stoppingSinceMs = 0L
     private val _state = MutableStateFlow<PlayerSnapshot?>(null)
 
     /** Null while no book is loaded (or the service has stopped). */
@@ -94,6 +101,8 @@ class AudioController(private val context: Context) {
                 override fun onDisconnected(controller: MediaController) {
                     this@AudioController.controller = null
                     future = null
+                    stopping = false
+                    stoppingSinceMs = 0L
                     _state.value = null
                 }
             })
@@ -113,6 +122,8 @@ class AudioController(private val context: Context) {
 
     /** Loads [bookId] into the player (keeping it if it is already there) and starts it when [play]. */
     suspend fun open(bookId: Long, play: Boolean) {
+        stopping = false
+        stoppingSinceMs = 0L
         val c = connect()
         c.sendCustomCommand(
             SessionCommand(AudioPlaybackService.CMD_LOAD, Bundle.EMPTY),
@@ -208,6 +219,9 @@ class AudioController(private val context: Context) {
 
     /** Ends playback; the position is saved by the service before the playlist is cleared. */
     fun stop() {
+        stopping = true
+        stoppingSinceMs = clockMs()
+        _state.value = null
         val p = player() ?: return
         p.pause()
         p.stop()
@@ -236,9 +250,20 @@ class AudioController(private val context: Context) {
         val c = controller?.takeIf { it.isConnected } ?: return
         val extras = c.sessionExtras
         val bookId = extras.getLong(AudioPlaybackService.KEY_BOOK, -1)
-        if (bookId < 0) {
+        if (bookId < 0 || c.mediaItemCount == 0) {
+            stopping = false
+            stoppingSinceMs = 0L
             _state.value = null
             return
+        }
+        if (stopping) {
+            val elapsed = clockMs() - stoppingSinceMs
+            if (elapsed >= STOP_GRACE_MS && (c.isPlaying || c.playWhenReady)) {
+                stopping = false
+                stoppingSinceMs = 0L
+            } else {
+                return
+            }
         }
         val meta = c.mediaMetadata
         _state.value = PlayerSnapshot(
@@ -258,7 +283,12 @@ class AudioController(private val context: Context) {
             sleepEndOfChapter = extras.getBoolean(AudioPlaybackService.KEY_SLEEP_CHAPTER, false),
             skipSilence = extras.getBoolean(AudioPlaybackService.KEY_SKIP_SILENCE, false),
             error = extras.getString(AudioPlaybackService.KEY_ERROR) ?: c.playerError?.let { it.localizedMessage ?: it.errorCodeName },
+            source = AudioPlaybackSource.parse(extras.getString(AudioPlaybackService.KEY_SOURCE)),
             history = AudioHistory.decode(extras.getString(AudioPlaybackService.KEY_HISTORY)),
         )
+    }
+
+    private companion object {
+        private const val STOP_GRACE_MS = 1_500L
     }
 }

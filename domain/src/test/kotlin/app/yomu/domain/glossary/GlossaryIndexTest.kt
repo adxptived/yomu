@@ -25,6 +25,23 @@ class GlossaryIndexTest {
     }
 
     @Test
+    fun `editor sanitizer trims values and removes duplicate aliases`() {
+        val clean = GlossaryIndex.sanitizeEditorEntry(
+            GlossaryEntry(
+                term = "  Elena  ",
+                aliases = listOf("Elena", " lena ", "LÉNA", "", " Elena "),
+                translation = " Елена ",
+                note = "\n  The queen  \n",
+            ),
+        )
+
+        assertEquals("Elena", clean.term)
+        assertEquals(listOf("lena"), clean.aliases)
+        assertEquals("Елена", clean.translation)
+        assertEquals("The queen", clean.note)
+    }
+
+    @Test
     fun `merge keeps stable identities and never duplicates an alias`() {
         val local = listOf(
             GlossaryEntry(id = 10, bookId = 7, term = "Elena", aliases = listOf("Lena"), note = "local", updatedAt = 100),

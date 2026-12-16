@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.PillTab
 import app.yomu.core.ui.components.PillTabRow
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -37,6 +38,7 @@ class PillTabRowTest {
     @get:Rule
     val screenshots = TemporaryFolder()
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     fun selectedTabIsPaintedWhenMoreTabsOverflow() {
         val accent = Color(0xff663399)
@@ -52,12 +54,28 @@ class PillTabRowTest {
             }
         }
 
-        val screenshot = screenshots.newFile("selected-tab.png")
-        compose.onNodeWithText("All").captureRoboImage(screenshot, RoborazziOptions(taskType = RoborazziTaskType.Record))
-        val image = checkNotNull(BitmapFactory.decodeFile(screenshot.absolutePath))
-        val pixels = IntArray(image.width * image.height)
-        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-        assertTrue("The selected tab is present in semantics but its fill is missing on screen", pixels.count { it == accent.toArgb() } > pixels.size / 4)
+        val selectedFile = screenshots.newFile("selected-tab.png")
+        val unselectedFile = screenshots.newFile("unselected-tab.png")
+        compose.onNodeWithText("All").captureRoboImage(selectedFile, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        compose.onNodeWithText("Collection 1").captureRoboImage(unselectedFile, RoborazziOptions(taskType = RoborazziTaskType.Record))
+        val selectedImage = checkNotNull(BitmapFactory.decodeFile(selectedFile.absolutePath))
+        val unselectedImage = checkNotNull(BitmapFactory.decodeFile(unselectedFile.absolutePath))
+        val selectedPixels = IntArray(selectedImage.width * selectedImage.height)
+        selectedImage.getPixels(selectedPixels, 0, selectedImage.width, 0, 0, selectedImage.width, selectedImage.height)
+        val unselectedPixels = IntArray(unselectedImage.width * unselectedImage.height)
+        unselectedImage.getPixels(unselectedPixels, 0, unselectedImage.width, 0, 0, unselectedImage.width, unselectedImage.height)
+        val white = Color.White.toArgb()
+        assertTrue(
+            "The selected tab is present in semantics but its fill is missing on screen",
+            selectedPixels.count { it != white } > selectedPixels.size / 4,
+        )
+        fun meanLuma(pixels: IntArray): Double = pixels.sumOf { px ->
+            android.graphics.Color.red(px) + android.graphics.Color.green(px) + android.graphics.Color.blue(px)
+        }.toDouble() / pixels.size.coerceAtLeast(1)
+        assertTrue(
+            "The selected tab fill must be visibly darker than an unselected pill",
+            meanLuma(selectedPixels) < meanLuma(unselectedPixels),
+        )
     }
 
     @Test

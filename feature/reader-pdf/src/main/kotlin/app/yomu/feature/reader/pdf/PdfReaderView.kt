@@ -318,7 +318,7 @@ private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener
             .pointerInput(index) {
                 var anchor = -1
                 var pressWindow = Offset.Unspecified
-                var dragged = false
+                var pageMenuOpened = false
                 var hitJob: Job? = null
                 var dragJob: Job? = null
                 var releaseJob: Job? = null
@@ -328,21 +328,26 @@ private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener
                         dragJob?.cancel()
                         releaseJob?.cancel()
                         controller.selection = null
-                        dragged = false
+                        pageMenuOpened = false
                         anchor = -1
                         pressWindow = coords?.takeIf { it.isAttached }?.localToWindow(pos) ?: Offset.Unspecified
                         val w = size.width.toFloat()
                         val h = size.height.toFloat()
                         hitJob = scope.launch(QuietErrors) {
                             val (px, py) = controller.toPage(index, pos.x, pos.y, w, h)
-                            // A miss selects nothing and leaves the press to the page menu after the gesture ends.
+                            // A miss selects nothing and opens the page menu while the finger stays down so
+                            // dragging seamlessly steers the radial wheel.
                             anchor = controller.pdf.charIndexAt(index, px, py, 12f)
-                            if (anchor >= 0) controller.selectWord(index, anchor)
+                            if (anchor >= 0) {
+                                controller.selectWord(index, anchor)
+                            } else if (pressWindow.isSpecified) {
+                                pageMenuOpened = true
+                                listener.onPageLongPress(index, pressWindow)
+                            }
                         }
                     },
-                    onDrag = { change, dragAmount ->
-                        val moved = kotlin.math.abs(dragAmount.x) + kotlin.math.abs(dragAmount.y)
-                        if (moved > 0f) dragged = true
+                    onDrag = { change, _ ->
+                        if (pageMenuOpened) return@detectDragGesturesAfterLongPress
                         val pos = change.position
                         dragJob?.cancel()
                         dragJob = scope.launch(QuietErrors) {
@@ -354,9 +359,11 @@ private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener
                         }
                     },
                     onDragEnd = {
+                        if (pageMenuOpened) return@detectDragGesturesAfterLongPress
                         releaseJob = scope.launch(QuietErrors) {
                             hitJob?.join()
                             dragJob?.join()
+                            if (pageMenuOpened) return@launch
                             val sel = controller.selection
                             if (sel != null && sel.page == index) {
                                 val w = size.width.toFloat()
@@ -367,18 +374,14 @@ private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener
                                 val start = coordinates.localToWindow(Offset(union.left, union.top))
                                 val end = coordinates.localToWindow(Offset(union.right, union.bottom))
                                 listener.onSelection(sel, Rect(start, end))
-                                return@launch
                             }
-                            // Nothing was selected under the finger: a scan or an empty margin. Only a stationary
-                            // press opens the menu — a drag that simply ended on blank space is not a menu gesture.
-                            if (dragged || !pressWindow.isSpecified) return@launch
-                            listener.onPageLongPress(index, pressWindow)
                         }
                     },
                     onDragCancel = {
                         hitJob?.cancel()
                         dragJob?.cancel()
                         releaseJob?.cancel()
+                        pageMenuOpened = false
                         controller.selection = null
                     },
                 )

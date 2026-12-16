@@ -5,21 +5,19 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
@@ -51,7 +48,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** One entry of a long-press menu. */
-data class QuickMenuItem(val key: String, val icon: ImageVector, val label: String, val tint: Color? = null, val onClick: () -> Unit)
+data class QuickMenuItem(
+    val key: String,
+    val icon: ImageVector,
+    val label: String,
+    val tint: Color? = null,
+    val destructive: Boolean = false,
+    val shortLabel: String? = null,
+    val onClick: () -> Unit,
+)
 
 /** The popup covers the whole window; its content is placed in window coordinates. */
 private object WindowOrigin : PopupPositionProvider {
@@ -70,18 +75,20 @@ fun QuickActionMenu(
     onDismiss: () -> Unit,
     title: String? = null,
     onActionChosen: () -> Unit = onDismiss,
+    dragSelect: Boolean = false,
+    state: RadialState? = null,
 ) {
     if (items.isEmpty()) return
     if (radial) {
         val latestItems by rememberUpdatedState(items)
-        val state = remember(items.map { it.copy(onClick = EmptyAction) }, anchor, title) {
+        val resolvedState = state ?: remember(items.map { it.copy(onClick = EmptyAction) }, anchor, title) {
             RadialState(anchor, items.map { item ->
-                RadialAction(item.icon, item.label, tint = item.tint) {
+                RadialAction(item.icon, item.label, destructive = item.destructive, tint = item.tint, shortLabel = item.shortLabel) {
                     latestItems.firstOrNull { it.key == item.key }?.onClick?.invoke()
                 }
             }, title)
         }
-        RadialMenu(state = state, dragSelect = false, onDismiss = onDismiss, onActionChosen = onActionChosen)
+        RadialMenu(state = resolvedState, dragSelect = dragSelect, onDismiss = onDismiss, onActionChosen = onActionChosen)
         return
     }
     val reduce = LocalReduceMotion.current
@@ -140,19 +147,39 @@ private fun ListMenu(
         content = {
             Surface(
                 shape = MaterialTheme.shapes.large,
-                tonalElevation = 6.dp,
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 10.dp,
                 modifier = Modifier.widthIn(min = 200.dp, max = 300.dp).heightIn(max = 460.dp),
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
-                    if (title != null) {
-                        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    }
-                    items.forEach { item ->
-                        Surface(onClick = { onSelect(item.onClick) }, color = Color.Transparent) {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Icon(item.icon, null, tint = item.tint ?: MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(item.label, style = MaterialTheme.typography.bodyLarge)
+                val scrub = remember { MenuScrubState() }
+                val scrollState = rememberScrollState()
+                val haptic = rememberHaptic()
+                CompositionLocalProvider(LocalMenuScrubState provides scrub) {
+                    Box(
+                        Modifier
+                            .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large)
+                            .verticalMenuScrub(scrub, scrollState, haptic),
+                    ) {
+                        Column(Modifier.verticalScroll(scrollState).padding(vertical = 6.dp)) {
+                            if (title != null) {
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                )
+                            }
+                            items.forEach { item ->
+                                YomuMenuItem(
+                                    text = item.label,
+                                    icon = item.icon,
+                                    iconTint = item.tint,
+                                    destructive = item.destructive,
+                                    onClick = { onSelect(item.onClick) },
+                                )
                             }
                         }
                     }

@@ -57,7 +57,7 @@ import androidx.compose.material.icons.filled.VerticalSplit
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.BottomAppBar
 import app.yomu.core.ui.components.YomuCheckbox
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -173,34 +173,34 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                 onSave = { viewModel.saveToBook() },
             ) { dismiss ->
                 SaveMenuItems(viewModel, exports, export, { discard = true }, dismiss) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_comic_info)) },
-                        leadingIcon = { Icon(Icons.Default.Info, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_comic_info),
+                        icon = Icons.Default.Info,
                         onClick = { dismiss(); dialog = MangaDialog.Info },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(CoreR.string.select_all)) },
-                        leadingIcon = { Icon(Icons.Default.SelectAll, null) },
+                    YomuMenuItem(
+                        text = stringResource(CoreR.string.select_all),
+                        icon = Icons.Default.SelectAll,
                         onClick = { dismiss(); selection = pages.indices.toSet() },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_insert_start)) },
-                        leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_insert_start),
+                        icon = Icons.Default.AddPhotoAlternate,
                         onClick = { dismiss(); insert(0) },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_insert_end)) },
-                        leadingIcon = { Icon(Icons.Default.AddPhotoAlternate, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_insert_end),
+                        icon = Icons.Default.AddPhotoAlternate,
                         onClick = { dismiss(); insert(pages.size) },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_auto_crop_all)) },
-                        leadingIcon = { Icon(Icons.Default.AutoFixHigh, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_auto_crop_all),
+                        icon = Icons.Default.AutoFixHigh,
                         onClick = { dismiss(); dialog = MangaDialog.AutoCropAll },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_recompress_all)) },
-                        leadingIcon = { Icon(Icons.Default.Compress, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_recompress_all),
+                        icon = Icons.Default.Compress,
                         onClick = { dismiss(); dialog = MangaDialog.Recompress(all = true) },
                     )
                 }
@@ -273,6 +273,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                 selection = emptySet()
             },
             onDismiss = { dialog = null },
+            destructive = true,
         )
         MangaDialog.MoveTo -> TextInputDialog(
             title = stringResource(R.string.editor_move_to_page),
@@ -495,7 +496,8 @@ private fun CropDialog(viewModel: EditorViewModel, s: MangaState, selection: Set
             }
         },
         confirmButton = {
-            TextButton(
+            GlassButton(
+                accent = true,
                 onClick = {
                     viewModel.cropPages(selection, if (autoEach) null else rect, auto = autoEach)
                     onDismiss()
@@ -553,7 +555,8 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
             }
         },
         confirmButton = {
-            TextButton(
+            GlassButton(
+                accent = true,
                 onClick = {
                     viewModel.adjustPages(selection, a)
                     onDismiss()

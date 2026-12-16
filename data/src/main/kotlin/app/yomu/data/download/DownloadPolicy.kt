@@ -68,6 +68,10 @@ object RangeResume {
         val from = contentRange?.trim()?.removePrefix("bytes")?.trim()?.substringBefore('-')?.trim() ?: return true
         return from.toLongOrNull() == start
     }
+
+    /** Total resource length advertised by a Content-Range header, or null when it is unknown. */
+    fun totalFromContentRange(contentRange: String?): Long? =
+        contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 }
 
 /** Where a task is, for the combined (chapters, books, audiobooks) progress. [fraction] is null while unknown. */

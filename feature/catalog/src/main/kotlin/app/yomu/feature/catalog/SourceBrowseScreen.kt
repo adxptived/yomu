@@ -42,26 +42,29 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Tune
 import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.ui.graphics.Color
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChipDefaults
@@ -117,6 +120,8 @@ import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.LocalHideCovers
@@ -130,8 +135,10 @@ import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.theme.Dimens
@@ -184,7 +191,42 @@ fun SourceBrowseScreen(
         if (item.isNavigation) onOpenNavigation(viewModel.sourceId, item.url, item.title) else viewModel.open(item)
     }
     val haptic = rememberHaptic()
-    val onLongItem: (SItem) -> Unit = { item -> if (!item.isNavigation) { haptic.confirm(); viewModel.toggleLibrary(item) } }
+    val wheel = rememberRadialWheelController()
+    val wheelOpen = stringResource(R.string.title_open)
+    val wheelOpenShort = stringResource(R.string.library_open_short)
+    val wheelAdd = stringResource(R.string.title_add_to_library)
+    val wheelSaveShort = stringResource(R.string.catalog_wheel_save_short)
+    val wheelRemove = stringResource(R.string.title_remove_from_library)
+    val wheelRemoveShort = stringResource(R.string.library_remove_short)
+    val wheelBrowser = stringResource(R.string.title_open_browser)
+    val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
+    val onLongItem: (SItem) -> Unit = { item ->
+        if (!item.isNavigation) {
+            haptic.perform()
+            val inLib = item.url in inLibrary
+            val itemUrl = item.url.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                ?: viewModel.webUrl?.trimEnd('/')?.let { base -> "$base/${item.url.trimStart('/')}" }
+            val actions = buildList {
+                add(RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) { onItem(item) })
+                add(
+                    RadialAction(
+                        if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                        if (inLib) wheelRemove else wheelAdd,
+                        destructive = inLib,
+                        shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
+                    ) { viewModel.toggleLibrary(item) },
+                )
+                if (itemUrl != null) {
+                    add(
+                        RadialAction(Icons.Filled.OpenInBrowser, wheelBrowser, shortLabel = wheelBrowserShort) {
+                            onOpenWebView(itemUrl)
+                        },
+                    )
+                }
+            }
+            wheel.open(actions, item.title)
+        }
+    }
 
     // Leaving the search tab hides the keyboard.
     LaunchedEffect(pager, tabs) {
@@ -197,6 +239,7 @@ fun SourceBrowseScreen(
     }
 
     val topBarBackdrop = rememberHazeState()
+    Box(Modifier.fillMaxSize().radialHost(wheel)) {
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
@@ -284,6 +327,10 @@ fun SourceBrowseScreen(
                 }
             }
         }
+    }
+    wheel.state?.let { w ->
+        RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
+    }
     }
 }
 
@@ -687,7 +734,7 @@ private fun SearchPanel(
                     onReload = onReload,
                 )
             } else if (loading) {
-                Box(Modifier.fillMaxWidth().padding(top = Dimens.xxl), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(32.dp)) }
+                Box(Modifier.fillMaxWidth().padding(top = Dimens.xxl), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator(Modifier.size(32.dp)) }
             } else if (history.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.browse_search_hint),
@@ -732,7 +779,7 @@ private fun PanelHeader(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun AppendFooter(items: LazyPagingItems<SItem>) {
     when (val append = items.loadState.append) {
-        is LoadState.Loading -> Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+        is LoadState.Loading -> Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator(Modifier.size(28.dp)) }
         is LoadState.Error -> Column(Modifier.fillMaxWidth().padding(Dimens.l), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.browse_append_error, errorMessage(append.error)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { items.retry() }) { Text(stringResource(CoreR.string.retry)) }
@@ -759,13 +806,13 @@ private fun LanguageSwitch(variants: List<SourceVariant>, current: Long, onPick:
         YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             variants.forEach { v ->
                 val selected = v.sourceId == current
-                DropdownMenuItem(
-                    text = { Text(langLabel(v.lang, single = true)) },
+                YomuMenuItem(
+                    text = langLabel(v.lang, single = true),
                     onClick = {
                         open = false
                         if (!selected) onPick(v)
                     },
-                    trailingIcon = if (selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+                    icon = Icons.Filled.Translate, selected = selected,
                 )
             }
         }

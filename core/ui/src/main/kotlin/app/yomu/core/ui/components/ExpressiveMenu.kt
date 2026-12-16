@@ -24,6 +24,7 @@ fun ExpressiveMenu(
             YomuMenuItem(
                 text = item.label,
                 icon = item.icon,
+                selected = item.selected,
                 destructive = item.destructive,
                 enabled = item.enabled,
                 onClick = {
@@ -40,5 +41,6 @@ data class ExpressiveMenuItem(
     val icon: ImageVector? = null,
     val enabled: Boolean = true,
     val destructive: Boolean = false,
+    val selected: Boolean = false,
     val onClick: () -> Unit,
 )

@@ -511,6 +511,7 @@ class ReaderViewModel(
     private val sourceResolver = SourceConnectionResolver(context, catalog)
 
     private var folderReadSession: BookRepositoryImpl.FolderReadSession? = null
+    private val pdfTextLayerCache = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
 
     init {
         viewModelScope.launch(ScreenErrors) {
@@ -710,6 +711,7 @@ class ReaderViewModel(
     }
 
     private suspend fun openBook(id: Long, password: String?) = openBookMutex.withLock {
+        pdfTextLayerCache.clear()
         folderReadSession?.close()
         folderReadSession = null
         var lease = books.beginFolderReading(id)
@@ -1645,10 +1647,9 @@ class ReaderViewModel(
 
     /** A long press on a manga page opens the long-press menu; with the menu off, its first action runs at once. */
     override fun onLongPressAt(page: Int, windowPosition: Offset) {
-        viewModelScope.launch(ScreenErrors) {
-            val context = pageContext(PageEngine.MANGA, page) ?: return@launch
-            openPageMenu(context, windowPosition)
-        }
+        val content = current() as? ReaderContent.Manga ?: return
+        val context = mangaPageContext(content, page) ?: return
+        openPageMenu(context, windowPosition)
     }
 
     /**
@@ -1656,9 +1657,19 @@ class ReaderViewModel(
      * its page menu is reached; a page with a text layer still opens it from the empty margins.
      */
     override fun onPageLongPress(page: Int, windowPosition: Offset) {
+        val pdfContent = current() as? ReaderContent.Pdf ?: return
+        val cached = pdfTextLayerCache[page]
+        if (cached != null) {
+            pdfPageContext(pdfContent, page, hasTextLayer = cached)?.let { openPageMenu(it, windowPosition) }
+            return
+        }
         viewModelScope.launch(ScreenErrors) {
-            val context = pageContext(PageEngine.PDF, page) ?: return@launch
-            openPageMenu(context, windowPosition)
+            val content = current() as? ReaderContent.Pdf ?: return@launch
+            if (content !== pdfContent) return@launch
+            val hasText = pdfHasText(content.controller, page)
+            pdfTextLayerCache[page] = hasText
+            val context = pdfPageContext(content, page, hasTextLayer = hasText) ?: return@launch
+            if (current() === content) openPageMenu(context, windowPosition)
         }
     }
 
@@ -1689,35 +1700,43 @@ class ReaderViewModel(
         return pageActionExecutor.defaultAction(context, enabled)
     }
 
+    private fun mangaPageContext(content: ReaderContent.Manga, page: Int): PageContext? {
+        val controller = content.controller
+        val chapter = controller.chapterAt(page)
+        return PageContext(
+            engine = PageEngine.MANGA,
+            bookId = args.bookId,
+            entryId = 0,
+            chapterId = chapter?.id ?: _chapterId.value,
+            page = controller.localOf(page),
+            pageCount = chapter?.count ?: controller.count,
+            capabilities = PageCapabilitiesOf.manga(args.bookId),
+        ).takeIf { it.isValid }
+    }
+
+    private fun pdfPageContext(content: ReaderContent.Pdf, page: Int, hasTextLayer: Boolean): PageContext? = PageContext(
+        engine = PageEngine.PDF,
+        bookId = args.bookId,
+        entryId = 0,
+        chapterId = _chapterId.value,
+        page = page,
+        pageCount = content.controller.pageCount,
+        capabilities = PageCapabilitiesOf.pdf(args.bookId, hasTextLayer = hasTextLayer),
+    ).takeIf { it.isValid }
+
     /**
      * Identity and available actions of a page of the currently open content. The page number is the physical page
      * of the engine; a PDF is never described as a manga.
      */
     private suspend fun pageContext(engine: PageEngine, page: Int, inspectText: Boolean = true): PageContext? = when (val c = current()) {
-        is ReaderContent.Manga -> {
-            val controller = c.controller
-            val chapter = controller.chapterAt(page)
-            PageContext(
-                engine = PageEngine.MANGA,
-                bookId = args.bookId,
-                entryId = 0,
-                chapterId = chapter?.id ?: _chapterId.value,
-                page = controller.localOf(page),
-                pageCount = chapter?.count ?: controller.count,
-                capabilities = PageCapabilitiesOf.manga(args.bookId),
-            ).takeIf { it.isValid }
-        }
+        is ReaderContent.Manga -> mangaPageContext(c, page)
         is ReaderContent.Pdf -> {
-            val count = c.controller.pageCount
-            PageContext(
-                engine = PageEngine.PDF,
-                bookId = args.bookId,
-                entryId = 0,
-                chapterId = _chapterId.value,
-                page = page,
-                pageCount = count,
-                capabilities = PageCapabilitiesOf.pdf(args.bookId, hasTextLayer = inspectText && pdfHasText(c.controller, page)),
-            ).takeIf { it.isValid }
+            val hasText = if (inspectText) {
+                pdfTextLayerCache[page] ?: pdfHasText(c.controller, page).also { pdfTextLayerCache[page] = it }
+            } else {
+                false
+            }
+            pdfPageContext(c, page, hasTextLayer = hasText)
         }
         is ReaderContent.Text -> null
         null -> null
@@ -1733,6 +1752,10 @@ class ReaderViewModel(
     /** Runs an action against an explicit page identity; an action the engine does not support is not run. */
     fun runPageAction(context: PageContext, action: PageAction) {
         pageMenu.value = null
+        if (!isCurrentPage(context)) {
+            events.trySend(ReaderEvent.Message(R.string.reader_action_unavailable))
+            return
+        }
         if (!isPageActionSupported(action, context)) {
             events.trySend(ReaderEvent.Message(R.string.reader_action_unavailable))
             return
@@ -1757,6 +1780,17 @@ class ReaderViewModel(
     }
 
     fun isPageActionSupported(action: PageAction, context: PageContext): Boolean = pageActionExecutor.isSupported(action, context)
+
+    /**
+     * A page menu can outlive the gesture that opened it while a pager advances or a chapter window is replaced.
+     * Compare the physical page identity with the live controller before executing a delayed menu tap.
+     */
+    private fun isCurrentPage(context: PageContext): Boolean = when (val content = current()) {
+        is ReaderContent.Pdf -> context.engine == PageEngine.PDF && content.controller.page == context.page
+        is ReaderContent.Manga -> context.engine == PageEngine.MANGA &&
+            content.controller.globalIndex(context.chapterId, context.page) == content.controller.page
+        else -> false
+    }
 
     /**
      * The bitmap of a manga page from its cached file. For a PDF there is no stored page image: it is rendered on
@@ -3442,6 +3476,7 @@ class ReaderViewModel(
 
     @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     override fun onCleared() {
+        pdfTextLayerCache.clear()
         inputRouter.dispose()
         chapterNavigator.dispose()
         pageActionExecutor.dispose()

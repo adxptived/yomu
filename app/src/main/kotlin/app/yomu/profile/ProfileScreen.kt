@@ -58,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.HeaderMotion
@@ -282,6 +284,7 @@ fun ProfileScreen(
                                 onOpenLibrary = onOpenLibrary,
                                 onOpenCatalog = onOpenCatalog,
                                 onOpenBook = onOpenBook,
+                                onBookDetails = onBookDetails,
                                 onReadChapter = onReadChapter,
                                 onOpenTitle = onOpenTitle,
                                 onOpenBackup = { onOpenSettings(SettingsSection.BACKUP) },
@@ -562,10 +565,10 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
         title = stringResource(R.string.profile_edit),
         onDismiss = onDismiss,
         confirmButton = { requestClose ->
-            TextButton(onClick = { requestClose { onSave(n, a) } }) { Text(stringResource(CoreR.string.save)) }
+            GlassButton(accent = true, onClick = { requestClose { onSave(n, a) } }) { Text(stringResource(CoreR.string.save)) }
         },
         dismissButton = { requestClose ->
-            TextButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
+            YomuSecondaryButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.m)) {

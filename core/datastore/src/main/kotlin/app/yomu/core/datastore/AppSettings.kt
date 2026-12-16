@@ -100,6 +100,8 @@ class AppSettings(
 
     /** Material You colours. Off by default since 1.2.0: the app uses its own palette ([accent] YOMU). */
     val dynamicColor = bool("dynamic_color", false)
+    /** Re-tint book details and audio player buttons from the cover palette (default off: keep app accent). */
+    val coverAccentColors = bool("cover_accent_colors", false)
     val amoled = bool("amoled", false)
     val accent = string("accent", "YOMU")
 
@@ -338,6 +340,9 @@ class AppSettings(
     /** Recent searches in a source (newest first, at most 10). */
     val sourceSearchHistory = json("source_search_history", emptyList(), ListSerializer(String.serializer()))
 
+    /** Recently shown catalog spotlight keys ("sourceId:url"), device-local so top picks stay fresh across launches. */
+    val catalogHeroRecentKeys = stringSet("catalog_hero_recent_keys")
+
     // Downloads
     val downloadWifiOnly = bool("download_wifi_only", false)
     val maxParallelDownloads = int("max_parallel_downloads", 2)
@@ -459,6 +464,8 @@ class AppSettings(
      * action and lifting the finger runs it. Off: every action is a button that runs on a tap.
      */
     val radialDrag = bool("radial_menu_drag", true)
+    /** Labels shown on radial wheel buttons: concise 1–2 word labels (default), icons only, or full labels. */
+    val radialLabelStyle = enum("radial_label_style", app.yomu.domain.model.RadialLabelStyle.SHORT)
 
     val pageMenuStyle = enum("page_menu_style", app.yomu.domain.model.QuickMenuStyle.RADIAL)
     val selectionMenuStyle = enum("selection_menu_style", app.yomu.domain.model.QuickMenuStyle.BAR)
@@ -570,6 +577,7 @@ class AppSettings(
             "update_checked_at", "update_latest", "whats_new_seen", "crash_seen_at", "last_sync_error", "extension_trust_migrated",
             "update_dismissed_version", "update_last_success_at", "update_next_attempt_at",
             "dropbox_account_json", "onedrive_account_json", "dropbox_revoked", "onedrive_revoked",
+            "catalog_hero_recent_keys",
         )
 
     /** Exports all stored preferences as typed JSON (used by backup). Secrets are skipped unless [includeSecrets]. */

@@ -57,8 +57,8 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Tune
 import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -249,7 +249,7 @@ private fun ReloadHintRow(loading: Boolean, onReload: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             if (loading) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                ExpressiveLoadingIndicator(Modifier.size(20.dp))
             } else {
                 Icon(Icons.Outlined.Sell, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
             }
@@ -560,14 +560,10 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
                 }
                 YomuDropdownMenu(open, onDismissRequest = { open = false }) {
                     f.values.forEachIndexed { i, v ->
-                        DropdownMenuItem(
-                            text = { Text(v) },
+                        YomuMenuItem(
+                            text = v,
                             onClick = { open = false; if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
-                            leadingIcon = if (i == f.state) {
-                                { Icon(Icons.Filled.Check, null) }
-                            } else {
-                                null
-                            },
+                            icon = filterIcon(f.name), selected = i == f.state,
                         )
                     }
                 }

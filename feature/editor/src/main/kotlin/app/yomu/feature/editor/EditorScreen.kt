@@ -1,5 +1,8 @@
 package app.yomu.feature.editor
 
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileCopy
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,9 +21,11 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -29,10 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import app.yomu.core.ui.components.GlassButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,7 +109,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
                     Text(stringResource(R.string.editor_draft_text, DateUtils.getRelativeTimeSpanString(p.modifiedAt).toString()))
                 },
                 confirmButton = { GlassButton(accent = true, onClick = viewModel::resumeDraft) { Text(stringResource(R.string.editor_draft_resume)) } },
-                dismissButton = { TextButton(onClick = viewModel::startOver) { Text(stringResource(R.string.editor_draft_discard)) } },
+                dismissButton = { YomuSecondaryButton(onClick = viewModel::startOver) { Text(stringResource(R.string.editor_draft_discard)) } },
             )
         }
         is EditorPhase.Failed -> PlainEditorScaffold(onBack) { ErrorState(p.error, Modifier.fillMaxSize()) }
@@ -125,25 +129,24 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
     if (confirmExit) {
         YomuDialog(
             onDismissRequest = { confirmExit = false },
+            equalActions = false,
             title = { Text(stringResource(R.string.editor_exit_title)) },
             text = { Text(stringResource(R.string.editor_exit_text)) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassButton(accent = true, onClick = {
                     confirmExit = false
                     viewModel.saveToBook(thenClose = true)
                 }) { Text(stringResource(R.string.editor_save_to_book)) }
             },
             dismissButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton(onClick = {
-                        confirmExit = false
-                        viewModel.close(keepDraft = true)
-                    }) { Text(stringResource(R.string.editor_keep_draft)) }
-                    TextButton(onClick = {
-                        confirmExit = false
-                        viewModel.close(keepDraft = false)
-                    }) { Text(stringResource(R.string.editor_discard_changes), color = MaterialTheme.colorScheme.error) }
-                }
+                YomuSecondaryButton(onClick = {
+                    confirmExit = false
+                    viewModel.close(keepDraft = true)
+                }) { Text(stringResource(R.string.editor_keep_draft)) }
+                GlassButton(destructive = true, onClick = {
+                    confirmExit = false
+                    viewModel.close(keepDraft = false)
+                }) { Text(stringResource(R.string.editor_discard_changes)) }
             },
         )
     }
@@ -227,16 +230,16 @@ internal fun ColumnScope.SaveMenuItems(
     dismiss: () -> Unit,
     extra: @Composable ColumnScope.() -> Unit = {},
 ) {
-    DropdownMenuItem(text = { Text(stringResource(R.string.editor_save_to_book)) }, onClick = { dismiss(); viewModel.saveToBook() })
-    DropdownMenuItem(text = { Text(stringResource(R.string.editor_save_copy)) }, onClick = { dismiss(); viewModel.saveAsNewBook() })
+    YomuMenuItem(text = stringResource(R.string.editor_save_to_book), icon = Icons.Default.Save, onClick = { dismiss(); viewModel.saveToBook() })
+    YomuMenuItem(text = stringResource(R.string.editor_save_copy), icon = Icons.Default.FileCopy, onClick = { dismiss(); viewModel.saveAsNewBook() })
     HorizontalDivider()
     exports.forEach { type ->
-        DropdownMenuItem(text = { Text(stringResource(R.string.editor_export_as, type.name)) }, onClick = { dismiss(); onExport(type) })
+        YomuMenuItem(text = stringResource(R.string.editor_export_as, type.name), icon = Icons.Default.FileDownload, onClick = { dismiss(); onExport(type) })
     }
     extra()
     HorizontalDivider()
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.editor_discard_changes), color = MaterialTheme.colorScheme.error) },
+    YomuMenuItem(
+        text = stringResource(R.string.editor_discard_changes), icon = Icons.Default.Delete, destructive = true,
         onClick = { dismiss(); onDiscard() },
     )
 }
@@ -252,5 +255,6 @@ internal fun DiscardDialog(viewModel: EditorViewModel, onDismiss: () -> Unit) {
             viewModel.startOver()
         },
         onDismiss = onDismiss,
+        destructive = true,
     )
 }

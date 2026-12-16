@@ -93,8 +93,8 @@ private fun ExpressiveDialogCard(
 ) {
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = if (reduce) EnterTransition.None else fadeIn(tween(300)) + scaleIn(tween(420, easing = GlassEase), initialScale = 0.90f),
-        exit = if (reduce) ExitTransition.None else fadeOut(tween(230)) + scaleOut(tween(260, easing = GlassEase), targetScale = 0.92f),
+        enter = if (reduce) EnterTransition.None else fadeIn(tween(300, easing = GlassEase)) + scaleIn(tween(420, easing = GlassEase), initialScale = 0.90f),
+        exit = if (reduce) ExitTransition.None else fadeOut(tween(230, easing = GlassEase)) + scaleOut(tween(260, easing = GlassEase), targetScale = 0.92f),
         modifier = modifier,
     ) {
         Card(

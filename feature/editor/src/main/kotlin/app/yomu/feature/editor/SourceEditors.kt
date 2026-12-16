@@ -221,6 +221,7 @@ internal fun SourceEditorScreen(
                 onClose()
             },
             onDismiss = { confirmClose = false },
+            destructive = true,
         )
     }
 }

@@ -25,6 +25,8 @@
     <string name="audio_origin_link">Link</string>
     <string name="audio_book_left">%1$s left in the book</string>
     <string name="audio_seek">Seek in the track</string>
+    <string name="audio_seek_position">%1$s of %2$s</string>
+    <string name="audio_open_player">Open full player</string>
     <string name="audio_full_cover">Full cover</string>
     <string name="audio_hours_minutes">%1$d h %2$02d min</string>
     <string name="audio_speed_down">Slower</string>
@@ -107,4 +109,26 @@
     <string name="audio_reason_chapter">Chapter</string>
     <string name="audio_reason_return">Return</string>
     <string name="audio_reason_bookmark">Bookmark</string>
+    <string name="audio_output">Audio output</string>
+    <string name="audio_output_speaker">Speaker</string>
+    <string name="audio_output_bluetooth">Bluetooth</string>
+    <string name="audio_output_headphones">Headphones</string>
+    <string name="audio_output_usb">USB audio</string>
+    <string name="audio_output_other">External audio</string>
+    <string name="audio_output_active">Playing on this device</string>
+    <string name="audio_output_system">System output switcher</string>
+    <string name="audio_output_bluetooth_settings">Bluetooth devices</string>
+    <string name="audio_volume">Volume</string>
+    <string name="audio_sound_options">Playback audio</string>
+    <string name="audio_read_edition">Read</string>
+    <string name="audio_up_next">Up next</string>
+    <string name="audio_view_all">All</string>
+    <string name="audio_details_section">Book &amp; downloads</string>
+    <string name="audio_cover_short">Cover</string>
+    <string name="audio_chapters_short">Chapters</string>
+    <string name="audio_bookmarks_short">Bookmark</string>
+    <string name="audio_speed_short">Speed</string>
+    <string name="audio_timer_short">Timer</string>
+    <string name="audio_history_short">Jumps</string>
+    <string name="audio_sound_short">Sound</string>
 </resources>

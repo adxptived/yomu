@@ -3,6 +3,7 @@ package app.yomu.feature.audio
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.datastore.stateIn
 import app.yomu.data.audio.AudioDownloadProgress
 import app.yomu.data.audio.AudioDownloadState
 import app.yomu.data.audio.AudioOfflineEstimate
@@ -95,6 +96,8 @@ class AudioPlayerViewModel(
     /** Length of each entry of [chapters]; 0 where unknown. */
     private val _chapterLengths = MutableStateFlow<List<Long>>(emptyList())
     val chapterLengths: StateFlow<List<Long>> = _chapterLengths.asStateFlow()
+
+    val radialDrag: StateFlow<Boolean> = settings.radialDrag.stateIn(viewModelScope)
 
     init {
         viewModelScope.launch {

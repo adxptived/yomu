@@ -1,5 +1,9 @@
 package app.yomu.feature.reader
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import app.yomu.core.ui.components.YomuFilterChip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
@@ -17,7 +21,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UnfoldLess
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -25,15 +28,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.rememberHaptic
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Floating transport for an active reading queue, with a compact alternative that leaves the page visible. */
 @Composable
@@ -53,10 +75,38 @@ fun TtsMiniPlayerOverlay(
     onSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduce = LocalReduceMotion.current
+    val haptic = rememberHaptic()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val latestExpand by rememberUpdatedState(onExpand)
+    val latestCollapse by rememberUpdatedState(onCollapse)
+    val latestSettings by rememberUpdatedState(onSettings)
+
     if (collapsed) {
+        val upThresholdPx = with(density) { 36.dp.toPx() }
         FloatingActionButton(
             onClick = onExpand,
-            modifier = modifier.padding(12.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+            modifier = modifier
+                .padding(12.dp)
+                .pointerInput(Unit) {
+                    var dragY = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragY = 0f },
+                        onDragCancel = { dragY = 0f },
+                        onDragEnd = {
+                            if (dragY < -upThresholdPx) {
+                                haptic.perform()
+                                latestExpand()
+                            }
+                            dragY = 0f
+                        },
+                    ) { change, dragAmount ->
+                        dragY += dragAmount
+                        if (dragY < -12f) change.consume()
+                    }
+                }
+                .glassFinish(GlassFinishRole.Tool, CircleShape),
             shape = CircleShape,
             elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
             containerColor = Color.Transparent,
@@ -64,8 +114,104 @@ fun TtsMiniPlayerOverlay(
         ) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
         return
     }
+    val dragOffset = remember { Animatable(0f) }
+    var isDraggingY by remember { mutableStateOf(false) }
+    var draggingY by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    val swipeThresholdPx = with(density) { 48.dp.toPx() }
+    fun springBack(fromY: Float) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            dragOffset.snapTo(fromY)
+            isDraggingY = false
+            if (reduce) dragOffset.snapTo(0f) else dragOffset.animateTo(0f, YomuMotion.fastSpatialSpring())
+        }
+    }
     Surface(
-        modifier.padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 360.dp).fillMaxWidth(),
+        modifier
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .widthIn(max = 360.dp)
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var axis = 0
+                    var startDragY = 0f
+                    var anchorY = 0f
+                    var thresholdHit = false
+                    var completed = false
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (axis == 2) {
+                                    change.consume()
+                                    val vy = tracker.calculateVelocity().y
+                                    val rawY = change.position.y - down.position.y
+                                    val startY = draggingY
+                                    val collapsing = (rawY > swipeThresholdPx && vy >= -250f) || (vy > 550f && rawY > slop)
+                                    val openingSettings = (rawY < -swipeThresholdPx && vy <= 250f) || (vy < -550f && rawY < -slop)
+                                    when {
+                                        collapsing -> {
+                                            haptic.perform()
+                                            latestCollapse()
+                                        }
+                                        openingSettings -> {
+                                            haptic.perform()
+                                            latestSettings()
+                                            springBack(startY)
+                                        }
+                                        else -> springBack(startY)
+                                    }
+                                    completed = true
+                                }
+                                break
+                            }
+                            if (axis == 0) {
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                if (abs(dx) >= slop || abs(dy) >= slop) {
+                                    if (abs(dy) >= abs(dx)) {
+                                        axis = 2
+                                        settleJob?.cancel()
+                                        startDragY = dragOffset.value
+                                        anchorY = change.position.y
+                                        draggingY = startDragY
+                                        isDraggingY = true
+                                    } else {
+                                        break
+                                    }
+                                }
+                            }
+                            if (axis == 2) {
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                val rawY = change.position.y - down.position.y
+                                val candidateY = startDragY + (change.position.y - anchorY) * 0.55f
+                                draggingY = candidateY.coerceIn(-swipeThresholdPx, swipeThresholdPx)
+                                val past = rawY > swipeThresholdPx || rawY < -swipeThresholdPx
+                                if (past && !thresholdHit) {
+                                    thresholdHit = true
+                                    haptic.tick()
+                                } else if (!past) {
+                                    thresholdHit = false
+                                }
+                            }
+                        }
+                    } finally {
+                        if (!completed && isDraggingY) springBack(draggingY)
+                    }
+                }
+            }
+            .graphicsLayer {
+                val y = if (isDraggingY) draggingY else dragOffset.value
+                translationY = y
+                alpha = if (y > 0f) (1f - (y / (swipeThresholdPx * 2f)).coerceIn(0f, 0.7f)) else 1f
+            },
         shape = MaterialTheme.shapes.extraLarge,
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,

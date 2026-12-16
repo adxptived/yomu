@@ -70,6 +70,8 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -81,6 +83,7 @@ import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -209,6 +212,7 @@ fun ReadingStatsActions(viewModel: ReadingStatsViewModel) {
             confirmLabel = stringResource(R.string.stats_reset_confirm),
             onConfirm = viewModel::reset,
             onDismiss = { resetDialog = false },
+            destructive = true,
         )
     }
 }
@@ -500,7 +504,7 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     if (buckets.isEmpty()) return
     val reduceMotion = LocalReduceMotion.current
     val barReveal = remember(s) { Animatable(if (reduceMotion) 1f else 0f) }
-    val spec = motionSpec<Float>(tween(420))
+    val spec = motionSpec<Float>(tween(420, easing = GlassEase))
     LaunchedEffect(s, reduceMotion) {
         if (reduceMotion) barReveal.snapTo(1f) else barReveal.animateTo(1f, spec)
     }
@@ -644,10 +648,10 @@ private fun GoalDialog(current: Int, onDismiss: () -> Unit, onSave: (Int) -> Uni
         title = stringResource(R.string.stats_goal),
         onDismiss = onDismiss,
         confirmButton = { requestClose ->
-            TextButton(onClick = { requestClose { onSave(value.toInt().coerceAtLeast(5)) } }) { Text(stringResource(CoreR.string.save)) }
+            GlassButton(accent = true, onClick = { requestClose { onSave(value.toInt().coerceAtLeast(5)) } }) { Text(stringResource(CoreR.string.save)) }
         },
         dismissButton = { requestClose ->
-            TextButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
+            YomuSecondaryButton(onClick = { requestClose() }) { Text(stringResource(CoreR.string.cancel)) }
         },
         text = {
             Column {

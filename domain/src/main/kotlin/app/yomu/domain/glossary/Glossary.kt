@@ -73,6 +73,34 @@ object GlossaryIndex {
 
     fun keys(entry: GlossaryEntry): Set<String> = keysOf(entry.term, entry.aliases)
 
+    /**
+     * Cleans aliases entered in the editor without changing their display spelling. Empty aliases, aliases that
+     * duplicate the term, and aliases that differ only by case/accents/whitespace are removed while preserving the
+     * order of the first occurrence. Keeping this rule in the domain prevents the Compose editor and import paths
+     * from slowly accumulating duplicate lookup keys.
+     */
+    fun editorAliases(term: String, aliases: Iterable<String>): List<String> {
+        val termKey = normalize(term)
+        val seen = LinkedHashSet<String>()
+        return aliases.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter {
+                val key = normalize(it)
+                key.isNotEmpty() && key != termKey && seen.add(key)
+            }
+    }
+
+    /** Normalizes the values produced by the glossary editor while preserving identity and timestamps. */
+    fun sanitizeEditorEntry(entry: GlossaryEntry): GlossaryEntry {
+        val term = entry.term.trim()
+        return entry.copy(
+            term = term,
+            aliases = editorAliases(term, entry.aliases),
+            note = entry.note?.trim()?.ifBlank { null },
+            translation = entry.translation?.trim()?.ifBlank { null },
+        )
+    }
+
     /** Two entries are the same note when they belong to the same book and share any normalised name. */
     fun sameIdentity(a: GlossaryEntry, b: GlossaryEntry): Boolean {
         if (a.bookId != b.bookId) return false

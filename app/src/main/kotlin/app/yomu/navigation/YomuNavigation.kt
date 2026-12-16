@@ -13,6 +13,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -272,17 +274,45 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             // The mini player floats above the navigation bar; the screens leave room for it in their lists.
             val density = LocalDensity.current
             var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
-            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (playing != null) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
-            playing?.let { np ->
-                MiniPlayer(
-                    audio, np,
-                    onOpen = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
-                    modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
-                        // Above the bar; a tab with its own bottom bar (library selection) keeps the same room, so
-                        // the mini player never sits on top of those actions.
-                        bottom = if (adaptive == NavigationSuiteType.NavigationBar && (barVisible || onHome)) barInset else navBarsBottom,
-                    ).onSizeChanged { miniHeight = with(density) { it.height.toDp() } },
-                )
+            var lastPlaying by remember { mutableStateOf(playing) }
+            var miniSwipedAway by remember { mutableStateOf(false) }
+            var wasPlaying by remember { mutableStateOf(playing != null) }
+            if (playing != null && !wasPlaying) {
+                miniSwipedAway = false
+            }
+            wasPlaying = playing != null
+            if (playing != null) lastPlaying = playing
+            val miniVisible = playing != null && !miniSwipedAway
+            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (miniVisible) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
+            androidx.compose.animation.AnimatedVisibility(
+                visible = miniVisible,
+                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
+                    // Above the bar; a tab with its own bottom bar (library selection) keeps the same room, so
+                    // the mini player never sits on top of those actions.
+                    bottom = if (adaptive == NavigationSuiteType.NavigationBar && (barVisible || onHome)) barInset else navBarsBottom,
+                ).onSizeChanged { if (it.height > 0) miniHeight = with(density) { it.height.toDp() } },
+                enter = if (reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    slideInVertically(tween(240, easing = GlassEase)) { it / 2 } + fadeIn(tween(220, easing = GlassEase))
+                },
+                exit = if (reduceMotion || miniSwipedAway) {
+                    ExitTransition.None
+                } else {
+                    slideOutVertically(tween(200, easing = GlassEase)) { it / 2 } + fadeOut(tween(180, easing = GlassEase))
+                },
+            ) {
+                lastPlaying?.let { np ->
+                    MiniPlayer(
+                        audio, np,
+                        onOpen = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
+                        onSwipeUp = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
+                        onSwipeDown = {
+                            miniSwipedAway = true
+                            audio.stop()
+                        },
+                    )
+                }
             }
         }
     }
@@ -297,6 +327,8 @@ private fun MiniPlayer(
     audio: AudioController,
     np: app.yomu.feature.audio.PlayerSnapshot,
     onOpen: () -> Unit,
+    onSwipeUp: () -> Unit,
+    onSwipeDown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val live by audio.miniState.collectAsStateWithLifecycle(np)
@@ -306,6 +338,8 @@ private fun MiniPlayer(
         onToggle = audio::togglePlay,
         onStop = audio::stop,
         onSeek = audio::seekTo,
+        onSwipeUp = onSwipeUp,
+        onSwipeDown = onSwipeDown,
         modifier = modifier,
     )
 }
@@ -703,6 +737,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenSource = { sourceId, query -> nav.navigate(SourceRoute(sourceId, query = query)) },
                 focusSearchOnOpen = r.migrateTo <= 0,
                 onOpenDiscoverTitle = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
+                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
             )
         }
         screen<TitleRoute>(reduceState) { entry ->
@@ -856,8 +891,8 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
     val catalogVm: CatalogHomeViewModel = koinViewModel()
     val openTitle: (Long) -> Unit = { nav.navigate(TitleRoute(it)) }
     val online = remember(catalogVm) {
-        OnlineLibrary { snackbar, query ->
-            OnlineLibraryPane(catalogVm, snackbar, query, onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) })
+        OnlineLibrary { snackbar, query, inset, grid ->
+            OnlineLibraryPane(catalogVm, snackbar, query, inset, grid, onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) })
         }
     }
     // Wide windows keep the grid and show the details of the tapped book in a pane beside it.

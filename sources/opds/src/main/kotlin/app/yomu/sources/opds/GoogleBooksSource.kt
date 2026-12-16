@@ -1,0 +1,108 @@
+package app.yomu.sources.opds
+
+import app.yomu.source.FilterList
+import app.yomu.source.HttpSource
+import app.yomu.source.ItemsPage
+import app.yomu.source.SBookLink
+import app.yomu.source.SItem
+import app.yomu.source.SourceContent
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.net.URLEncoder
+
+/**
+ * Google Books volumes that are available through the public volumes API.
+ *
+ * The API is useful as a metadata provider even when a volume has no download.  We only expose
+ * download links returned by Google's `accessInfo` object; no guessed or scraped URLs are made.
+ * This keeps the source useful for discovery and lets the user open a preview when the publisher
+ * does not permit a file download.
+ */
+class GoogleBooksSource(private val api: String = "https://www.googleapis.com/books/v1/volumes") : HttpSource() {
+    override val name = "Google Books"
+    override val lang = "all"
+    override val baseUrl = api
+    override val content = SourceContent.BOOK
+    override val supportsLatest = true
+
+    private suspend fun list(query: String, page: Int, orderBy: String? = null): ItemsPage {
+        val start = (page - 1).coerceAtLeast(0) * PAGE
+        val params = buildString {
+            append("?q=").append(enc(query.ifBlank { "subject:fiction" }))
+            append("&startIndex=").append(start)
+            append("&maxResults=").append(PAGE)
+            append("&printType=books")
+            orderBy?.let { append("&orderBy=").append(enc(it)) }
+        }
+        val root = json.parseToJsonElement(getJsonText(api + params)).jsonObject
+        val items = parse(root["items"] as? JsonArray ?: JsonArray(emptyList()))
+        val total = root["totalItems"]?.jsonPrimitive?.intOrNull ?: 0
+        return ItemsPage(items, start + items.size < total && items.size == PAGE)
+    }
+
+    override suspend fun getPopular(page: Int): ItemsPage = list("subject:fiction", page, "relevance")
+
+    override suspend fun getLatest(page: Int): ItemsPage = list("subject:fiction", page, "newest")
+
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = list(query, page)
+
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
+        // Search items already carry the links.  A persisted title can omit transient links, so
+        // fetch one volume only when its URL contains a Google volume ID.
+        if (book.links.isNotEmpty()) return book.links
+        val id = book.url.substringAfter("?id=", "").substringBefore('&').takeIf { it.isNotBlank() } ?: return emptyList()
+        val root = json.parseToJsonElement(getJsonText("$api/${enc(id)}")).jsonObject
+        return links(root["accessInfo"] as? JsonObject)
+    }
+
+    companion object {
+        private const val PAGE = 40
+
+        internal fun parse(items: JsonArray): List<SItem> = items.mapNotNull { (it as? JsonObject)?.let(::item) }
+
+        private fun item(o: JsonObject): SItem? {
+            val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return null
+            val info = o["volumeInfo"] as? JsonObject ?: return null
+            val title = info["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (title.isEmpty()) return null
+            val access = o["accessInfo"] as? JsonObject
+            val links = links(access)
+            val image = (info["imageLinks"] as? JsonObject)?.get("thumbnail")?.jsonPrimitive?.contentOrNull
+                ?.replace("http://", "https://")
+            return SItem(
+                url = "https://books.google.com/books?id=${enc(id)}",
+                title = title,
+                author = (info["authors"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.joinToString(", ")?.ifBlank { null },
+                description = info["description"]?.jsonPrimitive?.contentOrNull,
+                genres = (info["categories"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }?.take(8).orEmpty(),
+                thumbnailUrl = image,
+                type = SourceContent.BOOK,
+                language = info["language"]?.jsonPrimitive?.contentOrNull,
+                links = links,
+                initialized = true,
+                memo = "{\"volumeId\":\"$id\"}",
+            )
+        }
+
+        private fun links(access: JsonObject?): List<SBookLink> {
+            if (access == null || access["publicDomain"]?.jsonPrimitive?.contentOrNull == "false") return emptyList()
+            val out = mutableListOf<SBookLink>()
+            fun add(format: String, mime: String) {
+                val obj = access[format] as? JsonObject ?: return
+                val url = obj["downloadLink"]?.jsonPrimitive?.contentOrNull ?: return
+                out += SBookLink(url, mime, format.uppercase())
+            }
+            add("epub", "application/epub+zip")
+            add("pdf", "application/pdf")
+            return out
+        }
+
+        private fun enc(text: String): String = URLEncoder.encode(text, "UTF-8")
+    }
+}

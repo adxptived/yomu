@@ -159,6 +159,28 @@ private fun Modifier.glassReflection(role: GlassFinishRole, shape: Shape, dark: 
     }
 }
 
+/** A tinted glass lens, with a lit upper edge and the same inset rim as the neutral controls. */
+@Composable
+fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier =
+    glassTinted(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, shape)
+
+/** A semantic destructive glass lens (delete, remove, unlink) with the same lit upper edge. */
+@Composable
+fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier =
+    glassTinted(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError, shape)
+
+@Composable
+private fun Modifier.glassTinted(base: Color, contentColor: Color, shape: Shape): Modifier {
+    val dark = isDarkScheme()
+    val fill = Brush.verticalGradient(
+        0f to lerp(base, Color.White, if (dark) 0.32f else 0.13f),
+        0.43f to base,
+        0.84f to lerp(base, contentColor, 0.08f),
+        1f to base,
+    )
+    return clip(shape).background(fill).glassReflection(GlassFinishRole.Dock, shape, dark)
+}
+
 /** A neutral selection that stays legible even when a very bright cover passes behind the dock. */
 fun ColorScheme.glassSelection(): Color =
     onSurface.copy(alpha = 0.16f).compositeOver(surfaceContainerHigh)
@@ -194,20 +216,22 @@ fun GlassButton(
     shape: Shape = ButtonDefaults.shape,
     interactionSource: MutableInteractionSource? = null,
     accent: Boolean = false,
+    destructive: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val paired = LocalPairedAction.current
-    val finish = if (paired && enabled) {
-        val dark = isDarkScheme()
-        val fill = if (accent) colors.primary else colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)
-        Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
-    } else if (enabled && accent) {
-        Modifier.clip(shape).background(colors.primary)
-    } else if (enabled) {
-        Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, isDarkScheme())
-    } else {
-        Modifier
+    val finish = when {
+        enabled && destructive -> Modifier.glassDestructive(shape)
+        enabled && accent -> Modifier.glassAccent(shape)
+        !enabled && (accent || destructive) -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.12f))
+        paired && enabled -> {
+            val dark = isDarkScheme()
+            val fill = colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)
+            Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
+        }
+        enabled -> Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, isDarkScheme())
+        else -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.08f))
     }
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     Button(
@@ -223,7 +247,13 @@ fun GlassButton(
         },
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = if (accent) colors.onPrimary else colors.onSurface,
+            contentColor = when {
+                destructive -> colors.onError
+                accent -> colors.onPrimary
+                else -> colors.onSurface
+            },
+            disabledContainerColor = Color.Transparent,
+            disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
         ),
     ) {
         val label = MaterialTheme.typography.labelLarge

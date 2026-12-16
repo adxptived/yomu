@@ -226,7 +226,22 @@ object ResumablePageFetcher {
         if (r.code == 206 && total != null && written < total) {
             throw IOException("Connection closed after $written of $total bytes")
         }
-        return Outcome.Progress(total, newValidator, newMime)
+        if (r.code == 206 && total != null && written > total) {
+            throw IOException("Response exceeded its advertised length: $written of $total bytes")
+        }
+        // A 200 response represents the complete resource even when the server uses
+        // chunked transfer encoding and therefore does not provide Content-Length.
+        // Once EOF has been reached, the bytes written are the authoritative length.
+        // Without this fallback the caller keeps `length == null`, so its fetch loop
+        // requests the same image forever after every successful response.
+        // A 206 open-ended range may legally advertise an unknown complete length (`/*`). This client
+        // requested the range through EOF, so the observed EOF is the authoritative total too; otherwise
+        // the outer loop would keep issuing the same request forever with a null length.
+        val finalTotal = total ?: written.takeIf {
+            r.code == 200 || (r.code == 206 && r.header("Content-Range")?.contains('/') == true)
+        }
+        saveMeta(meta, Partial(newValidator, finalTotal, newMime))
+        return Outcome.Progress(finalTotal, newValidator, newMime)
     }
 
     private fun validate(part: File, mime: String?): String {
@@ -278,7 +293,7 @@ object ResumablePageFetcher {
     }
 
     private fun contentRangeTotal(contentRange: String?): Long? =
-        contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()
+        contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
 
     /** Refuses to append when the answering server advertises a different version than the one we started with. */
     private fun validatorChanged(r: Response, stored: String?): Boolean {

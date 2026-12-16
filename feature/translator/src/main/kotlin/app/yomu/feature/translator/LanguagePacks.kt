@@ -1,6 +1,9 @@
 package app.yomu.feature.translator
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.content.Context
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +17,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -25,10 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -39,6 +41,7 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
+import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassIconButton
@@ -49,12 +52,12 @@ import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.translation.MlKitEngine
 import app.yomu.data.translation.ModelDownloadWifiRequired
-import app.yomu.domain.translation.TranslationException
 import app.yomu.data.translation.TranslationService
+import app.yomu.domain.translation.TranslationException
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -63,7 +66,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import app.yomu.core.ui.R as UiR
 
 data class LanguagePack(val code: String, val name: String, val downloaded: Boolean, val busy: Boolean = false)
 
@@ -168,7 +170,9 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
             SkeletonList(Modifier.padding(padding).hazeSource(topBarBackdrop))
             return@Scaffold
         }
-        LazyColumn(Modifier.fillMaxSize().padding(padding).hazeSource(topBarBackdrop), contentPadding = PaddingValues(bottom = navBarBottomPadding(24.dp))) {
+        LazyColumn(Modifier.fillMaxSize().hazeSource(topBarBackdrop),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(24.dp) + padding.calculateBottomPadding()),
+        ) {
             item {
                 Column {
                     Text(
@@ -194,6 +198,7 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
             confirmLabel = stringResource(UiR.string.delete),
             onConfirm = { viewModel.delete(p.code); confirmDelete = null },
             onDismiss = { confirmDelete = null },
+            destructive = true,
         )
     }
 }
@@ -212,7 +217,9 @@ private fun PackRow(p: LanguagePack, onDownload: () -> Unit, onDelete: () -> Uni
         },
         trailingContent = {
             when {
-                p.busy -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                p.busy -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    ExpressiveLoadingIndicator(Modifier.size(24.dp))
+                }
                 p.code == "en" -> {}
                 p.downloaded -> GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
                 else -> GlassIconButton(onClick = onDownload) { Icon(Icons.Default.Download, stringResource(R.string.packs_download)) }

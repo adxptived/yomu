@@ -286,11 +286,9 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
             val pressed by interactions[i].collectIsPressedAsState()
             animateFloatAsState(
                 targetValue = if (pressed && !reduce) 0.95f else 1f,
-                animationSpec = if (pressed) {
-                    tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase)
-                } else {
-                    YomuMotion.pressReturnSpring()
-                },
+                animationSpec = motionSpec(
+                    if (pressed) tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase) else YomuMotion.pressReturnSpring(),
+                ),
                 label = "nav-tab-press-$i",
             )
         }

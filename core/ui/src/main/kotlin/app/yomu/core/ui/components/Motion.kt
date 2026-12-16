@@ -273,7 +273,11 @@ fun PopIcon(
         scale.snapTo(0.6f)
         scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium))
     }
-    val tint by animateColorAsState(if (on) onTint else offTint, motionSpec(tween(250)), label = "pop-tint")
+    val tint by animateColorAsState(
+        if (on) onTint else offTint,
+        motionSpec(tween(250, easing = GlassEase)),
+        label = "pop-tint",
+    )
     Icon(if (on) onIcon else offIcon, contentDescription, modifier.scale(scale.value), tint = tint)
 }
 

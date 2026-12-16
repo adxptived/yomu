@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -123,8 +124,8 @@ fun FastScroller(
     Box(modifier.fillMaxHeight().onSizeChanged { trackPx = it.height }) {
         AnimatedVisibility(
             visible = long && (shown || dragging),
-            enter = if (reduce) EnterTransition.None else fadeIn(),
-            exit = if (reduce) ExitTransition.None else fadeOut(),
+            enter = if (reduce) EnterTransition.None else fadeIn(tween(150, easing = GlassEase)),
+            exit = if (reduce) ExitTransition.None else fadeOut(tween(100, easing = GlassEase)),
             modifier = Modifier.align(Alignment.TopEnd),
         ) {
             Row(

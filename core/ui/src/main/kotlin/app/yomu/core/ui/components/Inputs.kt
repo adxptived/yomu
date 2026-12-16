@@ -1,8 +1,11 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,8 +45,8 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,10 +61,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -72,10 +80,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -228,8 +238,11 @@ fun YomuSheet(
             Unit
         }
     }
+    // Route scrim/back dismissals through the same animated path as the sheet's buttons. Calling [onDismiss]
+    // directly removes the composable before the Material sheet can play its exit motion (and bypasses the
+    // reduced-motion branch).
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         sheetState = state,
         scrimColor = if (previewBackground == null) BottomSheetDefaults.ScrimColor else Color.Transparent,
         properties = if (previewBackground == null) {
@@ -242,6 +255,7 @@ fun YomuSheet(
         },
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { SheetDragHandle() },
     ) {
         CompositionLocalProvider(LocalSheetDismiss provides dismiss) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Dimens.l), content = content)
@@ -250,20 +264,102 @@ fun YomuSheet(
 }
 
 @Composable
-fun SheetTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-    )
+private fun SheetDragHandle() {
+    val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkScheme()) 0.14f else 0.08f)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val r = 32.dp.toPx().coerceAtMost(size.width / 2f)
+                val stroke = 1.dp.toPx()
+                val path = Path().apply {
+                    moveTo(0f, r)
+                    arcTo(Rect(0f, 0f, r * 2f, r * 2f), 180f, 90f, false)
+                    lineTo(size.width - r, 0f)
+                    arcTo(Rect(size.width - r * 2f, 0f, size.width, r * 2f), -90f, 90f, false)
+                }
+                onDrawBehind {
+                    drawPath(path, rimColor, style = Stroke(stroke))
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.padding(top = 10.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)),
+        )
+    }
+}
+
+@Composable
+fun SheetTitle(
+    text: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+fun SheetEmptyState(
+    icon: ImageVector,
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.material3.Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        border = yomuCardBorder(),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            Box(
+                Modifier.size(44.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(
+                message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 @Composable
 fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.s).clip(MaterialTheme.shapes.medium)
-            .heightIn(min = Dimens.touch).clickable(onClick = onClick).padding(horizontal = Dimens.m, vertical = Dimens.m),
+        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
     ) {
@@ -273,14 +369,54 @@ fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, 
     }
 }
 
+/** Secondary-ink section label inside a bottom sheet (matches the Yomu Glass options sheets). */
 @Composable
-fun ConfirmDialog(title: String, text: String?, confirmLabel: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun SheetSectionHeader(title: String, modifier: Modifier = Modifier) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs),
+    )
+}
+
+/** Subtle inset hairline separating flush rows inside a [SettingsGroup] or [SheetListCard]. */
+@Composable
+fun SheetRowDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier.padding(horizontal = Dimens.l),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f),
+    )
+}
+
+/** Single-clip tonal card for scrollable or lazy lists inside a [YomuSheet]. */
+@Composable
+fun SheetListCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = yomuCardBorder(),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
+        content = content,
+    )
+}
+
+@Composable
+fun ConfirmDialog(
+    title: String,
+    text: String?,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    destructive: Boolean = false,
+) {
     YomuAlertDialog(
         title = title,
         onDismiss = onDismiss,
         text = text?.let { body -> { Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
         confirmButton = { requestClose ->
-            GlassButton(accent = true, onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
+            GlassButton(accent = !destructive, destructive = destructive, onClick = { requestClose(onConfirm) }) { Text(confirmLabel) }
         },
         dismissButton = { requestClose ->
             YomuSecondaryButton(onClick = requestClose) { Text(stringResource(R.string.cancel)) }
@@ -345,8 +481,10 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(options) { (value, label) ->
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                                .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value); hide() }),
+                            Modifier.fillMaxWidth().padding(horizontal = 4.dp).clip(MaterialTheme.shapes.medium)
+                                .heightIn(min = Dimens.touch)
+                                .selectable(selected = value == selected, role = Role.RadioButton, onClick = { onSelect(value); hide() })
+                                .padding(horizontal = Dimens.s),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             YomuRadioButton(selected = value == selected, onClick = null)
@@ -357,7 +495,7 @@ fun <T> ChoiceDialog(title: String, options: List<Pair<T, String>>, selected: T?
             }
         },
         confirmButton = { requestClose ->
-            TextButton(onClick = { requestClose(null) }) { Text(stringResource(R.string.close)) }
+            YomuSecondaryButton(onClick = { requestClose(null) }) { Text(stringResource(R.string.close)) }
         },
     )
 }
@@ -413,10 +551,12 @@ fun PrefIcon(icon: ImageVector, enabled: Boolean = true) {
 @Composable
 fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
+        Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.m else Dimens.l, vertical = Dimens.m),
+            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.s else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
@@ -437,9 +577,11 @@ fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = 
 fun PreferenceSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true) {
     val haptic = rememberHaptic()
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
+        Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
             .toggleable(value = checked, enabled = enabled, role = Role.Switch) { haptic.toggle(it); onCheckedChange(it) }
-            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.m else Dimens.l, vertical = Dimens.m),
+            .padding(horizontal = if (LocalSettingsStyle.current) Dimens.s else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {

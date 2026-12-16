@@ -160,6 +160,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     // Appearance
     R.string.set_theme -> Icons.Outlined.DarkMode
     R.string.set_dynamic_color -> Icons.Outlined.Wallpaper
+    R.string.set_cover_accent -> Icons.Outlined.Palette
     R.string.set_amoled -> Icons.Outlined.Contrast
     R.string.set_language -> Icons.Outlined.Language
     R.string.set_haptics -> Icons.Outlined.Vibration
@@ -308,6 +309,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_track_push -> Icons.Outlined.Publish
     R.string.set_track_keys -> Icons.Outlined.Key
     R.string.set_page_menu_style -> Icons.Outlined.TouchApp
+    R.string.set_radial_labels -> Icons.AutoMirrored.Outlined.Label
     R.string.set_selection_menu_style -> Icons.Outlined.TextFields
     R.string.set_page_actions -> Icons.Outlined.Checklist
     R.string.set_reader_bar -> Icons.Outlined.Tune

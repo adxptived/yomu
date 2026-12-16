@@ -1,5 +1,9 @@
 package app.yomu.feature.dictionary
 
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -25,7 +29,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,6 +67,7 @@ import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.glossary.GlossaryEntry
+import app.yomu.domain.glossary.GlossaryIndex
 import app.yomu.domain.glossary.GlossaryKind
 import app.yomu.domain.index.IndexPlan
 import app.yomu.domain.index.IndexPlans
@@ -135,13 +140,13 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                     Box {
                         GlassIconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book)) }
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_all_books)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_all_books), icon = Icons.Default.LibraryBooks, selected = bookFilter == null,
                                 onClick = { bookMenu = false; viewModel.bookFilter.value = null },
                             )
                             booksWithEntries.forEach { (id, title) ->
-                                DropdownMenuItem(
-                                    text = { Text(title) },
+                                YomuMenuItem(
+                                    text = title, icon = Icons.Default.Book, selected = bookFilter == id,
                                     onClick = { bookMenu = false; viewModel.bookFilter.value = id },
                                 )
                             }
@@ -153,38 +158,38 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                             Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
                         }
                         YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_export_json)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_export_json), icon = Icons.Default.FileDownload,
                                 onClick = {
                                     moreMenu = false
                                     exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_export_csv)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_export_csv), icon = Icons.Default.FileDownload,
                                 onClick = {
                                     moreMenu = false
                                     exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_export_tsv)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_export_tsv), icon = Icons.Default.FileDownload,
                                 onClick = {
                                     moreMenu = false
                                     exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
                                 },
                             )
                             HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_import_merge)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_import_merge), icon = Icons.Default.FileUpload,
                                 onClick = {
                                     moreMenu = false
                                     importReplace = false
                                     importer.launch(arrayOf("*/*"))
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.gloss_import_replace)) },
+                            YomuMenuItem(
+                                text = stringResource(R.string.gloss_import_replace), icon = Icons.Default.FileUpload,
                                 onClick = {
                                     moreMenu = false
                                     importReplace = true
@@ -280,6 +285,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
         GlossaryEditDialog(
             initial = editing,
             books = books,
+            defaultBookId = bookFilter,
             onSave = { entry ->
                 viewModel.save(entry)
                 editing = null
@@ -294,8 +300,8 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
             title = { Text(stringResource(R.string.gloss_delete_title)) },
             text = { Text(stringResource(R.string.gloss_delete_text, entry.term)) },
             confirmButton = {
-                TextButton(onClick = { viewModel.delete(entry.id); deleting = null }) {
-                    Text(stringResource(app.yomu.core.ui.R.string.delete), color = MaterialTheme.colorScheme.error)
+                GlassButton(destructive = true, onClick = { viewModel.delete(entry.id); deleting = null }) {
+                    Text(stringResource(app.yomu.core.ui.R.string.delete))
                 }
             },
             dismissButton = { YomuSecondaryButton(onClick = { deleting = null }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) } },
@@ -390,13 +396,21 @@ private fun kindLabel(kind: GlossaryKind) = when (kind) {
 }
 
 @Composable
-private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, String>>, onSave: (GlossaryEntry) -> Unit, onDismiss: () -> Unit) {
+private fun GlossaryEditDialog(
+    initial: GlossaryEntry?,
+    books: List<Pair<Long, String>>,
+    defaultBookId: Long?,
+    onSave: (GlossaryEntry) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var term by rememberSaveable { mutableStateOf(initial?.term.orEmpty()) }
     var aliases by rememberSaveable { mutableStateOf(initial?.aliases?.joinToString(", ").orEmpty()) }
     var kind by rememberSaveable { mutableStateOf(initial?.kind ?: GlossaryKind.TERM) }
     var note by rememberSaveable { mutableStateOf(initial?.note.orEmpty()) }
     var translation by rememberSaveable { mutableStateOf(initial?.translation.orEmpty()) }
-    var bookId by rememberSaveable { mutableStateOf(initial?.bookId) }
+    // When adding from a book-filtered list, scope the new entry to that book by default. Editing an existing
+    // unscoped entry still keeps it unscoped because its explicit value wins over the filter.
+    var bookId by rememberSaveable(initial?.id, defaultBookId) { mutableStateOf(initial?.bookId ?: defaultBookId) }
     var bookMenu by remember { mutableStateOf(false) }
     val bookTitle = books.firstOrNull { it.first == bookId }?.second
     YomuDialog(
@@ -427,12 +441,12 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
                         modifier = Modifier.fillMaxWidth(),
                     )
                     YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.gloss_no_book)) },
+                        YomuMenuItem(
+                            text = stringResource(R.string.gloss_no_book), icon = Icons.Default.Remove, selected = bookId == null,
                             onClick = { bookMenu = false; bookId = null },
                         )
                         books.forEach { (id, title) ->
-                            DropdownMenuItem(text = { Text(title) }, onClick = { bookMenu = false; bookId = id })
+                            YomuMenuItem(text = title, icon = Icons.Default.Book, selected = bookId == id, onClick = { bookMenu = false; bookId = id })
                         }
                     }
                 }
@@ -451,15 +465,17 @@ private fun GlossaryEditDialog(initial: GlossaryEntry?, books: List<Pair<Long, S
             GlassButton(modifier = Modifier.fillMaxWidth(), accent = true, enabled = term.isNotBlank(), onClick = {
                 val now = System.currentTimeMillis()
                 onSave(
-                    (initial ?: GlossaryEntry(term = "")).copy(
-                        term = term.trim(),
-                        aliases = aliases.split(',').map { it.trim() }.filter { it.isNotEmpty() },
-                        kind = kind,
-                        note = note.trim().ifBlank { null },
-                        translation = translation.trim().ifBlank { null },
-                        bookId = bookId,
-                        createdAt = if (initial == null) now else initial.createdAt,
-                        updatedAt = now,
+                    GlossaryIndex.sanitizeEditorEntry(
+                        (initial ?: GlossaryEntry(term = "")).copy(
+                            term = term,
+                            aliases = aliases.split(','),
+                            kind = kind,
+                            note = note,
+                            translation = translation,
+                            bookId = bookId,
+                            createdAt = if (initial == null) now else initial.createdAt,
+                            updatedAt = now,
+                        ),
                     ),
                 )
             }) { Text(stringResource(app.yomu.core.ui.R.string.save)) }

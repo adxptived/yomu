@@ -16,9 +16,12 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -100,6 +103,8 @@ class AudioPlaybackService : MediaSessionService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
+    /** Shared disk cache for progressive streams; it never replaces the explicit offline downloader. */
+    private var streamCache: SimpleCache? = null
 
     /**
      * The player the session exposes. Every manual seek (screen, notification, headset, Bluetooth, car kit) goes
@@ -157,11 +162,22 @@ class AudioPlaybackService : MediaSessionService() {
             PrivateMediaNotificationProvider(DefaultMediaNotificationProvider(this)) { hideOnLockScreen || incognito },
         )
         val http = OkHttpDataSource.Factory(network.downloadClient)
-        val upstream = DefaultDataSource.Factory(this, http)
+        val upstream = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val withHeaders = ResolvingDataSource.Factory(upstream) { spec ->
             val host = spec.uri.host.orEmpty()
             streamHeaders.entries.firstOrNull { host == it.key || host.endsWith(".${it.key}") }?.let { spec.withAdditionalHeaders(it.value) } ?: spec
         }
+        // Progressive playback must start immediately, while already-read ranges survive a short network drop.
+        // The explicit offline action remains the durable, whole-track copy and is not evicted by this cache.
+        streamCache = SimpleCache(
+            File(cacheDir, STREAM_CACHE_DIR).also { it.mkdirs() },
+            LeastRecentlyUsedCacheEvictor(STREAM_CACHE_BYTES),
+            StandaloneDatabaseProvider(this),
+        )
+        val cachedSource = CacheDataSource.Factory()
+            .setCache(streamCache!!)
+            .setUpstreamDataSourceFactory(withHeaders)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // Speech is a few kB per second: buffer minutes ahead to ride out mobile dead zones, and keep the last
         // half minute so "back 10 s" does not download it again. The byte target (from the audio track) caps memory.
         val loadControl = DefaultLoadControl.Builder()
@@ -169,7 +185,7 @@ class AudioPlaybackService : MediaSessionService() {
             .setBackBuffer(BACK_BUFFER_MS, true)
             .build()
         player = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(withHeaders).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(LOAD_RETRIES)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(cachedSource).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(LOAD_RETRIES)))
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -279,6 +295,8 @@ class AudioPlaybackService : MediaSessionService() {
             player.release()
             release()
         }
+        streamCache?.release()
+        streamCache = null
         session = null
         AudioWidgetContract.clear(this)
         sendBroadcast(AudioWidgetContract.updateIntent(this))
@@ -371,7 +389,19 @@ class AudioPlaybackService : MediaSessionService() {
             }.onFailure {
                 if (it is kotlinx.coroutines.CancellationException) throw it
                 Timber.w(it, "Audiobook load failed")
+                // Do not leave the previous book's playlist playing after a failed switch.
+                // Session extras are reset below, so keeping stale MediaItems would expose a
+                // different book from the one represented by the service state.
+                player.stop()
+                player.clearMediaItems()
                 book = null
+                tracks = emptyList()
+                nav = emptyList()
+                durations.clear()
+                resolved.clear()
+                resolving.clear()
+                retriedAt.clear()
+                expiresAt.clear()
                 publish(error = it.message ?: it.javaClass.simpleName)
                 return@launch
             }
@@ -773,6 +803,7 @@ class AudioPlaybackService : MediaSessionService() {
                 putLong(KEY_SLEEP_AT, sleepAt)
                 putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
                 putBoolean(KEY_SKIP_SILENCE, skipSilence)
+                putString(KEY_SOURCE, playbackSource().name)
                 if (!incognito) putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
                 error?.let { putString(KEY_ERROR, it) }
             },
@@ -780,13 +811,29 @@ class AudioPlaybackService : MediaSessionService() {
         publishWidget()
     }
 
+    /** Uses the stream cache only as a read-through aid; downloaded files still win over it. */
+    private fun playbackSource(): AudioPlaybackSource {
+        val track = tracks.getOrNull(player.currentMediaItemIndex) ?: return AudioPlaybackSource.LOCAL
+        val playable = AudiobookStore.playableUri(track)
+        if (playable != track.uri) return AudioPlaybackSource.DOWNLOADED
+        val scheme = Uri.parse(playable).scheme
+        if (scheme == "file" || scheme == "content") return AudioPlaybackSource.LOCAL
+        // CacheDataSource keys remote media by the resolved stream URI. For sources such as
+        // YouTube, `playable` remains the provider URI while the player holds the resolved URL.
+        // Use the current media item URI so cached ranges are reported correctly.
+        val cacheKey = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: playable
+        val hasCachedRange = runCatching { streamCache?.getCachedSpans(cacheKey)?.isNotEmpty() == true }.getOrDefault(false)
+        return if (hasCachedRange) AudioPlaybackSource.CACHED else AudioPlaybackSource.STREAMING
+    }
+
     /** Keeps the transport widget current without redrawing it on every position tick. */
     private fun publishWidget() {
         val now = System.currentTimeMillis()
-        if (now - lastWidgetPublish < WIDGET_EVERY_MS) return
+        if (!incognito && now - lastWidgetPublish < WIDGET_EVERY_MS) return
         lastWidgetPublish = now
         val b = book
-        if (b == null || tracks.isEmpty()) {
+        // Incognito must not leave titles in the widget preferences; clear persisted state immediately.
+        if (incognito || b == null || tracks.isEmpty()) {
             AudioWidgetContract.clear(this)
         } else {
             val index = player.currentMediaItemIndex
@@ -922,6 +969,7 @@ class AudioPlaybackService : MediaSessionService() {
         const val KEY_SLEEP_AT = "sleepAt"
         const val KEY_SLEEP_CHAPTER = "sleepChapter"
         const val KEY_ERROR = "error"
+        const val KEY_SOURCE = "source"
         const val SLEEP_END_OF_CHAPTER = -1
         private const val SAVE_EVERY_MS = 10_000L
         private const val MIN_JOURNAL_MS = 700L
@@ -938,6 +986,8 @@ class AudioPlaybackService : MediaSessionService() {
         private const val MAX_BUFFER_MS = 180_000
         private const val BACK_BUFFER_MS = 30_000
         private const val LOAD_RETRIES = 6
+        private const val STREAM_CACHE_DIR = "audio-streams"
+        private const val STREAM_CACHE_BYTES = 256L * 1024L * 1024L
         private val NETWORK_ERRORS = setOf(
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,

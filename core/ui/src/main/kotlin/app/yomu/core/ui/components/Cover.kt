@@ -72,34 +72,45 @@ fun AnimatedCoverPlaceholder(title: String, modifier: Modifier = Modifier) {
  * initials on thumbnails too narrow for whole words (no "Smok/e" breaks in lists and history).
  */
 @Composable
-fun CoverImage(model: Any?, title: String, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
+fun CoverImage(
+    model: Any?,
+    title: String,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    aspect: Float = 2f / 3f,
+) {
     BoxWithConstraints(
         modifier
-            .aspectRatio(2f / 3f)
+            .aspectRatio(aspect)
             .clip(MaterialTheme.shapes.small),
         contentAlignment = Alignment.Center,
     ) {
-        AnimatedCoverPlaceholder(title, Modifier.fillMaxSize())
-        if (maxWidth < 80.dp) {
-            Text(
-                text = coverInitials(title),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+        val showImage = model != null && !LocalHideCovers.current
+        if (contentScale == ContentScale.Fit && showImage) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
         } else {
-            Text(
-                text = title.take(60),
-                color = Color.White,
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(Dimens.s),
-            )
+            AnimatedCoverPlaceholder(title, Modifier.fillMaxSize())
+            if (maxWidth < 80.dp) {
+                Text(
+                    text = coverInitials(title),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = title.take(60),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(Dimens.s),
+                )
+            }
         }
-        if (model != null && !LocalHideCovers.current) {
+        if (showImage) {
             // A cover from the internet is requested again after a pull to refresh; a local file changes only with
             // its path, so it is not reloaded on every refresh.
             if (CoverCache.remoteCoverUrl(model) != null) {

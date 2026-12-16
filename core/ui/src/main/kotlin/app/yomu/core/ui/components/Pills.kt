@@ -166,12 +166,14 @@ fun PillTabRow(
 }
 
 /** One outline for the fill, selection and ripple. Keep Material touch padding outside the glass. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun GlassPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -180,11 +182,22 @@ fun GlassPill(
         motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "glass-pill-selection",
     )
+    val clickMod = if (onLongClick != null) {
+        Modifier.combinedClickable(
+            interactionSource = source,
+            indication = LocalIndication.current,
+            role = Role.Button,
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
+    } else {
+        Modifier.clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
+    }
     Box(
         modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(source)
             .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
             .background(highlight)
-            .clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick),
+            .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalContentColor provides contentColor) { content() }
@@ -286,24 +299,32 @@ fun TabsPickerSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s),
             )
-        }
-        Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-            tabs.forEach { t ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                        .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
-                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TriStateCheckbox(state = t.state, onClick = null)
-                    Text(t.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Dimens.m).weight(1f))
+        } else {
+            SettingsGroup {
+                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    tabs.forEachIndexed { index, t ->
+                        if (index > 0) SheetRowDivider()
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .heightIn(min = Dimens.touch)
+                                .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
+                                .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TriStateCheckbox(state = t.state, onClick = null)
+                            Text(t.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Dimens.m).weight(1f))
+                        }
+                    }
                 }
             }
         }
-        SheetAction(Icons.Filled.Add, stringResource(R.string.tabs_new)) { creating = true }
+        SettingsGroup {
+            SheetAction(Icons.Filled.Add, stringResource(R.string.tabs_new)) { creating = true }
+        }
         GlassButton(
+            accent = true,
             onClick = { onConfirm?.invoke() ?: sheetDismiss() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.s).heightIn(min = Dimens.touch),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s).heightIn(min = Dimens.touch),
         ) { Text(confirmLabel ?: stringResource(R.string.done)) }
     }
     if (creating) {
@@ -333,10 +354,20 @@ fun TabActionsSheet(
     YomuSheet(onDismiss = onDismiss) {
         dismissSheet = LocalSheetDismiss.current ?: onDismiss
         SheetTitle(name)
-        SheetAction(Icons.Filled.Edit, stringResource(R.string.rename)) { renaming = true }
-        if (canMoveLeft) SheetAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }
-        if (canMoveRight) SheetAction(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.tabs_move_right)) { onMove(1); dismissSheet() }
-        SheetAction(Icons.Filled.Delete, stringResource(R.string.tabs_delete), destructive = true) { deleting = true }
+        SettingsGroup {
+            SheetAction(Icons.Filled.Edit, stringResource(R.string.rename)) { renaming = true }
+            if (canMoveLeft) {
+                SheetRowDivider()
+                SheetAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }
+            }
+            if (canMoveRight) {
+                SheetRowDivider()
+                SheetAction(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.tabs_move_right)) { onMove(1); dismissSheet() }
+            }
+        }
+        SettingsGroup {
+            SheetAction(Icons.Filled.Delete, stringResource(R.string.tabs_delete), destructive = true) { deleting = true }
+        }
     }
     if (renaming) {
         TextInputDialog(
@@ -354,6 +385,7 @@ fun TabActionsSheet(
             confirmLabel = stringResource(R.string.delete),
             onConfirm = { onDelete(); dismissSheet() },
             onDismiss = { deleting = false },
+            destructive = true,
         )
     }
 }

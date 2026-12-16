@@ -31,6 +31,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import kotlin.math.abs
 
@@ -105,8 +106,8 @@ internal fun EdgeAdjustPill(edge: EdgeAdjust?, visible: Boolean, modifier: Modif
     AnimatedVisibility(
         visible && edge != null,
         modifier,
-        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(120)),
-        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(300)),
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(120, easing = GlassEase)),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(300, easing = GlassEase)),
     ) {
         if (edge == null) return@AnimatedVisibility
         val percent = if (edge.brightness) edge.value else edge.value / WARM_MAX

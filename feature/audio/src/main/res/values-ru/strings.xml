@@ -25,6 +25,8 @@
     <string name="audio_origin_link">Ссылка</string>
     <string name="audio_book_left">До конца книги: %1$s</string>
     <string name="audio_seek">Перемотка внутри трека</string>
+    <string name="audio_seek_position">%1$s из %2$s</string>
+    <string name="audio_open_player">Открыть полный плеер</string>
     <string name="audio_full_cover">Вся обложка</string>
     <string name="audio_hours_minutes">%1$d ч %2$02d мин</string>
     <string name="audio_speed_down">Медленнее</string>
@@ -107,4 +109,26 @@
     <string name="audio_reason_chapter">Глава</string>
     <string name="audio_reason_return">Возврат</string>
     <string name="audio_reason_bookmark">Закладка</string>
+    <string name="audio_output">Вывод звука</string>
+    <string name="audio_output_speaker">Динамик</string>
+    <string name="audio_output_bluetooth">Bluetooth</string>
+    <string name="audio_output_headphones">Наушники</string>
+    <string name="audio_output_usb">USB-аудио</string>
+    <string name="audio_output_other">Внешнее аудио</string>
+    <string name="audio_output_active">Активный вывод</string>
+    <string name="audio_output_system">Системное переключение вывода</string>
+    <string name="audio_output_bluetooth_settings">Настройки Bluetooth</string>
+    <string name="audio_volume">Громкость</string>
+    <string name="audio_sound_options">Настройки звука</string>
+    <string name="audio_read_edition">Читать</string>
+    <string name="audio_up_next">Далее</string>
+    <string name="audio_view_all">Все</string>
+    <string name="audio_details_section">Книга и загрузки</string>
+    <string name="audio_cover_short">Обложка</string>
+    <string name="audio_chapters_short">Главы</string>
+    <string name="audio_bookmarks_short">Закладка</string>
+    <string name="audio_speed_short">Скорость</string>
+    <string name="audio_timer_short">Таймер</string>
+    <string name="audio_history_short">Прыжки</string>
+    <string name="audio_sound_short">Звук</string>
 </resources>

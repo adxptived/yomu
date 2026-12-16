@@ -2,7 +2,11 @@ package app.yomu.data.source
 
 import okhttp3.OkHttpClient
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 class ExtensionStoresTest {
     private val stores = ExtensionStores { OkHttpClient() }
@@ -38,5 +42,18 @@ class ExtensionStoresTest {
     fun `add to mihon links carry the address`() {
         assertEquals(index, stores.normalize("tachiyomi://add-repo?url=$index"))
         assertEquals(index, stores.normalize("mihon://extension-store?url=https%3A%2F%2Fraw.githubusercontent.com%2Fowner%2Fextensions%2Frepo%2Findex.min.json"))
+    }
+
+    @Test
+    fun `store response is bounded before and after gzip expansion`() {
+        assertThrows<app.yomu.core.common.AppError.ImportTooLarge> {
+            readStoreBytes(ByteArrayInputStream(ByteArray(9)), maxBytes = 8)
+        }
+        val compressed = ByteArrayOutputStream().also { bytes ->
+            GZIPOutputStream(bytes).use { it.write(ByteArray(100)) }
+        }.toByteArray()
+        assertThrows<app.yomu.core.common.AppError.ImportTooLarge> {
+            readStoreBytes(ByteArrayInputStream(compressed), maxBytes = 32)
+        }
     }
 }
