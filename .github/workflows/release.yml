@@ -145,16 +145,15 @@ jobs:
             echo
             echo "### Install"
             echo
-            echo "- \`yomu-$TAG-arm64-v8a.apk\` — телефоны и планшеты / phones and tablets"
-            echo "- \`yomu-$TAG-x86_64.apk\` — эмуляторы, x86 / emulators, x86 devices"
-            echo "- \`SHA256SUMS.txt\` — контрольные суммы / checksums"
+            echo "- \`yomu-$TAG-arm64-v8a.apk\` — phones and tablets"
+            echo "- \`yomu-$TAG-x86_64.apk\` — emulators and x86 devices"
+            echo "- \`SHA256SUMS.txt\` — checksums"
             if [ "$HAS_KEYSTORE" != "true" ]; then
               echo
-              echo "> ⚠️ Подписано временным debug-ключом: не ставится поверх подписанной версии."
-              echo "> Signed with a throwaway debug key: it does not install over a signed version."
+              echo "> ⚠️ Signed with a throwaway debug key: it does not install over a signed version."
             elif [ -n "$CERT" ]; then
               echo
-              echo "SHA-256 сертификата подписи / signing certificate: \`$CERT\`"
+              echo "Signing certificate SHA-256: \`$CERT\`"
             fi
           } >> "$notes"
           cat "$notes"

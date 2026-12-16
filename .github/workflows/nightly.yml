@@ -99,16 +99,14 @@ jobs:
           done
           (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
-            echo "Сборка последнего коммита \`main\` — для проверки, может быть нестабильной."
             echo "Build of the newest commit on \`main\`, for testing; may be unstable."
             echo
-            echo "- Версия / version: \`$VERSION\`"
-            echo "- Коммит / commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA"
-            echo "- Собрано / built: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "- Version: \`$VERSION\`"
+            echo "- Commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA"
+            echo "- Built: $(date -u '+%Y-%m-%d %H:%M UTC')"
             if [ "$HAS_KEYSTORE" != "true" ]; then
               echo
-              echo "> ⚠️ Подписано временным debug-ключом: каждую сборку придётся ставить заново."
-              echo "> Signed with a throwaway debug key: every build needs a clean install."
+              echo "> ⚠️ Signed with a throwaway debug key: every build needs a clean install."
             fi
           } > "$RUNNER_TEMP/notes.md"
           gh release delete nightly --cleanup-tag --yes 2> /dev/null || true
