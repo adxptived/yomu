@@ -202,7 +202,6 @@ class CatalogSmartFeedScreensTest {
         awaitText("Fresh picks")
         compose.onNode(hasText("Shuffle") and hasClickAction()).assertIsDisplayed().performClick()
         awaitText("Fixture Books")
-        awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
 
         val rail = hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))

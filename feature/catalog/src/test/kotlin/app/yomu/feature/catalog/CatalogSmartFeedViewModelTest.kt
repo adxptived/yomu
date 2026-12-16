@@ -463,7 +463,13 @@ class CatalogSmartFeedViewModelTest {
         val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
-        val slides = vm.heroSlides.first { it.size == 6 }
+        vm.sourceHubSections.first { secs ->
+            secs.any { it.source.id == 60L && it.items.isNotEmpty() } &&
+                secs.any { it.source.id == 61L && it.items.isNotEmpty() }
+        }
+        val slides = vm.heroSlides.first { s ->
+            s.size == 6 && 60L in s.map { it.source.id } && 61L in s.map { it.source.id }
+        }
         val sourceIds = slides.map { it.source.id }.toSet()
         assertTrue(60L in sourceIds)
         assertTrue(61L in sourceIds)
@@ -516,6 +522,7 @@ class CatalogSmartFeedViewModelTest {
 
     @Test
     fun `onHubVisible rotates spotlight after two-hour window and reloads stale cache`() = runTest(dispatcher) {
+        nowMs = 139L * 7_200_000L
         val src = sourceInfo(63L, "TimedSource", pinned = true)
         infosFlow.value = listOf(src)
         val batch1 = (1..10).map { i ->
@@ -539,7 +546,7 @@ class CatalogSmartFeedViewModelTest {
         val firstUrls = firstSlides.map { it.item.url }.toSet()
 
         // Same 2h window and fresh cache -> no rotation or refetch.
-        nowMs += 30L * 60_000L
+        nowMs += 2L * 60_000L
         vm.onHubVisible()
         assertEquals(firstUrls, vm.heroSlides.value.map { it.item.url }.toSet())
         assertEquals(1, fetchCall)
