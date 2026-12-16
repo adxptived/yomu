@@ -125,6 +125,8 @@ class UpdateAndSourcesScreensTest {
         }
         ContinueWidgets.stop()
         NewChaptersWidgets.stop()
+        StreakWidgets.stop()
+        ShelfWidgets.stop()
     }
 
     @After
@@ -133,6 +135,8 @@ class UpdateAndSourcesScreensTest {
         createdUpdates.clear()
         ContinueWidgets.stop()
         NewChaptersWidgets.stop()
+        StreakWidgets.stop()
+        ShelfWidgets.stop()
         stopKoin()
     }
 
@@ -156,15 +160,27 @@ class UpdateAndSourcesScreensTest {
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    private fun catalog(updates: AppUpdates? = null, mode: ThemeMode = ThemeMode.DARK) = compose.setContent {
-        YomuTheme(ThemeConfig(mode = mode)) {
-            CatalogScreen(
-                viewModel = koinViewModel<CatalogHomeViewModel>(),
-                onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
-                onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
-                updateBanner = updates?.let { u -> { CatalogUpdateBanner(u) } },
-            )
+    private fun catalog(updates: AppUpdates? = null, mode: ThemeMode = ThemeMode.DARK) {
+        runBlocking {
+            val sources = GlobalContext.get().get<app.yomu.data.source.SourceManager>()
+            kotlinx.coroutines.withTimeout(30_000) {
+                sources.ready.first { it }
+                sources.infos.first { it.isNotEmpty() }
+            }
         }
+        lateinit var model: CatalogHomeViewModel
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = mode)) {
+                model = koinViewModel<CatalogHomeViewModel>()
+                CatalogScreen(
+                    viewModel = model,
+                    onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
+                    onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
+                    updateBanner = updates?.let { u -> { CatalogUpdateBanner(u) } },
+                )
+            }
+        }
+        compose.awaitCondition { model.ready.value && model.sourceListing.value.sources.isNotEmpty() }
     }
 
     private fun settingsModel(updates: AppUpdates): SettingsViewModel {

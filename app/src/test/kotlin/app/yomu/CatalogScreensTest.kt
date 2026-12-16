@@ -336,6 +336,13 @@ class CatalogScreensTest {
 
     @Test
     fun catalogStartsWithAllSourceLanguages() {
+        runBlocking {
+            val sources = GlobalContext.get().get<SourceManager>()
+            kotlinx.coroutines.withTimeout(30_000) {
+                sources.ready.first { it }
+                sources.infos.first { it.isNotEmpty() }
+            }
+        }
         lateinit var model: CatalogHomeViewModel
         compose.setContent {
             YomuTheme {
