@@ -126,14 +126,16 @@ class TtsUiTest {
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("Doctor")
         compose.onNodeWithText("Save").performClick()
 
-        compose.awaitText("Dr. → Doctor")
+        compose.awaitText("Add rule")
+        compose.awaitNode(hasText("Dr. → Doctor") and !hasSetTextAction())
         compose.onNodeWithText("Skip").performClick()
         compose.onNodeWithText("Add rule").performClick()
         compose.awaitText("Find text")
         compose.onNode(hasSetTextAction()).performTextInput("[fn]")
         compose.onNodeWithText("Save").performClick()
 
-        compose.awaitText("[fn]")
+        compose.awaitText("Add rule")
+        compose.awaitNode(hasText("[fn]") and !hasSetTextAction())
         val pronJson = runBlocking { settings.ttsPronunciationRulesJson.get() }
         val skipJson = runBlocking { settings.ttsSkipRulesJson.get() }
         assertTrue(pronJson.contains("Dr.") && pronJson.contains("Doctor"))
