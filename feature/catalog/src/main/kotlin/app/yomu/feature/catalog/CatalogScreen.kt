@@ -474,7 +474,7 @@ private fun SourcesTab(
     }
     LaunchedEffect(editing) { if (!editing) { selected = emptySet(); showBulk = false } }
     fun toggle(id: Long) { selected = if (id in selected) selected - id else selected + id }
-    if (!ready) {
+    if (!ready || !listing.loaded) {
         SkeletonList(Modifier.fillMaxSize())
         return
     }

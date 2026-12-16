@@ -79,7 +79,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         ErrorLog.install(this, BuildConfig.VERSION_NAME)
-        if (BuildConfig.DEBUG) Timber.plant(Timber.DebugTree())
+        if (BuildConfig.DEBUG && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
         cacheDir.resolve("images").deleteRecursively()
 
@@ -221,6 +221,10 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onTerminate() {
+        ContinueWidgets.stop()
+        NewChaptersWidgets.stop()
+        StreakWidgets.stop()
+        ShelfWidgets.stop()
         appScope.cancel()
         super.onTerminate()
     }
