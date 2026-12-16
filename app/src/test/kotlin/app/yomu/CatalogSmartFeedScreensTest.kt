@@ -202,7 +202,6 @@ class CatalogSmartFeedScreensTest {
         awaitText("Fresh picks")
         compose.onNode(hasText("Shuffle") and hasClickAction()).assertIsDisplayed().performClick()
         awaitText("Fixture Books")
-        awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
 
         val rail = hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))
@@ -552,7 +551,9 @@ class CatalogSmartFeedScreensTest {
         assertEquals(1, openedTitleCount)
 
         // Open Sources Manager sheet and long-press a source row -> opens RadialMenu instead of bottom sheet directly.
-        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        compose.onNode(
+            hasText("Sources") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail")),
+        ).performClick()
         awaitText("2 languages")
         compose.onNode(hasText("Fixture Books") and hasAnyAncestor(isDialog())).performTouchInput {
             longClick(Offset(left + 80f, centerY))

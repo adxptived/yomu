@@ -352,6 +352,7 @@ class CatalogScreensTest {
 
     @Test
     fun sourceSearchAcceptsNameAndLanguageTogether() {
+        runBlocking { GlobalContext.get().get<SourceManager>().ready.first { it } }
         lateinit var model: CatalogHomeViewModel
         compose.setContent {
             YomuTheme {
@@ -362,7 +363,9 @@ class CatalogScreensTest {
                 )
             }
         }
-        awaitText("Internet Archive")
+        compose.awaitCondition {
+            model.sourceListing.value.sources.any { it.name == "Internet Archive" }
+        }
         compose.runOnIdle { model.sourceQuery.value = "Wikisource fr" }
         compose.awaitCondition {
             model.sourceListing.value.sources.singleOrNull()?.let { it.name == "Wikisource" && it.lang == "fr" } == true
