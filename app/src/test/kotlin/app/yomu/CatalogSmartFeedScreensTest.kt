@@ -552,7 +552,9 @@ class CatalogSmartFeedScreensTest {
         assertEquals(1, openedTitleCount)
 
         // Open Sources Manager sheet and long-press a source row -> opens RadialMenu instead of bottom sheet directly.
-        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        compose.onNode(
+            hasText("Sources") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail")),
+        ).performClick()
         awaitText("2 languages")
         compose.onNode(hasText("Fixture Books") and hasAnyAncestor(isDialog())).performTouchInput {
             longClick(Offset(left + 80f, centerY))
