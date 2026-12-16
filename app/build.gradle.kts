@@ -123,6 +123,7 @@ tasks.configureEach {
 
 tasks.withType<Test>().configureEach {
     maxHeapSize = "1400m"
+    forkEvery = 20L
     systemProperty("robolectric.logging", "stdout")
 }
 

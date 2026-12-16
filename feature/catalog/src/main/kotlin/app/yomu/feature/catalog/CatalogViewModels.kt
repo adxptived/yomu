@@ -106,7 +106,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -188,6 +187,7 @@ data class CatalogSourceListing(
     val sources: List<SourceInfo> = emptyList(),
     val excludedCount: Int = 0,
     val showingExcluded: Boolean = false,
+    val loaded: Boolean = false,
 )
 
 class CatalogHomeViewModel(
@@ -205,15 +205,6 @@ class CatalogHomeViewModel(
     private val catalogLanguages = settings.catalogLanguages.flow
         .map { it.ifEmpty { setOf(SourceManager.ALL_LANGUAGES) } }
     val languages: StateFlow<Set<String>> = catalogLanguages.state(this, setOf(SourceManager.ALL_LANGUAGES))
-
-    /**
-     * The screen may draw its content: [SourceManager.ready] and the source list having produced its first value.
-     * The manager can report ready a moment before the combined list flow emits, and a skeleton that flips to the
-     * "No sources" empty state and then to the list reads like the sources had disappeared.
-     */
-    private val sourceListLoaded = MutableStateFlow(false)
-    val ready: StateFlow<Boolean> = combine(sources.ready, sourceListLoaded) { r, l -> r && l }
-        .state(this, false)
 
     /** Device language and English first, then the others by name: the chips do not jump around when toggled. */
     val allLanguages: StateFlow<List<String>> = sources.infos
@@ -309,10 +300,17 @@ class CatalogHomeViewModel(
             sources = (if (include) matches else visible).sortedWith(sourceComparator(sort)),
             excludedCount = matches.size - visible.size,
             showingExcluded = include,
+            loaded = true,
         )
     }
-        .onEach { sourceListLoaded.value = true }
         .state(this, CatalogSourceListing())
+
+    /**
+     * The screen may draw its content: [SourceManager.ready] and the source list having produced its first value.
+     * Derived from [sourceListing] so [ready] can never flip to true before the first loaded listing is in state.
+     */
+    val ready: StateFlow<Boolean> = combine(sources.ready, sourceListing) { r, listing -> r && listing.loaded }
+        .state(this, false)
 
     /** Sort and filters of the library tab. */
     val libraryDisplay: StateFlow<LibraryDisplay> = settings.libraryDisplay.stateIn(viewModelScope)

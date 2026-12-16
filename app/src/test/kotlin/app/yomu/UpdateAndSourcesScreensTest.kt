@@ -183,6 +183,7 @@ class UpdateAndSourcesScreensTest {
         val expectedGrid = runBlocking { settings.catalogSourcesGrid.get() }
         compose.awaitCondition {
             model.ready.value &&
+                model.sourceListing.value.loaded &&
                 model.sourceListing.value.sources.isNotEmpty() &&
                 model.sourceGrid.value == expectedGrid
         }
@@ -190,7 +191,8 @@ class UpdateAndSourcesScreensTest {
             if (expectedGrid) app.yomu.feature.catalog.R.string.sources_show_list
             else app.yomu.feature.catalog.R.string.sources_show_grid,
         )
-        compose.awaitNode(hasText("Фильтры"))
+        val filtersLabel = context.getString(app.yomu.feature.catalog.R.string.source_filters)
+        compose.awaitNode(hasText(filtersLabel))
         compose.awaitNode(hasContentDescription(gridToggleDesc))
         compose.waitForIdle()
     }
@@ -312,18 +314,14 @@ class UpdateAndSourcesScreensTest {
     @Test
     @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
     fun sourceSortingOpensFromFilters() {
-        val originalSort = runBlocking { settings.sourceSort.get().also { settings.sourceSort.set(SourceSortMode.RECENT) } }
-        try {
-            catalog()
-            scrollCatalogTo("Фильтры")
-            compose.onAllNodesWithText("Недавние").assertCountEquals(0)
-            compose.onAllNodesWithText("Фильтры")[0].performClick()
-            awaitText("Сортировка источников")
-            compose.onAllNodesWithText("По названию")[0].performClick()
-            compose.waitUntil(10_000) { runBlocking { settings.sourceSort.get() == SourceSortMode.NAME } }
-        } finally {
-            runBlocking { settings.sourceSort.set(originalSort) }
-        }
+        runBlocking { settings.sourceSort.set(SourceSortMode.RECENT) }
+        catalog()
+        scrollCatalogTo("Фильтры")
+        compose.onAllNodesWithText("Недавние").assertCountEquals(0)
+        compose.onAllNodesWithText("Фильтры")[0].performClick()
+        awaitText("Сортировка источников")
+        compose.onAllNodesWithText("По названию")[0].performClick()
+        compose.waitUntil(10_000) { runBlocking { settings.sourceSort.get() == SourceSortMode.NAME } }
     }
 
     @Test

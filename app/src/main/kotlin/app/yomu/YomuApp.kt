@@ -221,6 +221,10 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onTerminate() {
+        ContinueWidgets.stop()
+        NewChaptersWidgets.stop()
+        StreakWidgets.stop()
+        ShelfWidgets.stop()
         appScope.cancel()
         super.onTerminate()
     }

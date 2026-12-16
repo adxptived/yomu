@@ -1,10 +1,13 @@
 package app.yomu
 
 import android.os.Looper
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
 import app.yomu.core.datastore.AppSettings
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.model.LibrarySort
@@ -36,7 +39,12 @@ fun ComposeContentTestRule.awaitNode(matcher: SemanticsMatcher, timeoutMillis: L
         mainClock.advanceTimeBy(500)
         Thread.sleep(20)
     }
-    waitUntilAtLeastOneExists(matcher, 1_000)
+    try {
+        waitUntilAtLeastOneExists(matcher, 1_000)
+    } catch (e: Throwable) {
+        val tree = runCatching { onRoot(useUnmergedTree = true).printToString() }.getOrElse { "unavailable: $it" }
+        throw AssertionError("${e.message}\nSemantics tree:\n$tree", e)
+    }
 }
 
 /**
@@ -58,6 +66,7 @@ fun ComposeContentTestRule.awaitCondition(timeoutMillis: Long = 30_000, conditio
 /** Runs the queued platform tasks and one second of the Compose clock (the animations of a tab switch). */
 fun ComposeContentTestRule.settlePlatform() {
     Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+    Snapshot.sendApplyNotifications()
     mainClock.advanceTimeBy(1_000)
     waitForIdle()
 }
