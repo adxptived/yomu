@@ -1,5 +1,7 @@
 package app.yomu.feature.reader
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -12,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -21,6 +24,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,7 +93,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -98,7 +102,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,10 +110,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -144,6 +149,7 @@ import app.yomu.core.common.AppError
 import app.yomu.core.common.DictionaryLauncher
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpressiveSlider
@@ -161,6 +167,8 @@ import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PulseClickable
 import app.yomu.core.ui.components.QuickActionMenu
 import app.yomu.core.ui.components.QuickMenuItem
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialState
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
@@ -170,7 +178,10 @@ import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassSelection
+import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.LocalThemeConfig
 import app.yomu.core.ui.theme.YomuTheme
@@ -193,6 +204,7 @@ import app.yomu.feature.annotations.SelectionMenu
 import app.yomu.feature.annotations.copyToClipboard
 import app.yomu.feature.annotations.icon
 import app.yomu.feature.annotations.label
+import app.yomu.feature.annotations.shortLabel
 import app.yomu.feature.dictionary.LookupRequest
 import app.yomu.feature.dictionary.WordLookupViewModel
 import app.yomu.feature.dictionary.WordPopup
@@ -208,15 +220,14 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import java.io.File
+import java.net.URLEncoder
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.viewmodel.koinViewModel
-import java.io.File
-import java.net.URLEncoder
-import java.util.Locale
-import app.yomu.core.ui.R as CoreR
 
 internal enum class ReaderSheet { NONE, TOC, SEARCH, SETTINGS, TTS, PAGES, JUMPS, MORE }
 
@@ -316,6 +327,7 @@ fun ReaderScreen(
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     var sideSeekDrag by remember(common.navigator, content) { mutableStateOf<Float?>(null) }
     var viewportBounds by remember { mutableStateOf(Rect.Zero) }
+    var seekPanelTop by remember { mutableStateOf<Float?>(null) }
     var bottomSliderBounds by remember { mutableStateOf<Rect?>(null) }
     var sideSliderBounds by remember { mutableStateOf<Rect?>(null) }
     var quickPanel by rememberSaveable { mutableStateOf(false) }
@@ -507,6 +519,9 @@ fun ReaderScreen(
         }
     }
     LaunchedEffect(chrome) { if (!chrome) quickPanel = false }
+    // A page menu carries a physical page and engine capability snapshot. Never leave it attached to the previous
+    // controller while a chapter/window replacement is settling, otherwise a tap can run an action on stale content.
+    LaunchedEffect(data, position.chapter, position.page) { viewModel.pageMenu.value = null }
     // The "back" offer is a hint, not a permanent button: after a jump it fades by itself.
     LaunchedEffect(jumpBack) {
         if (jumpBack != null) {
@@ -720,9 +735,54 @@ fun ReaderScreen(
     } else {
         Modifier
     }
+    val radialWheel = rememberRadialWheelController()
+    val normalizedPageActions = remember(pageActions) { QuickActions.normalize(pageActions) }
+    val pageMenuEntries = pageMenu?.let { req ->
+        normalizedPageActions
+            .filter { it.enabled && viewModel.isPageActionSupported(it.action, req.context) }
+            .map { cfg ->
+                QuickMenuItem(
+                    key = cfg.action.name,
+                    icon = cfg.action.icon(),
+                    label = stringResource(cfg.action.label()),
+                    shortLabel = stringResource(cfg.action.shortLabel()),
+                ) {
+                    haptic.perform(); viewModel.runPageAction(req.context, cfg.action)
+                }
+            }
+    }.orEmpty()
+    val pageMenuWheel = pageMenu?.takeIf { pageMenuStyle == QuickMenuStyle.RADIAL && pageMenuEntries.isNotEmpty() }?.let { req ->
+        val wheelTitle = stringResource(R.string.reader_page_n, req.page + 1)
+        remember(req, pageMenuEntries.map { it.key to it.label }, wheelTitle, radialWheel.dragSelect) {
+            RadialState(
+                anchor = if (req.anchor.isSpecified) req.anchor else radialWheel.pressWindowOffset(),
+                actions = pageMenuEntries.map { item ->
+                    RadialAction(
+                        icon = item.icon,
+                        label = item.label,
+                        destructive = item.destructive,
+                        tint = item.tint,
+                        onClick = item.onClick,
+                        shortLabel = item.shortLabel,
+                    )
+                },
+                title = wheelTitle,
+            ).also {
+                it.dragging = radialWheel.dragSelect && req.anchor.isSpecified && radialWheel.isFingerDown
+            }
+        }
+    }
+    LaunchedEffect(pageMenu) {
+        if (pageMenu != null) haptic.perform()
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .radialHost(
+                controller = radialWheel,
+                enabled = pageMenuStyle == QuickMenuStyle.RADIAL,
+                activeState = { pageMenuWheel },
+            )
             .onGloballyPositioned { viewportBounds = it.boundsInRoot() }
             // Loading, errors and "no text" use the page colours too: no black flash before a light page, readable messages.
             .background(pageColor)
@@ -789,7 +849,7 @@ fun ReaderScreen(
             UiState.Empty -> CompositionLocalProvider(LocalContentColor provides stateColor) {
                 EmptyState(stringResource(R.string.reader_no_text))
             }
-            is UiState.Error -> CompositionLocalProvider(LocalContentColor provides stateColor) {
+            is UiState.Error -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 // A moved or deleted file, or a permission lost after reinstalling: let the user point at it again.
                 val relink =
                     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.relink(uri) }
@@ -1044,7 +1104,7 @@ fun ReaderScreen(
             val reversed = (manga != null && mangaSettings.direction == MangaDirection.RTL) ||
                 LocalLayoutDirection.current == LayoutDirection.Rtl
             AnchoredSeekPreview(
-                preview, v, thumbnail, sliderBounds, viewportBounds,
+                preview, v, thumbnail, sliderBounds, viewportBounds, seekPanelTop,
                 vertical = sidePreview != null, reversed = reversed,
                 modifier = Modifier.matchParentSize(),
             )
@@ -1242,6 +1302,7 @@ fun ReaderScreen(
                         canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
                         cpm = cpm,
                         onDrag = { seekDrag = it },
+                        onPanelTop = { seekPanelTop = it },
                         onSliderBounds = { bottomSliderBounds = it },
                         onSeek = viewModel::seekTotal,
                         onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
@@ -1284,21 +1345,14 @@ fun ReaderScreen(
             )
         }
         pageMenu?.let { req ->
-            // Only actions this engine can really perform are listed: a command that would silently do
-            // nothing (a PDF page that cannot be rendered, a cover for an online entry) is not offered.
-            val items = QuickActions.normalize(pageActions)
-                .filter { it.enabled && viewModel.isPageActionSupported(it.action, req.context) }
-                .map { cfg ->
-                    QuickMenuItem(cfg.action.name, cfg.action.icon(), stringResource(cfg.action.label())) {
-                        haptic.perform(); viewModel.runPageAction(req.context, cfg.action)
-                    }
-                }
             QuickActionMenu(
                 radial = pageMenuStyle == QuickMenuStyle.RADIAL,
                 anchor = req.anchor,
-                items = items,
+                items = pageMenuEntries,
                 onDismiss = { viewModel.pageMenu.value = null },
                 title = stringResource(R.string.reader_page_n, req.page + 1),
+                dragSelect = radialWheel.dragSelect,
+                state = pageMenuWheel,
             )
         }
     }
@@ -1591,6 +1645,7 @@ private fun ReaderBottomBar(
     canNext: Boolean,
     cpm: Float,
     onDrag: (Float?) -> Unit,
+    onPanelTop: (Float) -> Unit,
     onSliderBounds: (Rect) -> Unit,
     onSeek: (Float) -> Unit,
     onSeekFailed: () -> Unit,
@@ -1622,6 +1677,7 @@ private fun ReaderBottomBar(
         ) {
             Column(
                 Modifier.fillMaxWidth()
+                    .onGloballyPositioned { onPanelTop(it.boundsInRoot().top) }
                     .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge, material)
                     // Taps between tools must not turn the page underneath the floating dock.
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
@@ -1795,20 +1851,122 @@ private fun ReaderBottomBar(
                         .height(diameter).padding(horizontal = Dimens.xs),
                 ) {
                     val itemWidth = (maxWidth / actions.size).coerceAtLeast(Dimens.touch)
-                    Row(
-                        Modifier.height(diameter).horizontalScroll(rememberScrollState()),
-                        verticalAlignment = Alignment.CenterVertically,
+                    val canScrub = actions.size > 1 && maxWidth >= Dimens.touch * actions.size
+                    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                    val haptic = rememberHaptic()
+                    val latestActions by rememberUpdatedState(actions)
+                    val latestOnBarAction by rememberUpdatedState(onBarAction)
+                    var scrubIndex by remember(actions.size) { mutableStateOf<Int?>(null) }
+                    val pillX by animateFloatAsState(
+                        targetValue = (scrubIndex ?: 0).toFloat(),
+                        animationSpec = motionSpec(YomuMotion.navBarSpring()),
+                        label = "reader-dock-scrub-x",
+                    )
+                    val pillAlpha by animateFloatAsState(
+                        targetValue = if (scrubIndex != null) 1f else 0f,
+                        animationSpec = motionSpec(tween(140, easing = GlassEase)),
+                        label = "reader-dock-scrub-alpha",
+                    )
+                    val pillWidthPx = with(LocalDensity.current) { itemWidth.toPx() }
+                    val selectionColor = MaterialTheme.colorScheme.glassSelection()
+                    val dockScroll = rememberScrollState()
+                    Box(
+                        Modifier
+                            .height(diameter)
+                            .let { base ->
+                                if (!canScrub) {
+                                    base
+                                } else {
+                                    base.pointerInput(actions.size, rtl) {
+                                        val slop = viewConfiguration.touchSlop
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                            var scrubbing = false
+                                            var lastIdx = -1
+                                            fun slotAt(x: Float): Int {
+                                                val count = latestActions.size.coerceAtLeast(1)
+                                                val slot = (size.width.toFloat() / count).coerceAtLeast(1f)
+                                                val relX = if (rtl) size.width - x else x
+                                                return (relX / slot).toInt().coerceIn(0, count - 1)
+                                            }
+                                            try {
+                                                while (true) {
+                                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                                    if (!change.pressed) {
+                                                        if (scrubbing) {
+                                                            change.consume()
+                                                            val idx = scrubIndex
+                                                            scrubIndex = null
+                                                            if (idx != null) {
+                                                                latestActions.getOrNull(idx)?.let { action ->
+                                                                    haptic.perform()
+                                                                    latestOnBarAction(action)
+                                                                }
+                                                            }
+                                                        }
+                                                        break
+                                                    }
+                                                    val dx = change.position.x - down.position.x
+                                                    val dy = change.position.y - down.position.y
+                                                    if (!scrubbing) {
+                                                        if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) {
+                                                            break
+                                                        }
+                                                        if (kotlin.math.abs(dx) >= slop && kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                                            scrubbing = true
+                                                            val idx = slotAt(change.position.x)
+                                                            lastIdx = idx
+                                                            scrubIndex = idx
+                                                            haptic.tick()
+                                                        }
+                                                    }
+                                                    if (scrubbing) {
+                                                        change.consume()
+                                                        val idx = slotAt(change.position.x)
+                                                        if (idx != lastIdx) {
+                                                            lastIdx = idx
+                                                            scrubIndex = idx
+                                                            haptic.tick()
+                                                        }
+                                                    }
+                                                }
+                                            } finally {
+                                                scrubIndex = null
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.CenterStart,
                     ) {
-                        actions.forEach { action ->
-                            val label = stringResource(action.label(bookmarked, autoScroll))
-                            ChromeButton(
-                                icon = action.icon(bookmarked, autoScroll),
-                                label = label,
-                                caption = if (action == ReaderBarAction.SEARCH) stringResource(CoreR.string.search) else label,
-                                showLabel = showLabels,
-                                onClick = { onBarAction(action) },
-                                modifier = Modifier.size(width = itemWidth, height = diameter - Dimens.s),
+                        if (canScrub) {
+                            Box(
+                                Modifier
+                                    .size(width = itemWidth, height = diameter - Dimens.s)
+                                    .graphicsLayer {
+                                        translationX = (if (rtl) -1f else 1f) * pillX * pillWidthPx
+                                        alpha = pillAlpha
+                                    }
+                                    .clip(CircleShape)
+                                    .background(selectionColor, CircleShape),
                             )
+                        }
+                        Row(
+                            Modifier.height(diameter).horizontalScroll(dockScroll),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            actions.forEach { action ->
+                                val label = stringResource(action.label(bookmarked, autoScroll))
+                                ChromeButton(
+                                    icon = action.icon(bookmarked, autoScroll),
+                                    label = label,
+                                    caption = if (action == ReaderBarAction.SEARCH) stringResource(CoreR.string.search) else label,
+                                    showLabel = showLabels,
+                                    onClick = { onBarAction(action) },
+                                    modifier = Modifier.size(width = itemWidth, height = diameter - Dimens.s),
+                                )
+                            }
                         }
                     }
                 }
@@ -1883,6 +2041,7 @@ private fun AnchoredSeekPreview(
     thumbnail: File?,
     track: Rect,
     viewport: Rect,
+    panelTop: Float?,
     vertical: Boolean,
     reversed: Boolean,
     modifier: Modifier,
@@ -1898,7 +2057,7 @@ private fun AnchoredSeekPreview(
         val innerEdge = ((if (trackOnLeft) track.right else track.left) - viewport.left).toInt()
         val sideRoom = if (trackOnLeft) width - innerEdge else innerEdge
         val availableWidth = if (vertical) sideRoom else width
-        val availableHeight = if (vertical) height else (track.top - viewport.top).toInt()
+        val availableHeight = if (vertical) height else seekPreviewRoom(track.top, panelTop, viewport.top)
         val card = measurables.single().measure(
             constraints.copy(
                 minWidth = 0,

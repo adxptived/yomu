@@ -165,6 +165,7 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.CoverTheme
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
@@ -172,6 +173,9 @@ import app.yomu.core.ui.components.MetaItem
 import app.yomu.core.ui.components.MetaLine
 import app.yomu.core.ui.components.MotionContent
 import app.yomu.core.ui.components.PopIcon
+import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
@@ -1040,7 +1044,7 @@ private fun TitleContent(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                GlassButton(accent = true, onClick = {
                     viewModel.setUpdateExcluded(excluded)
                     viewModel.setUpdateInterval(if (excluded) title.updateIntervalHours else interval)
                     updateSchedule = false
@@ -1078,20 +1082,20 @@ private fun TitleContent(
             confirmLabel = stringResource(CoreR.string.delete),
             onConfirm = { haptic.confirm(); viewModel.deleteAllDownloads() },
             onDismiss = { confirmDeleteAll = false },
+            destructive = true,
         )
     }
     mobileAsk?.let { (id, preview) ->
         YomuDialog(
             onDismissRequest = { mobileAsk = null },
+            equalActions = false,
             icon = { Icon(Icons.Outlined.SignalCellularAlt, null) },
             title = { Text(stringResource(R.string.mobile_read_title)) },
             text = { Text(stringResource(R.string.mobile_read_text)) },
-            confirmButton = { TextButton(onClick = { mobileAsk = null; openChapter(id, preview) }) { Text(stringResource(R.string.mobile_read_anyway)) } },
+            confirmButton = { GlassButton(accent = true, onClick = { mobileAsk = null; openChapter(id, preview) }) { Text(stringResource(R.string.mobile_read_anyway)) } },
             dismissButton = {
-                Row {
-                    TextButton(onClick = { mobileAsk = null; viewModel.download(listOf(id)) }) { Text(stringResource(R.string.download)) }
-                    TextButton(onClick = { mobileAsk = null }) { Text(stringResource(CoreR.string.cancel)) }
-                }
+                YomuSecondaryButton(onClick = { mobileAsk = null; viewModel.download(listOf(id)) }) { Text(stringResource(R.string.download)) }
+                YomuSecondaryButton(onClick = { mobileAsk = null }) { Text(stringResource(CoreR.string.cancel)) }
             },
         )
     }
@@ -1153,42 +1157,50 @@ private fun ChapterDisplaySheet(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             SheetTitle(stringResource(R.string.sort_and_filter))
-            SheetSection(stringResource(R.string.chapter_sort))
-            ChapterOptions {
-                ChapterSortMode.entries.forEach { mode ->
+            SheetSectionHeader(stringResource(R.string.chapter_sort))
+            SettingsGroup {
+                ChapterSortMode.entries.forEachIndexed { idx, mode ->
+                    if (idx > 0) SheetRowDivider()
                     val selected = display.sort == mode
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                            .background(if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f) else Color.Transparent)
+                            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
                             .selectable(selected = selected, role = Role.RadioButton, onClick = { onSort(mode) })
-                            .padding(horizontal = Dimens.m, vertical = Dimens.s),
+                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         YomuRadioButton(selected = selected, onClick = null)
-                        Text(sortLabel(display.copy(sort = mode)), Modifier.weight(1f).padding(start = Dimens.m))
+                        Text(
+                            sortLabel(display.copy(sort = mode)),
+                            Modifier.weight(1f).padding(start = Dimens.m),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
                         if (selected) {
                             Icon(
                                 if (display.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
                                 stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
-                                tint = MaterialTheme.colorScheme.onSurface,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         }
                     }
                 }
             }
-            SheetSection(stringResource(R.string.chapter_filter))
-            ChapterOptions {
+            SheetSectionHeader(stringResource(R.string.chapter_filter), Modifier.padding(top = Dimens.s))
+            SettingsGroup {
                 FilterRow(stringResource(R.string.chapter_filter_unread), display.unreadOnly) { v -> onChange { it.copy(unreadOnly = v) } }
+                SheetRowDivider()
                 FilterRow(stringResource(R.string.chapter_filter_downloaded), display.downloadedOnly) { v -> onChange { it.copy(downloadedOnly = v) } }
+                SheetRowDivider()
                 FilterRow(stringResource(R.string.chapter_filter_bookmarked), display.bookmarkedOnly) { v -> onChange { it.copy(bookmarkedOnly = v) } }
+                SheetRowDivider()
                 FilterRow(stringResource(R.string.chapter_filter_duplicates), display.hideDuplicates, stringResource(R.string.chapter_filter_duplicates_sum)) { v ->
                     onChange { it.copy(hideDuplicates = v) }
                 }
             }
             if (scanlators.size > 1) {
-                SheetSection(stringResource(R.string.chapter_groups))
+                SheetSectionHeader(stringResource(R.string.chapter_groups), Modifier.padding(top = Dimens.s))
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.xl),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
@@ -1218,40 +1230,34 @@ private fun ChapterDisplaySheet(
                     modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs),
                 )
             }
-            FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
-                TextButton(onClick = onReset, enabled = display.isFiltered) { Text(stringResource(R.string.chapter_filters_reset)) }
-                GlassButton(onClick = onUseForAll) { Text(stringResource(R.string.chapter_display_for_all)) }
+                YomuSecondaryButton(
+                    onClick = onReset,
+                    enabled = display.isFiltered,
+                    modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+                ) {
+                    Text(stringResource(R.string.chapter_filters_reset))
+                }
+                GlassButton(
+                    accent = true,
+                    onClick = onUseForAll,
+                    modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+                ) {
+                    Text(stringResource(R.string.chapter_display_for_all))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ChapterOptions(content: @Composable () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l)
-            .clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-    ) { content() }
-}
-
-@Composable
-private fun SheetSection(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
-    )
-}
-
-@Composable
 private fun FilterRow(label: String, checked: Boolean, summary: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dimens.touch).toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
-            .padding(horizontal = Dimens.m, vertical = Dimens.s),
+            .padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(end = Dimens.m)) {
@@ -1443,7 +1449,7 @@ private fun ChapterRow(
     }
     val container by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
-        motionSpec(tween(200)),
+        motionSpec(tween(200, easing = GlassEase)),
         label = "row-container",
     )
     ListItem(
@@ -1511,7 +1517,7 @@ private fun ChapterNumber(number: String?, selected: Boolean, fresh: Boolean, wi
             fresh -> scheme.primaryContainer
             else -> scheme.surfaceVariant
         },
-        motionSpec(tween(200)),
+        motionSpec(tween(200, easing = GlassEase)),
         label = "number-bg",
     )
     val content = when {

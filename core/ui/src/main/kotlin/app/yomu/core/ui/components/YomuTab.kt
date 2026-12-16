@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 
 /**
  * A tab with a readable unselected state: Material's [Tab] paints selected and unselected labels in the same colour,
@@ -33,7 +34,7 @@ fun YomuTab(
     Tab(
         selected = selected,
         onClick = onClick,
-        modifier = modifier.padding(horizontal = 2.dp).background(fill.value, CircleShape),
+        modifier = modifier.padding(horizontal = 2.dp).clip(CircleShape).background(fill.value, CircleShape),
         text = text,
         icon = icon,
         selectedContentColor = ink,

@@ -55,7 +55,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Card
 import app.yomu.core.ui.components.YomuCheckbox
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -206,9 +206,9 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
                 onSave = { viewModel.saveToBook() },
             ) { dismiss ->
                 SaveMenuItems(viewModel, exports, export, { discard = true }, dismiss) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.editor_translate)) },
-                        leadingIcon = { Icon(Icons.Default.Translate, null) },
+                    YomuMenuItem(
+                        text = stringResource(R.string.editor_translate),
+                        icon = Icons.Default.Translate,
                         onClick = { dismiss(); translate = true },
                     )
                 }
@@ -382,6 +382,7 @@ private fun ChaptersTab(
             confirmLabel = stringResource(CoreR.string.delete),
             onConfirm = { viewModel.deleteChapter(d.chapter.path) },
             onDismiss = { dialog = null },
+            destructive = true,
         )
         null -> Unit
     }
@@ -423,7 +424,7 @@ private fun SplitDialog(viewModel: EditorViewModel, chapter: EditorChapter, onDi
             }
         },
         confirmButton = {
-            TextButton(enabled = checked.isNotEmpty(), onClick = {
+            GlassButton(accent = true, enabled = checked.isNotEmpty(), onClick = {
                 viewModel.splitChapter(chapter.path, checked.sorted())
                 onDismiss()
             }) { Text(stringResource(R.string.editor_split_into, checked.size + 1)) }
@@ -767,6 +768,7 @@ private fun ImagesTab(viewModel: EditorViewModel, s: EpubState) {
             confirmLabel = stringResource(CoreR.string.delete),
             onConfirm = { viewModel.deleteImage(img.path) },
             onDismiss = { confirmDelete = null },
+            destructive = true,
         )
     }
 }
@@ -972,7 +974,7 @@ private fun TranslateDialog(viewModel: EditorViewModel, s: EpubState, preselecte
             }
         },
         confirmButton = {
-            TextButton(enabled = target.trim().length >= 2 && (!inDraft || chosen.isNotEmpty()), onClick = {
+            GlassButton(accent = true, enabled = target.trim().length >= 2 && (!inDraft || chosen.isNotEmpty()), onClick = {
                 if (inDraft) viewModel.translateChapters(s.chapters.filter { it.path in chosen }.map { it.path }, target, bilingual)
                 else viewModel.translate(target, bilingual)
                 onDismiss()

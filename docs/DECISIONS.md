@@ -25,6 +25,7 @@ One line per decision. Format: **what was chosen** — why / how it differs from
 - **Search motion** — animate the glass behind a fixed-width input so text stays readable. The separate close button exits search, Clear edits the query and reduced motion skips the reveal.
 - **Glass motion tokens stay in `core:ui`** — search, press, selection, menu, navigation and reduced-motion timing are shared by components and shells instead of being redefined in features.
 - **Unified `GlassEase` navigation, tab and hierarchical deck motion** — top-level tab switches (`TabsHost`), app-wide route classes (`YomuNavHost`) and nested `Settings`/`Activity` sections (`HierarchicalDeck` with `SeekableTransitionState` predictive back) share `YomuMotion` curves and own per-page scaffolds/top bars so header changes never jump exiting content.
+- **Cover-derived accent colors are opt-in and radial wheel ring labels default to concise 1–2 word forms** — `CoverTheme` keeps the user's app accent on details/player screens by default (with an Appearance switch to enable cover tinting), while `RadialMenu` defaults to short labels and allows icons-only or full text in settings.
 
 ## Catalog and extensions
 

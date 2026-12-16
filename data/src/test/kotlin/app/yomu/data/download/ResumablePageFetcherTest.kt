@@ -107,6 +107,43 @@ class ResumablePageFetcherTest {
     }
 
     @Test
+    fun `a chunked 200 response completes when Content-Length is absent`() = runBlocking {
+        val full = png()
+        val base = "001-chunked.img"
+        answer = { _ ->
+            MockResponse.Builder()
+                .code(200)
+                .setHeader("Content-Type", "image/png")
+                .chunkedBody(Buffer().write(full), 2)
+                .build()
+        }
+
+        val out = File(dir, base)
+        assertEquals("png", kotlinx.coroutines.withTimeout(5_000) {
+            fetch(out)
+        })
+        assertArrayEquals(full, out.readBytes())
+        assertEquals(1, requests.size)
+        assertFalse(File(dir, "$base.part").exists())
+        assertFalse(File(dir, "$base.part.meta").exists())
+    }
+
+    @Test
+    fun `an open ended 206 with an unknown total completes at EOF`() = runBlocking {
+        val full = png()
+        answer = { _ ->
+            MockResponse.Builder().code(206).setHeader("Content-Type", "image/png")
+                .setHeader("Content-Range", "bytes 0-${full.size - 1}/*")
+                .body(Buffer().write(full)).build()
+        }
+        val out = File(dir, "001-unknown-total.img")
+
+        assertEquals("png", kotlinx.coroutines.withTimeout(5_000) { fetch(out) })
+        assertArrayEquals(full, out.readBytes())
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun `a 206 with a changed ETag restarts and never appends the new version`() = runBlocking {
         val full = png()
         val half = full.size / 2
@@ -253,6 +290,28 @@ class ResumablePageFetcherTest {
         assertFalse(out.exists())
         assertFalse(File(dir, "$base.part").exists())
         assertFalse(File(dir, "$base.part.meta").exists())
+    }
+
+    @Test
+    fun `a 206 response longer than Content-Range is rejected`() = runBlocking {
+        val full = png()
+        answer = { _ ->
+            MockResponse.Builder().code(206).setHeader("Content-Type", "image/png")
+                .setHeader("Content-Range", "bytes 0-${full.size - 1}/${full.size / 2}")
+                .body(Buffer().write(full)).build()
+        }
+        val out = File(dir, "009.img")
+
+        var thrown: Throwable? = null
+        try {
+            fetch(out)
+        } catch (e: Throwable) {
+            thrown = e
+        }
+
+        assertTrue("expected IOException, got $thrown", thrown is IOException)
+        assertFalse(out.exists())
+        assertFalse(File(dir, "009.img.part").exists())
     }
 
     private suspend fun fetch(out: File, attempts: Int = 1) =

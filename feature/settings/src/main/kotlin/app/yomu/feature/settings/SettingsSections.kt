@@ -91,6 +91,7 @@ import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
@@ -308,6 +309,7 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
     SettingsCard {
         SwitchPref(vm, s.amoled, R.string.set_amoled, R.string.set_amoled_sum)
         if (Build.VERSION.SDK_INT >= 31) SwitchPref(vm, s.dynamicColor, R.string.set_dynamic_color, R.string.set_dynamic_color_sum)
+        SwitchPref(vm, s.coverAccentColors, R.string.set_cover_accent, R.string.set_cover_accent_sum)
         var locale by remember { mutableStateOf(AppCompatDelegate.getApplicationLocales().toLanguageTags()) }
         PreferenceChoice(
             stringResource(R.string.set_language),
@@ -823,7 +825,7 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
         }
     }
     removeFolder?.let { f ->
-        ConfirmDialog(stringResource(R.string.set_remove_folder), android.net.Uri.decode(f), stringResource(CoreR.string.delete), onConfirm = { vm.removeScanFolder(f) }, onDismiss = { removeFolder = null })
+        ConfirmDialog(stringResource(R.string.set_remove_folder), android.net.Uri.decode(f), stringResource(CoreR.string.delete), onConfirm = { vm.removeScanFolder(f) }, onDismiss = { removeFolder = null }, destructive = true)
     }
 }
 
@@ -1337,12 +1339,12 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
                 }
             },
             confirmButton = {
-                TextButton(onClick = { vm.set(s.updateExcludedShelves, chosen); pickExcludedShelves = false }) {
+                GlassButton(accent = true, onClick = { vm.set(s.updateExcludedShelves, chosen); pickExcludedShelves = false }) {
                     Text(stringResource(app.yomu.core.ui.R.string.save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pickExcludedShelves = false }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
+                YomuSecondaryButton(onClick = { pickExcludedShelves = false }) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
             },
         )
     }
@@ -1402,7 +1404,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
     }
     PreferenceItem(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_trusted_count, trusted.size), enabled = trusted.isNotEmpty(), onClick = { revoke = true }, icon = settingIcon(R.string.set_revoke_trust))
     if (revoke) {
-        ConfirmDialog(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_revoke_trust_text), stringResource(R.string.set_revoke), onConfirm = { vm.set(s.trustedExtensions, emptySet()) }, onDismiss = { revoke = false })
+        ConfirmDialog(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_revoke_trust_text), stringResource(R.string.set_revoke), onConfirm = { vm.set(s.trustedExtensions, emptySet()) }, onDismiss = { revoke = false }, destructive = true)
     }
 }
 
@@ -1539,12 +1541,12 @@ internal fun ColumnScope.DownloadsSection(vm: SettingsViewModel, links: Settings
                 }
             },
             confirmButton = {
-                TextButton(onClick = vm::applyRetention, enabled = !p.isEmpty) {
+                GlassButton(destructive = true, onClick = vm::applyRetention, enabled = !p.isEmpty) {
                     Text(stringResource(R.string.set_retention_delete, p.delete.size))
                 }
             },
             dismissButton = {
-                TextButton(onClick = vm::dismissRetentionPreview) { Text(stringResource(app.yomu.core.ui.R.string.close)) }
+                YomuSecondaryButton(onClick = vm::dismissRetentionPreview) { Text(stringResource(app.yomu.core.ui.R.string.close)) }
             },
         )
     }
@@ -1586,10 +1588,10 @@ private fun ShelfChoiceDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(chosen) }) { Text(stringResource(app.yomu.core.ui.R.string.save)) }
+            GlassButton(accent = true, onClick = { onSave(chosen) }) { Text(stringResource(app.yomu.core.ui.R.string.save)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
+            YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
         },
     )
 }
@@ -1671,7 +1673,8 @@ private fun ClearSiteDataItem(vm: SettingsViewModel) {
                 }
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    destructive = true,
                     enabled = chosen == app.yomu.core.network.ClearScope.ALL || host.isNotBlank(),
                     onClick = { vm.clearSiteData(chosen, host); scope = null },
                 ) { Text(stringResource(R.string.set_clear_site)) }
@@ -1738,6 +1741,7 @@ private fun TrafficCounter() {
             stringResource(R.string.set_reset),
             onConfirm = { TrafficMeter.reset() },
             onDismiss = { confirm = false },
+            destructive = true,
         )
     }
 }
@@ -1782,7 +1786,7 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
         }
     }
     if (confirm) {
-        ConfirmDialog(stringResource(R.string.set_clear_cache), stringResource(R.string.set_clear_cache_text), stringResource(CoreR.string.clear), onConfirm = vm::clearCache, onDismiss = { confirm = false })
+        ConfirmDialog(stringResource(R.string.set_clear_cache), stringResource(R.string.set_clear_cache_text), stringResource(CoreR.string.clear), onConfirm = vm::clearCache, onDismiss = { confirm = false }, destructive = true)
     }
     if (confirmConverted) {
         ConfirmDialog(
@@ -1791,6 +1795,7 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
             stringResource(CoreR.string.clear),
             onConfirm = vm::clearConverted,
             onDismiss = { confirmConverted = false },
+            destructive = true,
         )
     }
     if (confirmChapters) {
@@ -1800,6 +1805,7 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
             stringResource(CoreR.string.clear),
             onConfirm = vm::clearDownloadedChapters,
             onDismiss = { confirmChapters = false },
+            destructive = true,
         )
     }
 }
@@ -1920,7 +1926,8 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
                 }
             },
             confirmButton = {
-                TextButton(
+                GlassButton(
+                    accent = true,
                     enabled = chosen.isNotEmpty(),
                     onClick = { vm.confirmRestore(BackupOptions(merge = !replace, categories = chosen)) },
                 ) {
@@ -1931,7 +1938,7 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
         )
     }
     if (confirmReset) {
-        ConfirmDialog(stringResource(R.string.set_reset_all), stringResource(R.string.set_reset_all_confirm), stringResource(R.string.set_reset), onConfirm = vm::resetAll, onDismiss = { confirmReset = false })
+        ConfirmDialog(stringResource(R.string.set_reset_all), stringResource(R.string.set_reset_all_confirm), stringResource(R.string.set_reset), onConfirm = vm::resetAll, onDismiss = { confirmReset = false }, destructive = true)
     }
 }
 

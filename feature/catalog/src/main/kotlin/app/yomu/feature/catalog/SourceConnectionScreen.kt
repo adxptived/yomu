@@ -164,6 +164,7 @@ fun SourceConnectionScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     GlassButton(
+                        accent = true,
                         onClick = { viewModel.checkLink(pasted) },
                         enabled = pasted.isNotBlank(),
                         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
@@ -291,7 +292,7 @@ fun SourceConnectionScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        GlassButton(onClick = { viewModel.save(catalogName) }, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+                        GlassButton(onClick = { viewModel.save(catalogName) }, accent = true, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
                             Text(stringResource(if (isFeed) R.string.connection_subscribe else R.string.connection_add))
                         }
                     }
@@ -315,6 +316,7 @@ fun SourceConnectionScreen(
                     Text(stringResource(R.string.connection_failed), style = MaterialTheme.typography.titleLarge)
                     Text(failureText(step, context), style = MaterialTheme.typography.bodyMedium)
                     GlassButton(
+                        accent = true,
                         onClick = {
                             when (action) {
                                 // The address step is where "The server needs a login" is unfolded.

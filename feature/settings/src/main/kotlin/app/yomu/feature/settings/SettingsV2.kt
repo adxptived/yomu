@@ -77,6 +77,7 @@ import app.yomu.data.backup.MihonExporter
 import app.yomu.data.backup.SyncManager
 import app.yomu.domain.model.QuickActions
 import app.yomu.domain.model.QuickMenuStyle
+import app.yomu.domain.model.RadialLabelStyle
 import app.yomu.domain.model.ReaderBarAction
 import app.yomu.domain.model.ReaderBarActions
 import app.yomu.domain.tracking.TrackService
@@ -323,6 +324,7 @@ internal fun ColumnScope.YouTubeSection(links: SettingsLinks) {
             stringResource(R.string.set_youtube_sign_out),
             onConfirm = { YouTubeAuth.signOut(); signedIn = false },
             onDismiss = { confirmSignOut = false },
+            destructive = true,
         )
     }
 }
@@ -422,6 +424,7 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
             stringResource(R.string.set_track_sign_out),
             onConfirm = { vm.trackerLogout(service) },
             onDismiss = { signOut = null },
+            destructive = true,
         )
     }
     noKey?.let { service ->
@@ -482,6 +485,16 @@ internal fun QuickActionsSection(vm: SettingsViewModel, onOpenSelection: () -> U
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
         item(key = "radial-drag") {
             SwitchPref(vm, s.radialDrag, R.string.set_radial_drag, R.string.set_radial_drag_sum)
+        }
+        item(key = "radial-labels") {
+            ChoicePref(
+                vm, s.radialLabelStyle, R.string.set_radial_labels,
+                listOf(
+                    RadialLabelStyle.SHORT to stringResource(R.string.set_radial_labels_short),
+                    RadialLabelStyle.ICONS_ONLY to stringResource(R.string.set_radial_labels_icons),
+                    RadialLabelStyle.FULL to stringResource(R.string.set_radial_labels_full),
+                ),
+            )
         }
         item(key = "page-style") {
             ChoicePref(
@@ -591,7 +604,7 @@ internal fun MihonImportItem(vm: SettingsViewModel) {
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { vm.mihonResult.value = null; vm.checkLibraryUpdates() }) { Text(stringResource(R.string.set_mihon_check_updates)) } },
+            confirmButton = { GlassButton(accent = true, onClick = { vm.mihonResult.value = null; vm.checkLibraryUpdates() }) { Text(stringResource(R.string.set_mihon_check_updates)) } },
             dismissButton = {
                 val hide = LocalSheetDismiss.current ?: { vm.mihonResult.value = null }
                 YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }

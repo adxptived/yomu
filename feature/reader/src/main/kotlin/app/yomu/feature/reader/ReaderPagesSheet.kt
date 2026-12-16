@@ -22,21 +22,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -71,9 +75,12 @@ internal fun PagesSheet(
     onExport: (IntArray) -> Unit,
     thumb: @Composable (Int) -> Unit,
 ) {
-    var onlyMarked by rememberSaveable { mutableStateOf(false) }
-    var selecting by rememberSaveable(chapter) { mutableStateOf(false) }
-    var selectedPages by rememberSaveable(chapter) { mutableStateOf(intArrayOf()) }
+    // Keep sheet state scoped to the document. Without the key, opening a second PDF/manga in
+    // the same reader could restore the previous filter or selection and make the page grid look
+    // as if pages were missing.
+    var onlyMarked by rememberSaveable(chapter, count) { mutableStateOf(false) }
+    var selecting by rememberSaveable(chapter, count) { mutableStateOf(false) }
+    var selectedPages by rememberSaveable(chapter, count) { mutableStateOf(intArrayOf()) }
     val exportResult = export.result.takeIf { export.chapter == chapter }
     LaunchedEffect(chapter, exportResult) {
         exportResult?.let {
@@ -81,17 +88,26 @@ internal fun PagesSheet(
             selecting = it.failed.isNotEmpty()
         }
     }
-    val pages = if (onlyMarked) marked.sorted() else (0 until count).toList()
+    // Bookmarks are persisted data. Ignore stale/out-of-range entries so a deleted page can
+    // never produce a broken thumbnail or an invalid jump target.
+    val validMarked = remember(marked, count) { marked.asSequence().filter { it in 0 until count }.sorted().toList() }
+    val pages = if (onlyMarked) validMarked else (0 until count).toList()
+    val currentIndex = pages.indexOf(current).coerceAtLeast(0)
     // The grid opens on the page being read, so a 300-page scan does not start at its cover.
-    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = current.coerceIn(0, (count - 1).coerceAtLeast(0)))
+    // When the filter changes, move to the current page in the filtered list rather than using
+    // its absolute page number as a LazyGrid item index.
+    val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
+    LaunchedEffect(onlyMarked, current, pages.size) {
+        if (pages.isNotEmpty()) gridState.scrollToItem(currentIndex)
+    }
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.reader_pages))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(
+            YomuSecondaryButton(
                 enabled = !export.running,
                 onClick = {
                     if (!selecting) onStartSelection()
@@ -100,7 +116,8 @@ internal fun PagesSheet(
                 },
             ) { Text(stringResource(if (selecting) R.string.reader_page_select_cancel else R.string.reader_page_select)) }
             if (selecting) {
-                TextButton(
+                GlassButton(
+                    accent = true,
                     enabled = selectedPages.isNotEmpty() && !export.running,
                     onClick = { onExport(selectedPages) },
                 ) { Text(stringResource(R.string.reader_page_save_selected, selectedPages.size)) }
@@ -131,7 +148,7 @@ internal fun PagesSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(stringResource(R.string.reader_page_n, current + 1), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (marked.isNotEmpty()) {
+            if (validMarked.isNotEmpty()) {
                 YomuFilterChip(
                     selected = onlyMarked,
                     onClick = { onlyMarked = !onlyMarked },
@@ -152,15 +169,27 @@ internal fun PagesSheet(
                 item { Text(stringResource(R.string.reader_pages_marked_empty), Modifier.padding(12.dp)) }
             }
             items(pages, key = { it }) { index ->
+                val pageLabel = stringResource(R.string.reader_page_n, index + 1)
                 val selected = if (selecting) index in selectedPages else index == current
                 val action = if (selecting) {
-                    Modifier.selectable(selected, enabled = !export.running) {
+                    Modifier.selectable(
+                        selected = selected,
+                        enabled = !export.running,
+                        role = Role.Button,
+                    ) {
                         selectedPages = if (selected) selectedPages.filterNot { it == index }.toIntArray() else selectedPages + index
                     }
                 } else {
-                    Modifier.clickable { onPick(index) }
+                    Modifier.clickable(role = Role.Button) { onPick(index) }
                 }
-                Column(action, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    action.semantics(mergeDescendants = true) {
+                        // A thumbnail has no useful spoken label on its own. Keep the page
+                        // number available to TalkBack in both browse and selection modes.
+                        contentDescription = pageLabel
+                    },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -169,7 +198,7 @@ internal fun PagesSheet(
                     ) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             thumb(index)
-                            if (index in marked) {
+                            if (index in validMarked) {
                                 Icon(
                                     Icons.Default.Bookmark,
                                     stringResource(R.string.reader_page_bookmarked),

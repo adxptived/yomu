@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,9 +15,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,43 +39,61 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,12 +103,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -98,39 +121,50 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.BookGridItem
+import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
-import app.yomu.core.ui.components.CancelableSearchField
-import app.yomu.core.ui.components.YomuSegmentedTab
-import app.yomu.core.ui.components.YomuSegmentedTabs
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material3.IconButton
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.OnTabReselect
-import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.OnTabReselect
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.TabCrossfade
+import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.components.topLevelContentInsets
+import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.components.yomuPopEnter
 import app.yomu.core.ui.components.yomuPopExit
 import app.yomu.core.ui.components.yomuPushEnter
 import app.yomu.core.ui.components.yomuPushExit
-import kotlin.math.roundToInt
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
@@ -138,10 +172,11 @@ import app.yomu.domain.catalog.CatalogSearchScope
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackService
+import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import app.yomu.core.ui.R as CoreR
+import kotlin.math.roundToInt
 
 /**
  * Unified Smart Feed + Source Scope catalog hub:
@@ -184,6 +219,7 @@ fun CatalogSmartFeedScreen(
     val hubContentFilter by viewModel.hubContentFilter.collectAsStateWithLifecycle()
     val sourceHubSections by viewModel.sourceHubSections.collectAsStateWithLifecycle()
     val heroSlides by viewModel.heroSlides.collectAsStateWithLifecycle()
+    val freshReleases by viewModel.freshReleases.collectAsStateWithLifecycle()
     val hubRefreshing by viewModel.hubRefreshing.collectAsStateWithLifecycle()
 
     val globalResults by viewModel.globalSearchResults.collectAsStateWithLifecycle()
@@ -201,13 +237,206 @@ fun CatalogSmartFeedScreen(
     var showMenu by remember { mutableStateOf(false) }
     var sourceScrollResetTick by remember { mutableIntStateOf(0) }
     val discoverListState = rememberLazyListState()
+    val wheel = rememberRadialWheelController()
+    val haptic = rememberHaptic()
+    val wheelOpen = stringResource(R.string.title_open)
+    val wheelOpenShort = stringResource(R.string.library_open_short)
+    val wheelAdd = stringResource(R.string.title_add_to_library)
+    val wheelSaveShort = stringResource(R.string.catalog_wheel_save_short)
+    val wheelRemove = stringResource(R.string.title_remove_from_library)
+    val wheelRemoveShort = stringResource(R.string.library_remove_short)
+    val wheelPreview = stringResource(R.string.catalog_wheel_preview)
+    val wheelPreviewShort = stringResource(R.string.catalog_wheel_preview_short)
+    val wheelFindInSources = stringResource(R.string.global_search_find_in_sources)
+    val wheelSearchShort = stringResource(R.string.catalog_wheel_search_short)
+    val wheelOpenSource = stringResource(R.string.catalog_wheel_source)
+    val wheelSourceShort = stringResource(R.string.catalog_wheel_source_short)
+    val wheelBrowser = stringResource(R.string.title_open_browser)
+    val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
+    val wheelPin = stringResource(R.string.source_pin)
+    val wheelPinShort = stringResource(R.string.catalog_wheel_pin_short)
+    val wheelUnpin = stringResource(R.string.source_unpin)
+    val wheelUnpinShort = stringResource(R.string.catalog_wheel_unpin_short)
+    val wheelSettings = stringResource(R.string.source_settings)
+    val wheelSettingsShort = stringResource(R.string.catalog_wheel_settings_short)
+    val wheelManageSources = stringResource(R.string.catalog_sources_manage_title)
+    val wheelContinue = stringResource(R.string.title_continue)
+    val wheelRemoveHistory = stringResource(R.string.feed_remove_history)
+
+    fun catalogItemWheelActions(
+        sourceId: Long,
+        sourceName: String,
+        item: SItem,
+        showOpenSource: Boolean,
+        onAfterAction: () -> Unit = {},
+    ): List<RadialAction> {
+        val inLib = item.url in favsBySource[sourceId].orEmpty()
+        val webUrl = viewModel.itemWebUrl(sourceId, item)
+        return buildList {
+            add(
+                RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) {
+                    onAfterAction()
+                    viewModel.openItem(item, overrideSourceId = sourceId)
+                },
+            )
+            add(
+                RadialAction(
+                    if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                    if (inLib) wheelRemove else wheelAdd,
+                    destructive = inLib,
+                    shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
+                ) { viewModel.toggleLibrary(item, overrideSourceId = sourceId) },
+            )
+            add(
+                RadialAction(Icons.Outlined.Info, wheelPreview, shortLabel = wheelPreviewShort) {
+                    onAfterAction()
+                    viewModel.openQuickPreview(item, overrideSourceId = sourceId, overrideSourceName = sourceName)
+                },
+            )
+            add(
+                RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                    onAfterAction()
+                    viewModel.submitGlobalSearch(item.title)
+                },
+            )
+            if (showOpenSource) {
+                add(
+                    RadialAction(Icons.Outlined.Public, wheelOpenSource, shortLabel = wheelSourceShort) {
+                        onAfterAction()
+                        viewModel.selectSourceById(sourceId)
+                    },
+                )
+            }
+            if (webUrl != null) {
+                add(
+                    RadialAction(Icons.Filled.OpenInBrowser, wheelBrowser, shortLabel = wheelBrowserShort) {
+                        onAfterAction()
+                        onOpenWebView(webUrl)
+                    },
+                )
+            }
+        }
+    }
+
+    fun openCatalogItemWheel(sourceId: Long, sourceName: String, item: SItem, showOpenSource: Boolean) {
+        haptic.perform()
+        wheel.open(catalogItemWheelActions(sourceId, sourceName, item, showOpenSource), item.title)
+    }
+
+    fun openSourceGroupWheel(group: GroupedSource) {
+        haptic.perform()
+        val s = group.active
+        val actions = buildList {
+            add(
+                RadialAction(Icons.Outlined.Public, wheelOpenSource, shortLabel = wheelSourceShort) {
+                    viewModel.selectSource(group)
+                },
+            )
+            add(
+                RadialAction(
+                    if (group.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                    if (group.pinned) wheelUnpin else wheelPin,
+                    shortLabel = if (group.pinned) wheelUnpinShort else wheelPinShort,
+                ) { viewModel.setPinned(s.id, !group.pinned) },
+            )
+            if (s.hasSettings) {
+                add(
+                    RadialAction(Icons.Outlined.Tune, wheelSettings, shortLabel = wheelSettingsShort) {
+                        onOpenSourceSettings(s.id)
+                    },
+                )
+            }
+            s.webUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                add(
+                    RadialAction(Icons.Filled.OpenInBrowser, wheelBrowser, shortLabel = wheelBrowserShort) {
+                        onOpenWebView(url)
+                    },
+                )
+            }
+            add(
+                RadialAction(Icons.Filled.Apps, wheelManageSources, shortLabel = wheelManageSources) {
+                    viewModel.openSheet(CatalogSheet.SourcesManager)
+                },
+            )
+        }
+        wheel.open(actions, group.title)
+    }
+
+    fun openContinueWheel(entry: HistoryEntry) {
+        haptic.perform()
+        val actions = listOf(
+            RadialAction(Icons.Filled.PlayArrow, wheelContinue, shortLabel = wheelContinue) {
+                onReadChapter(entry.chapter.id)
+            },
+            RadialAction(Icons.Outlined.Info, wheelOpen, shortLabel = wheelOpenShort) {
+                onOpenTitle(entry.chapter.entryId)
+            },
+            RadialAction(Icons.Filled.Delete, wheelRemoveHistory, destructive = true, shortLabel = wheelRemoveShort) {
+                haptic.confirm()
+                viewModel.removeHistory(entry.chapter.id)
+            },
+        )
+        wheel.open(actions, entry.entryTitle)
+    }
+
+    fun openLibraryEntryWheel(entry: CatalogEntry) {
+        haptic.perform()
+        val actions = listOf(
+            RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) {
+                onOpenTitle(entry.id)
+            },
+            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                viewModel.submitGlobalSearch(entry.title)
+            },
+            RadialAction(Icons.Filled.Delete, wheelRemove, destructive = true, shortLabel = wheelRemoveShort) {
+                haptic.confirm()
+                viewModel.toggleLibrary(SItem(url = entry.url, title = entry.title), overrideSourceId = entry.sourceId)
+            },
+        )
+        wheel.open(actions, entry.title)
+    }
+
+    fun openCachedEntryWheel(entry: CatalogEntry) {
+        haptic.perform()
+        val inLib = entry.favorite || entry.url in favsBySource[entry.sourceId].orEmpty()
+        val actions = listOf(
+            RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) {
+                onOpenTitle(entry.id)
+            },
+            RadialAction(
+                if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                if (inLib) wheelRemove else wheelAdd,
+                destructive = inLib,
+                shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
+            ) {
+                viewModel.toggleLibrary(SItem(url = entry.url, title = entry.title), overrideSourceId = entry.sourceId)
+            },
+            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                viewModel.submitGlobalSearch(entry.title)
+            },
+        )
+        wheel.open(actions, entry.title)
+    }
     // Tabs stay composed off screen. Only a tab switch starts a fresh visit, not returning from a title.
     var wasSelected by rememberSaveable { mutableStateOf(tabSelected) }
     LaunchedEffect(tabSelected) {
-        if (tabSelected && !wasSelected && state.mode == CatalogMode.Discover) {
-            discoverListState.requestScrollToItem(0)
+        if (tabSelected) {
+            if (!wasSelected && state.mode == CatalogMode.Discover) {
+                discoverListState.requestScrollToItem(0)
+            }
+            viewModel.onHubVisible()
         }
         wasSelected = tabSelected
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, tabSelected, state.mode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && tabSelected && state.mode == CatalogMode.Discover) {
+                viewModel.onHubVisible()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -236,7 +465,10 @@ fun CatalogSmartFeedScreen(
     val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
     var headerHeightPx by remember(density) { mutableIntStateOf(with(density) { 96.dp.roundToPx() }) }
 
-    BackHandler(enabled = state.activeSheet !is CatalogSheet.None || hasActiveSearch || state.mode is CatalogMode.SourceScope) {
+    BackHandler(
+        enabled = wheel.state == null &&
+            (state.activeSheet !is CatalogSheet.None || hasActiveSearch || state.mode is CatalogMode.SourceScope),
+    ) {
         when {
             state.activeSheet !is CatalogSheet.None -> viewModel.closeSheet()
             hasActiveSearch -> {
@@ -262,6 +494,7 @@ fun CatalogSmartFeedScreen(
 
     val discoverSearch = state.mode == CatalogMode.Discover && hasActiveSearch
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Box(Modifier.fillMaxSize().radialHost(wheel)) {
     AnimatedContent(
         targetState = discoverSearch,
         modifier = Modifier.fillMaxSize(),
@@ -375,9 +608,15 @@ fun CatalogSmartFeedScreen(
                             },
                             onOpenGroup = { group -> viewModel.selectSource(group) },
                             onOpenGlobalItem = viewModel::openGlobalResult,
+                            onLongClickGlobalItem = { sourceId, sourceName, item ->
+                                openCatalogItemWheel(sourceId, sourceName, item, showOpenSource = true)
+                            },
                             onRetryGlobalSource = viewModel::retryGlobalSearchSource,
                             onReadChapter = onReadChapter,
+                            onLongClickContinue = ::openContinueWheel,
                             onOpenTitle = onOpenTitle,
+                            onLongClickLibraryEntry = ::openLibraryEntryWheel,
+                            onLongClickSource = ::openSourceGroupWheel,
                         )
                     }
                 }
@@ -437,22 +676,55 @@ fun CatalogSmartFeedScreen(
                                             SourceHubFeed(
                                                 ready = state.ready,
                                                 heroSlides = heroSlides,
+                                                freshReleases = freshReleases,
                                                 sections = sourceHubSections,
                                                 availableTypes = availableHubTypes,
                                                 selectedType = hubContentFilter,
                                                 refreshing = hubRefreshing,
                                                 topInset = topInset,
                                                 listState = discoverListState,
+                                                favoriteUrlsBySource = favsBySource,
+                                                continueItem = state.continueItem,
+                                                unreadUpdatesCount = state.unreadUpdatesCount,
                                                 onRefresh = viewModel::refreshHub,
+                                                onShuffleHero = viewModel::shuffleHeroSlides,
                                                 onSelectType = viewModel::setHubContentFilter,
                                                 onOpenHeroSlide = { slide -> viewModel.openItem(slide.item, overrideSourceId = slide.source.id) },
+                                                onLongClickHeroSlide = { slide ->
+                                                    openCatalogItemWheel(
+                                                        sourceId = slide.source.id,
+                                                        sourceName = slide.group.title,
+                                                        item = slide.item,
+                                                        showOpenSource = true,
+                                                    )
+                                                },
+                                                onToggleLibraryHeroSlide = { slide ->
+                                                    viewModel.toggleLibrary(slide.item, overrideSourceId = slide.source.id)
+                                                },
                                                 onOpenSource = { shelf ->
                                                     viewModel.selectSource(shelf.group, overrideSourceId = shelf.source.id, initialTab = shelf.browseTab)
                                                 },
                                                 onOpenItem = { sourceId, item -> viewModel.openItem(item, overrideSourceId = sourceId) },
-                                                onQuickPreview = { source, item ->
-                                                    viewModel.openQuickPreview(item, overrideSourceId = source.id, overrideSourceName = source.name)
+                                                onLongClickItem = { source, item ->
+                                                    openCatalogItemWheel(
+                                                        sourceId = source.id,
+                                                        sourceName = source.name,
+                                                        item = item,
+                                                        showOpenSource = true,
+                                                    )
                                                 },
+                                                buildItemWheelActions = { source, item, after ->
+                                                    catalogItemWheelActions(
+                                                        sourceId = source.id,
+                                                        sourceName = source.name,
+                                                        item = item,
+                                                        showOpenSource = true,
+                                                        onAfterAction = after,
+                                                    )
+                                                },
+                                                onReadContinue = { entry -> onReadChapter(entry.chapter.id) },
+                                                onLongClickContinue = ::openContinueWheel,
+                                                onOpenUpdates = { viewModel.openSheet(CatalogSheet.Updates) },
                                                 onRetrySection = viewModel::retryHubSection,
                                                 onOpenSources = { viewModel.openSheet(CatalogSheet.SourcesManager) },
                                                 onAddSource = onAddSource,
@@ -504,10 +776,19 @@ fun CatalogSmartFeedScreen(
                                                 },
                                                 onScrollSettled = viewModel::onSourceScroll,
                                                 onOpenItem = { item -> viewModel.openItem(item) },
-                                                onQuickPreview = { item -> viewModel.openQuickPreview(item) },
+                                                onLongClickItem = { item ->
+                                                    val srcId = state.activeSource?.id ?: return@SourceScopeContent
+                                                    openCatalogItemWheel(
+                                                        sourceId = srcId,
+                                                        sourceName = scopeName,
+                                                        item = item,
+                                                        showOpenSource = false,
+                                                    )
+                                                },
                                                 onOpenNavigation = onOpenNavigation,
                                                 onOpenWebView = onOpenWebView,
                                                 onOpenCachedEntry = onOpenTitle,
+                                                onLongClickCachedEntry = ::openCachedEntryWheel,
                                                 onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
                                                 onSearchOtherSources = {
                                                     viewModel.submitGlobalSearch(state.searchQuery)
@@ -623,6 +904,7 @@ fun CatalogSmartFeedScreen(
                                             onSelectSource = viewModel::selectSource,
                                             onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
                                             onAddSource = onAddSource,
+                                            onLongClickSource = ::openSourceGroupWheel,
                                         )
                                     }
                                 }
@@ -632,6 +914,10 @@ fun CatalogSmartFeedScreen(
                 }
             }
         }
+    }
+    wheel.state?.let { w ->
+        RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
+    }
     }
 
     when (val sheet = state.activeSheet) {
@@ -703,29 +989,53 @@ private fun EmptyOnlineLibraryBanner(
     onOpenSources: () -> Unit,
     onOpenLibrary: () -> Unit,
 ) {
-    YomuCompactCard(
+    YomuCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Dimens.l),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(Dimens.m),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
-            Text(
-                text = stringResource(R.string.catalog_online_empty_banner_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = stringResource(R.string.catalog_online_empty_banner_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                YomuSecondaryButton(onClick = onOpenSources) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = yomuCardBorder(),
+                ) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.CollectionsBookmark,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.catalog_online_empty_banner_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.catalog_online_empty_banner_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                GlassButton(accent = true, onClick = onOpenSources) {
                     Text(stringResource(R.string.catalog_tab_sources))
                 }
-                TextButton(onClick = onOpenLibrary) {
+                YomuSecondaryButton(onClick = onOpenLibrary) {
                     Text(stringResource(R.string.catalog_tab_library))
                 }
             }
@@ -733,6 +1043,7 @@ private fun EmptyOnlineLibraryBanner(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DiscoverOmnisearchBody(
     query: String,
@@ -752,10 +1063,14 @@ private fun DiscoverOmnisearchBody(
     onClearHistory: () -> Unit,
     onOpenSourceById: (Long) -> Unit,
     onOpenGroup: (GroupedSource) -> Unit,
-    onOpenGlobalItem: (Long, app.yomu.source.SItem) -> Unit,
+    onOpenGlobalItem: (Long, SItem) -> Unit,
+    onLongClickGlobalItem: (Long, String, SItem) -> Unit,
     onRetryGlobalSource: (Long) -> Unit,
     onReadChapter: (Long) -> Unit,
+    onLongClickContinue: (HistoryEntry) -> Unit,
     onOpenTitle: (Long) -> Unit,
+    onLongClickLibraryEntry: (CatalogEntry) -> Unit,
+    onLongClickSource: (GroupedSource) -> Unit,
 ) {
     val clean = query.trim()
     TabCrossfade(scope.ordinal) { pane ->
@@ -797,15 +1112,12 @@ private fun DiscoverOmnisearchBody(
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                             ) {
                                 items(instantSources, key = { "inst-${it.groupKey}" }) { group ->
-                                    Surface(
+                                    GlassPill(
                                         onClick = { onOpenGroup(group) },
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.heightIn(min = Dimens.touch),
+                                        onLongClick = { onLongClickSource(group) },
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = Dimens.m, bottom = 8.dp),
+                                            modifier = Modifier.padding(start = 10.dp, top = 6.dp, end = Dimens.m, bottom = 6.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
@@ -824,10 +1136,24 @@ private fun DiscoverOmnisearchBody(
                         }
                         items(instantLocalTitles, key = { "inst-lib-${it.id}" }) { entry ->
                             ListItem(
-                                leadingContent = { CoverImage(entry.coverUrl, entry.title, Modifier.width(36.dp)) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    CoverImage(
+                                        entry.coverUrl,
+                                        entry.title,
+                                        Modifier.size(width = 36.dp, height = 50.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                },
                                 headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = entry.author?.let { a -> { Text(a, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                                modifier = Modifier.clickable { onOpenTitle(entry.id) },
+                                modifier = Modifier
+                                    .padding(horizontal = Dimens.xs)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .combinedClickable(
+                                        onClick = { onOpenTitle(entry.id) },
+                                        onLongClick = { onLongClickLibraryEntry(entry) },
+                                    ),
                             )
                         }
                     }
@@ -930,6 +1256,7 @@ private fun DiscoverOmnisearchBody(
                                                 cover = item.thumbnailUrl,
                                                 progress = 0f,
                                                 onClick = { onOpenGlobalItem(row.sourceId, item) },
+                                                onLongClick = { onLongClickGlobalItem(row.sourceId, row.sourceName, item) },
                                             )
                                         }
                                     }
@@ -1033,6 +1360,7 @@ private fun DiscoverOmnisearchBody(
                 ) {
                     items(matching, key = { it.groupKey }) { group ->
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { SourceIcon(group.active) },
                             headlineContent = { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
@@ -1041,7 +1369,13 @@ private fun DiscoverOmnisearchBody(
                                     SourceKindBadge(group.active.kind)
                                 }
                             },
-                            modifier = Modifier.clickable { onOpenGroup(group) },
+                            modifier = Modifier
+                                .padding(horizontal = Dimens.xs)
+                                .clip(RoundedCornerShape(16.dp))
+                                .combinedClickable(
+                                    onClick = { onOpenGroup(group) },
+                                    onLongClick = { onLongClickSource(group) },
+                                ),
                         )
                     }
                 }
@@ -1070,10 +1404,24 @@ private fun DiscoverOmnisearchBody(
                         }
                         items(historyResults, key = { "h-${it.chapter.id}-${it.readAt}" }) { entry ->
                             ListItem(
-                                leadingContent = { CoverImage(entry.coverUrl, entry.entryTitle, Modifier.width(36.dp)) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    CoverImage(
+                                        entry.coverUrl,
+                                        entry.entryTitle,
+                                        Modifier.size(width = 36.dp, height = 50.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                },
                                 headlineContent = { Text(entry.entryTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = { Text(entry.chapter.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.clickable { onReadChapter(entry.chapter.id) },
+                                modifier = Modifier
+                                    .padding(horizontal = Dimens.xs)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .combinedClickable(
+                                        onClick = { onReadChapter(entry.chapter.id) },
+                                        onLongClick = { onLongClickContinue(entry) },
+                                    ),
                             )
                         }
                     }
@@ -1088,10 +1436,24 @@ private fun DiscoverOmnisearchBody(
                         }
                         items(libraryResults, key = { "lib-${it.id}" }) { entry ->
                             ListItem(
-                                leadingContent = { CoverImage(entry.coverUrl, entry.title, Modifier.width(36.dp)) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                leadingContent = {
+                                    CoverImage(
+                                        entry.coverUrl,
+                                        entry.title,
+                                        Modifier.size(width = 36.dp, height = 50.dp).clip(RoundedCornerShape(8.dp)),
+                                        contentScale = ContentScale.Crop,
+                                    )
+                                },
                                 headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = entry.author?.let { a -> { Text(a, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                                modifier = Modifier.clickable { onOpenTitle(entry.id) },
+                                modifier = Modifier
+                                    .padding(horizontal = Dimens.xs)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .combinedClickable(
+                                        onClick = { onOpenTitle(entry.id) },
+                                        onLongClick = { onLongClickLibraryEntry(entry) },
+                                    ),
                             )
                         }
                     }
@@ -1125,18 +1487,26 @@ internal fun SearchFilterMenu(
         YomuDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             YomuMenuItem(
                 text = toggleLabel,
+                icon = if (standalone) Icons.Filled.PushPin else Icons.Filled.Search,
                 selected = toggled,
                 onClick = { onToggle(); expanded = false },
             )
             androidx.compose.material3.HorizontalDivider()
             YomuMenuItem(
                 text = stringResource(R.string.catalog_all),
+                icon = Icons.Filled.GridView,
                 selected = content == null,
                 onClick = { onContent(null); expanded = false },
             )
             types.forEach { type ->
                 YomuMenuItem(
                     text = stringResource(type.hubLabelRes()),
+                    icon = when (type) {
+                        SourceContent.MANGA -> Icons.Filled.PhotoLibrary
+                        SourceContent.NOVEL -> Icons.Filled.LibraryBooks
+                        SourceContent.BOOK -> Icons.Outlined.CollectionsBookmark
+                        SourceContent.AUDIO -> Icons.Filled.Headphones
+                    },
                     selected = content == type,
                     onClick = { onContent(type); expanded = false },
                 )

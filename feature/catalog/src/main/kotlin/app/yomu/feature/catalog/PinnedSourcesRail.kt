@@ -52,6 +52,7 @@ internal fun PinnedSourcesRail(
     onOpenSourcesManager: () -> Unit,
     onAddSource: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClickSource: ((GroupedSource) -> Unit)? = null,
 ) {
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
     LazyRow(
@@ -85,6 +86,7 @@ internal fun PinnedSourcesRail(
                     group = group,
                     selected = selected,
                     onClick = { onSelectSource(group) },
+                    onLongClick = onLongClickSource?.let { cb -> { cb(group) } },
                 )
             }
         }
@@ -148,6 +150,7 @@ private fun SourceRailChip(
     group: GroupedSource,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val langBadge = if (group.variants.size > 1) shortLanguageCode(group.active.lang) else null
@@ -160,6 +163,7 @@ private fun SourceRailChip(
         onClick = onClick,
         selected = selected,
         contentColor = content,
+        onLongClick = onLongClick,
         modifier = Modifier.semantics { contentDescription = cd; this.selected = selected },
     ) {
         Row(

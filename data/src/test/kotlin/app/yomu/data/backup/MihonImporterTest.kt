@@ -2,18 +2,22 @@ package app.yomu.data.backup
 
 import android.content.Context
 import androidx.room.Room
+import app.yomu.core.common.AppError
 import app.yomu.core.database.YomuDatabase
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -121,5 +125,16 @@ class MihonImporterTest {
     @Test(expected = IllegalArgumentException::class)
     fun rejectsOtherFiles() {
         MihonImporter.parse("{\"format\":\"yomu-backup\"}".toByteArray())
+    }
+
+    @Test
+    fun rejectsGzipExpansionAboveTheInputLimit() {
+        val compressed = ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(ByteArray(1024)) }
+        }.toByteArray()
+
+        assertThrows(AppError.ImportTooLarge::class.java) {
+            MihonImporter.parse(compressed, maxBytes = 128)
+        }
     }
 }

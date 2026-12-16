@@ -31,6 +31,8 @@
     <string name="set_theme_dark">Dark</string>
     <string name="set_dynamic_color">Dynamic colors</string>
     <string name="set_dynamic_color_sum">Colors from your wallpaper (Android 12+)</string>
+    <string name="set_cover_accent">Accent color from book cover</string>
+    <string name="set_cover_accent_sum">Tint buttons on book and player screens using the cover colors</string>
     <string name="set_amoled">Pure black</string>
     <string name="set_amoled_sum">Black background in the dark theme for OLED screens</string>
     <string name="set_accent">Accent color</string>
@@ -786,6 +788,10 @@
     <string name="set_page_menu_style">Long press on a page</string>
     <string name="set_radial_drag">Choose by dragging in the wheel</string>
     <string name="set_radial_drag_sum">Like a game wheel: the ring opens under the finger, drag to an action and lift to run it; a plain long press leaves the ring open for a tap.</string>
+    <string name="set_radial_labels">Wheel button labels</string>
+    <string name="set_radial_labels_short">Short (1–2 words)</string>
+    <string name="set_radial_labels_icons">Icons only</string>
+    <string name="set_radial_labels_full">Full labels</string>
     <string name="set_selection_menu_style">Text selection menu</string>
     <string name="set_style_radial">Radial</string>
     <string name="set_style_list">List</string>

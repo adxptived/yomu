@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -168,7 +169,7 @@ private fun SwipeCard(
     val threshold = with(LocalDensity.current) { 120.dp.toPx() }
     val rotation by animateFloatAsState(
         targetValue = if (flipped) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(320),
+        animationSpec = if (reduceMotion) snap() else tween(320, easing = GlassEase),
         label = "flip",
     )
     val density = LocalDensity.current.density
@@ -196,11 +197,11 @@ private fun SwipeCard(
                         if (reduceMotion) {
                             offset.snapTo(if (knew) threshold * 4 else -threshold * 4)
                         } else {
-                            offset.animateTo(if (knew) threshold * 4 else -threshold * 4, tween(180))
+                            offset.animateTo(if (knew) threshold * 4 else -threshold * 4, tween(180, easing = GlassEase))
                         }
                         onSwiped(knew)
                     } else {
-                        if (reduceMotion) offset.snapTo(0f) else offset.animateTo(0f, tween(180))
+                        if (reduceMotion) offset.snapTo(0f) else offset.animateTo(0f, tween(180, easing = GlassEase))
                     }
                 },
             )

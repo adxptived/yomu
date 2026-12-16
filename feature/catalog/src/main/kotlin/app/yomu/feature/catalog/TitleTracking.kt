@@ -1,5 +1,11 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.DroppedGlyph
+import app.yomu.core.ui.components.ReadingGlyph
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -24,21 +31,16 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.TrackChanges
-import app.yomu.core.ui.components.YomuDialog
-import app.yomu.core.ui.components.YomuAssistChip
-import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenuItem
-import app.yomu.core.ui.components.YomuSecondaryButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,14 +64,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.tracking.MatchReason
@@ -147,14 +161,14 @@ fun TrackPromptCard(onLink: () -> Unit, onLater: () -> Unit, onNever: () -> Unit
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onNever) {
-                    Text(stringResource(R.string.track_prompt_never), color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                YomuSecondaryButton(onClick = onNever) {
+                    Text(stringResource(R.string.track_prompt_never))
                 }
-                TextButton(onClick = onLater) {
-                    Text(stringResource(R.string.track_prompt_later), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                YomuSecondaryButton(onClick = onLater) {
+                    Text(stringResource(R.string.track_prompt_later))
                 }
-                YomuSecondaryButton(onClick = onLink) { Text(stringResource(R.string.track_prompt_link)) }
+                GlassButton(accent = true, onClick = onLink) { Text(stringResource(R.string.track_prompt_link)) }
             }
         }
     }
@@ -196,7 +210,7 @@ fun TrackingSheet(
                 // D2: the furthest value of Yomu and the linked services moves the laggards; a manual run shows what
                 // happened instead of silently changing entries.
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch).padding(horizontal = Dimens.xl),
+                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch).padding(horizontal = Dimens.l, vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
@@ -224,13 +238,28 @@ fun TrackingSheet(
                     }
                 }
             }
-            if (viewModel.localFile) Text(
-                stringResource(R.string.track_local_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s),
-            )
+            if (viewModel.localFile) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = Dimens.m, vertical = Dimens.m),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    ) {
+                        Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            stringResource(R.string.track_local_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             var anySignedIn = false
+            val unlinked = mutableListOf<Triple<TrackService, Boolean, Long>>()
             TrackService.entries.forEach { service ->
                 val signedIn = remember(version, service) { viewModel.trackerSignedIn(service) }
                 val accountId = remember(version, service) { viewModel.trackerAccountId(service) }
@@ -244,27 +273,70 @@ fun TrackingSheet(
                             ?.let { open -> { open(service, track.remoteId) } },
                     )
                 } else {
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).padding(horizontal = Dimens.xl),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(service.displayName, style = MaterialTheme.typography.titleSmall)
-                            if (!signedIn) {
-                                Text(stringResource(R.string.track_signed_out), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    unlinked += Triple(service, signedIn, accountId)
+                }
+            }
+            if (unlinked.isNotEmpty()) {
+                SettingsGroup {
+                    unlinked.forEachIndexed { idx, (service, signedIn, _) ->
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                Modifier.padding(horizontal = Dimens.l),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f),
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = Dimens.m, vertical = Dimens.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
+                            Box(
+                                Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.TrackChanges,
+                                    null,
+                                    Modifier.size(18.dp),
+                                    tint = if (signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(service.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                if (!signedIn) {
+                                    Text(
+                                        stringResource(R.string.track_signed_out),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (signedIn) {
+                                GlassButton(accent = true, onClick = { viewModel.openTrackSearch(service) }) {
+                                    Text(stringResource(R.string.track_link))
+                                }
+                            } else {
+                                YomuSecondaryButton(onClick = {}, enabled = false) {
+                                    Text(stringResource(R.string.track_link))
+                                }
                             }
                         }
-                        YomuSecondaryButton(onClick = { viewModel.openTrackSearch(service) }, enabled = signedIn) { Text(stringResource(R.string.track_link)) }
                     }
                 }
             }
             if (!anySignedIn) {
-                Text(
-                    stringResource(R.string.track_sign_in_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s),
-                )
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                ) {
+                    Text(
+                        stringResource(R.string.track_sign_in_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = Dimens.m, vertical = Dimens.m),
+                    )
+                }
             }
         }
     }
@@ -280,14 +352,21 @@ fun TrackingSheet(
                 Column {
                     Text(stringResource(R.string.track_unlink_text, service?.displayName.orEmpty()))
                     if (service != null && viewModel.trackerSignedIn(service)) {
-                        Row(Modifier.fillMaxWidth().clickable { remote = !remote }.padding(top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { remote = !remote }.padding(top = Dimens.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             YomuCheckbox(checked = remote, onCheckedChange = { remote = it })
                             Text(stringResource(R.string.track_unlink_remote, service.displayName))
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { viewModel.unbindTrack(track, remote); unlink = null }) { Text(stringResource(R.string.track_unlink)) } },
+            confirmButton = {
+                GlassButton(destructive = true, onClick = { viewModel.unbindTrack(track, remote); unlink = null }) {
+                    Text(stringResource(R.string.track_unlink))
+                }
+            },
             dismissButton = { YomuSecondaryButton(onClick = { unlink = null }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     }
@@ -309,35 +388,67 @@ private fun TrackCard(
     var scoreMenu by remember { mutableStateOf(false) }
     var chaptersDialog by remember { mutableStateOf(false) }
     val status = TrackStatus.of(track.status)
-    OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
+    YomuCard(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+    ) {
         Column(Modifier.padding(start = Dimens.l, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Keep the title and actions in a stable two-column layout. The previous unbounded
+            // row let three icon buttons squeeze the title on narrow phones and made the card
+            // header look like one continuous action strip.
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(service.displayName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (track.url.isNotBlank()) {
-                    GlassIconButton(onClick = { Share.openUrl(context, track.url) }) {
-                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.track_open))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (track.url.isNotBlank()) {
+                        GlassIconButton(onClick = { Share.openUrl(context, track.url) }) {
+                            Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.track_open))
+                        }
                     }
-                }
-                if (onOpenPage != null) {
-                    GlassIconButton(onClick = onOpenPage) {
-                        Icon(Icons.Outlined.Info, stringResource(R.string.tracker_page_open))
+                    if (onOpenPage != null) {
+                        GlassIconButton(onClick = onOpenPage) {
+                            Icon(Icons.Outlined.Info, stringResource(R.string.tracker_page_open))
+                        }
                     }
+                    GlassIconButton(onClick = onUnlink) { Icon(Icons.Outlined.LinkOff, stringResource(R.string.track_unlink)) }
                 }
-                GlassIconButton(onClick = onUnlink) { Icon(Icons.Outlined.LinkOff, stringResource(R.string.track_unlink)) }
             }
             if (track.libraryId == TrackerManager.NEEDS_REMOTE_REFRESH) {
                 Text(stringResource(if (signedIn) R.string.track_refresh_required else R.string.track_sign_in_refresh),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (signedIn) TextButton(onClick = { viewModel.refreshTracks() }) { Text(stringResource(R.string.track_refresh_action)) }
-            } else FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(end = Dimens.m)) {
+                if (signedIn) YomuSecondaryButton(onClick = { viewModel.refreshTracks() }) { Text(stringResource(R.string.track_refresh_action)) }
+            } else FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                maxItemsInEachRow = 2,
+                modifier = Modifier.padding(end = Dimens.m),
+            ) {
                 Box {
-                    YomuAssistChip(onClick = { statusMenu = true }, label = { Text(status.label()) })
+                    YomuAssistChip(
+                        onClick = { statusMenu = true },
+                        label = { Text(status.label()) },
+                        leadingIcon = { Icon(Icons.Outlined.TrackChanges, null, Modifier.size(18.dp)) },
+                    )
                     YomuDropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
                         TrackStatus.entries.forEach { s ->
-                            DropdownMenuItem(text = { Text(s.label()) }, onClick = {
+                            YomuMenuItem(text = s.label(), selected = status == s, icon = when (s) {
+                                TrackStatus.READING -> ReadingGlyph
+                                TrackStatus.PLAN_TO_READ -> Icons.Filled.Schedule
+                                TrackStatus.COMPLETED -> Icons.Filled.CheckCircle
+                                TrackStatus.ON_HOLD -> Icons.Filled.PauseCircle
+                                TrackStatus.DROPPED -> DroppedGlyph
+                                TrackStatus.REREADING -> Icons.Filled.Replay
+                            }, onClick = {
                                 statusMenu = false
                                 if (s != status) viewModel.updateTrack(track) { e -> e.copy(status = s) }
                             })
@@ -353,6 +464,7 @@ private fun TrackCard(
                             else stringResource(R.string.track_chapters, read),
                         )
                     },
+                    leadingIcon = { Icon(Icons.Outlined.MenuBook, null, Modifier.size(18.dp)) },
                 )
                 Box {
                     YomuAssistChip(
@@ -362,8 +474,9 @@ private fun TrackCard(
                     )
                     YomuDropdownMenu(expanded = scoreMenu, onDismissRequest = { scoreMenu = false }) {
                         for (n in 10 downTo 0) {
-                            DropdownMenuItem(
-                                text = { Text(if (n == 0) stringResource(R.string.track_no_score) else n.toString()) },
+                            YomuMenuItem(
+                                text = if (n == 0) stringResource(R.string.track_no_score) else n.toString(),
+                                icon = Icons.Outlined.Star, selected = track.score == n.toFloat(),
                                 onClick = {
                                     scoreMenu = false
                                     viewModel.updateTrack(track) { e -> e.copy(score = n.toFloat()) }
@@ -469,7 +582,11 @@ private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewMo
 @Composable
 private fun TrackResultRow(result: TrackSearchResult, best: Boolean = false, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = Dimens.s),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = Dimens.touch)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = Dimens.s),
         horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {

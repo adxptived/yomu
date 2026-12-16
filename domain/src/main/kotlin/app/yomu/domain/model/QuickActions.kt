@@ -8,6 +8,9 @@ import kotlinx.serialization.Serializable
  */
 enum class QuickMenuStyle { BAR, LIST, RADIAL, OFF }
 
+/** Label visibility inside the radial long-press wheel. */
+enum class RadialLabelStyle { SHORT, ICONS_ONLY, FULL }
+
 /** Actions of the long-press menu on a manga or comic page; order and visibility are configurable. */
 enum class PageAction { TRANSLATE, SAVE, SHARE, COPY_TEXT, BOOKMARK, SET_COVER, NOTE }
 

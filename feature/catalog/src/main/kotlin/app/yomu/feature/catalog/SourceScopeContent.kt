@@ -1,5 +1,8 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,15 +90,16 @@ import app.yomu.core.ui.components.BookGridItem
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
-import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.SourceViewLayout
@@ -128,7 +132,7 @@ internal fun SourceScopeContent(
     onClearSearch: () -> Unit,
     onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
     onOpenItem: (SItem) -> Unit,
-    onQuickPreview: (SItem) -> Unit,
+    onLongClickItem: (SItem) -> Unit,
     onOpenNavigation: (sourceId: Long, url: String, title: String) -> Unit,
     onOpenWebView: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -136,6 +140,7 @@ internal fun SourceScopeContent(
     sourceWebUrl: String? = null,
     sourceName: String = "",
     onOpenCachedEntry: (Long) -> Unit = {},
+    onLongClickCachedEntry: ((CatalogEntry) -> Unit)? = null,
     onOpenSourcesManager: () -> Unit = {},
     onSearchOtherSources: () -> Unit = {},
 ) {
@@ -186,10 +191,11 @@ internal fun SourceScopeContent(
                 onResetAllFilters = onResetAllFilters,
                 onClearSearch = onClearSearch,
                 onOpenItem = onOpenItem,
-                onQuickPreview = onQuickPreview,
+                onLongClickItem = onLongClickItem,
                 onOpenNavigation = onOpenNavigation,
                 onOpenWebView = onOpenWebView,
                 onOpenCachedEntry = onOpenCachedEntry,
+                onLongClickCachedEntry = onLongClickCachedEntry,
                 onOpenSourcesManager = onOpenSourcesManager,
                 onSearchOtherSources = onSearchOtherSources,
                 modifier = modifier.fillMaxSize(),
@@ -400,11 +406,7 @@ private fun InlineSortPill(
             if (supportsPopular) {
                 YomuMenuItem(
                     text = stringResource(R.string.browse_popular),
-                    trailing = if (browseMode == BrowseTab.POPULAR && !hasActiveFilters) {
-                        { Icon(Icons.Filled.Check, null) }
-                    } else {
-                        null
-                    },
+                    icon = Icons.Filled.Whatshot, selected = browseMode == BrowseTab.POPULAR && !hasActiveFilters,
                     onClick = {
                         expanded = false
                         onSelectBrowseMode(BrowseTab.POPULAR)
@@ -414,11 +416,7 @@ private fun InlineSortPill(
             if (supportsLatest) {
                 YomuMenuItem(
                     text = stringResource(R.string.browse_latest),
-                    trailing = if (browseMode == BrowseTab.LATEST && !hasActiveFilters) {
-                        { Icon(Icons.Filled.Check, null) }
-                    } else {
-                        null
-                    },
+                    icon = Icons.Filled.Schedule, selected = browseMode == BrowseTab.LATEST && !hasActiveFilters,
                     onClick = {
                         expanded = false
                         onSelectBrowseMode(BrowseTab.LATEST)
@@ -430,7 +428,7 @@ private fun InlineSortPill(
                     val current = sortField.selection
                     val isSelected = current?.index == idx
                     YomuMenuItem(
-                        text = option,
+                        text = option, icon = Icons.Filled.Tune, selected = isSelected,
                         trailing = if (isSelected) {
                             {
                                 Icon(
@@ -475,11 +473,7 @@ private fun InlineLanguagePill(
                 val selected = variant.id == activeSource.id
                 YomuMenuItem(
                     text = langLabel(variant.lang, single = true),
-                    trailing = if (selected) {
-                        { Icon(Icons.Filled.Check, null) }
-                    } else {
-                        null
-                    },
+                    icon = Icons.Filled.Translate, selected = selected,
                     onClick = {
                         open = false
                         if (!selected) onSwitchLanguage(variant)
@@ -492,26 +486,28 @@ private fun InlineLanguagePill(
 
 @Composable
 private fun FiltersPausedBanner(onClearSearch: () -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    YomuCompactCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-        shape = MaterialTheme.shapes.medium,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.xs),
+            modifier = Modifier.fillMaxWidth().padding(start = Dimens.m, end = Dimens.s, top = Dimens.s, bottom = Dimens.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             Text(
                 text = stringResource(R.string.catalog_filters_paused_search),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onClearSearch) {
-                Text(stringResource(R.string.catalog_clear_search))
+            GlassPill(onClick = onClearSearch) {
+                Text(
+                    text = stringResource(R.string.catalog_clear_search),
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                )
             }
         }
     }
@@ -538,16 +534,16 @@ private fun SourceScopeFeedList(
     onResetAllFilters: () -> Unit,
     onClearSearch: () -> Unit,
     onOpenItem: (SItem) -> Unit,
-    onQuickPreview: (SItem) -> Unit,
+    onLongClickItem: (SItem) -> Unit,
     onOpenNavigation: (Long, String, String) -> Unit,
     onOpenWebView: (String) -> Unit,
     onOpenCachedEntry: (Long) -> Unit,
+    onLongClickCachedEntry: ((CatalogEntry) -> Unit)?,
     onOpenSourcesManager: () -> Unit,
     onSearchOtherSources: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val haptic = rememberHaptic()
     val hideCovers = LocalHideCovers.current
     val configuration = LocalConfiguration.current
     val refresh = items.loadState.refresh
@@ -603,8 +599,7 @@ private fun SourceScopeFeedList(
     }
     val onLongClick: (SItem) -> Unit = { item ->
         if (!item.isNavigation) {
-            haptic.confirm()
-            onQuickPreview(item)
+            onLongClickItem(item)
         }
     }
 
@@ -618,6 +613,7 @@ private fun SourceScopeFeedList(
                 cachedItems = cachedItems,
                 modifier = modifier,
                 onOpenCachedEntry = onOpenCachedEntry,
+                onLongClickCachedEntry = onLongClickCachedEntry,
             ) {
                 SourceUnavailableCard(
                     title = if (sourceName.isNotBlank()) {
@@ -647,6 +643,7 @@ private fun SourceScopeFeedList(
                     cachedItems = cachedItems,
                     modifier = modifier,
                     onOpenCachedEntry = onOpenCachedEntry,
+                    onLongClickCachedEntry = onLongClickCachedEntry,
                 ) {
                     SourceUnavailableCard(
                         title = stringResource(R.string.catalog_source_no_results),
@@ -810,6 +807,7 @@ private fun SourceFallbackColumn(
     headerControls: @Composable (Dp) -> Unit,
     cachedItems: List<CatalogEntry>,
     onOpenCachedEntry: (Long) -> Unit,
+    onLongClickCachedEntry: ((CatalogEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
     fallbackCard: @Composable () -> Unit,
 ) {
@@ -840,6 +838,7 @@ private fun SourceFallbackColumn(
                     progress = 0f,
                     meta = if (entry.favorite) stringResource(R.string.in_library) else "",
                     onClick = { onOpenCachedEntry(entry.id) },
+                    onLongClick = onLongClickCachedEntry?.let { cb -> { cb(entry) } },
                 )
             }
         }

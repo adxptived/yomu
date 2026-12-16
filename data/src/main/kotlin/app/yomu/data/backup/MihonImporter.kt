@@ -3,12 +3,14 @@
 package app.yomu.data.backup
 
 import androidx.room.withTransaction
+import app.yomu.core.common.AppError
 import app.yomu.core.database.CatalogCollectionCrossRef
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.CollectionEntity
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
+import app.yomu.data.importing.readBounded
 import app.yomu.domain.tracking.MihonTracking
 import app.yomu.domain.tracking.TrackService
 import app.yomu.source.SourceContent
@@ -134,7 +136,11 @@ class MihonImporter(
         val repos: List<String>,
     )
 
-    suspend fun import(input: InputStream): Result = withContext(Dispatchers.IO) { import(parse(input.readBytes())) }
+    suspend fun import(input: InputStream): Result = withContext(Dispatchers.IO) {
+        // A picked backup is untrusted input. Keep the compressed bytes bounded before parsing and also cap
+        // gzip expansion in parse(); otherwise a small gzip bomb can allocate until the process is killed.
+        import(parse(input.readBounded(MAX_BACKUP_BYTES)))
+    }
 
     suspend fun import(backup: MihonBackup): Result = db.withTransaction {
         val now = System.currentTimeMillis()
@@ -267,10 +273,23 @@ class MihonImporter(
     }
 
     companion object {
+        /** A Mihon backup is a single protobuf, so it should not need the much larger ZIP import budget. */
+        const val MAX_BACKUP_BYTES: Long = 512L * 1024 * 1024
+
         /** Reads a `.tachibk`/`.proto.gz` file (gzip of protobuf; a bare protobuf works too). */
-        fun parse(bytes: ByteArray): MihonBackup {
+        fun parse(bytes: ByteArray): MihonBackup = parse(bytes, MAX_BACKUP_BYTES)
+
+        /**
+         * Parses a backup with an explicit byte limit. The second overload is useful for tests and keeps the
+         * limit applied to both an uncompressed protobuf and the bytes produced by gzip expansion.
+         */
+        internal fun parse(bytes: ByteArray, maxBytes: Long): MihonBackup {
+            require(maxBytes > 0) { "maxBytes must be positive" }
+            if (bytes.size.toLong() > maxBytes) {
+                throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, maxBytes)
+            }
             val raw = if (bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-                GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+                GZIPInputStream(bytes.inputStream()).use { it.readBounded(maxBytes) }
             } else {
                 bytes
             }

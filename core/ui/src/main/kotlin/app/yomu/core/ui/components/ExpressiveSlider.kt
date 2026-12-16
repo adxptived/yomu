@@ -43,9 +43,11 @@ fun ExpressiveSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     showValueBadge: Boolean = true,
+    compact: Boolean = false,
 ) {
     val dragged by interactionSource.collectIsDraggedAsState()
     val formatted = valueLabel(value)
+    val thickness = if (compact) 3.dp else 6.dp
     Column(modifier.fillMaxWidth()) {
         ExpandVisibility(visible = dragged && showValueBadge) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
@@ -73,7 +75,7 @@ fun ExpressiveSlider(
             interactionSource = interactionSource,
             thumb = {
                 Box(
-                    Modifier.size(if (dragged) 24.dp else 20.dp)
+                    Modifier.size(if (dragged) 24.dp else if (compact) 12.dp else 20.dp)
                         .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                 )
             },
@@ -81,8 +83,8 @@ fun ExpressiveSlider(
                 val scheme = MaterialTheme.colorScheme
                 val fraction = ((state.value - valueRange.start) / (valueRange.endInclusive - valueRange.start))
                     .takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-                Box(Modifier.fillMaxWidth().height(6.dp).background(scheme.onSurface.copy(alpha = 0.15f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(scheme.primary.copy(alpha = if (enabled) 1f else 0.4f), CircleShape))
+                Box(Modifier.fillMaxWidth().height(thickness).background(scheme.onSurface.copy(alpha = 0.15f), CircleShape)) {
+                    Box(Modifier.fillMaxWidth(fraction).height(thickness).background(scheme.primary.copy(alpha = if (enabled) 1f else 0.4f), CircleShape))
                 }
             },
             modifier = Modifier.fillMaxWidth().semantics { stateDescription = formatted },

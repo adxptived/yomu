@@ -448,7 +448,7 @@
     <!-- Page position -->
     <string name="reader_preparing_pages">Раскладываем страницы…</string>
     <string name="reader_page_short">Стр. %1$d из %2$s</string>
-    <string name="reader_of_pages">из %1$s</string>
+    <string name="reader_of_pages">%1$s из %2$s</string>
     <string name="reader_page_in_chapter">стр. %1$d/%2$d главы</string>
     <string name="reader_left_chapter">до конца главы %1$s</string>
     <string name="reader_left_book">осталось %1$s</string>

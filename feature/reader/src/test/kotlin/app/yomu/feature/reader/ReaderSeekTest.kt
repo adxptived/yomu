@@ -5,6 +5,13 @@ import org.junit.jupiter.api.Test
 
 class ReaderSeekTest {
     @Test
+    fun `preview clears the whole dock including the row above the track`() {
+        assertEquals(580, seekPreviewRoom(676f, 600f, 20f))
+        assertEquals(656, seekPreviewRoom(676f, null, 20f))
+        assertEquals(0, seekPreviewRoom(76f, 10f, 20f))
+    }
+
+    @Test
     fun `preview stays inside the viewport at either track endpoint`() {
         assertEquals(8, seekPreviewOffset(0, 120, 320, 8))
         assertEquals(192, seekPreviewOffset(320, 120, 320, 8))

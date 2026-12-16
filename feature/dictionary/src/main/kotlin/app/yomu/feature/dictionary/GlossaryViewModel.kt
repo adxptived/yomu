@@ -102,7 +102,8 @@ class GlossaryViewModel(
 
     fun save(entry: GlossaryEntry) = viewModelScope.launch(ScreenErrors) {
         val now = System.currentTimeMillis()
-        glossary.save(if (entry.id == 0L) entry.copy(createdAt = now, updatedAt = now) else entry.copy(updatedAt = now))
+        val clean = GlossaryIndex.sanitizeEditorEntry(entry)
+        glossary.save(if (clean.id == 0L) clean.copy(createdAt = now, updatedAt = now) else clean.copy(updatedAt = now))
         reloadBooks()
     }
 

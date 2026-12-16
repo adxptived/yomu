@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -68,6 +69,8 @@ import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.CancelableSearchField
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
@@ -78,6 +81,9 @@ import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.components.topLevelContentInsets
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -223,6 +229,7 @@ fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching:
             confirmLabel = stringResource(CoreR.string.clear),
             onConfirm = viewModel::clear,
             onDismiss = { confirmClear = false },
+            destructive = true,
         )
     }
 }
@@ -255,6 +262,16 @@ fun HistoryPane(
     val timeFormat by viewModel.timeFormat.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
+    val haptic = rememberHaptic()
+    val wheel = rememberRadialWheelController()
+    val wheelOpenShort = stringResource(R.string.history_open_short)
+    val wheelListen = stringResource(R.string.details_continue_listening)
+    val wheelRead = stringResource(R.string.history_continue)
+    val wheelBookDetails = stringResource(R.string.history_book_details)
+    val wheelDetailsShort = stringResource(R.string.library_details)
+    val wheelOpenTitle = stringResource(R.string.history_open_title)
+    val wheelRemove = stringResource(R.string.history_remove)
+    val wheelRemoveShort = stringResource(R.string.history_remove_short)
 
     fun open(item: ReadingHistoryItem) {
         val bookId = item.bookId
@@ -272,6 +289,38 @@ fun HistoryPane(
         item.bookId?.let(onBookDetails) ?: item.catalogItemId?.let(onOpenTitle)
     }
 
+    fun openWheel(item: ReadingHistoryItem, onRemove: () -> Unit) {
+        haptic.perform()
+        val isLocal = item.bookId != null
+        wheel.open(
+            actions = listOf(
+                RadialAction(
+                    icon = Icons.Default.PlayArrow,
+                    label = if (item.isAudio) wheelListen else wheelRead,
+                    shortLabel = wheelOpenShort,
+                    onClick = { open(item) },
+                ),
+                RadialAction(
+                    icon = Icons.Outlined.Info,
+                    label = if (isLocal) wheelBookDetails else wheelOpenTitle,
+                    shortLabel = if (isLocal) wheelDetailsShort else wheelOpenShort,
+                    onClick = { details(item) },
+                ),
+                RadialAction(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = wheelRemove,
+                    destructive = true,
+                    shortLabel = wheelRemoveShort,
+                    onClick = {
+                        haptic.confirm()
+                        onRemove()
+                    },
+                ),
+            ),
+            title = item.title,
+        )
+    }
+
     val searchFocus = remember { FocusRequester() }
     val closeSearch = {
         viewModel.query.value = ""
@@ -279,7 +328,7 @@ fun HistoryPane(
     }
     BackHandler(enabled = searching, onBack = closeSearch)
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().radialHost(wheel)) {
         SearchTransition(searching, searchFocus) { active ->
             if (active) CancelableSearchField(
                 query = query,
@@ -331,12 +380,22 @@ fun HistoryPane(
                             modifier = motionItem(),
                             end = SwipeAction.destructive(stringResource(R.string.history_remove), remove),
                         ) {
-                            HistoryRow(item = item, timeFormat = timeFormat, onOpen = { open(item) }, onDetails = { details(item) }, onRemove = remove)
+                            HistoryRow(
+                                item = item,
+                                timeFormat = timeFormat,
+                                onOpen = { open(item) },
+                                onDetails = { details(item) },
+                                onRemove = remove,
+                                onLongClick = { openWheel(item, remove) },
+                            )
                         }
                     }
                 }
             }
         }
+    }
+    wheel.state?.let { w ->
+        RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
     }
 }
 
@@ -394,7 +453,15 @@ private fun DayHeader(day: HistoryDay) {
 }
 
 @Composable
-private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () -> Unit, onDetails: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun HistoryRow(
+    item: ReadingHistoryItem,
+    timeFormat: String,
+    onOpen: () -> Unit,
+    onDetails: () -> Unit,
+    onRemove: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val time = remember(item.readAt, timeFormat) { TimeFormat.format(context, timeFormat, item.readAt) }
@@ -408,7 +475,7 @@ private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () 
             if (item.chaptersRead > 1) add(pluralStringResource(R.plurals.history_chapters, item.chaptersRead, item.chaptersRead))
             item.sourceName?.let { add(it) }
         }
-    }.joinToString(" В· ")
+    }.joinToString(" · ")
     BookListItem(
         title = item.title,
         subtitle = item.subtitle,
@@ -416,7 +483,7 @@ private fun HistoryRow(item: ReadingHistoryItem, timeFormat: String, onOpen: () 
         progress = if (item.bookId != null && !item.finished) item.progress ?: 0f else 0f,
         meta = meta,
         onClick = onOpen,
-        onLongClick = { menu = true },
+        onLongClick = onLongClick,
         modifier = modifier,
         trailing = {
             Box {

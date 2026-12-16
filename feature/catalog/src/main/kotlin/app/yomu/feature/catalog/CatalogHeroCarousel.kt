@@ -4,7 +4,14 @@ import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +27,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkAdded
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,20 +47,31 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.core.text.HtmlCompat
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
-import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.coverPlaceholderColor
+import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.theme.Dimens
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlin.math.absoluteValue
 
 private const val HERO_AUTO_ADVANCE_MS = 6_000L
 
@@ -59,17 +84,26 @@ internal fun CatalogHeroCarousel(
     slides: List<HeroSlide>,
     onOpenSlide: (HeroSlide) -> Unit,
     modifier: Modifier = Modifier,
+    favoriteUrlsBySource: Map<Long, Set<String>> = emptyMap(),
+    onLongClickSlide: ((HeroSlide) -> Unit)? = null,
+    onToggleLibrary: ((HeroSlide) -> Unit)? = null,
+    onShuffle: (() -> Unit)? = null,
 ) {
     if (slides.isEmpty()) return
     val pagerState = rememberPagerState(pageCount = { slides.size })
     val reduceMotion = LocalReduceMotion.current
+
+    val batchKey = slides.firstOrNull()?.let { "${it.source.id}:${it.item.url}" }
+    LaunchedEffect(batchKey) {
+        if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
+    }
 
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(slides.size, dragging, reduceMotion) {
         if (!reduceMotion && slides.size > 1 && !dragging) {
             while (true) {
                 delay(HERO_AUTO_ADVANCE_MS)
-                val next = (pagerState.currentPage + 1).coerceIn(0, slides.lastIndex)
+                val next = (pagerState.currentPage + 1) % slides.size
                 if (next != pagerState.currentPage) pagerState.animateScrollToPage(next)
             }
         }
@@ -79,15 +113,76 @@ internal fun CatalogHeroCarousel(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = stringResource(R.string.catalog_spotlight_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (onShuffle != null) {
+                val shuffleCd = stringResource(R.string.catalog_spotlight_shuffle)
+                GlassPill(
+                    onClick = onShuffle,
+                    modifier = Modifier.semantics { contentDescription = shuffleCd },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shuffle,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.catalog_spotlight_shuffle_short),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
         HorizontalPager(
             state = pagerState,
             contentPadding = PaddingValues(horizontal = Dimens.l),
             pageSpacing = Dimens.m,
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
+            val slide = slides[page]
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
             HeroSlideCard(
-                slide = slides[page],
-                onClick = { onOpenSlide(slides[page]) },
+                slide = slide,
+                inLibrary = slide.item.url in favoriteUrlsBySource[slide.source.id].orEmpty(),
+                onClick = { onOpenSlide(slide) },
+                onLongClick = onLongClickSlide?.let { cb -> { cb(slide) } },
+                onToggleLibrary = onToggleLibrary?.let { cb -> { cb(slide) } },
+                modifier = if (reduceMotion) {
+                    Modifier
+                } else {
+                    Modifier.graphicsLayer {
+                        val s = lerp(1f, 0.965f, pageOffset)
+                        scaleX = s
+                        scaleY = s
+                        alpha = lerp(1f, 0.86f, pageOffset)
+                    }
+                },
             )
         }
 
@@ -127,21 +222,82 @@ internal fun CatalogHeroCarousel(
 }
 
 @Composable
+internal fun CatalogHeroSkeleton(modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.s),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            SkeletonBox(Modifier.size(18.dp).clip(CircleShape))
+            SkeletonBox(Modifier.width(128.dp).height(18.dp))
+            Box(Modifier.weight(1f))
+            SkeletonBox(Modifier.width(84.dp).height(32.dp).clip(CircleShape))
+        }
+        SkeletonBox(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.l)
+                .height(212.dp)
+                .clip(MaterialTheme.shapes.large),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SkeletonBox(Modifier.width(20.dp).height(6.dp).clip(CircleShape))
+            SkeletonBox(Modifier.size(6.dp).clip(CircleShape))
+            SkeletonBox(Modifier.size(6.dp).clip(CircleShape))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun HeroSlideCard(
     slide: HeroSlide,
+    inLibrary: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onToggleLibrary: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val hideCovers = LocalHideCovers.current
     val coverUrl = slide.item.thumbnailUrl?.takeIf { it.isNotBlank() && !hideCovers }
     val coverTint = rememberCoverColor(coverUrl)
-    val baseTint = coverTint ?: MaterialTheme.colorScheme.surfaceContainerHighest
+    val baseTint = coverTint ?: coverPlaceholderColor(slide.item.title)
     val fallbackEnd = MaterialTheme.colorScheme.surfaceContainerLow
+    val interaction = remember { MutableInteractionSource() }
+    val glassRim = remember {
+        BorderStroke(
+            1.dp,
+            Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.05f)),
+            ),
+        )
+    }
 
-    YomuCard(
-        onClick = onClick,
-        modifier = Modifier
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = Color.Transparent,
+        border = glassRim,
+        modifier = modifier
             .fillMaxWidth()
-            .height(208.dp),
+            .height(212.dp)
+            .glassCardPress(interaction)
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -156,7 +312,7 @@ private fun HeroSlideCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .matchParentSize()
-                        .blur(20.dp),
+                        .blur(24.dp),
                 )
             }
             Box(
@@ -164,10 +320,19 @@ private fun HeroSlideCard(
                     .matchParentSize()
                     .background(
                         Brush.horizontalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.70f),
-                                Color.Black.copy(alpha = 0.85f),
-                            ),
+                            0f to Color.Black.copy(alpha = 0.34f),
+                            0.36f to Color.Black.copy(alpha = 0.56f),
+                            1f to Color.Black.copy(alpha = 0.80f),
+                        ),
+                    ),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.42f),
                         ),
                     ),
             )
@@ -179,63 +344,113 @@ private fun HeroSlideCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CoverImage(
-                    model = slide.item.thumbnailUrl,
-                    title = slide.item.title,
-                    modifier = Modifier.width(108.dp),
-                    contentScale = ContentScale.Fit,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 104.dp, height = 154.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp)),
+                ) {
+                    CoverImage(
+                        model = slide.item.thumbnailUrl,
+                        title = slide.item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
 
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f).height(154.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.16f),
-                        contentColor = Color.White,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (onToggleLibrary != null) Modifier.padding(end = 36.dp) else Modifier),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.16f),
+                            contentColor = Color.White,
+                            modifier = Modifier.weight(1f, fill = false),
                         ) {
-                            SourceIcon(slide.source, size = 14.dp)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                SourceIcon(slide.source, size = 14.dp)
+                                Text(
+                                    text = slide.group.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        val isFresh = slide.browseTab == BrowseTab.LATEST
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isFresh) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
+                            else Color.White.copy(alpha = 0.15f),
+                            contentColor = if (isFresh) MaterialTheme.colorScheme.onPrimary
+                            else Color.White.copy(alpha = 0.92f),
+                        ) {
                             Text(
-                                text = slide.group.title,
+                                text = stringResource(
+                                    if (isFresh) R.string.catalog_spotlight_badge_fresh
+                                    else R.string.catalog_spotlight_badge_featured,
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                        if (onToggleLibrary == null && inLibrary) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.BookmarkAdded,
+                                    contentDescription = stringResource(R.string.in_library),
+                                    modifier = Modifier.padding(4.dp).size(12.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = slide.item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+
+                        val metaLine = remember(slide, context) {
+                            buildList {
+                                slide.enrichment?.year?.let { add(it.toString()) }
+                                val genres = slide.enrichment?.genres?.takeIf { it.isNotEmpty() }
+                                    ?: slide.item.genres.take(2)
+                                if (genres.isNotEmpty()) add(genres.joinToString(" · "))
+                                if (isEmpty()) slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
+                                if (isEmpty()) add(contentLabel(context, slide.source.content))
+                            }.joinToString(" · ")
+                        }
+                        if (metaLine.isNotEmpty()) {
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.78f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-
-                    Text(
-                        text = slide.item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    val metaLine = remember(slide) {
-                        buildList {
-                            slide.enrichment?.year?.let { add(it.toString()) }
-                            val genres = slide.enrichment?.genres?.takeIf { it.isNotEmpty() }
-                                ?: slide.item.genres.take(2)
-                            if (genres.isNotEmpty()) add(genres.joinToString(" · "))
-                            if (isEmpty()) slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
-                        }.joinToString(" · ")
-                    }
-                    if (metaLine.isNotEmpty()) {
-                        Text(
-                            text = metaLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
 
                     val rawDesc = slide.enrichment?.description ?: slide.item.description
@@ -251,6 +466,65 @@ private fun HeroSlideCard(
                             color = Color.White.copy(alpha = 0.86f),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        val fallbackTags = remember(slide, context) {
+                            (slide.enrichment?.genres?.takeIf { it.isNotEmpty() } ?: slide.item.genres)
+                                .take(2)
+                                .ifEmpty { listOf(contentLabel(context, slide.source.content)) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            fallbackTags.forEach { tag ->
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color.White.copy(alpha = 0.14f),
+                                    contentColor = Color.White.copy(alpha = 0.90f),
+                                ) {
+                                    Text(
+                                        text = tag,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (onToggleLibrary != null) {
+                val bookmarkCd = stringResource(if (inLibrary) R.string.title_remove_from_library else R.string.title_add_to_library)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = bookmarkCd,
+                            onClick = onToggleLibrary,
+                        )
+                        .semantics { contentDescription = bookmarkCd },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (inLibrary) MaterialTheme.colorScheme.primary.copy(alpha = 0.90f)
+                                else Color.White.copy(alpha = 0.16f),
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (inLibrary) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                            contentDescription = null,
+                            tint = if (inLibrary) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }

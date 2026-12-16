@@ -349,6 +349,10 @@ class AudiobookDownloader(
                         }
                         // Without a known length, one whole response is the file.
                         if (length == null) length = pos
+                        val responseLength = length
+                        if (responseLength != null && pos > responseLength) {
+                            throw IOException("Response exceeded its advertised length: $pos of $responseLength bytes")
+                        }
                         false
                     }
                 }
@@ -488,7 +492,8 @@ class AudiobookDownloader(
         fun isRemote(uri: String) = uri.startsWith("http://") || uri.startsWith("https://") || AudiobookManifest.youtubeId(uri) != null
 
         /** The total size from `Content-Range: bytes 0-99/1234`. */
-        internal fun totalOf(r: okhttp3.Response): Long? = r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+        internal fun totalOf(r: okhttp3.Response): Long? =
+            r.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()?.takeIf { it >= 0 }
 
         /** The first byte position from `Content-Range: bytes 100-199/1234`. */
         internal fun contentRangeStart(value: String?): Long? =

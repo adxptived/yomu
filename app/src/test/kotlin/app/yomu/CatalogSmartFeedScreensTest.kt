@@ -2,6 +2,7 @@ package app.yomu
 
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,21 +15,27 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.RADIAL_BUTTON_DP
+import app.yomu.core.ui.components.RADIAL_DISC_MARGIN_DP
+import app.yomu.core.ui.components.radialRadiusDp
+import app.yomu.core.ui.components.wheelCenter
 import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.data.source.ContentWarning
 import app.yomu.data.source.ExtensionFormat
@@ -192,6 +199,8 @@ class CatalogSmartFeedScreensTest {
         // Starts in Discover (All) mode with Pinned Sources Rail, Source Hub & Hero Carousel, and empty library banner
         awaitText("All")
         compose.onNode(hasText("Updates") and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).assertDoesNotExist()
+        awaitText("Fresh picks")
+        compose.onNode(hasText("Shuffle") and hasClickAction()).assertIsDisplayed().performClick()
         awaitText("Fixture Books")
         awaitText("Fixture Horizon")
         awaitText("Your online library is empty")
@@ -201,14 +210,28 @@ class CatalogSmartFeedScreensTest {
             compose.onNode(hasText(label) and rail).assertHeightIsEqualTo(36.dp).assertTouchHeightIsEqualTo(48.dp)
         }
 
+        // Long press pinned source chip -> opens RadialMenu
+        compose.onNode(hasText("Fixture Books") and rail).performTouchInput { longClick() }
+        awaitText("Source")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
         // Tap pinned source in Pinned Sources Rail -> enters Source Scope seamlessly
         compose.onNode(hasText("Fixture Books") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Filters")
         awaitText("Action")
         awaitText("Fixture Horizon")
 
-        // Long press item -> opens QuickPreviewSheet
+        // Long press item -> opens RadialMenu instead of QuickPreviewSheet directly
         compose.onNodeWithText("Fixture Horizon").performTouchInput { longClick() }
+        awaitText("Info")
+        awaitText("Save")
+        compose.onNode(hasText("Add to library") and hasClickAction()).assertDoesNotExist()
+
+        // Choose "Info" in RadialMenu -> opens QuickPreviewSheet
+        compose.onNode(hasText("Info") and hasClickAction()).performClick()
+        compose.mainClock.advanceTimeBy(300)
         awaitText("Add to library")
         awaitText("Open")
         compose.onNodeWithText("Preview description text for Smart Feed test.").assertIsDisplayed()
@@ -221,7 +244,17 @@ class CatalogSmartFeedScreensTest {
         compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         checkDiscoverStart()
 
-        compose.onNode(hasTestTag("catalog-discover")).performScrollToNode(hasTestTag("hub-section-header-900001-POPULAR"))
+        compose.onNode(hasTestTag("catalog-discover")).performScrollToKey("src-900001-POPULAR")
+        awaitText("Fixture Horizon")
+
+        // Long press item on Discover -> also opens RadialMenu
+        val discoverHorizon = compose.onAllNodesWithText("Fixture Horizon")
+        discoverHorizon[discoverHorizon.fetchSemanticsNodes().lastIndex].performTouchInput { longClick() }
+        awaitText("Info")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
+
         // Tap section "All" button in Source Hub -> also enters Source Scope
         compose.onNode(
             hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("hub-section-header-900001-POPULAR")),
@@ -470,5 +503,64 @@ class CatalogSmartFeedScreensTest {
         compose.onNode(hasText("Cached Fixture Manga") and hasClickAction()).performClick()
         compose.waitForIdle()
         assertTrue(openedCachedId != null)
+    }
+
+    @Test
+    fun radialMenuWorksInSourcesManagerSheetAndOnDiscoverHoldDragRelease() {
+        seedSources()
+        var openedTitleCount = 0
+        compose.setContent {
+            YomuTheme {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = { openedTitleCount++ },
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+
+        compose.awaitNode(hasTestTag("catalog-discover"))
+        awaitText("Fresh picks")
+        compose.onNode(hasTestTag("catalog-discover")).performScrollToKey("src-900001-POPULAR")
+        awaitText("Fixture Horizon")
+
+        // Hold, drag to the top "Open" sector of the clamped wheel, and release -> executes Open in one gesture.
+        val horizonNodes = compose.onAllNodesWithText("Fixture Horizon")
+        val targetBounds = horizonNodes[horizonNodes.fetchSemanticsNodes().lastIndex].fetchSemanticsNode().boundsInRoot
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val radiusPx = with(compose.density) { radialRadiusDp(6).toPx() }
+        val wheelCenterPos = wheelCenter(
+            anchor = targetBounds.center,
+            radiusPx = radiusPx,
+            buttonPx = with(compose.density) { RADIAL_BUTTON_DP.toPx() },
+            marginPx = with(compose.density) { RADIAL_DISC_MARGIN_DP.toPx() },
+            widthPx = rootBounds.width,
+            heightPx = rootBounds.height,
+        )
+        val openTarget = Offset(wheelCenterPos.x, (wheelCenterPos.y - radiusPx).coerceAtLeast(16f))
+        compose.onRoot().performTouchInput {
+            down(targetBounds.center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200L)
+            moveTo(openTarget)
+            up()
+        }
+        compose.awaitCondition { openedTitleCount == 1 }
+        assertEquals(1, openedTitleCount)
+
+        // Open Sources Manager sheet and long-press a source row -> opens RadialMenu instead of bottom sheet directly.
+        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        awaitText("2 languages")
+        compose.onNode(hasText("Fixture Books") and hasAnyAncestor(isDialog())).performTouchInput {
+            longClick(Offset(left + 80f, centerY))
+        }
+        awaitText("Open")
+        awaitText("Unpin")
+        compose.onNode(hasText("Unpin") and hasClickAction()).performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
     }
 }

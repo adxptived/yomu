@@ -12,6 +12,7 @@ import app.yomu.data.format.NaturalOrder
 import app.yomu.data.importing.ImportBudget
 import app.yomu.data.importing.ImportLimits
 import app.yomu.data.importing.copyToBudgeted
+import app.yomu.data.importing.readBounded
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.authorsToText
@@ -133,7 +134,7 @@ class AudiobookStore(
 
     fun manifest(book: Book): AudiobookManifest? {
         if (!isManifest(book.uri)) return null
-        val text = Files.open(context, Uri.parse(book.uri)).use { it.readBytes().decodeToString() }
+        val text = Files.open(context, Uri.parse(book.uri)).use { it.readBounded(MAX_MANIFEST_BYTES).decodeToString() }
         return decode(text)
     }
 
@@ -194,7 +195,13 @@ class AudiobookStore(
         if (tracks.isEmpty()) throw AppError.UnsupportedFormat("audio")
         val hash = "audiodir:" + if (linked) uri.toString() else sha1(tracks.joinToString("\n") { it.first })
         books.findByHash(hash)?.let { return@withContext ImportOutcome.Duplicate(name, it) }
-        val image = if (uri.scheme == "file") File(uri.path!!).listFiles()?.firstOrNull { f -> f.isFile && f.nameWithoutExtension.lowercase() in COVER_NAMES && f.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") }?.readBytes() else null
+        val image = if (uri.scheme == "file") {
+            File(uri.path!!).listFiles()?.firstOrNull { f ->
+                f.isFile && f.nameWithoutExtension.lowercase() in COVER_NAMES && f.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp")
+            }?.let { cover -> runCatching { cover.inputStream().use { it.readBounded(MAX_COVER_BYTES) } }.getOrNull() }
+        } else {
+            null
+        }
         val meta = AudioMeta.extract(context, tracks.first().second, name, multiTrack = tracks.size > 1, cover = image)
         val size = if (uri.scheme == "file") Files.dirSize(File(uri.path!!)) else 0L
         val id = books.insert(entity(meta.title, meta.authors, null, null, uri.toString(), linked, size, hash, scanFolder), meta.authors, emptyList())
@@ -295,7 +302,9 @@ class AudiobookStore(
     // ---------------------------------------------------------------- helpers
 
     private fun download(url: String): ByteArray? = runCatching {
-        client().newCall(Request.Builder().url(url).build()).execute().use { if (it.isSuccessful) it.body.bytes() else null }
+        client().newCall(Request.Builder().url(url).build()).execute().use {
+            if (it.isSuccessful) it.body.byteStream().use { stream -> stream.readBounded(MAX_COVER_BYTES) } else null
+        }
     }.onFailure { Timber.d(it, "Cover download failed") }.getOrNull()
 
     private fun entity(
@@ -372,6 +381,9 @@ class AudiobookStore(
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
         private const val MAX_DEPTH = 3
         private const val MAX_PAGE = 4L * 1024 * 1024
+        /** Covers are decoded into a bitmap next, so never buffer an unbounded remote/local image. */
+        private const val MAX_COVER_BYTES = 16L * 1024 * 1024
+        private const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
         private const val MAX_ZIP_BYTES = 8L * 1024 * 1024 * 1024
         private const val MAX_GAIN_CACHE = 256
         private val COVER_NAMES = setOf("cover", "folder", "front", "album")

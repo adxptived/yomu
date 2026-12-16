@@ -13,7 +13,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -139,10 +138,10 @@ internal fun CloudAccountCard(
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 when (status.state) {
                     CloudAccountState.REVOKED -> {
-                        GlassButton(onClick = ::launchSignIn) {
+                        GlassButton(accent = true, onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_sign_in_again))
                         }
-                        TextButton(onClick = { confirmSignOut = true }) {
+                        YomuSecondaryButton(onClick = { confirmSignOut = true }) {
                             Text(stringResource(R.string.set_cloud_sign_out))
                         }
                     }
@@ -150,12 +149,12 @@ internal fun CloudAccountCard(
                         YomuSecondaryButton(onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_switch_account))
                         }
-                        TextButton(onClick = { confirmSignOut = true }) {
+                        YomuSecondaryButton(onClick = { confirmSignOut = true }) {
                             Text(stringResource(R.string.set_cloud_sign_out))
                         }
                     }
                     CloudAccountState.SIGNED_OUT -> {
-                        GlassButton(onClick = ::launchSignIn) {
+                        GlassButton(accent = true, onClick = ::launchSignIn) {
                             Text(stringResource(R.string.set_cloud_sign_in, provider.label))
                         }
                     }
@@ -174,6 +173,7 @@ internal fun CloudAccountCard(
             title = stringResource(R.string.set_cloud_sign_out),
             text = stringResource(R.string.set_cloud_sign_out_confirm, provider.label),
             confirmLabel = stringResource(R.string.set_cloud_sign_out),
+            destructive = true,
             onConfirm = {
                 scope.launch(ScreenErrors) {
                     oauth.signOut(provider)

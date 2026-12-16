@@ -8,11 +8,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -22,12 +22,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -53,6 +50,10 @@ import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RequireWebView
+import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.aboveNavBar
 import app.yomu.core.ui.components.copyText
@@ -229,38 +230,14 @@ fun WebViewLinkActionsSheet(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.l),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-        ) {
-            Text(
-                stringResource(R.string.webview_link_actions),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = Dimens.l),
-            )
-            Text(
-                url,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.webview_open_browser)) },
-                leadingContent = { Icon(Icons.Filled.OpenInBrowser, null) },
-                modifier = Modifier.clickable(onClick = onOpenBrowser),
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.webview_copy_link)) },
-                leadingContent = { Icon(Icons.Filled.ContentCopy, null) },
-                modifier = Modifier.clickable(onClick = onCopy),
-            )
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.webview_share_link)) },
-                leadingContent = { Icon(Icons.Filled.Share, null) },
-                modifier = Modifier.clickable(onClick = onShare),
-            )
+        SheetTitle(stringResource(R.string.webview_link_actions), subtitle = url)
+        SettingsGroup {
+            SheetAction(Icons.Filled.OpenInBrowser, stringResource(R.string.webview_open_browser), onClick = onOpenBrowser)
+            SheetRowDivider()
+            SheetAction(Icons.Filled.ContentCopy, stringResource(R.string.webview_copy_link), onClick = onCopy)
+            SheetRowDivider()
+            SheetAction(Icons.Filled.Share, stringResource(R.string.webview_share_link), onClick = onShare)
         }
+        Spacer(Modifier.height(Dimens.s))
     }
 }

@@ -288,4 +288,11 @@
     <string name="library_clear_search">Очистить поиск</string>
     <string name="library_clear_search_filters">Очистить поиск и фильтры</string>
     <string name="details_retain_honorifics">Сохранять японские суффиксы</string>
+    <string name="library_remove_short">Убрать</string>
+    <string name="library_favorite_short">В избранное</string>
+    <string name="library_unfavorite_short">Из избр.</string>
+    <string name="library_tabs_short">Вкладки</string>
+    <string name="details_cover_short">Обложка</string>
+    <string name="history_open_short">Открыть</string>
+    <string name="history_remove_short">Удалить</string>
 </resources>

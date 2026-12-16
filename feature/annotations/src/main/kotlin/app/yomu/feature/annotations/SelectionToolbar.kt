@@ -109,6 +109,28 @@ fun SelectionAction.label(): Int = when (this) {
     SelectionAction.CUSTOM -> R.string.action_custom
 }
 
+fun SelectionAction.shortLabel(): Int = when (this) {
+    SelectionAction.HIGHLIGHT -> R.string.action_highlight
+    SelectionAction.UNDERLINE -> R.string.action_underline
+    SelectionAction.STRIKE -> R.string.action_strike
+    SelectionAction.NOTE -> R.string.action_note
+    SelectionAction.QUOTE -> R.string.action_quote_short
+    SelectionAction.MEANING -> R.string.action_meaning
+    SelectionAction.TRANSLATE -> R.string.action_translate
+    SelectionAction.SAVE_WORD -> R.string.action_save_word_short
+    SelectionAction.COPY -> R.string.action_copy
+    SelectionAction.SHARE -> R.string.action_share
+    SelectionAction.SHARE_IMAGE -> R.string.action_share_image_short
+    SelectionAction.SEARCH_BOOK -> R.string.action_search_book_short
+    SelectionAction.SEARCH_WEB -> R.string.action_search_web_short
+    SelectionAction.SPEAK -> R.string.action_speak_short
+    SelectionAction.SELECT_SENTENCE -> R.string.action_sentence_short
+    SelectionAction.SELECT_PARAGRAPH -> R.string.action_paragraph_short
+    SelectionAction.BOOKMARK -> R.string.action_bookmark
+    SelectionAction.DICTIONARY -> R.string.action_dictionary_short
+    SelectionAction.CUSTOM -> R.string.action_custom_short
+}
+
 /** Places the toolbar above the anchor, or below it when there is no room. */
 private class AboveAnchor(private val anchor: Rect, private val marginPx: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuDialog
@@ -145,9 +146,10 @@ internal fun SettingsTtsRulesDialog(settings: AppSettings, onDismiss: () -> Unit
         },
         confirmButton = {
             if (index == null) {
-                TextButton(onClick = { editing = -1 }) { Text(stringResource(R.string.set_tts_rules_add)) }
+                GlassButton(accent = true, onClick = { editing = -1 }) { Text(stringResource(R.string.set_tts_rules_add)) }
             } else {
-                TextButton(
+                GlassButton(
+                    accent = true,
                     onClick = {
                         val saved = rule
                         scope.launch {
@@ -164,7 +166,7 @@ internal fun SettingsTtsRulesDialog(settings: AppSettings, onDismiss: () -> Unit
             }
         },
         dismissButton = {
-            TextButton(onClick = { if (index != null) editing = null else onDismiss() }) {
+            YomuSecondaryButton(onClick = { if (index != null) editing = null else onDismiss() }) {
                 Text(stringResource(if (index != null) CoreR.string.cancel else CoreR.string.close))
             }
         },
@@ -302,7 +304,7 @@ internal fun SettingsTtsVoicesDialog(settings: AppSettings, onDismiss: () -> Uni
             }
         },
         confirmButton = {
-            TextButton(onClick = { openSystemTtsVoiceInstall(context) }) { Text(stringResource(R.string.set_tts_install)) }
+            GlassButton(accent = true, onClick = { openSystemTtsVoiceInstall(context) }) { Text(stringResource(R.string.set_tts_install)) }
         },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) } },
     )

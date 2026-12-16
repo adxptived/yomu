@@ -1,7 +1,9 @@
 package app.yomu.profile
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -33,12 +35,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Share
@@ -75,6 +79,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -93,9 +98,14 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.download.DownloadSummary
 import app.yomu.data.repository.ReadingHistoryItem
@@ -138,6 +148,7 @@ internal fun ActivityOverviewPane(
     onOpenLibrary: (() -> Unit)?,
     onOpenCatalog: (() -> Unit)?,
     onOpenBook: (Long) -> Unit,
+    onBookDetails: (Long) -> Unit,
     onReadChapter: (Long) -> Unit,
     onOpenTitle: (Long) -> Unit,
     onOpenBackup: () -> Unit,
@@ -148,6 +159,17 @@ internal fun ActivityOverviewPane(
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
 
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val haptic = rememberHaptic()
+    val wheel = rememberRadialWheelController()
+    val wheelOpenShort = stringResource(LibraryR.string.history_open_short)
+    val wheelListen = stringResource(LibraryR.string.details_continue_listening)
+    val wheelRead = stringResource(LibraryR.string.history_continue)
+    val wheelBookDetails = stringResource(LibraryR.string.history_book_details)
+    val wheelDetailsShort = stringResource(LibraryR.string.library_details)
+    val wheelOpenTitle = stringResource(LibraryR.string.history_open_title)
+    val wheelRemove = stringResource(LibraryR.string.history_remove)
+    val wheelRemoveShort = stringResource(LibraryR.string.history_remove_short)
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -201,6 +223,42 @@ internal fun ActivityOverviewPane(
         }
     }
 
+    fun openRecentWheel(item: ReadingHistoryItem) {
+        haptic.perform()
+        val isLocal = item.bookId != null
+        wheel.open(
+            actions = listOf(
+                RadialAction(
+                    icon = Icons.Default.PlayArrow,
+                    label = if (item.isAudio) wheelListen else wheelRead,
+                    shortLabel = wheelOpenShort,
+                    onClick = { openRecent(item) },
+                ),
+                RadialAction(
+                    icon = Icons.Outlined.Info,
+                    label = if (isLocal) wheelBookDetails else wheelOpenTitle,
+                    shortLabel = if (isLocal) wheelDetailsShort else wheelOpenShort,
+                    onClick = { item.bookId?.let(onBookDetails) ?: item.catalogItemId?.let(onOpenTitle) },
+                ),
+                RadialAction(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = wheelRemove,
+                    destructive = true,
+                    shortLabel = wheelRemoveShort,
+                    onClick = {
+                        haptic.confirm()
+                        historyViewModel.remove(item)
+                        scope.launch {
+                            snackbar.currentSnackbarData?.dismiss()
+                            snackbar.showSnackbar(resources.getString(LibraryR.string.history_removed, item.title))
+                        }
+                    },
+                ),
+            ),
+            title = item.title,
+        )
+    }
+
     val isFreshStart = state != null &&
         state.sessions == 0 &&
         recent.isEmpty() &&
@@ -210,7 +268,7 @@ internal fun ActivityOverviewPane(
         hub.signedInAccounts.isEmpty()
 
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().radialHost(wheel),
         state = listState,
         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
@@ -222,6 +280,7 @@ internal fun ActivityOverviewPane(
                         recent = recent,
                         place = place,
                         onOpen = ::openRecent,
+                        onLongClick = ::openRecentWheel,
                         onOpenAllHistory = onOpenHistory,
                     )
                     state == null -> ContinuePlaceholder()
@@ -308,6 +367,9 @@ internal fun ActivityOverviewPane(
             }
         }
     }
+    wheel.state?.let { w ->
+        RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
+    }
 }
 
 /** The overview's navigation replaces the old crowded horizontal tab strip. */
@@ -370,11 +432,13 @@ internal fun BentoPairRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContinueAndRecentCard(
     recent: List<ReadingHistoryItem>,
     place: String?,
     onOpen: (ReadingHistoryItem) -> Unit,
+    onLongClick: (ReadingHistoryItem) -> Unit,
     onOpenAllHistory: () -> Unit,
 ) {
     val primary = recent.first()
@@ -405,7 +469,12 @@ private fun ContinueAndRecentCard(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 88.dp)
-                    .clickable(onClickLabel = actionLabel, role = Role.Button) { onOpen(primary) }
+                    .combinedClickable(
+                        onClick = { onOpen(primary) },
+                        onClickLabel = actionLabel,
+                        role = Role.Button,
+                        onLongClick = { onLongClick(primary) },
+                    )
                     .padding(horizontal = Dimens.l, vertical = Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
@@ -466,7 +535,10 @@ private fun ContinueAndRecentCard(
                             modifier = Modifier
                                 .width(84.dp)
                                 .clip(MaterialTheme.shapes.medium)
-                                .clickable { onOpen(item) }
+                                .combinedClickable(
+                                    onClick = { onOpen(item) },
+                                    onLongClick = { onLongClick(item) },
+                                )
                                 .padding(Dimens.xs),
                             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                         ) {

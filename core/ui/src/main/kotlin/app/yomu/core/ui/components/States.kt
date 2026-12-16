@@ -265,7 +265,7 @@ fun ErrorState(
                 )
             }
             Row(Modifier.padding(top = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                if (onRetry != null) GlassButton(onClick = onRetry) { Text(retryLabel ?: stringResource(R.string.retry)) }
+                if (onRetry != null) GlassButton(accent = true, onClick = onRetry) { Text(retryLabel ?: stringResource(R.string.retry)) }
                 if (secondaryLabel != null && onSecondary != null) YomuSecondaryButton(onClick = onSecondary) { Text(secondaryLabel) }
             }
             if (details != null) {

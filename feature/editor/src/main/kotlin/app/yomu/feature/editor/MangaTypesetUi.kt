@@ -221,6 +221,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
             confirmLabel = stringResource(R.string.editor_discard_edits),
             onConfirm = { confirmClose = false; onClose() },
             onDismiss = { confirmClose = false },
+            destructive = true,
         )
     }
 }
@@ -328,7 +329,7 @@ private fun BlockDialog(block: TypesetBlock, viewModel: EditorViewModel, onSave:
             }
         },
         confirmButton = { GlassButton(accent = true, onClick = { onSave(block.copy(text = text, fill = fill, ink = ink)) }) { Text(stringResource(CoreR.string.ok)) } },
-        dismissButton = { TextButton(onClick = onDelete) { Text(stringResource(CoreR.string.delete)) } },
+        dismissButton = { GlassButton(destructive = true, onClick = onDelete) { Text(stringResource(CoreR.string.delete)) } },
     )
 }
 

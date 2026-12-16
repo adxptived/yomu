@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,8 +42,9 @@ fun ChapterPickerDialog(
                 item(key = "all") {
                     val all = chosen.size == chapters.size && chapters.isNotEmpty()
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                            .toggleable(value = all, role = Role.Checkbox) { v -> chosen = if (v) chapters.mapTo(LinkedHashSet()) { it.first } else LinkedHashSet() },
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).heightIn(min = Dimens.touch)
+                            .toggleable(value = all, role = Role.Checkbox) { v -> chosen = if (v) chapters.mapTo(LinkedHashSet()) { it.first } else LinkedHashSet() }
+                            .padding(horizontal = Dimens.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         YomuCheckbox(checked = all, onCheckedChange = null)
@@ -53,8 +54,9 @@ fun ChapterPickerDialog(
                 items(chapters, key = { it.first }) { (index, name) ->
                     val on = index in chosen
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                            .toggleable(value = on, role = Role.Checkbox) { v -> chosen = LinkedHashSet(if (v) chosen + index else chosen - index) },
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).heightIn(min = Dimens.touch)
+                            .toggleable(value = on, role = Role.Checkbox) { v -> chosen = LinkedHashSet(if (v) chosen + index else chosen - index) }
+                            .padding(horizontal = Dimens.s),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         YomuCheckbox(checked = on, onCheckedChange = null)
@@ -68,7 +70,11 @@ fun ChapterPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(enabled = chosen.isNotEmpty(), onClick = { onConfirm(chosen); onDismiss() }) { Text(stringResource(R.string.ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+        confirmButton = {
+            GlassButton(accent = true, enabled = chosen.isNotEmpty(), onClick = { onConfirm(chosen); onDismiss() }) {
+                Text(stringResource(R.string.ok))
+            }
+        },
+        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
 }

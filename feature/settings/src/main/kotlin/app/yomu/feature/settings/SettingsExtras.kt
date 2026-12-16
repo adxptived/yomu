@@ -317,7 +317,7 @@ internal fun SelectionSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         }
     }
     deleteCustom?.let { c ->
-        ConfirmDialog(stringResource(CoreR.string.delete), c.label, stringResource(CoreR.string.delete), onConfirm = { vm.update(s.customActions) { l -> l.filter { it.id != c.id } } }, onDismiss = { deleteCustom = null })
+        ConfirmDialog(stringResource(CoreR.string.delete), c.label, stringResource(CoreR.string.delete), onConfirm = { vm.update(s.customActions) { l -> l.filter { it.id != c.id } } }, onDismiss = { deleteCustom = null }, destructive = true)
     }
 }
 
@@ -339,7 +339,7 @@ private fun CustomActionDialog(initial: CustomAction, onDismiss: () -> Unit, onS
             }
         },
         confirmButton = {
-            TextButton(enabled = valid, onClick = {
+            GlassButton(accent = true, enabled = valid, onClick = {
                 onSave(initial.copy(label = label.trim(), urlTemplate = url.trim().takeIf { it.startsWith("http") && "{text}" in it }.orEmpty(), packageName = pkg.trim()))
             }) { Text(stringResource(CoreR.string.save)) }
         },
@@ -380,7 +380,7 @@ internal fun FontsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         }
     }
     delete?.let { f ->
-        ConfirmDialog(stringResource(R.string.set_font_delete), f.name, stringResource(CoreR.string.delete), onConfirm = { vm.deleteFont(f) }, onDismiss = { delete = null })
+        ConfirmDialog(stringResource(R.string.set_font_delete), f.name, stringResource(CoreR.string.delete), onConfirm = { vm.deleteFont(f) }, onDismiss = { delete = null }, destructive = true)
     }
 }
 
@@ -429,7 +429,7 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
                     Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()))
                 }
             },
-            confirmButton = { TextButton(onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) } },
+            confirmButton = { GlassButton(accent = true, onClick = { shareLogs(context, listOf(f)) }) { Text(stringResource(CoreR.string.share)) } },
             dismissButton = {
                 val hide = LocalSheetDismiss.current ?: { open = null }
                 YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.close)) }
@@ -437,7 +437,7 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         )
     }
     if (confirmClear) {
-        ConfirmDialog(stringResource(R.string.set_error_log), stringResource(R.string.set_error_log_clear), stringResource(CoreR.string.clear), onConfirm = vm::clearLogs, onDismiss = { confirmClear = false })
+        ConfirmDialog(stringResource(R.string.set_error_log), stringResource(R.string.set_error_log_clear), stringResource(CoreR.string.clear), onConfirm = vm::clearLogs, onDismiss = { confirmClear = false }, destructive = true)
     }
 }
 
@@ -560,7 +560,8 @@ private fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: suspend (String) ->
             }
         },
         confirmButton = {
-            TextButton(
+            GlassButton(
+                accent = true,
                 enabled = valid && !saving,
                 onClick = {
                     saving = true
@@ -755,6 +756,7 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
                 title = stringResource(R.string.lock_reset_title),
                 text = stringResource(R.string.lock_reset_text),
                 confirmLabel = stringResource(R.string.lock_reset),
+                destructive = true,
                 onConfirm = {
                     confirmReset = false
                     resetting = true

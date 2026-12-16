@@ -518,10 +518,10 @@ private fun OnboardingRestore() {
                 }
             },
             confirmButton = {
-                TextButton(onClick = { selected?.let { apply(it, p.fingerprint) } }) { Text(stringResource(SettingsR.string.set_restore)) }
+                GlassButton(accent = true, onClick = { selected?.let { apply(it, p.fingerprint) } }) { Text(stringResource(SettingsR.string.set_restore)) }
             },
             dismissButton = {
-                TextButton(onClick = { preview = null }) { Text(stringResource(CoreR.string.cancel)) }
+                YomuSecondaryButton(onClick = { preview = null }) { Text(stringResource(CoreR.string.cancel)) }
             },
         )
     }

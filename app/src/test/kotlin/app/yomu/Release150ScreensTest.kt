@@ -115,7 +115,9 @@ class Release150ScreensTest {
         val catalog = koinViewModel<CatalogHomeViewModel>()
         LibraryScreen(
             viewModel = koinViewModel(), onOpenBook = {}, onOpenDetails = {}, onFindBooksOnline = {}, onOpenSettings = {},
-            online = OnlineLibrary { snackbar, query -> OnlineLibraryPane(catalog, snackbar, query, onOpenTitle = {}, onBrowse = {}) },
+            online = OnlineLibrary { snackbar, query, inset, grid ->
+                OnlineLibraryPane(catalog, snackbar, query, inset, grid, onOpenTitle = {}, onBrowse = {})
+            },
         )
     }
 

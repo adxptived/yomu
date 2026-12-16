@@ -86,6 +86,7 @@ fun resetScreenState() {
         settings.sourceSort.reset()
         settings.hiddenSources.reset()
         settings.hiddenExtensions.reset()
+        settings.catalogHeroRecentKeys.reset()
         settings.contentPreference.set(ContentPreference.MIXED)
         settings.showNsfw.set(false)
     }

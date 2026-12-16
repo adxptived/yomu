@@ -1,5 +1,6 @@
 package app.yomu.feature.editor
 
+import androidx.compose.material.icons.filled.Title
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -57,7 +58,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscript
 import androidx.compose.material.icons.filled.Superscript
 import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.DropdownMenuItem
+import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -232,9 +233,9 @@ internal fun VisualEditorScreen(
                             }
                             YomuDropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
                                 BLOCKS.forEach { tag ->
-                                    DropdownMenuItem(
-                                        text = { Text(blockLabel(tag), style = blockStyle(tag)) },
-                                        leadingIcon = if (format.block == tag) ({ Icon(Icons.Default.Check, null) }) else null,
+                                    YomuMenuItem(
+                                        text = blockLabel(tag), textStyle = blockStyle(tag),
+                                        icon = Icons.Default.Title, selected = format.block == tag,
                                         onClick = { blockMenu = false; command("formatBlock", "<$tag>") },
                                     )
                                 }
@@ -376,6 +377,7 @@ internal fun VisualEditorScreen(
                 onClose()
             },
             onDismiss = { confirmClose = false },
+            destructive = true,
         )
     }
 }

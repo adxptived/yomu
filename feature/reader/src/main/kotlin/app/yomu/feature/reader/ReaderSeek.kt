@@ -13,6 +13,9 @@ internal fun seekTrackPoint(start: Float, end: Float, fraction: Float, reversed:
     return start + (end - start) * if (reversed) 1f - progress else progress
 }
 
+internal fun seekPreviewRoom(trackTop: Float, panelTop: Float?, viewportTop: Float): Int =
+    (minOf(trackTop, panelTop ?: trackTop) - viewportTop).toInt().coerceAtLeast(0)
+
 internal fun seekPreviewOffset(anchor: Int, contentSize: Int, viewportSize: Int, margin: Int): Int {
     val available = (viewportSize - contentSize).coerceAtLeast(0)
     val inset = margin.coerceIn(0, available / 2)

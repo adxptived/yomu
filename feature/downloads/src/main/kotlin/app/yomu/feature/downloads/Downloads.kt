@@ -370,6 +370,7 @@ fun DownloadsActions(viewModel: DownloadsViewModel) {
             confirmLabel = stringResource(CoreR.string.clear),
             onConfirm = viewModel::clearQueue,
             onDismiss = { confirmClearQueue = false },
+            destructive = true,
         )
     }
 }
@@ -444,6 +445,7 @@ fun DownloadsContent(
             confirmLabel = stringResource(CoreR.string.clear),
             onConfirm = viewModel::clearCache,
             onDismiss = { confirmClearCache = false },
+            destructive = true,
         )
     }
 }

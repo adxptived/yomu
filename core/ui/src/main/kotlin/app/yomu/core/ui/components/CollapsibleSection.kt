@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -59,6 +60,7 @@ fun CollapsibleSection(
         Column {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = Dimens.touch + 8.dp)
+                    .clip(MaterialTheme.shapes.extraLarge)
                     .toggleable(value = expanded, role = Role.Button, onValueChange = { expanded = it })
                     .padding(horizontal = Dimens.l, vertical = Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,

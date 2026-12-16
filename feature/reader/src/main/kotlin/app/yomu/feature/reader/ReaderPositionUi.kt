@@ -122,7 +122,7 @@ internal fun SeekPreviewCard(preview: SeekPreview, value: Float, modifier: Modif
         shape = MaterialTheme.shapes.extraLarge,
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.widthIn(min = 144.dp, max = 240.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.widthIn(min = 116.dp, max = 220.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Column(
             Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -133,15 +133,17 @@ internal fun SeekPreviewCard(preview: SeekPreview, value: Float, modifier: Modif
                     model = thumbnail,
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(width = 96.dp, height = 128.dp).clip(MaterialTheme.shapes.small),
+                    modifier = Modifier.size(width = 84.dp, height = 104.dp).clip(MaterialTheme.shapes.small),
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            Text(preview.spread ?: "${preview.page}", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Medium)
             Text(
-                stringResource(R.string.reader_of_pages, if (preview.approximate) "≈${preview.pages}" else "${preview.pages}"),
-                style = MaterialTheme.typography.labelLarge,
-                color = LocalContentColor.current.copy(alpha = 0.75f),
+                stringResource(
+                    R.string.reader_of_pages, preview.spread ?: preview.page.toString(),
+                    if (preview.approximate) "≈${preview.pages}" else preview.pages.toString(),
+                ),
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             preview.chapterTitle?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(8.dp))

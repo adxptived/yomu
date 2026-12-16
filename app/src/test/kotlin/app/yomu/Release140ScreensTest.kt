@@ -141,7 +141,9 @@ class Release140ScreensTest {
                 val catalog = koinViewModel<CatalogHomeViewModel>()
                 LibraryScreen(
                     viewModel = koinViewModel(), onOpenBook = {}, onOpenDetails = {}, onFindBooksOnline = {}, onOpenSettings = {},
-                    online = OnlineLibrary { snackbar, query -> OnlineLibraryPane(catalog, snackbar, query, onOpenTitle = {}, onBrowse = {}) },
+                    online = OnlineLibrary { snackbar, query, inset, grid ->
+                        OnlineLibraryPane(catalog, snackbar, query, inset, grid, onOpenTitle = {}, onBrowse = {})
+                    },
                 )
             }
         }
@@ -151,6 +153,8 @@ class Release140ScreensTest {
         compose.onAllNodesWithText("Online (4)")[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText("A Light Novel")
+        awaitText("Filter")
+        awaitText("Last update")
         shot("42_library_online_tab")
     }
 

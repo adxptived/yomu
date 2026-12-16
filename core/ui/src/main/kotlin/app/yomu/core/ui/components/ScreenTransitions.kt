@@ -59,9 +59,9 @@ fun yomuPushExit(rtl: Boolean, reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
     } else {
-        slideOutHorizontally(tween(YomuMotion.SCREEN_ENTER_MS, easing = YomuMotion.ScreenEase)) { fullWidth ->
+        slideOutHorizontally(tween(YomuMotion.SCREEN_EXIT_MS, easing = YomuMotion.ScreenEase)) { fullWidth ->
             -horizontalDirection(rtl) * (fullWidth * 0.22f).roundToInt()
-        } + fadeOut(tween(YomuMotion.SCREEN_ENTER_MS, easing = YomuMotion.ScreenEase), targetAlpha = 0.72f)
+        } + fadeOut(tween(YomuMotion.SCREEN_EXIT_MS, easing = YomuMotion.ScreenEase), targetAlpha = 0.72f)
     }
 
 /** Pop enter transition for returning to a parent screen, synced with predictive back. */
@@ -165,7 +165,7 @@ fun yomuModalExit(reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
     } else {
-        fadeOut(tween(YomuMotion.MODAL_ENTER_MS, easing = YomuMotion.ScreenEase), targetAlpha = 0.84f)
+        fadeOut(tween(YomuMotion.MODAL_EXIT_MS, easing = YomuMotion.ScreenEase), targetAlpha = 0.84f)
     }
 
 /** Pop enter transition when returning from full-screen modal forms. */

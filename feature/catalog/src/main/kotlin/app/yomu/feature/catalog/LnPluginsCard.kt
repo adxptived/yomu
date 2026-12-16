@@ -1,6 +1,7 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,7 +26,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSheet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuFilterChip
@@ -158,7 +159,7 @@ fun LnPluginsSection(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    ExpressiveLoadingIndicator(Modifier.size(18.dp))
                     Text(stringResource(R.string.ln_repo_loading), style = MaterialTheme.typography.bodySmall)
                 }
                 is LnRepoPreview.Failed -> Text(
@@ -203,7 +204,9 @@ fun LnPluginsSection(
                                         }
                                     }
                                     when {
-                                        isInstalling -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                        isInstalling -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                            ExpressiveLoadingIndicator(Modifier.size(20.dp))
+                                        }
                                         isInstalled -> Text(
                                             stringResource(R.string.ln_installed_badge),
                                             style = MaterialTheme.typography.labelMedium,
@@ -318,10 +321,10 @@ fun LnPluginInstallConfirmDialog(
             }
         },
         confirmButton = {
-            GlassButton(onClick = onConfirm) { Text(stringResource(R.string.ln_install_action)) }
+            GlassButton(accent = true, onClick = onConfirm) { Text(stringResource(R.string.ln_install_action)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
+            YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
         },
     )
 }
@@ -416,9 +419,9 @@ fun LnPluginSettingsPanel(
         }
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
+            YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
             Spacer(Modifier.width(8.dp))
-            GlassButton(onClick = {
+            GlassButton(accent = true, onClick = {
                 val out = entries.toMutableMap()
                 val pendingKey = newKey.trim()
                 if (pendingKey.isNotEmpty()) out[pendingKey] = newValue

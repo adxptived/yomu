@@ -9,8 +9,8 @@ import androidx.compose.foundation.verticalScroll
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +50,7 @@ fun CloudTranslationConsentDialog(
                 PrivacyChoice(numbers, { numbers = it }, stringResource(R.string.tr_consent_numbers))
             }
         },
-        confirmButton = { TextButton(onClick = { onApprove(privacy) }) { Text(stringResource(R.string.tr_consent_approve)) } },
+        confirmButton = { GlassButton(accent = true, onClick = { onApprove(privacy) }) { Text(stringResource(R.string.tr_consent_approve)) } },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.tr_consent_decline)) } },
     )
 }

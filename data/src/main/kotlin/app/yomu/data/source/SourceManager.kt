@@ -28,6 +28,7 @@ import app.yomu.sources.mangadex.MangaDexSource
 import app.yomu.sources.novels.NovelBinSource
 import app.yomu.sources.novels.RanobeLibSource
 import app.yomu.sources.opds.GutenbergSource
+import app.yomu.sources.opds.BuiltInSourceProviders
 import app.yomu.sources.opds.InternetArchiveSource
 import app.yomu.sources.opds.LibriVoxSource
 import app.yomu.sources.opds.OpdsSource
@@ -120,12 +121,8 @@ class SourceManager(
     private val builtIn: List<CatalogSource> = buildList {
         add(local)
         MangaDexFactory().createSources().filterIsInstance<CatalogSource>().forEach { add(it) }
-        add(GutenbergSource())
-        add(InternetArchiveSource())
-        add(OpenLibrarySource())
-        add(LibriVoxSource())
+        BuiltInSourceProviders.createSources().filterIsInstance<CatalogSource>().forEach { add(it) }
         add(YouTubeSource(youtube))
-        listOf("en", "ru", "de", "fr").forEach { add(WikisourceSource(it)) }
         // Online novels (2.0.0): Mihon extensions are manga only.
         add(RanobeLibSource())
         add(NovelBinSource())

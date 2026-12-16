@@ -76,6 +76,8 @@ private val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_profile_blocks" to listOf("активность", "блоки активности", "журнал", "блоки журнала", "activity", "activity blocks", "journal", "journal blocks"),
     "set_profile_recent" to listOf("активность", "журнал", "продолжить", "последняя книга", "activity", "journal", "continue", "last book"),
     "set_profile_stats" to listOf("активность", "журнал", "статистика", "activity", "journal", "statistics", "stats"),
+    "set_cover_accent" to listOf("обложка", "акцент", "кнопка", "cover", "accent", "continue", "player"),
+    "set_radial_labels" to listOf("круговое", "подписи", "иконки", "radial", "wheel", "labels", "icons"),
 )
 
 /** Index built from the same string resources the sections render; `<title>_sum` is used as the summary when present. */

@@ -94,6 +94,14 @@ class DownloadPolicyTest {
     }
 
     @Test
+    fun contentRangeReportsTheCompleteResourceLength() {
+        assertEquals(2_000L, RangeResume.totalFromContentRange("bytes 1000-1999/2000"))
+        assertEquals(2_000L, RangeResume.totalFromContentRange("bytes */2000"))
+        assertNull(RangeResume.totalFromContentRange("bytes 1000-1999/*"))
+        assertNull(RangeResume.totalFromContentRange(null))
+    }
+
+    @Test
     fun ifRangePrefersStrongEtag() {
         assertEquals("\"abc\"", RangeResume.ifRange("\"abc\"", "Tue, 01 Jan 2030 00:00:00 GMT"))
         assertEquals("Tue, 01 Jan 2030 00:00:00 GMT", RangeResume.ifRange("W/\"abc\"", "Tue, 01 Jan 2030 00:00:00 GMT"))

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -37,11 +36,18 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.RemovableChip
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.SheetListCard
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
@@ -172,12 +178,7 @@ internal fun SourceFilterBar(
 
 @Composable
 private fun SheetLabel(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxWidth().padding(start = Dimens.xl, end = Dimens.xl, top = Dimens.m, bottom = Dimens.xs),
-    )
+    SheetSectionHeader(text, Modifier.padding(top = Dimens.s))
 }
 
 @Composable
@@ -185,7 +186,7 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
-            .padding(horizontal = Dimens.xl),
+            .padding(horizontal = Dimens.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         YomuCheckbox(checked = checked, onCheckedChange = null)
@@ -207,11 +208,8 @@ internal fun SourceFilterSheet(
 ) {
     val context = LocalContext.current
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Row(Modifier.fillMaxWidth().padding(end = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.source_filters_title)) }
-                TextButton(enabled = filter.isActive, onClick = { onUpdate { SourceListFilter() } }) { Text(stringResource(R.string.chapter_filters_reset)) }
-            }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            SheetTitle(stringResource(R.string.source_filters_title))
             SheetLabel(stringResource(R.string.source_sort))
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = Dimens.xl), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 SourceSortMode.entries.forEach { mode ->
@@ -252,17 +250,38 @@ internal fun SourceFilterSheet(
                 }
             }
             SheetLabel(stringResource(R.string.source_filter_show))
-            CheckRow(stringResource(R.string.source_filter_pinned), filter.pinnedOnly) { v -> onUpdate { it.copy(pinnedOnly = v) } }
-            CheckRow(stringResource(R.string.source_filter_hide_disabled), filter.hideDisabled) { v -> onUpdate { it.copy(hideDisabled = v) } }
-            CheckRow(stringResource(R.string.source_filter_hide_unstable), filter.hideUnstable) { v -> onUpdate { it.copy(hideUnstable = v) } }
-            CheckRow(stringResource(R.string.source_filter_show_hidden), filter.showHidden) { v -> onUpdate { it.copy(showHidden = v) } }
-            TextButton(onClick = onReset, modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s)) {
-                Text(stringResource(R.string.chapter_filters_reset))
+            SettingsGroup {
+                CheckRow(stringResource(R.string.source_filter_pinned), filter.pinnedOnly) { v -> onUpdate { it.copy(pinnedOnly = v) } }
+                SheetRowDivider()
+                CheckRow(stringResource(R.string.source_filter_hide_disabled), filter.hideDisabled) { v -> onUpdate { it.copy(hideDisabled = v) } }
+                SheetRowDivider()
+                CheckRow(stringResource(R.string.source_filter_hide_unstable), filter.hideUnstable) { v -> onUpdate { it.copy(hideUnstable = v) } }
+                SheetRowDivider()
+                CheckRow(stringResource(R.string.source_filter_show_hidden), filter.showHidden) { v -> onUpdate { it.copy(showHidden = v) } }
             }
             if (onUnhideAll != null) {
-                TextButton(onClick = onUnhideAll, modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s)) {
+                TextButton(onClick = onUnhideAll, modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs)) {
                     Text(stringResource(R.string.source_unhide_all))
                 }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            YomuSecondaryButton(
+                onClick = onReset,
+                enabled = filter.isActive,
+                modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+            ) {
+                Text(stringResource(R.string.chapter_filters_reset))
+            }
+            GlassButton(
+                accent = true,
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+            ) {
+                Text(stringResource(CoreR.string.done))
             }
         }
     }
@@ -304,22 +323,26 @@ internal fun SourceLanguagesSheet(
             YomuFilterChip(selected = everything, onClick = onAll, label = { Text(stringResource(R.string.catalog_all_languages)) }, shape = CircleShape)
             YomuFilterChip(selected = false, onClick = onDefault, label = { Text(stringResource(R.string.source_filter_languages_default)) }, shape = CircleShape)
         }
-        LazyColumn(Modifier.weight(1f, fill = false)) {
-            items(shown, key = { it }) { l ->
-                val checked = !everything && l in selected
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                        .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(l) })
-                        .padding(horizontal = Dimens.xl),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    YomuCheckbox(checked = checked, onCheckedChange = null)
-                    Text(labels[l].orEmpty(), Modifier.weight(1f).padding(start = Dimens.m), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        counts[l]?.toString().orEmpty(),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        SheetListCard(Modifier.weight(1f, fill = false).padding(top = Dimens.xs)) {
+            LazyColumn {
+                items(shown.size, key = { shown[it] }) { index ->
+                    val l = shown[index]
+                    if (index > 0) SheetRowDivider()
+                    val checked = !everything && l in selected
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(l) })
+                            .padding(horizontal = Dimens.l),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        YomuCheckbox(checked = checked, onCheckedChange = null)
+                        Text(labels[l].orEmpty(), Modifier.weight(1f).padding(start = Dimens.m), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            counts[l]?.toString().orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

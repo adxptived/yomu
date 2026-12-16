@@ -47,6 +47,16 @@ fun PageAction.label(): Int = when (this) {
     PageAction.NOTE -> R.string.page_action_note
 }
 
+fun PageAction.shortLabel(): Int = when (this) {
+    PageAction.TRANSLATE -> R.string.page_action_translate_short
+    PageAction.SAVE -> R.string.page_action_save_short
+    PageAction.SHARE -> R.string.page_action_share_short
+    PageAction.COPY_TEXT -> R.string.page_action_copy_text_short
+    PageAction.BOOKMARK -> R.string.page_action_bookmark
+    PageAction.SET_COVER -> R.string.page_action_set_cover_short
+    PageAction.NOTE -> R.string.page_action_note
+}
+
 /**
  * The menu over a text selection in the chosen [style]: the toolbar with colours (BAR, also for OFF), or the long-press
  * menu as a list or a ring around the selection.
@@ -76,7 +86,13 @@ fun SelectionMenu(
                 else -> null
             }
             add(
-                QuickMenuItem(a.name, a.icon(), stringResource(a.label()), tint) {
+                QuickMenuItem(
+                    key = a.name,
+                    icon = a.icon(),
+                    label = stringResource(a.label()),
+                    tint = tint,
+                    shortLabel = stringResource(a.shortLabel()),
+                ) {
                     when (a) {
                         SelectionAction.HIGHLIGHT -> onHighlight(currentColor ?: HighlightColor.YELLOW, HighlightStyle.HIGHLIGHT)
                         SelectionAction.UNDERLINE -> onHighlight(currentColor ?: HighlightColor.BLUE, HighlightStyle.UNDERLINE)
@@ -89,7 +105,17 @@ fun SelectionMenu(
         if (actions.any { it.enabled && it.action == SelectionAction.CUSTOM }) {
             customActions.forEach { ca -> add(QuickMenuItem("custom:${ca.id}", Icons.AutoMirrored.Filled.OpenInNew, ca.label) { onCustom(ca) }) }
         }
-        if (onDelete != null) add(QuickMenuItem("delete", Icons.Default.Delete, stringResource(R.string.action_delete_highlight)) { onDelete() })
+        if (onDelete != null) {
+            add(
+                QuickMenuItem(
+                    key = "delete",
+                    icon = Icons.Default.Delete,
+                    label = stringResource(R.string.action_delete_highlight),
+                    destructive = true,
+                    shortLabel = stringResource(R.string.action_delete_highlight_short),
+                ) { onDelete() },
+            )
+        }
     }
     // Commands own the selection lifetime. Notes keep the selected text until the dialog is saved or cancelled.
     QuickActionMenu(

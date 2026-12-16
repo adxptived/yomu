@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -181,7 +182,7 @@ internal fun SearchSheet(
                     headlineContent = {
                         Text(snippet(hit, highlight), maxLines = 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     },
-                    modifier = Modifier.clickable { onHit(hit) },
+                    modifier = Modifier.clickable(role = Role.Button) { onHit(hit) },
                 )
             }
         }
@@ -202,6 +203,9 @@ internal fun SearchMatchBar(
     onClose: () -> Unit,
 ) {
     val current = state.current ?: return
+    // With a single hit, previous/next have no destination. Disable them rather
+    // than leaving apparently active controls that silently do nothing.
+    val canNavigateMatches = state.hits.size > 1
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
@@ -212,7 +216,7 @@ internal fun SearchMatchBar(
             Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GlassIconButton(onClick = onPrev) {
+            GlassIconButton(onClick = onPrev, enabled = canNavigateMatches) {
                 Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.reader_match_prev))
             }
             Column(Modifier.weight(1f).padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -224,7 +228,7 @@ internal fun SearchMatchBar(
                     Text(it, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            GlassIconButton(onClick = onNext) {
+            GlassIconButton(onClick = onNext, enabled = canNavigateMatches) {
                 Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.reader_match_next))
             }
             GlassIconButton(onClick = onList) {
@@ -465,18 +469,22 @@ private fun TtsLanguageVoicesDialog(
                         Text(stringResource(R.string.tts_voices_none), style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) }
                     }
-                    else -> {
+                    else -> app.yomu.core.ui.components.YomuCard(Modifier.fillMaxWidth()) {
+                        val rowColors = ListItemDefaults.colors(containerColor = Color.Transparent)
                         ListItem(
+                            colors = rowColors,
                             headlineContent = { Text(stringResource(R.string.tts_voice_default)) },
                             trailingContent = {
                                 if (configured.isEmpty()) Text("✓", color = MaterialTheme.colorScheme.primary)
                             },
-                            modifier = Modifier.clickable { onSelectPrimary(selectedLang, null) },
+                            modifier = Modifier.clickable(role = Role.Button) { onSelectPrimary(selectedLang, null) },
                         )
                         voicesForLang.forEach { voice ->
+                            app.yomu.core.ui.components.SheetRowDivider()
                             val isPrimary = configured.firstOrNull() == voice.name
                             val inSlot = voice.name in configured
                             ListItem(
+                                colors = rowColors,
                                 headlineContent = { Text(voiceLabel(voice), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = if (isPrimary) {
                                     { Text(stringResource(R.string.tts_voice_primary), color = MaterialTheme.colorScheme.primary) }
@@ -487,7 +495,7 @@ private fun TtsLanguageVoicesDialog(
                                         onCheckedChange = { onToggleFallback(selectedLang, voice.name) },
                                     )
                                 },
-                                modifier = Modifier.clickable { onSelectPrimary(selectedLang, voice.name) },
+                                modifier = Modifier.clickable(role = Role.Button) { onSelectPrimary(selectedLang, voice.name) },
                             )
                         }
                     }

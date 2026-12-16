@@ -1,17 +1,14 @@
 package app.yomu.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
-import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -22,6 +19,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import app.yomu.R
 import app.yomu.core.common.CrashReport
 import app.yomu.core.common.Share
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.theme.Dimens
 import java.io.File
@@ -55,14 +55,13 @@ fun CrashReportDialog(report: CrashReport, onDismiss: () -> Unit) {
                 }
             }
         },
+        equalActions = false,
         confirmButton = {
-            TextButton(onClick = { shareCrash(context, report); onDismiss() }) { Text(stringResource(R.string.crash_send)) }
+            GlassButton(accent = true, onClick = { shareCrash(context, report); onDismiss() }) { Text(stringResource(R.string.crash_send)) }
         },
         dismissButton = {
-            Row {
-                TextButton(onClick = { copyText(context, report.text, "Yomu crash"); onDismiss() }) { Text(stringResource(CoreR.string.copy)) }
-                TextButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) }
-            }
+            YomuSecondaryButton(onClick = { copyText(context, report.text, "Yomu crash"); onDismiss() }) { Text(stringResource(CoreR.string.copy)) }
+            YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.close)) }
         },
     )
 }

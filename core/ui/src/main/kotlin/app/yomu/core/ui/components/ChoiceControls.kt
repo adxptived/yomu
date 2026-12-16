@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
@@ -28,7 +29,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun YomuCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
     val target = if (onCheckedChange == null) modifier else {
-        modifier.minimumInteractiveComponentSize().toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange)
+        modifier.minimumInteractiveComponentSize().clip(CircleShape).toggleable(checked, role = Role.Checkbox, onValueChange = onCheckedChange)
     }
     ChoiceMark(checked, multiple = true, modifier = target)
 }
@@ -36,7 +37,7 @@ fun YomuCheckbox(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifi
 @Composable
 fun YomuRadioButton(selected: Boolean, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val target = if (onClick == null) modifier else {
-        modifier.minimumInteractiveComponentSize().selectable(selected, role = Role.RadioButton, onClick = onClick)
+        modifier.minimumInteractiveComponentSize().clip(CircleShape).selectable(selected, role = Role.RadioButton, onClick = onClick)
     }
     ChoiceMark(selected, multiple = false, modifier = target)
 }

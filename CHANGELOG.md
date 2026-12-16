@@ -7,6 +7,9 @@ All notable changes to Yomu are documented in this file. Each version lists what
 ### Added
 
 - Yomu Glass visual language unifies navigation, catalogs, library views and reader controls with frosted surfaces and adaptive motion.
+- Radial long-press menu across catalog feeds, search results and source management, with quick preview inside the wheel.
+- Built-in Google Books catalog source and audiobook output route switcher.
+- Appearance options for cover-derived accent tinting and radial wheel label styles.
 
 ### Changed
 
@@ -16,11 +19,12 @@ All notable changes to Yomu are documented in this file. Each version lists what
 - Toolbars, icon buttons, menus and search fields share a softer glass finish across Yomu, and the active tab now has a neutral highlight.
 - Library and Activity titles shrink as you scroll, Settings keeps search within reach, and menus and search open from their buttons.
 - Search has a separate close button, and single-line fields and filters take up less space.
+- Catalog spotlight rotates automatically over time, remembers recently shown titles outside incognito, adds a manual shuffle action and separates fresh releases into their own shelf.
 
 ### Fixed
 
 - Glass toolbars, bottom navigation and the Continue button stay readable over bright covers and white pages.
-
+- Swiping down the audio or TTS mini player dismisses it smoothly without clipping or bouncing back.
 - A changed book version is uploaded before the replacement marker that points to it, so another device never follows a link to a version that is not on the sync target yet.
 - Taking another device's version of a book saved through the system file picker leaves the picked document untouched and stores the new version as a private copy inside Yomu, instead of truncating the only copy of the book.
 - A picked backup is previewed through the ZIP central directory, with the same format, version and manifest rules as the restore, and a repeated manifest is refused before the dialog appears.
