@@ -180,7 +180,19 @@ class UpdateAndSourcesScreensTest {
                 )
             }
         }
-        compose.awaitCondition { model.ready.value && model.sourceListing.value.sources.isNotEmpty() }
+        val expectedGrid = runBlocking { settings.catalogSourcesGrid.get() }
+        compose.awaitCondition {
+            model.ready.value &&
+                model.sourceListing.value.sources.isNotEmpty() &&
+                model.sourceGrid.value == expectedGrid
+        }
+        val gridToggleDesc = context.getString(
+            if (expectedGrid) app.yomu.feature.catalog.R.string.sources_show_list
+            else app.yomu.feature.catalog.R.string.sources_show_grid,
+        )
+        compose.awaitNode(hasText("Фильтры"))
+        compose.awaitNode(hasContentDescription(gridToggleDesc))
+        compose.waitForIdle()
     }
 
     private fun settingsModel(updates: AppUpdates): SettingsViewModel {
