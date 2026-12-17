@@ -129,4 +129,14 @@ class MangaSlotMoveTest {
         assertEquals(3, layout.breakOf(2)?.after)
         assertEquals(4, layout.pageOf(3))
     }
+
+    @Test
+    fun `measuring another scan keeps the second half or the boundary on screen`() {
+        val before = pages(4, PageSplit.LEFT_TO_RIGHT) { it == 1 }
+        val ahead = pages(4, PageSplit.LEFT_TO_RIGHT) { it == 1 || it == 3 }
+        val behind = pages(4, PageSplit.LEFT_TO_RIGHT) { it <= 1 }
+        assertEquals(2, ahead.remapSlot(before, 2, 1))
+        assertEquals(3, behind.remapSlot(before, 2, 1))
+        assertEquals(ahead.total - 1, ahead.remapSlot(before, before.total - 1, 3))
+    }
 }

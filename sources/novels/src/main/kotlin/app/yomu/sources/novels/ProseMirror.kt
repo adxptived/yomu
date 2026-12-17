@@ -8,7 +8,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.jsoup.nodes.Entities
 
 /**
@@ -16,26 +15,30 @@ import org.jsoup.nodes.Entities
  * [image] turns the name of an attached image into its address (null drops the image).
  */
 object ProseMirror {
+    private const val MAX_DEPTH = 96
+    private val JsonElement.primitive: JsonPrimitive? get() = this as? JsonPrimitive
+
     fun toHtml(doc: JsonElement, image: (String) -> String? = { null }): String = StringBuilder().also { node(doc, it, image) }.toString()
 
     /** Plain text of a document (for descriptions). */
     fun toText(doc: JsonElement): String = StringBuilder().also { text(doc, it) }.toString().trim()
 
-    private fun node(e: JsonElement, out: StringBuilder, image: (String) -> String?) {
-        if (e is JsonArray) return e.forEach { node(it, out, image) }
+    private fun node(e: JsonElement, out: StringBuilder, image: (String) -> String?, depth: Int = 0) {
+        if (depth > MAX_DEPTH) return
+        if (e is JsonArray) return e.forEach { node(it, out, image, depth + 1) }
         val o = e as? JsonObject ?: return
-        val type = o["type"]?.jsonPrimitive?.contentOrNull
+        val type = o["type"]?.primitive?.contentOrNull
         val children = o["content"] as? JsonArray
         fun wrap(tag: String) {
             out.append('<').append(tag).append('>')
-            children?.forEach { node(it, out, image) }
+            children?.forEach { node(it, out, image, depth + 1) }
             out.append("</").append(tag).append('>')
         }
         when (type) {
-            "doc" -> children?.forEach { node(it, out, image) }
+            "doc" -> children?.forEach { node(it, out, image, depth + 1) }
             "paragraph" -> if (children.isNullOrEmpty()) out.append("<p>&nbsp;</p>") else wrap("p")
             "heading" -> {
-                val level = (o["attrs"] as? JsonObject)?.get("level")?.jsonPrimitive?.intOrNull?.coerceIn(1, 6) ?: 3
+                val level = (o["attrs"] as? JsonObject)?.get("level")?.primitive?.intOrNull?.coerceIn(1, 6) ?: 3
                 wrap("h$level")
             }
             "blockquote" -> wrap("blockquote")
@@ -46,32 +49,33 @@ object ProseMirror {
             "hardBreak" -> out.append("<br/>")
             "image" -> {
                 val attrs = o["attrs"] as? JsonObject
-                val names = (attrs?.get("images") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.get("image")?.jsonPrimitive?.contentOrNull }
-                    ?: listOfNotNull(attrs?.get("src")?.jsonPrimitive?.contentOrNull)
+                val names = (attrs?.get("images") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.get("image")?.primitive?.contentOrNull }
+                    ?: listOfNotNull(attrs?.get("src")?.primitive?.contentOrNull)
                 names.mapNotNull(image).forEach { src -> out.append("<p><img src=\"").append(Entities.escape(src)).append("\" alt=\"\"/></p>") }
             }
             "text" -> {
-                val marks = (o["marks"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.get("type")?.jsonPrimitive?.contentOrNull }.orEmpty()
+                val marks = (o["marks"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.get("type")?.primitive?.contentOrNull }.orEmpty()
                 val tags = marks.mapNotNull { MARKS[it] }
                 tags.forEach { out.append('<').append(it).append('>') }
-                out.append(Entities.escape(o["text"]?.jsonPrimitive?.contentOrNull.orEmpty()))
+                out.append(Entities.escape(o["text"]?.primitive?.contentOrNull.orEmpty()))
                 tags.asReversed().forEach { out.append("</").append(it).append('>') }
             }
-            else -> children?.forEach { node(it, out, image) }
+            else -> children?.forEach { node(it, out, image, depth + 1) }
         }
     }
 
-    private fun text(e: JsonElement, out: StringBuilder) {
+    private fun text(e: JsonElement, out: StringBuilder, depth: Int = 0) {
+        if (depth > MAX_DEPTH) return
         when (e) {
-            is JsonArray -> e.forEach { text(it, out) }
+            is JsonArray -> e.forEach { text(it, out, depth + 1) }
             is JsonPrimitive -> out.append(e.contentOrNull.orEmpty())
             is JsonObject -> {
-                when (e["type"]?.jsonPrimitive?.contentOrNull) {
-                    "text" -> out.append(e["text"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                when (e["type"]?.primitive?.contentOrNull) {
+                    "text" -> out.append(e["text"]?.primitive?.contentOrNull.orEmpty())
                     "hardBreak" -> out.append('\n')
-                    else -> e["content"]?.let { text(it, out) }
+                    else -> e["content"]?.let { text(it, out, depth + 1) }
                 }
-                if (e["type"]?.jsonPrimitive?.contentOrNull in BLOCK_TYPES) out.append("\n\n")
+                if (e["type"]?.primitive?.contentOrNull in BLOCK_TYPES) out.append("\n\n")
             }
         }
     }
@@ -81,7 +85,7 @@ object ProseMirror {
     private val BLOCK_TYPES = setOf("paragraph", "heading", "blockquote", "listItem")
 
     /** A JSON value that is either a document or an HTML/plain string. */
-    fun isDocument(e: JsonElement?): Boolean = e is JsonObject && e.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "doc"
+    fun isDocument(e: JsonElement?): Boolean = e is JsonObject && e.jsonObject["type"]?.primitive?.contentOrNull == "doc"
 
     internal fun JsonElement?.arrayOrEmpty(): List<JsonElement> = (this as? JsonArray)?.jsonArray.orEmpty()
 }

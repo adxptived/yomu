@@ -18,9 +18,11 @@ import app.yomu.core.common.SecretCipher
 import app.yomu.domain.catalog.ChapterDisplay
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.LibraryDisplay
+import app.yomu.domain.catalog.SearchTagsLayout
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
+import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.domain.library.LibraryQuerySpecData
 import app.yomu.domain.library.SavedQueryShelf
 import app.yomu.domain.model.CommonReaderSettings
@@ -322,6 +324,20 @@ class AppSettings(
     /** Sources as a grid of icons instead of rows (B1); the choice survives restarts. */
     val catalogSourcesGrid = bool("catalog_sources_grid", false)
 
+    /** Preferred display mode on the Sources tab (list, compact rows, 2-column cards, icon grid). */
+    val catalogSourcesLayout = enum("catalog_sources_layout", SourcesListLayout.LIST)
+
+    /** Preferred layout for Genres and tags in catalog search filters (groups, grid, chips, list). */
+    val catalogSearchTagsLayout = enum("catalog_search_tags_layout", SearchTagsLayout.GROUPS)
+
+    /** Persist the Sources tab layout and keep the legacy grid boolean in sync in one write. */
+    suspend fun setCatalogSourcesLayout(layout: SourcesListLayout) {
+        store.editOffMain { prefs ->
+            catalogSourcesLayout.updateIn(prefs) { layout }
+            catalogSourcesGrid.updateIn(prefs) { layout == SourcesListLayout.GRID }
+        }
+    }
+
     /** Unified Smart Feed + Source Scope catalog hub; false restores the legacy 5-tab catalog. */
     val catalogSmartFeedEnabled = bool("catalog_smart_feed_enabled", true)
 
@@ -337,6 +353,7 @@ class AppSettings(
     /** Global search hides sources without results. */
     val globalSearchOnlyResults = bool("global_search_only_results", false)
 
+    val catalogSearchPresets = json("catalog_search_presets", emptyList(), ListSerializer(CatalogSearchPreset.serializer()))
     /** Recent searches in a source (newest first, at most 10). */
     val sourceSearchHistory = json("source_search_history", emptyList(), ListSerializer(String.serializer()))
 
@@ -706,3 +723,15 @@ class AppSettings(
         ).map { SelectionActionConfig(it, enabled = it != SelectionAction.CUSTOM) }
     }
 }
+
+
+@kotlinx.serialization.Serializable
+data class CatalogSearchPreset(
+    val name: String,
+    val tags: Set<String> = emptySet(),
+    val format: String? = null,
+    val pinned: Boolean = false,
+    val hideLibrary: Boolean = false,
+    val withCover: Boolean = false,
+    val alphabetical: Boolean = false,
+)

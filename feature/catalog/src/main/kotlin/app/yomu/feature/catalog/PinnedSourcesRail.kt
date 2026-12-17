@@ -25,12 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -52,10 +46,8 @@ import java.util.Locale
 internal fun PinnedSourcesRail(
     mode: CatalogMode,
     railSources: List<GroupedSource>,
-    extensionUpdates: Int,
     onSelectAll: () -> Unit,
     onSelectSource: (GroupedSource) -> Unit,
-    onOpenSourcesManager: () -> Unit,
     onAddSource: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClickSource: ((GroupedSource) -> Unit)? = null,
@@ -97,39 +89,6 @@ internal fun PinnedSourcesRail(
             }
         }
 
-        item(key = "sources-manager") {
-            val label = stringResource(R.string.catalog_tab_sources)
-            GlassPill(onClick = onOpenSourcesManager) {
-                Row(
-                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    BadgedBox(
-                        badge = {
-                            if (extensionUpdates > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ) {
-                                    Text(extensionUpdates.coerceAtMost(99).toString())
-                                }
-                            }
-                        },
-                    ) {
-                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
-                    }
-                    Text(
-                        text = label,
-                        modifier = Modifier.widthIn(max = 180.dp),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
         if (railSources.isNotEmpty()) {
             item(key = "quick-add-source") {
                 val addLabel = stringResource(R.string.connection_title)
@@ -158,13 +117,11 @@ private fun RailActionChip(
     onClick: () -> Unit,
 ) {
     val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     GlassPill(
         onClick = onClick,
         selected = selected,
         contentColor = content,
         modifier = Modifier
-            .activePillRing(selected, ringColor)
             .semantics { this.selected = selected },
     ) {
         Row(
@@ -192,7 +149,6 @@ private fun SourceRailChip(
     onLongClick: (() -> Unit)? = null,
 ) {
     val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val langBadge = if (group.variants.size > 1) shortLanguageCode(group.active.lang) else null
     val cd = if (group.variants.size > 1) {
         "${group.title}, ${langLabel(group.active.lang, single = true)}"
@@ -205,7 +161,6 @@ private fun SourceRailChip(
         contentColor = content,
         onLongClick = onLongClick,
         modifier = Modifier
-            .activePillRing(selected, ringColor)
             .semantics { contentDescription = cd; this.selected = selected },
     ) {
         Row(
@@ -246,25 +201,6 @@ private fun SourceRailChip(
         }
     }
 }
-
-private fun Modifier.activePillRing(selected: Boolean, color: Color): Modifier =
-    if (!selected) {
-        this
-    } else {
-        drawWithContent {
-            drawContent()
-            val stroke = 1.5.dp.toPx()
-            val half = stroke / 2f
-            val r = (size.height - stroke).coerceAtLeast(0f) / 2f
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(half, half),
-                size = Size(size.width - stroke, size.height - stroke),
-                cornerRadius = CornerRadius(r, r),
-                style = Stroke(stroke),
-            )
-        }
-    }
 
 internal fun shortLanguageCode(lang: String): String = when {
     SourceGrouping.isMultiLang(lang) -> "ML"

@@ -98,6 +98,8 @@ import app.yomu.feature.reader.pdf.PdfController
 import app.yomu.feature.reader.pdf.PdfListener
 import app.yomu.feature.reader.pdf.PdfSelection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -961,7 +963,7 @@ class ReaderViewModel(
      * far ones are released, and only the missing neighbour is fetched. A neighbour that fails leaves the current
      * chapter readable and is reported instead of failing the open.
      */
-    private suspend fun openMangaWindow(chapterId: Long, page: Int): Boolean {
+    private suspend fun openMangaWindow(chapterId: Long, page: Int, shifting: MangaController? = null): Boolean {
         val ch = chapters.firstOrNull { it.id == chapterId } ?: return false
         val order = windowOrder(chapterId)
         val window = openWindow(onlineEntry?.id ?: ch.entryId, order, chapterId) ?: return false
@@ -974,7 +976,14 @@ class ReaderViewModel(
             for (id in window.ids.filter { candidate -> reused.none { it.id == candidate } }) {
                 val info = chapters.firstOrNull { it.id == id }
                 if (info != null) {
-                    val attempt = runCatching { openChapterPages(info) }
+                    val attempt = runCatching {
+                        val pages = openChapterPages(info)
+                        if (pages.count <= 0) {
+                            runCatching { pages.close() }
+                            throw AppError.CorruptedFile("No pages")
+                        }
+                        pages
+                    }.onFailure { if (it is CancellationException) throw it }
                     val source = attempt.getOrNull()
                     if (source != null) {
                         opened += MangaChapter(id, info.name, source)
@@ -984,6 +993,12 @@ class ReaderViewModel(
                         neighbourFailure = attempt.exceptionOrNull()
                     }
                 }
+            }
+            shifting?.awaitIdle()
+            currentCoroutineContext().ensureActive()
+            if (shifting != null && ((current() as? ReaderContent.Manga)?.controller !== shifting || shifting.chapter?.id != chapterId)) {
+                opened.forEach { runCatching { it.source.close() } }
+                return false
             }
             if (reused.none { it.id == chapterId } && opened.none { it.id == chapterId }) {
                 opened.forEach { runCatching { it.source.close() } }
@@ -1003,6 +1018,7 @@ class ReaderViewModel(
         SourceConnectionResolver.preloadLimit(DataSaver.active, online = true)?.let { controller.preloadLimit = it }
         val slice = session.slices.firstOrNull { it.chapterId == chapterId } ?: return false
         controller.page = slice.start + page.coerceIn(0, slice.pages - 1)
+        if (shifting != null) controller.restoreWindow(shifting)
         // The end page leads outside the window only when a chapter follows the last loaded one.
         val lastLoaded = loaded.last().id
         val lastIndex = order.indexOf(lastLoaded)
@@ -1134,8 +1150,9 @@ class ReaderViewModel(
                 if (_chapterId.value != chapterId) return@withLock
                 val controller = (current() as? ReaderContent.Manga)?.controller ?: return@withLock
                 if (controller.chapter?.id != chapterId) return@withLock
-                runCatching { openMangaWindow(chapterId, controller.localPage) }
+                runCatching { openMangaWindow(chapterId, controller.localPage, shifting = controller) }
                     .onFailure {
+                        if (it is CancellationException) throw it
                         Timber.w(it, "Cannot shift the chapter window")
                         events.send(ReaderEvent.Message(R.string.reader_chapter_window_failed))
                     }

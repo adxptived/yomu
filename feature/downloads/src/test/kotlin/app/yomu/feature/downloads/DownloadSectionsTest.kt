@@ -52,6 +52,16 @@ class DownloadSectionsTest {
     }
 
     @Test
+    fun `large queues reuse groups until a new snapshot is created`() {
+        val queue = (1L..10_000L).map { item(it, DownloadStatus.QUEUED, entryId = it % 100) }
+        val snapshot = DownloadSections.of(queue)
+        val groups = snapshot.queueGroups
+        assertEquals(100, groups.size)
+        assertTrue(groups === snapshot.queueGroups)
+        assertTrue(snapshot.copy(queued = emptyList()).queueGroups.isEmpty())
+    }
+
+    @Test
     fun `chapter rows drop the title prefix inside a group`() {
         val d = item(1, DownloadStatus.QUEUED, entryId = 1, title = "One Piece — Chapter 1000")
         assertEquals("Chapter 1000", DownloadSections.shortTitle(d, "One Piece"))

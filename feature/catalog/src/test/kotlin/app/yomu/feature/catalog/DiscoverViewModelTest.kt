@@ -266,6 +266,24 @@ class DiscoverViewModelTest {
     }
 
     @Test
+    fun `refresh cannot append a page to stale results`() = runTest(dispatcher) {
+        val page = (1L..30L).map { TrackSearchResult(it, "Title $it", url = "/$it") }
+        coEvery { metadata.browseDiscover(any(), false) } returns page
+        val vm = createViewModel()
+        val collector = backgroundScope.launch { vm.state.collect {} }
+        vm.state.first { it.activeHasMore }
+        val refreshed = kotlinx.coroutines.CompletableDeferred<List<TrackSearchResult>>()
+        coEvery { metadata.browseDiscover(DiscoverOrder.TRENDING, false) } coAnswers { refreshed.await() }
+        vm.refresh()
+        vm.state.first { it.refreshing }
+        vm.loadMore()
+        coVerify(exactly = 0) { metadata.browseDiscoverPage(any(), any(), any()) }
+        refreshed.complete(page.take(1))
+        vm.state.first { !it.refreshing && it.filtered(DiscoverOrder.TRENDING).size == 1 }
+        collector.cancel()
+    }
+
+    @Test
     fun `loadMore appends page two deduplicates and recovers from error`() = runTest(dispatcher) {
         val page1 = (1L..30L).map { id ->
             TrackSearchResult(id, "Title $id", url = "https://anilist.co/manga/$id", tags = listOf("Action"))

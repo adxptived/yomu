@@ -43,6 +43,7 @@ data class WhatsNew(val versionCode: Long, val version: String, @ArrayRes val it
  * the sheet shows the releases newer than the one the user saw last, once, after the update.
  */
 val WHATS_NEW = listOf(
+    WhatsNew(46, "3.0.1", R.array.whats_new_3_0_1),
     WhatsNew(45, "3.0.0", R.array.whats_new_3_0_0),
     WhatsNew(44, "2.21.0", R.array.whats_new_2_21_0),
     WhatsNew(43, "2.20.0", R.array.whats_new_2_20_0),
@@ -138,3 +139,5 @@ private fun WhatsNewLine(text: String) {
         Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
+
+

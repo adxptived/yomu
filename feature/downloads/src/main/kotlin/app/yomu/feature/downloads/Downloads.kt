@@ -154,16 +154,25 @@ data class DownloadSections(
     val hasPending: Boolean get() = running.isNotEmpty() || queued.isNotEmpty() || failed.isNotEmpty()
 
     /** [queued] grouped by title; a title's group stays where its first chapter is in the queue. */
-    val queueGroups: List<QueueGroup> get() = groups(queued)
+    val queueGroups: List<QueueGroup> = groups(queued)
 
     companion object {
-        fun of(list: List<DownloadItem>) = DownloadSections(
-            running = list.filter { it.status == DownloadStatus.RUNNING },
-            // The list comes in queue order (priority, then time added): kept as is.
-            queued = list.filter { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.PAUSED },
-            failed = list.filter { it.status == DownloadStatus.FAILED },
-            finished = list.filter { it.status == DownloadStatus.DONE || it.status == DownloadStatus.CANCELLED }.sortedByDescending { it.updatedAt },
-        )
+        fun of(list: List<DownloadItem>): DownloadSections {
+            val running = mutableListOf<DownloadItem>()
+            val queued = mutableListOf<DownloadItem>()
+            val failed = mutableListOf<DownloadItem>()
+            val finished = mutableListOf<DownloadItem>()
+            for (item in list) {
+                when (item.status) {
+                    DownloadStatus.RUNNING -> running += item
+                    DownloadStatus.QUEUED, DownloadStatus.PAUSED -> queued += item
+                    DownloadStatus.FAILED -> failed += item
+                    DownloadStatus.DONE, DownloadStatus.CANCELLED -> finished += item
+                }
+            }
+            finished.sortByDescending { it.updatedAt }
+            return DownloadSections(running, queued, failed, finished)
+        }
 
         fun groups(items: List<DownloadItem>): List<QueueGroup> {
             val out = LinkedHashMap<String, MutableList<DownloadItem>>()
@@ -186,6 +195,7 @@ class DownloadsViewModel(
 ) : ViewModel() {
     private val titles = MutableStateFlow<Map<Long, String>>(emptyMap())
     private var lastUsageRefreshMs = 0L
+    private var usageJob: kotlinx.coroutines.Job? = null
 
     /** Titles of the catalog entries in the queue, by entry id ("" when the entry is gone). */
     val entryTitles: StateFlow<Map<Long, String>> = titles
@@ -215,10 +225,16 @@ class DownloadsViewModel(
     }
 
     fun refreshUsage(force: Boolean = false) {
-        val now = System.currentTimeMillis()
-        if (!force && usage.value != null && now - lastUsageRefreshMs < USAGE_CACHE_MS) return
-        lastUsageRefreshMs = now
-        viewModelScope.launch(ScreenErrors) { usage.value = withContext(Dispatchers.IO) { repo.storageUsage() } }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && (usageJob?.isActive == true || usage.value != null && now - lastUsageRefreshMs < USAGE_CACHE_MS)) return
+        val previous = usageJob
+        previous?.cancel()
+        usageJob = viewModelScope.launch(ScreenErrors) {
+            // A forced refresh after clearing the cache supersedes any ongoing directory walk.
+            previous?.join()
+            usage.value = withContext(Dispatchers.IO) { repo.storageUsage() }
+            lastUsageRefreshMs = android.os.SystemClock.elapsedRealtime()
+        }
     }
     fun pause(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.pause(items.map { it.id }) }
     fun resume(items: List<DownloadItem>) = viewModelScope.launch(ScreenErrors) { repo.resume(items.map { it.id }) }

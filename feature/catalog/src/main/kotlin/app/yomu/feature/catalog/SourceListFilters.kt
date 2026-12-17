@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +63,7 @@ import app.yomu.data.source.SourceManager
 import app.yomu.domain.catalog.NsfwFilter
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
+import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.source.SourceContent
 
 /*
@@ -291,6 +293,8 @@ internal fun SourceFilterSheet(
     onUpdate: ((SourceListFilter) -> SourceListFilter) -> Unit,
     onReset: () -> Unit,
     onUnhideAll: (() -> Unit)? = null,
+    layout: SourcesListLayout? = null,
+    onLayout: ((SourcesListLayout) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -300,6 +304,32 @@ internal fun SourceFilterSheet(
                 text = stringResource(R.string.source_filters_title),
                 trailing = { ActiveCountBadge(filter.activeCount) },
             )
+            if (layout != null && onLayout != null) {
+                SheetLabel(stringResource(R.string.sources_layout_title))
+                FilterChipCard {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        SourcesListLayout.entries.forEach { mode ->
+                            YomuFilterChip(
+                                selected = mode == layout,
+                                onClick = { onLayout(mode) },
+                                leadingIcon = {
+                                    androidx.compose.material3.Icon(
+                                        imageVector = mode.icon(),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                },
+                                label = { Text(stringResource(mode.labelRes())) },
+                                modifier = Modifier.heightIn(min = Dimens.touch),
+                            )
+                        }
+                    }
+                }
+            }
             SheetLabel(stringResource(R.string.source_sort))
             FilterChipCard {
                 FlowRow(

@@ -137,4 +137,45 @@ class SessionPageSourceTest {
         assertNull(s.startOf(1))
         assertEquals(0, s.startOf(2))
     }
+
+    @Test
+    fun `empty neighbour cannot crash chapter layout`() {
+        val source = SessionPageSource(
+            listOf(
+                MangaChapter(1, "Empty", FakeSource("x", 0)),
+                MangaChapter(2, "A", FakeSource("a", 2)),
+                MangaChapter(3, "B", FakeSource("b", 3)),
+            ),
+        )
+        assertEquals(mapOf(1 to "B"), MangaController(source).chapterBreaks())
+    }
+
+    @Test
+    fun `shift restores latest chapter page and strip offset after removing leading chapter`() {
+        val old = MangaController(session())
+        old.page = 4
+        old.viewport = { MangaViewport(offset = 730, scale = 2f, panX = -42f) }
+        old.noteSize(4, ImageSize(900, 8000))
+        val next = MangaController(SessionPageSource(old.session!!.chapters.drop(1)))
+        next.restoreWindow(old)
+        assertEquals(1, next.page)
+        assertEquals(old.viewport(), next.initialViewport)
+        assertEquals(ImageSize(900, 8000), next.pageSizes[1])
+    }
+
+    @Test
+    fun `strip respects aspect and handles extreme dimensions`() {
+        assertEquals(3200, stripHeight(720, ImageSize(360, 1600)))
+        assertEquals(32766, stripHeight(1440, ImageSize(1, Int.MAX_VALUE)))
+        assertEquals(1, stripHeight(720, ImageSize(Int.MAX_VALUE, 1)))
+    }
+
+    @Test
+    fun `restored preload settings cannot enqueue the whole archive`() {
+        val controller = MangaController(session())
+        controller.settings = controller.settings.copy(preload = Int.MAX_VALUE)
+        assertEquals(8, controller.preloadAhead)
+        controller.preloadLimit = -1
+        assertEquals(0, controller.preloadAhead)
+    }
 }

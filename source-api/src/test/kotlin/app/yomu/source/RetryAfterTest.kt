@@ -33,6 +33,7 @@ class RetryAfterTest {
 
     @Test
     fun `an absurd wait is capped`() {
+        assertEquals(RetryAfter.MAX_MS, parse(Long.MAX_VALUE.toString(), now))
         assertEquals(RetryAfter.MAX_MS, parse("999999999", now))
     }
 }

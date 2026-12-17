@@ -498,6 +498,11 @@
     <string name="sources_search_hint">Имя или язык источника</string>
     <string name="sources_show_grid">Показать источники сеткой</string>
     <string name="sources_show_list">Показать источники списком</string>
+    <string name="sources_layout_title">Вид</string>
+    <string name="sources_layout_list">Список</string>
+    <string name="sources_layout_compact">Компактно</string>
+    <string name="sources_layout_cards">Карточки</string>
+    <string name="sources_layout_grid">Сетка</string>
     <string name="sources_not_found">Нет источников по запросу «%1$s»</string>
     <string name="source_sort">Сортировка источников</string>
     <string name="source_sort_recent">Недавние</string>
@@ -940,4 +945,34 @@
     <string name="catalog_wheel_check_short">Проверить</string>
     <string name="catalog_wheel_hide_short">Скрыть</string>
     <string name="catalog_wheel_show_short">Показать</string>
+    <string name="catalog_hide_library">Скрыть произведения из библиотеки</string>
+    <string name="catalog_with_cover">Есть ссылка на обложку</string>
+    <string name="catalog_order_titles">По алфавиту внутри источника</string>
+    <string name="catalog_find_genres_tags">Жанры и теги</string>
+    <string name="catalog_find_genre_hint">Найти жанр или тег</string>
+    <string name="catalog_find_genre_match_all">В произведении должны быть все выбранные жанры и теги</string>
+    <string name="catalog_find_format_sources">Формат и источники</string>
+    <string name="catalog_find_title_author">Название или автор</string>
+    <string name="catalog_find_custom_tag">Добавить тег «%1$s»</string>
+    <string name="catalog_remove_query">Удалить «%1$s» из истории поиска</string>
+    <string name="catalog_clear_queries">Очистить всё</string>
+    <string name="catalog_saved_filters">Мои</string>
+    <string name="catalog_saved_hint">Выберите теги или фильтры и сохраните их здесь. Нажмите на набор, чтобы загрузить его.</string>
+    <string name="catalog_find_result_tags">Теги источников</string>
+    <string name="search_tags_layout_groups">Группы</string>
+    <string name="search_tags_layout_grid">Сетка</string>
+    <string name="search_tags_layout_chips">Теги</string>
+    <string name="search_tags_layout_list">Список</string>
+    <string name="catalog_genre_group_core">Основные жанры</string>
+    <string name="catalog_genre_group_themes">Темы и миры</string>
+    <string name="catalog_genre_group_audience">Аудитория</string>
+    <string name="catalog_tag_group_other">Другие теги</string>
+    <string name="catalog_tags_loading">Загружаем теги источников…</string>
+    <string name="catalog_tags_count">%1$s · %2$d</string>
+    <plurals name="catalog_tag_sources_count">
+        <item quantity="one">%d источник</item>
+        <item quantity="few">%d источника</item>
+        <item quantity="many">%d источников</item>
+        <item quantity="other">%d источника</item>
+    </plurals>
 </resources>

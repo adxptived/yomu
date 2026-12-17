@@ -100,25 +100,22 @@ class SettingsViewModel(
         lastScan.value = runCatching { scans.last.first() }.getOrNull()
     }
 
-    /** What a retention run would delete now; null while the dialog is closed or the preview is loading. */
-    val retentionPreview = MutableStateFlow<app.yomu.data.download.RetentionPreview?>(null)
+    private val retentionDialog = RetentionDialog({ downloads.retentionPreview() }) { downloads.applyRetention(it) }
+    val retentionPreview = retentionDialog.preview
 
     fun loadRetentionPreview() = viewModelScope.launch(ScreenErrors) {
-        retentionPreview.value = runCatching { downloads.retentionPreview() }.getOrNull()
+        runCatchingApp { retentionDialog.load() }.onFailure { _events.send(SettingsEvent.Failure(it)) }
     }
 
-    /** Applies the previewed plan after re-checking protections; the preview is refreshed with what is left. */
     fun applyRetention() = viewModelScope.launch(ScreenErrors) {
-        val plan = retentionPreview.value ?: return@launch
-        if (plan.plan.delete.isEmpty()) return@launch
-        val deleted = runCatching { downloads.applyRetention(plan.plan.delete) }.getOrDefault(0)
-        retentionPreview.value = runCatching { downloads.retentionPreview() }.getOrNull()
-        _events.send(SettingsEvent.Message(R.string.set_retention_deleted, listOf(deleted)))
+        runCatchingApp { retentionDialog.applyPlan() }
+            .onSuccess { deleted ->
+                if (deleted != null) _events.send(SettingsEvent.Message(R.string.set_retention_deleted, listOf(deleted)))
+            }
+            .onFailure { _events.send(SettingsEvent.Failure(it)) }
     }
 
-    fun dismissRetentionPreview() {
-        retentionPreview.value = null
-    }
+    fun dismissRetentionPreview() = retentionDialog.dismiss()
 
     /** Reconciles downloaded-chapter paths with the files on disk; shared files are re-attached, missing ones marked. */
     fun repairDownloads() = viewModelScope.launch(ScreenErrors) {

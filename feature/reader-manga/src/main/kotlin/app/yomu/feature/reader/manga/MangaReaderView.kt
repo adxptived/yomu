@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -53,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -117,6 +119,7 @@ import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -216,6 +219,18 @@ internal class Layout(
         return offset + target + breakByPresentation.keys.count { it < target }
     }
 
+    /** Late header reads may insert halves on either side of the visible slot. */
+    fun remapSlot(previous: Layout, slot: Int, fallback: Int): Int {
+        if (previous.hasPrev && slot == 0 && hasPrev) return 0
+        previous.breakOf(slot)?.let { boundary ->
+            val index = slots.indexOfFirst { it is MangaSlot.Break && it.after == boundary.after && it.last == boundary.last }
+            if (index >= 0) return offset + index
+        }
+        val first = slotOf(previous.pageOf(slot) ?: fallback)
+        val half = previous.halfOf(slot)
+        return if (half != null && halfOf(first + 1) == half) first + 1 else first
+    }
+
     /** The page shown at [slot] when it is an image slot; null for a chapter boundary. */
     fun pageOf(slot: Int): Int? {
         val s = slots.getOrNull(slot - offset) as? MangaSlot.Image ?: return null
@@ -298,14 +313,27 @@ fun MangaReaderView(
                     val ok = gate.withPermit {
                         val now = controller.page
                         if (i <= now || i > now + controller.preloadAhead + PRELOAD_SLACK) return@withPermit false
-                        val file = controller.file(i)
-                        // A tall page is preloaded under the same decode budget as the one on screen.
-                        val size = readPageSize(file)
-                        controller.noteSize(i, size)
-                        val target = size?.let {
-                            MangaFit.decodeSize(it.width, it.height, metrics.widthPixels, metrics.heightPixels, controller.settings.scale)
+                        try {
+                            val file = controller.file(i)
+                            val size = controller.pageSizes[i] ?: readPageSize(file)
+                            controller.noteSize(i, size)
+                            val settings = controller.settings
+                            val target = size?.let {
+                                if (settings.direction == MangaDirection.WEBTOON) {
+                                    val width = metrics.widthPixels * (1f - settings.webtoonSidePadding.coerceIn(0, 30) / 50f)
+                                    stripDecodeSize(it, width.roundToInt())
+                                } else {
+                                    MangaFit.decodeSize(it.width, it.height, metrics.widthPixels, metrics.heightPixels, settings.scale)
+                                }
+                            }
+                            // Wait for the decoder too, so the semaphore bounds in-flight bitmaps.
+                            loader.execute(request(context, file, settings.cropBorders, target = target)) is coil3.request.SuccessResult
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // The visible page owns the retry UI.
+                            false
                         }
-                        runCatching { loader.enqueue(request(context, file, controller.settings.cropBorders, target = target)) }.isSuccess
                     }
                     if (!ok) started.remove(i)
                 }
@@ -314,14 +342,15 @@ fun MangaReaderView(
     }
     // Split mode cuts only wide scans. A local archive answers from an image header without unpacking every page; a
     // page of an online chapter is measured once it is already on the device, which the preloader above fills in.
-    LaunchedEffect(controller, s.splitPages) {
+    LaunchedEffect(controller, s.splitPages, s.direction) {
+        if (s.direction == MangaDirection.WEBTOON) return@LaunchedEffect
         if (s.splitPages == app.yomu.domain.reader.PageSplit.OFF) return@LaunchedEffect
-        val gate = Semaphore(PRELOAD_PARALLEL)
-        for (i in 0 until controller.count) {
-            if (controller.pageSizes.containsKey(i)) continue
+        // Bound job creation even for an archive with thousands of entries.
+        repeat(PRELOAD_PARALLEL) { worker ->
             launch {
-                gate.withPermit {
-                    controller.noteSize(i, runCatching { controller.size(i) }.getOrNull())
+                for (i in worker until controller.count step PRELOAD_PARALLEL) {
+                    kotlinx.coroutines.yield()
+                    if (!controller.pageSizes.containsKey(i)) runCatching { controller.size(i) }
                 }
             }
         }
@@ -453,6 +482,10 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     val s = controller.settings
     val rtl = s.direction == MangaDirection.RTL
     val pager = rememberPagerState(initialPage = layout.slotOf(controller.page)) { layout.total }
+    DisposableEffect(controller, pager) {
+        controller.viewport = { MangaViewport(busy = pager.isScrollInProgress) }
+        onDispose { controller.viewport = { MangaViewport() } }
+    }
     val scope = rememberCoroutineScope()
     val animate by rememberUpdatedState(s.pageAnimation && !LocalReduceMotion.current)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
@@ -461,14 +494,16 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
     // the current one instead of the copy captured when the effect started.
     val layoutNow by rememberUpdatedState(layout)
     suspend fun go(slot: Int) = if (animate) pager.animateScrollToPage(slot, animationSpec = tween) else pager.scrollToPage(slot)
+    var previousLayout by remember { mutableStateOf(layout) }
     LaunchedEffect(layout.spreads?.map { it.toList() }, layout.virtual, layout.hasPrev, layout.breaks) {
         // A new slot can appear while a page is being preloaded; only a slot that actually moved needs a correction,
         // otherwise a page turn in flight would be snapped back to the page being left.
-        val target = layoutNow.slotOf(controller.page)
+        val target = layoutNow.remapSlot(previousLayout, pager.currentPage, controller.page)
+        previousLayout = layoutNow
         if (target != pager.currentPage) pager.scrollToPage(target)
     }
     LaunchedEffect(Unit) {
-        controller.pageRequests.collect { target ->
+        controller.pageRequests.collectLatest { target ->
             val move = slotMoveFor(target, controller.page, pager.currentPage, layoutNow)
             when (move) {
                 is SlotMove.To -> if (move.animate) go(move.slot) else pager.scrollToPage(move.slot)
@@ -568,10 +603,10 @@ private fun PageImage(
     LaunchedEffect(index, attempt) {
         error = null
         loadPage(controller, index, onFile = {
-            file = it
-            val size = readPageSize(it)
+            val size = controller.pageSizes[index] ?: readPageSize(it)
             pageSize = size
             controller.noteSize(index, size)
+            file = it
         }, onError = { error = it })
     }
     var size by remember { mutableStateOf(IntSize(1, 1)) }
@@ -784,6 +819,19 @@ private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu
     }
 }
 
+private fun stripDecodeSize(size: ImageSize, width: Int): ImageSize? =
+    MangaFit.decodeSize(size.width, size.height, (width * 1.5f).roundToInt().coerceIn(1, 2400), 0, ScaleType.FIT_WIDTH)
+
+// Compose packs both dimensions into Constraints. Leave enough bits for the viewport width.
+internal fun stripHeight(width: Int, size: ImageSize): Int {
+    val limit = when {
+        width < 8191 -> 32766
+        width < 32767 -> 8190
+        else -> 4094
+    }
+    return (width.toDouble() * size.height / size.width.coerceAtLeast(1)).roundToInt().coerceIn(1, limit)
+}
+
 private fun maxOffsetX(s: Float, w: Float): Float = (w * (s - 1f) / 2f).coerceAtLeast(0f)
 
 private fun maxOffsetY(s: Float, h: Float): Float = (h * (s - 1f) / 2f).coerceAtLeast(0f)
@@ -793,24 +841,37 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
     val s = controller.settings
     val context = LocalContext.current
     // The strip is a list of slots too: page images with a chapter boundary between the loaded chapters.
-    val layout = Layout(
-        count = controller.count,
-        hasPrev = hasPrev,
-        spreads = null,
-        breaks = controller.chapterBreaks(),
-    )
+    val layout = remember(controller, hasPrev) {
+        Layout(controller.count, hasPrev, spreads = null, breaks = controller.chapterBreaks())
+    }
     val layoutNow by rememberUpdatedState(layout)
-    val state = rememberLazyListState(initialFirstVisibleItemIndex = layout.slotOf(controller.page))
-    var scale by rememberSaveable { mutableFloatStateOf(1f) }
-    var offsetX by rememberSaveable { mutableFloatStateOf(0f) }
-    var offsetY by rememberSaveable { mutableFloatStateOf(0f) }
+    val initial = remember(controller) { controller.initialViewport.also { controller.initialViewport = MangaViewport() } }
+    val state = rememberLazyListState(
+        initialFirstVisibleItemIndex = layout.slotOf(controller.page) + if (initial.boundary) 1 else 0,
+        initialFirstVisibleItemScrollOffset = initial.offset,
+    )
+    var scale by rememberSaveable { mutableFloatStateOf(initial.scale) }
+    var offsetX by rememberSaveable { mutableFloatStateOf(initial.panX) }
+    var offsetY by rememberSaveable { mutableFloatStateOf(initial.panY) }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var finishedReported by remember { mutableStateOf(false) }
     var flingJob by remember { mutableStateOf<Job?>(null) }
     var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    DisposableEffect(controller, state) {
+        controller.viewport = {
+            MangaViewport(
+                state.firstVisibleItemScrollOffset, scale, offsetX, offsetY,
+                boundary = layoutNow.breakOf(state.firstVisibleItemIndex) != null,
+                busy = state.isScrollInProgress,
+            )
+        }
+        onDispose { controller.viewport = { MangaViewport() } }
+    }
+    val initialReset = remember(controller) { controller.zoomReset }
     // "Fit the page" in the webtoon returns the strip to its normal scale and origin.
     LaunchedEffect(controller.zoomReset) {
+        if (controller.zoomReset == initialReset) return@LaunchedEffect
         flingJob?.cancel()
         zoomAnimJob?.cancel()
         scale = 1f
@@ -855,28 +916,29 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
         if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200), easing = GlassEase)) else state.scrollBy(px)
     }
     LaunchedEffect(Unit) {
-        controller.pageRequests.collect { target ->
-            val current = layoutNow.slotOf(controller.page)
-            when {
-                target < 0 -> listener.onChapterEdge(false)
-                target >= controller.count -> if (animate) state.animateScrollToItem(layoutNow.total - 1) else state.scrollToItem(layoutNow.total - 1)
-                target == controller.page + 1 -> if (animate) state.animateScrollToItem((current + 1).coerceAtMost(layoutNow.total - 1)) else state.scrollToItem((current + 1).coerceAtMost(layoutNow.total - 1))
-                target == controller.page - 1 -> if (animate) state.animateScrollToItem((current - 1).coerceAtLeast(0)) else state.scrollToItem((current - 1).coerceAtLeast(0))
-                else -> state.scrollToItem(layoutNow.slotOf(target.coerceIn(0, (controller.count - 1).coerceAtLeast(0))))
+        controller.pageRequests.collectLatest { target ->
+            when (val move = slotMoveFor(target, controller.page, state.firstVisibleItemIndex, layoutNow)) {
+                SlotMove.ChapterEdge -> listener.onChapterEdge(false)
+                is SlotMove.To -> if (animate && move.animate) state.animateScrollToItem(move.slot) else state.scrollToItem(move.slot)
             }
         }
     }
     LaunchedEffect(state) {
-        snapshotFlow { state.firstVisibleItemIndex }.distinctUntilChanged().collect { i ->
+        var lastSlot = -1
+        snapshotFlow {
+            val atEnd = state.canScrollBackward && !state.canScrollForward &&
+                state.layoutInfo.visibleItemsInfo.lastOrNull()?.index == layoutNow.total - 1
+            state.firstVisibleItemIndex to atEnd
+        }.collect { (i, atEnd) ->
             val slot = i.coerceIn(0, (layoutNow.total - 1).coerceAtLeast(0))
             // A chapter boundary keeps the position on the page before it.
-            if (layoutNow.breakOf(slot) == null) {
+            if (lastSlot != slot && layoutNow.breakOf(slot) == null) {
                 layoutNow.pageOf(slot)?.let { p ->
                     controller.page = p
                     listener.onPageChanged(p)
                 }
             }
-            val atEnd = slot >= layoutNow.total - 1 && !state.canScrollForward
+            lastSlot = slot
             if (atEnd && !hasNext) {
                 if (!finishedReported) {
                     finishedReported = true
@@ -898,6 +960,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     flingJob?.cancel()
+                    zoomAnimJob?.cancel()
                     var prevCount = 1
                     var prevSpan = 0f
                     var prevCentroid = down.position
@@ -1134,40 +1197,45 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                     }
                     index != null -> {
                         var file by remember(index) { mutableStateOf<File?>(null) }
-                        var pageSize by remember(index) { mutableStateOf<ImageSize?>(null) }
                         var error by remember(index) { mutableStateOf<Throwable?>(null) }
                         var attempt by remember(index) { mutableIntStateOf(0) }
                         LaunchedEffect(index, attempt) {
                             error = null
                             loadPage(controller, index, onFile = {
+                                if (controller.pageSizes[index] == null) controller.noteSize(index, readPageSize(it))
                                 file = it
-                                val size = readPageSize(it)
-                                pageSize = size
-                                controller.noteSize(index, size)
                             }, onError = { error = it })
                         }
                         val f = file
+                        val pageSize = controller.pageSizes[index]
+                        val density = LocalDensity.current
+                        val widthPx = with(density) { (maxWidth.roundToPx() - 2 * sidePadding.roundToPx()).coerceAtLeast(1) }
+                        // Keep the same bounds through loading, decoding, failure, retry and recycling.
+                        val pageModifier = if (pageSize != null) {
+                            Modifier.fillMaxWidth().height(with(density) { stripHeight(widthPx, pageSize).toDp() })
+                        } else {
+                            Modifier.fillMaxWidth().heightIn(min = 400.dp)
+                        }
                         if (error != null) {
-                            // A failed page keeps its place in the strip and can be retried (it used to spin forever).
-                            Box(Modifier.fillMaxWidth().heightIn(min = 400.dp), contentAlignment = Alignment.Center) {
-                                PageError(error, onBackground(s), onRetry = { attempt++ }, onMenu = listener::onMenu)
+                            Box(pageModifier, contentAlignment = Alignment.Center) {
+                                PageError(error, onBackground(s), onRetry = { file = null; attempt++ }, onMenu = listener::onMenu)
                             }
                         } else if (f == null) {
-                            Box(Modifier.fillMaxWidth().heightIn(min = 400.dp), contentAlignment = Alignment.Center) {
+                            Box(pageModifier, contentAlignment = Alignment.Center) {
                                 CircularProgressIndicator(color = onBackground(s).copy(alpha = 0.7f))
                             }
                         } else {
-                            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
-                            val decodeWidth = (widthPx * 1.5f).roundToInt().coerceAtMost(2400)
-                            val target = pageSize?.let {
-                                MangaFit.decodeSize(it.width, it.height, decodeWidth, 0, ScaleType.FIT_WIDTH)
+                            val model = remember(context, f, pageSize, widthPx, s.cropBorders) {
+                                val target = pageSize?.let { stripDecodeSize(it, widthPx) }
+                                request(context, f, s.cropBorders, target = target)
                             }
                             AsyncImage(
-                                model = request(context, f, s.cropBorders, target = target),
+                                model = model,
                                 contentDescription = null,
-                                contentScale = ContentScale.FillWidth,
+                                contentScale = if (pageSize == null) ContentScale.FillWidth else ContentScale.Fit,
                                 colorFilter = filter,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+                                modifier = pageModifier,
+                                onError = { error = it.result.throwable },
                             )
                         }
                     }

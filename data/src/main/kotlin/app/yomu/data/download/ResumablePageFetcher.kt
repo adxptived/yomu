@@ -51,6 +51,8 @@ object ResumablePageFetcher {
         out: File,
         attempts: Int = 3,
     ): String = withContext(Dispatchers.IO) {
+        // An open chapter can outlive its cache directory when other chapters are opened.
+        out.parentFile?.mkdirs()
         val part = File(out.parentFile, out.name + ".part")
         val meta = File(out.parentFile, out.name + ".part.meta")
         var state = readMeta(meta)
@@ -113,6 +115,13 @@ object ResumablePageFetcher {
                     // A dropped connection may have happened mid-body; fetchOnce saved the validator before writing.
                     state = readMeta(meta)
                     pos = raf.length()
+                    length = state.length
+                    if (state.validator == null || (length != null && pos > length)) {
+                        raf.setLength(0)
+                        pos = 0
+                        length = null
+                        state = Partial()
+                    }
                 }
             }
 
@@ -156,6 +165,7 @@ object ResumablePageFetcher {
                 raf.setLength(0)
                 val buf = ByteArray(BUFFER)
                 while (true) {
+                    coroutineContext.ensureActive()
                     val n = src.read(buf)
                     if (n < 0) break
                     raf.write(buf, 0, n)
@@ -200,12 +210,18 @@ object ResumablePageFetcher {
 
     /** Writes a response body at [base], recording the validator before the first byte in case the transfer drops. */
     private suspend fun writeBody(r: Response, raf: RandomAccessFile, base: Long, meta: File, state: Partial): Outcome {
+        if (r.code != 200 && r.code != 206) throw NoResumeException("Unexpected image response: ${r.code}")
+        val range = if (r.code == 206) {
+            val match = CONTENT_RANGE.matchEntire(r.header("Content-Range")?.trim().orEmpty())
+                ?: throw NoResumeException("Missing or invalid Content-Range")
+            if (match.groupValues[1].toLongOrNull() != base) throw NoResumeException("Unexpected image offset")
+            match.groupValues
+        } else null
         if (base == 0L) raf.setLength(0)
         val declared = r.body.contentLength().takeIf { it >= 0 }
-        val total = contentRangeTotal(r.header("Content-Range"))
-            ?: if (r.code == 200) declared?.let { base + it } else null
+        val total = if (range == null) declared else range[3].toLongOrNull() ?: state.length
         val newMime = r.body.contentType()?.let { "${it.type}/${it.subtype}" } ?: state.mime
-        val newValidator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator
+        val newValidator = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified")) ?: state.validator.takeIf { base > 0 }
         saveMeta(meta, Partial(newValidator, total, newMime))
 
         raf.seek(base)
@@ -223,6 +239,9 @@ object ResumablePageFetcher {
         if (r.code == 200 && declared != null && written - base < declared) {
             throw IOException("Connection closed after ${written - base} of $declared bytes")
         }
+        if (range != null && (written == base || range[2].toLongOrNull() != written - 1)) {
+            throw NoResumeException("Image body does not match Content-Range")
+        }
         if (r.code == 206 && total != null && written < total) {
             throw IOException("Connection closed after $written of $total bytes")
         }
@@ -237,10 +256,7 @@ object ResumablePageFetcher {
         // A 206 open-ended range may legally advertise an unknown complete length (`/*`). This client
         // requested the range through EOF, so the observed EOF is the authoritative total too; otherwise
         // the outer loop would keep issuing the same request forever with a null length.
-        val finalTotal = total ?: written.takeIf {
-            r.code == 200 || (r.code == 206 && r.header("Content-Range")?.contains('/') == true)
-        }
-        saveMeta(meta, Partial(newValidator, finalTotal, newMime))
+        val finalTotal = total ?: written
         return Outcome.Progress(finalTotal, newValidator, newMime)
     }
 
@@ -292,8 +308,7 @@ object ResumablePageFetcher {
         return knownLength == null || total == knownLength
     }
 
-    private fun contentRangeTotal(contentRange: String?): Long? =
-        contentRange?.substringAfterLast('/')?.trim()?.toLongOrNull()?.takeIf { it >= 0 }
+    private val CONTENT_RANGE = Regex("""bytes\s+(\d+)-(\d+)/(\d+|\*)""", RegexOption.IGNORE_CASE)
 
     /** Refuses to append when the answering server advertises a different version than the one we started with. */
     private fun validatorChanged(r: Response, stored: String?): Boolean {
@@ -311,7 +326,7 @@ object ResumablePageFetcher {
     )
 
     private sealed class Outcome {
-        data class Progress(val length: Long?, val validator: String?, val mime: String?) : Outcome()
+        data class Progress(val length: Long, val validator: String?, val mime: String?) : Outcome()
         object Restart : Outcome()
     }
 

@@ -5,15 +5,26 @@ import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
+import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
 import app.yomu.source.CatalogSource
+import app.yomu.source.Filter
+import app.yomu.source.FilterList
+import app.yomu.source.ItemsPage
 import app.yomu.source.SChapter
 import app.yomu.source.SItem
+import app.yomu.source.SourceCapabilities
 import app.yomu.source.SourceContent
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -112,6 +123,44 @@ class CatalogMigrationTest {
     }
 
     private fun targetItem() = SItem(url = "target/title", title = "Title", type = SourceContent.MANGA)
+
+    @Test
+    fun `concurrent listings return the same valid cached title`() = runBlocking {
+        val ids = List(12) { async(Dispatchers.IO) { catalog.upsert(2, targetItem()) } }.awaitAll()
+        assertTrue(ids.all { it > 0 })
+        assertEquals(listOf(catalog.findCachedItem(2, "target/title")!!.id), ids.distinct())
+    }
+
+    @Test
+    fun `retry preserves genre filters and does not change defaults`() = runBlocking {
+        val filter = Filter.CheckBox("Action")
+        every { source.getFilterList() } returns FilterList(listOf(filter))
+        coEvery { source.search("", match { (it.single() as Filter.CheckBox).state }, 1) } returns
+            ItemsPage(listOf(targetItem()), false)
+        val results = catalog.retrySourceSearch(2, "", listOf(" action "), fast = true)
+        assertEquals(listOf(targetItem()), results)
+        assertFalse(filter.state)
+        assertTrue(catalog.retrySourceSearch(2, "", listOf("comedy"), fast = false).isEmpty())
+    }
+
+    @Test
+    fun `slow collector receives complete results for more than 64 sources`() = runBlocking {
+        val infos = (1L..80L).map {
+            SourceInfo(it, "Source $it", "en", SourceContent.MANGA, SourceInfo.Kind.BUILT_IN,
+                pinned = false, enabled = true, capabilities = SourceCapabilities(), configurable = false)
+        }
+        val manager = mockk<SourceManager>()
+        every { manager.ready } returns MutableStateFlow(true)
+        every { manager.infos } returns MutableStateFlow(infos)
+        every { manager.isShown(any(), any()) } returns true
+        every { manager.get(any()) } returns source
+        every { source.getFilterList() } returns FilterList()
+        coEvery { source.search("Title", any(), 1) } returns ItemsPage(listOf(targetItem()), false)
+        val repository = CatalogRepository(context, db, manager, AppSettings(context), { OkHttpClient() })
+        val results = repository.globalSearch("Title", languages = setOf("en")).onEach { delay(150) }.last()
+        assertEquals(80, results.size)
+        assertTrue(results.all { !it.loading && it.items == listOf(targetItem()) })
+    }
 
     @Test
     fun `duplicate lookup only finds matching saved editions of the same type without changing the library`() = runBlocking {

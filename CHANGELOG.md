@@ -2,6 +2,23 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.1
+
+### Added
+
+- Catalog search now includes source genres and tags with selectable group, grid, chip and list layouts.
+
+### Changed
+
+- Source browsing offers clearer layouts and more useful metadata while scrolling.
+- Wide covers use a better crop and fallback presentation across catalog sources.
+- Book cards keep titles and authors aligned in a compact, consistent metadata block.
+
+### Fixed
+
+- Improved cover loading and retry behavior for catalog and library cards.
+- Reduced awkward spacing caused by short or long book titles.
+
 ## 3.0.0
 
 ### Added
@@ -818,3 +835,5 @@ All notable changes to Yomu are documented in this file. Each version lists what
 ## 1.0.0
 
 - First version: EPUB, PDF, FB2, MOBI, DOCX, TXT and HTML readers, CBZ, CBR and CB7 comics, dictionaries and translation, words and repetition, notes, the EPUB and manga editor, the catalog with OPDS, Gutendex, Open Library, MangaDex and a local folder, downloads, backups and sync.
+
+

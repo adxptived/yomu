@@ -36,6 +36,8 @@ class RanobeLibSource(
     override val supportsLatest = true
 
     private var genreCache: Map<String, Int>? = null
+    @Volatile
+    private var loadedGenreNames: List<String>? = null
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
         .add("Site-Id", SITE_ID)
@@ -50,7 +52,7 @@ class RanobeLibSource(
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
         val activeTri = filters.leaves().filterIsInstance<Filter.TriState>().filter { it.state != Filter.TriState.IGNORE }
-        val genreIds = if (activeTri.isNotEmpty()) runCatching { genres() }.getOrDefault(emptyMap()) else emptyMap()
+        val genreIds = if (activeTri.isNotEmpty()) genres() else emptyMap()
         return list(page) {
             if (query.isNotBlank()) addQueryParameter("q", query.trim())
             for (f in filters.leaves()) when {
@@ -81,23 +83,35 @@ class RanobeLibSource(
             listOf("Онгоинг" to "1", "Завершён" to "2", "Заморожен" to "3", "Брошен" to "4")
                 .map { Filter.CheckBox(it.first, key = "status:${it.second}") },
         ),
-        Filter.Group("Жанры", GENRE_NAMES.map { Filter.TriState(it) }),
+        Filter.Group("Жанры", (loadedGenreNames ?: GENRE_NAMES).map { Filter.TriState(it) }),
     )
+
+    suspend fun warmGenres() {
+        genres()
+    }
 
     private suspend fun genres(): Map<String, Int> = genreCache ?: run {
         val root = json.parseToJsonElement(getJsonText("$apiUrl/api/constants?fields[]=genres")).jsonObject
         val list = (root["data"] as? JsonObject)?.get("genres").arrayOrEmpty()
+        val names = ArrayList<String>(list.size)
         buildMap {
             for (el in list) {
                 val o = el as? JsonObject ?: continue
                 val id = o["id"]?.jsonPrimitive?.intOrNull ?: continue
-                o.str("name")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let {
-                    put(it, id)
-                    put(it.replace('ё', 'е'), id)
+                o.str("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                    names += raw
+                    val lower = raw.lowercase()
+                    put(lower, id)
+                    put(lower.replace('ё', 'е'), id)
                 }
                 o.str("slug")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { put(it, id) }
             }
-        }.also { genreCache = it }
+        }.also {
+            if (names.isNotEmpty()) {
+                loadedGenreNames = names.distinct().sortedBy { it.lowercase() }
+            }
+            genreCache = it
+        }
     }
 
     private suspend fun list(page: Int, query: okhttp3.HttpUrl.Builder.() -> Unit): ItemsPage {

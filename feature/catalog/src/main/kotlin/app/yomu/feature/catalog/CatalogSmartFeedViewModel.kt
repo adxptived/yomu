@@ -11,6 +11,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
+import app.yomu.core.datastore.CatalogSearchPreset
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.network.DataSaver
@@ -20,6 +21,7 @@ import app.yomu.data.catalog.CatalogRepository.BrowseMode
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.catalog.MetadataRepository
+import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.ExtensionStatus
@@ -31,11 +33,13 @@ import app.yomu.domain.catalog.CatalogSearchScope
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.NaturalOrder
+import app.yomu.domain.catalog.SearchTagsLayout
 import app.yomu.domain.catalog.SourceGroupInput
 import app.yomu.domain.catalog.SourceGrouping
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
+import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
 import app.yomu.source.CatalogSource
@@ -227,6 +231,16 @@ data class CatalogSmartFeedUiState(
     val initialScrollOffset: Int = 0,
 )
 
+/** Every cached paging stream keeps its own filters, even after another source opens. */
+internal class SourcePagerFilters {
+    var applied = FilterList()
+    var defaults = FilterList()
+    val ready = CompletableDeferred<Unit>()
+
+    fun forQuery(query: String, caps: SourceCapabilities): FilterList =
+        if (!caps.combinedSearchAndFilters && query.isNotBlank()) defaults.deepCopy() else applied.deepCopy()
+}
+
 private data class CachedPaging(
     val key: Int,
     val flow: Flow<PagingData<SItem>>,
@@ -276,15 +290,20 @@ class CatalogSmartFeedViewModel(
 
     private val contextCache = SourceContextCache<CachedPaging>(SourceContextCache.DEFAULT_MAX_ENTRIES)
     private val fileWrites = Dispatchers.IO.limitedParallelism(1)
-    private var appliedFilters: FilterList = FilterList()
-    private var filterDefaults: FilterList = FilterList()
-    private var filtersReady = CompletableDeferred<Unit>().apply { complete(Unit) }
+    private var pagerFilters = SourcePagerFilters().apply { ready.complete(Unit) }
+    private var appliedFilters: FilterList
+        get() = pagerFilters.applied
+        set(value) { pagerFilters.applied = value }
+    private var filterDefaults: FilterList
+        get() = pagerFilters.defaults
+        set(value) { pagerFilters.defaults = value }
+    private val filtersReady get() = pagerFilters.ready
     private var filterJob: Job? = null
     private var filterRun = 0
     private var feedCounter = 0
     private var committedSourceSearch = ""
 
-    /** Source list management state for [SourcesManagerSheet]. */
+    /** Source list management state for [SourcesManagerContent]. */
     val sourceQuery = MutableStateFlow("")
     private val includeExcludedSources = MutableStateFlow(false)
     private val _refreshingSources = MutableStateFlow(false)
@@ -295,6 +314,8 @@ class CatalogSmartFeedViewModel(
     val sourceFilter: StateFlow<SourceListFilter> = settings.catalogSourceFilter.stateIn(viewModelScope)
     val sourceSort: StateFlow<SourceSortMode> = settings.sourceSort.stateIn(viewModelScope)
     val sourceGrid: StateFlow<Boolean> = settings.catalogSourcesGrid.stateIn(viewModelScope)
+    val sourcesLayout: StateFlow<SourcesListLayout> = settings.catalogSourcesLayout.stateIn(viewModelScope)
+    val searchTagsLayout: StateFlow<SearchTagsLayout> = settings.catalogSearchTagsLayout.stateIn(viewModelScope)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
 
     private val catalogLanguagesFlow = combine(
@@ -357,6 +378,10 @@ class CatalogSmartFeedViewModel(
             favs.forEach { put(it.id, it) }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val localKnownGenres: StateFlow<List<String>> = knownEntriesById
+        .map { map -> map.values.flatMap { it.genres }.distinct() }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val extensionUpdatesFlow: StateFlow<Int> = extensions.updates
@@ -418,6 +443,7 @@ class CatalogSmartFeedViewModel(
                 tokens.all { word ->
                     s.name.contains(word, ignoreCase = true) ||
                         s.extensionName?.contains(word, ignoreCase = true) == true ||
+                        s.webUrl?.contains(word, ignoreCase = true) == true ||
                         s.lang.equals(word, ignoreCase = true) ||
                         languageName(s.lang).contains(word, ignoreCase = true)
                 }
@@ -842,8 +868,7 @@ class CatalogSmartFeedViewModel(
             s.enabled && !s.hidden &&
                 (!hideNsfw || !group.isNsfw) &&
                 (contentFilter == null || s.content == contentFilter) &&
-                (group.title.contains(needle, ignoreCase = true) ||
-                    group.variants.any { languageName(it.lang).contains(needle, ignoreCase = true) })
+                group.matchesSourceQuery(needle)
         }.sortedWith(compareByDescending<GroupedSource> { it.pinned }.thenBy(NaturalOrder) { it.title })
             .take(INSTANT_SOURCE_LIMIT)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -885,10 +910,10 @@ class CatalogSmartFeedViewModel(
             nonce = submitted.nonce,
         )
     }.distinctUntilChanged().flatMapLatest { spec ->
+        clearGlobalRetries()
         if (!spec.enabled) {
             flowOf(emptyList())
         } else {
-            clearGlobalRetries()
             if (spec.genres.isEmpty()) {
                 catalog.globalSearch(
                     query = spec.query,
@@ -1113,6 +1138,7 @@ class CatalogSmartFeedViewModel(
             val currentScope = _mode.value as? CatalogMode.SourceScope ?: return@launch
             if (currentScope.groupKey == groupKey && currentScope.sourceId != variant.id) {
                 carryAppliedFiltersTo(variant.id)
+                if (_mode.value != currentScope) return@launch
                 val group = allUnfilteredGroups.value.firstOrNull { it.groupKey == groupKey } ?: return@launch
                 selectSource(group, overrideSourceId = variant.id, initialQuery = _searchQuery.value.takeIf { it.isNotBlank() })
             }
@@ -1340,6 +1366,34 @@ class CatalogSmartFeedViewModel(
         }
     }
 
+    val searchPresets = settings.catalogSearchPresets.flow
+
+    fun observeSuggestedTags(type: SourceContent?, langs: Set<String>, pinned: Boolean, hideAdult: Boolean): Flow<SearchTagSnapshot> =
+        catalog.observeSearchTagSuggestions(type, langs, pinned, hideAdult)
+
+    suspend fun suggestedTags(type: SourceContent?, langs: Set<String>, pinned: Boolean, hideAdult: Boolean) =
+        catalog.searchTagSuggestions(type, langs, pinned, hideAdult)
+
+    fun saveSearchPreset(preset: CatalogSearchPreset) {
+        if (preset.name.isBlank()) return
+        viewModelScope.launch(ScreenErrors) {
+            if (settings.incognito.get()) return@launch
+            settings.catalogSearchPresets.update { old ->
+                listOf(preset) + old.filterNot { it.name.equals(preset.name, true) }
+            }
+        }
+    }
+
+    fun deleteSearchPreset(name: String) {
+        viewModelScope.launch(ScreenErrors) {
+            settings.catalogSearchPresets.update { list -> list.filterNot { it.name == name } }
+        }
+    }
+
+    fun setSearchGenres(keys: Set<String>) {
+        if (keys.isEmpty()) clearSearchGenres() else _searchGenres.value = keys
+    }
+
     fun clearSearchGenres() {
         _searchGenres.value = emptySet()
         if (_searchQuery.value.isBlank() && _mode.value is CatalogMode.Discover) {
@@ -1432,23 +1486,31 @@ class CatalogSmartFeedViewModel(
         submitSearch()
     }
 
+    fun removeSearchQuery(query: String) {
+        viewModelScope.launch(ScreenErrors) {
+            settings.sourceSearchHistory.update { list -> list.filterNot { it.equals(query, ignoreCase = true) } }
+        }
+    }
+
     fun clearSearchHistory() {
         viewModelScope.launch(ScreenErrors) { settings.sourceSearchHistory.set(emptyList()) }
     }
 
     fun retryGlobalSearchSource(sourceId: Long) {
-        val q = submittedGlobalQuery.value.ifBlank { _searchQuery.value.trim() }
+        val request = _submittedGlobalSpec.value
         val row = globalSearchResults.value.firstOrNull { it.sourceId == sourceId } ?: return
-        if ((q.isBlank() && _submittedGlobalGenres.value.isEmpty()) || row.loading) return
+        if ((request.query.isBlank() && request.genres.isEmpty()) || row.loading || globalRetries.value[sourceId]?.loading == true) return
+        globalRetryJobs.removeAll { it.isCompleted }
         globalRetryJobs += viewModelScope.launch(ScreenErrors) {
             globalRetries.update { it + (sourceId to row.copy(items = emptyList(), error = null, loading = true)) }
             val result = try {
-                Result.success(catalog.searchSourceFast(sourceId, q, FAST_SEARCH_TIMEOUT_MS))
+                Result.success(catalog.retrySourceSearch(sourceId, request.query, request.genres.toList(), true, FAST_SEARCH_TIMEOUT_MS))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Result.failure(e)
             }
+            if (!isActive || request != _submittedGlobalSpec.value) return@launch
             globalRetries.update {
                 it + (sourceId to row.copy(items = result.getOrNull().orEmpty(), error = result.exceptionOrNull(), loading = false))
             }
@@ -1471,8 +1533,9 @@ class CatalogSmartFeedViewModel(
 
     private fun rememberSearch(q: String) = viewModelScope.launch(ScreenErrors) {
         if (settings.incognito.get()) return@launch
-        val old = settings.sourceSearchHistory.get()
-        settings.sourceSearchHistory.set((listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCH_HISTORY_MAX))
+        settings.sourceSearchHistory.update { old ->
+            (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCH_HISTORY_MAX)
+        }
     }
 
     // endregion
@@ -1607,7 +1670,17 @@ class CatalogSmartFeedViewModel(
         settings.contentPreference.update { if (it == ContentPreference.SAFE) ContentPreference.MIXED else it }
     }
 
-    fun setSourceGrid(grid: Boolean) = viewModelScope.launch(ScreenErrors) { settings.catalogSourcesGrid.set(grid) }
+    fun setSourceGrid(grid: Boolean) = viewModelScope.launch(ScreenErrors) {
+        settings.setCatalogSourcesLayout(if (grid) SourcesListLayout.GRID else SourcesListLayout.LIST)
+    }
+
+    fun setSourcesLayout(layout: SourcesListLayout) = viewModelScope.launch(ScreenErrors) {
+        settings.setCatalogSourcesLayout(layout)
+    }
+
+    fun setSearchTagsLayout(layout: SearchTagsLayout) = viewModelScope.launch(ScreenErrors) {
+        settings.catalogSearchTagsLayout.set(layout)
+    }
     fun showExcludedSources(show: Boolean) { includeExcludedSources.value = show }
     fun setSourceSort(mode: SourceSortMode) = viewModelScope.launch(ScreenErrors) { settings.sourceSort.set(mode) }
 
@@ -1789,8 +1862,11 @@ class CatalogSmartFeedViewModel(
     }
 
     private fun loadSourceFiltersAndTemplates(sourceId: Long, cachedSavedJson: String?, restoreSaved: Boolean = true) {
-        val ready = CompletableDeferred<Unit>()
-        filtersReady = ready
+        pagerFilters = SourcePagerFilters()
+        val ready = pagerFilters.ready
+        _draftFilters.value = FilterList()
+        _filterTemplates.value = emptyList()
+        _sourceSchema.value = null
         filterTask {
             try {
                 val list = freshFilters(sourceId) ?: FilterList()
@@ -1920,6 +1996,8 @@ class CatalogSmartFeedViewModel(
         } else {
             existing?.savedFiltersJson
         }
+        // An unfinished pager would resume with empty filters after its initialization job is cancelled.
+        val reuse = filtersReady.isCompleted && committedSourceSearch == _searchQuery.value.trim()
         val entry = CachedSourceContext(
             sourceId = current.sourceId,
             browseMode = _sourceBrowseMode.value,
@@ -1927,17 +2005,14 @@ class CatalogSmartFeedViewModel(
             searchQuery = _searchQuery.value.trim(),
             scrollIndex = existing?.scrollIndex ?: _initialScroll.value.first,
             scrollOffset = existing?.scrollOffset ?: _initialScroll.value.second,
-            pagingFlow = existing?.pagingFlow,
-            pagingScope = existing?.pagingScope,
+            pagingFlow = existing?.pagingFlow.takeIf { reuse },
+            pagingScope = existing?.pagingScope.takeIf { reuse },
         )
         contextCache.put(entry)
     }
 
-    internal fun effectiveFiltersForQuery(query: String, caps: SourceCapabilities): FilterList {
-        val currentActive = SourceFilterState.active(appliedFilters, filterDefaults).size
-        val effectivePaused = !caps.combinedSearchAndFilters && query.isNotBlank() && currentActive > 0
-        return if (effectivePaused) filterDefaults.deepCopy() else appliedFilters.deepCopy()
-    }
+    internal fun effectiveFiltersForQuery(query: String, caps: SourceCapabilities): FilterList =
+        pagerFilters.forQuery(query, caps)
 
     private fun rebuildActiveSourcePager(sourceId: Long, query: String) {
         val caps = _sourceCapabilities.value ?: sources.get(sourceId)?.let(sources::capabilitiesOf) ?: SourceCapabilities()
@@ -1946,17 +2021,18 @@ class CatalogSmartFeedViewModel(
         _filtersPausedForSearch.value = paused
 
         val browseMode = _sourceBrowseMode.value
+        val session = pagerFilters
         val key = ++feedCounter
         val scope =
             CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext[Job]))
         val flow = Pager(PagingConfig(pageSize = 20, prefetchDistance = 10, enablePlaceholders = false)) {
             SourcePagingSource { page ->
-                filtersReady.await()
-                val currentActive = SourceFilterState.active(appliedFilters, filterDefaults).size
+                session.ready.await()
+                val currentActive = SourceFilterState.active(session.applied, session.defaults).size
                 val useSearch = query.isNotBlank() || currentActive > 0
                 when {
                     useSearch -> {
-                        val filters = effectiveFiltersForQuery(query, caps)
+                        val filters = session.forQuery(query, caps)
                         catalog.browse(sourceId, BrowseMode.SEARCH, page, query, filters)
                     }
                     browseMode == BrowseTab.LATEST && caps.latest -> catalog.browse(sourceId, BrowseMode.LATEST, page)
@@ -2169,7 +2245,7 @@ class CatalogSmartFeedViewModel(
     }
 
     companion object {
-        private const val SEARCH_DEBOUNCE_MS = 350L
+        private const val SEARCH_DEBOUNCE_MS = 200L
         private const val FAST_SEARCH_TIMEOUT_MS = 12_000L
         private const val GLOBAL_SEARCH_CONCURRENCY = 8
         private const val INSTANT_SOURCE_LIMIT = 6
@@ -2195,3 +2271,12 @@ class CatalogSmartFeedViewModel(
 }
 
 internal fun detailPreviewKey(sourceId: Long, url: String): String = "$sourceId:$url"
+
+internal fun GroupedSource.matchesSourceQuery(query: String): Boolean {
+    val names = listOf(title) + variants.flatMap { source ->
+        listOfNotNull(source.name, source.lang, languageName(source.lang), source.extensionName, source.webUrl)
+    }
+    return query.trim().split(Regex("""\s+""")).all { word ->
+        names.any { it.contains(word, ignoreCase = true) }
+    }
+}

@@ -129,6 +129,43 @@ class ResumablePageFetcherTest {
     }
 
     @Test
+    fun `a chapter still open after cache eviction can fetch a new page`() = runBlocking {
+        val out = File(dir, "evicted/001.img")
+        answer = { MockResponse.Builder().body(Buffer().write(png())).build() }
+        assertEquals("png", fetch(out))
+        assertArrayEquals(png(), out.readBytes())
+    }
+
+    @Test
+    fun `no content and malformed partial responses never start an endless download`() = runBlocking {
+        val out = File(dir, "bad.img")
+        val responses = listOf(
+            MockResponse.Builder().code(204).build(),
+            MockResponse.Builder().code(206).body(Buffer().write(png())).build(),
+            MockResponse.Builder().code(206).setHeader("Content-Range", "bytes 4-8/*").body("abcde").build(),
+        )
+        responses.forEachIndexed { index, response ->
+            // A second request fails immediately so a regression cannot flood the server.
+            answer = { if (requests.size == index + 1) response else MockResponse.Builder().code(404).build() }
+            val failure = runCatching { fetch(out) }.exceptionOrNull()
+            assertTrue("Expected a failed download, got $failure", failure is IOException)
+            assertEquals(index + 1, requests.size)
+            assertFalse(out.exists())
+        }
+    }
+
+    @Test
+    fun `200 ignores an unrelated range header and uses the full body length`() = runBlocking {
+        val out = File(dir, "full.img")
+        answer = {
+            MockResponse.Builder().code(200).setHeader("Content-Range", "bytes 0-9/10")
+                .body(Buffer().write(png())).build()
+        }
+        assertEquals("png", fetch(out))
+        assertArrayEquals(png(), out.readBytes())
+    }
+
+    @Test
     fun `an open ended 206 with an unknown total completes at EOF`() = runBlocking {
         val full = png()
         answer = { _ ->

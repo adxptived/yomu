@@ -60,6 +60,8 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -67,11 +69,27 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import app.yomu.sources.mangadex.MangaDexSource
+import app.yomu.sources.novels.RanobeLibSource
 
 data class GlobalSearchResult(val sourceId: Long, val sourceName: String, val items: List<SItem>, val error: Throwable? = null, val loading: Boolean = false)
+
+data class SearchTagItem(
+    val label: String,
+    val group: String? = null,
+    val sourceCount: Int = 1,
+)
+
+data class SearchTagSnapshot(
+    val tags: List<SearchTagItem> = emptyList(),
+    val loading: Boolean = false,
+)
 
 data class HistoryEntry(val chapter: ChapterInfo, val entryTitle: String, val coverUrl: String?, val sourceId: Long, val readAt: Long)
 
@@ -108,6 +126,7 @@ class CatalogRepository(
     private val network: NetworkMonitor? = null,
 ) {
     private val dao = db.catalog()
+    private val sourceTagCache = ConcurrentHashMap<Long, List<Pair<String, String?>>>()
 
     /** Recent failures per source id (see [SourceHealth]). */
     val health: StateFlow<Map<Long, SourceHealth>> get() = healthTracker.state
@@ -249,6 +268,11 @@ class CatalogRepository(
     /** Stores (or refreshes) a catalog item seen in a listing and returns its local id. */
     suspend fun upsert(sourceId: Long, item: SItem): Long {
         withContext(Dispatchers.IO) { rememberCoverHeaders(sourceId, item.thumbnailUrl) }
+        // Keep full-row metadata updates atomic with respect to favourites and reading settings.
+        return db.withTransaction { upsertItem(sourceId, item) }
+    }
+
+    private suspend fun upsertItem(sourceId: Long, item: SItem): Long {
         val existing = dao.find(sourceId, item.url)
         val type = when (item.type) {
             SourceContent.MANGA -> ContentType.MANGA
@@ -266,7 +290,7 @@ class CatalogRepository(
                 ),
             )
             // Another writer inserted the same title between the find and the insert: the unique index ignored ours.
-            if (id != 0L) id else dao.find(sourceId, item.url)?.id ?: error("Catalog item disappeared")
+            if (id > 0L) id else dao.find(sourceId, item.url)?.id ?: error("Catalog item disappeared")
         } else {
             if (item.initialized || existing.coverUrl == null || (item.memo != null && item.memo != existing.memo)) {
                 dao.update(
@@ -592,6 +616,234 @@ class CatalogRepository(
         }.sortedWith(compareByDescending<SourceInfo> { it.pinned }.thenByDescending { it.lastUsedAt }.thenBy { it.name.lowercase() })
     }
 
+    /**
+     * Streams tag suggestions with group metadata across eligible sources (cached schemas + DB genres first,
+     * then parallel filter scans, built-in remote tag catalogs, and lazy extension filter re-polls).
+     */
+    fun observeSearchTagSuggestions(
+        content: SourceContent?,
+        languages: Set<String>,
+        pinnedOnly: Boolean,
+        hideAdult: Boolean,
+    ): Flow<SearchTagSnapshot> = channelFlow {
+        sources.ready.first { it }
+        val targets = searchTargets(content, languages, pinnedOnly)
+            .filter { !hideAdult || !it.isNsfw }
+        if (targets.isEmpty()) {
+            send(SearchTagSnapshot(emptyList(), loading = false))
+            return@channelFlow
+        }
+
+        val targetIds = targets.map { it.id }
+        val cachedDbTags = targetIds.chunked(500)
+            .flatMap { chunk -> dao.distinctGenresForSources(chunk) }
+            .flatMap { raw -> raw.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+
+        fun emitSnapshot(loading: Boolean) {
+            trySend(aggregateTagSnapshot(targets, cachedDbTags, loading))
+        }
+
+        // Phase 0: immediate cached schemas + local DB genres
+        emitSnapshot(loading = true)
+
+        // Phase 1: parallel fast scan of getFilterList() across all eligible sources
+        val scanSem = Semaphore(TAG_SCAN_CONCURRENCY)
+        val lazyTargets = Collections.synchronizedList(mutableListOf<SourceInfo>())
+        val warmCandidates = Collections.synchronizedList(mutableListOf<CatalogSource>())
+        coroutineScope {
+            for (info in targets) {
+                launch(Dispatchers.IO) {
+                    scanSem.withPermit {
+                        val src = try {
+                            source(info.id)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            return@withPermit
+                        }
+                        val schema = try {
+                            withTimeoutOrNull(FAST_FILTER_SCHEMA_MS) { src.getFilterList() }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            null
+                        } ?: return@withPermit
+                        val entries = schema.searchTagEntries()
+                        if (entries.isNotEmpty()) {
+                            sourceTagCache[info.id] = entries
+                        }
+                        if (schema.hasReloadHint()) {
+                            lazyTargets += info
+                        }
+                        if (src is MangaDexSource || src is RanobeLibSource) {
+                            warmCandidates += src
+                        }
+                    }
+                }
+            }
+        }
+
+        val online = isOnline()
+        val seenWarmKeys = HashSet<String>()
+        val warmTargets = if (online) {
+            warmCandidates.filter { src ->
+                when (src) {
+                    is MangaDexSource -> seenWarmKeys.add("md:${src.lang}")
+                    is RanobeLibSource -> seenWarmKeys.add("rl")
+                    else -> false
+                }
+            }
+        } else {
+            emptyList()
+        }
+
+        val needsPhase2 = online && (lazyTargets.isNotEmpty() || warmTargets.isNotEmpty())
+        emitSnapshot(loading = needsPhase2)
+
+        if (!needsPhase2) return@channelFlow
+
+        // Phase 2: warm built-in tag catalogs + re-poll lazy extensions
+        coroutineScope {
+            for (src in warmTargets) {
+                launch(Dispatchers.IO) {
+                    scanSem.withPermit {
+                        try {
+                            withTimeoutOrNull(WARM_TAGS_TIMEOUT_MS) {
+                                when (src) {
+                                    is MangaDexSource -> src.warmTagCatalog()
+                                    is RanobeLibSource -> src.warmGenres()
+                                }
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Throwable) {
+                            // Best-effort warming; keep existing static genres on failure.
+                        }
+                        var refreshed = false
+                        for (info in targets) {
+                            val matchesWarm = (src is MangaDexSource && info.name == "MangaDex" && info.lang == src.lang) ||
+                                info.id == src.id
+                            if (!matchesWarm) continue
+                            val entries = try {
+                                source(info.id).getFilterList().searchTagEntries()
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Throwable) {
+                                emptyList()
+                            }
+                            if (entries.isNotEmpty() && entries != sourceTagCache[info.id]) {
+                                sourceTagCache[info.id] = entries
+                                refreshed = true
+                            }
+                        }
+                        if (refreshed) emitSnapshot(loading = true)
+                    }
+                }
+            }
+
+            if (lazyTargets.isNotEmpty()) {
+                launch(Dispatchers.IO) {
+                    val pending = lazyTargets.toMutableList()
+                    val pollDelays = longArrayOf(700L, 1_500L, 2_500L)
+                    for (waitMs in pollDelays) {
+                        if (pending.isEmpty()) break
+                        delay(waitMs)
+                        var updated = false
+                        val stillPending = Collections.synchronizedList(mutableListOf<SourceInfo>())
+                        coroutineScope {
+                            for (info in pending) {
+                                launch(Dispatchers.IO) {
+                                    scanSem.withPermit {
+                                        val schema = try {
+                                            withTimeoutOrNull(FAST_FILTER_SCHEMA_MS) { source(info.id).getFilterList() }
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Throwable) {
+                                            null
+                                        }
+                                        if (schema == null) {
+                                            stillPending += info
+                                            return@withPermit
+                                        }
+                                        val entries = schema.searchTagEntries()
+                                        if (entries.isNotEmpty() && entries != sourceTagCache[info.id]) {
+                                            sourceTagCache[info.id] = entries
+                                            updated = true
+                                        }
+                                        if (schema.hasReloadHint()) {
+                                            stillPending += info
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        pending.clear()
+                        pending.addAll(stillPending)
+                        if (updated) {
+                            emitSnapshot(loading = pending.isNotEmpty() || warmTargets.isNotEmpty())
+                        }
+                    }
+                }
+            }
+        }
+
+        send(aggregateTagSnapshot(targets, cachedDbTags, loading = false))
+    }.conflate().flowOn(Dispatchers.IO)
+
+    private fun aggregateTagSnapshot(
+        targets: List<SourceInfo>,
+        cachedDbTags: List<String>,
+        loading: Boolean,
+    ): SearchTagSnapshot {
+        data class Acc(
+            val label: String,
+            val group: String?,
+            val sourceIds: MutableSet<Long>,
+        )
+        val merged = LinkedHashMap<String, Acc>()
+        for (info in targets) {
+            val entries = sourceTagCache[info.id] ?: continue
+            for ((rawLabel, groupName) in entries) {
+                val clean = rawLabel.trim()
+                if (clean.isEmpty()) continue
+                val norm = GenreMatcher.normalize(clean)
+                if (norm.isEmpty()) continue
+                val cleanGroup = groupName?.trim()?.takeIf { it.isNotEmpty() }
+                val prev = merged[norm]
+                if (prev == null) {
+                    merged[norm] = Acc(clean, cleanGroup, linkedSetOf(info.id))
+                } else {
+                    prev.sourceIds += info.id
+                    if (prev.group == null && cleanGroup != null) {
+                        merged[norm] = prev.copy(group = cleanGroup)
+                    }
+                }
+            }
+        }
+        for (rawDb in cachedDbTags) {
+            val clean = rawDb.trim()
+            if (clean.isEmpty()) continue
+            val norm = GenreMatcher.normalize(clean)
+            if (norm.isEmpty()) continue
+            if (norm !in merged) {
+                merged[norm] = Acc(clean, null, linkedSetOf())
+            }
+        }
+        val items = merged.values
+            .map { SearchTagItem(label = it.label, group = it.group, sourceCount = it.sourceIds.size) }
+            .sortedBy { it.label.lowercase() }
+        return SearchTagSnapshot(tags = items, loading = loading)
+    }
+
+    /** Read filter declarations for eligible sources and return collected tag labels. */
+    suspend fun searchTagSuggestions(
+        content: SourceContent?,
+        languages: Set<String>,
+        pinnedOnly: Boolean,
+        hideAdult: Boolean,
+    ): List<String> = observeSearchTagSuggestions(content, languages, pinnedOnly, hideAdult)
+        .lastOrNull()?.tags?.map { it.label }.orEmpty()
+
     /** First page of [query] in one source, without duplicates and with the best title matches first. */
     suspend fun searchSource(sourceId: Long, query: String): List<SItem> {
         val s = source(sourceId)
@@ -606,6 +858,30 @@ class CatalogRepository(
         val page = sourceCall(sourceId, timeoutMs, attempts = 1) { s.search(query, s.getFilterList(), 1) }
         rememberItemsCovers(sourceId, page.items)
         return SearchRanking.rank(page.items.distinctBy { it.url }, query)
+    }
+
+    /** Rebuild the same filter plan as global search, without reusing mutable extension filters. */
+    suspend fun retrySourceSearch(
+        sourceId: Long,
+        query: String,
+        genres: List<String>,
+        fast: Boolean,
+        timeoutMs: Long = FAST_TIMEOUT_MS,
+    ): List<SItem> = withContext(Dispatchers.IO) {
+        val keys = normalizedGenreKeys(genres)
+        if (keys.isEmpty()) {
+            return@withContext if (fast) searchSourceFast(sourceId, query, timeoutMs) else searchSource(sourceId, query)
+        }
+        val plan = genrePlan(source(sourceId), query, keys) ?: return@withContext emptyList()
+        searchSourceWithGenres(sourceId, query, plan.filters, plan.matchedCount, keys, fast, timeoutMs)
+    }
+
+    private fun normalizedGenreKeys(genres: List<String>) = genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun genrePlan(src: CatalogSource, query: String, keys: List<String>): GenreApplyResult? {
+        val applied = runCatching { GenreMatcher.applyGenres(src.getFilterList(), keys) }
+            .getOrElse { GenreApplyResult(FilterList(), 0) }
+        return applied.takeUnless { it.matchedCount == 0 && query.isBlank() }
     }
 
     private suspend fun searchSourceWithGenres(
@@ -624,11 +900,9 @@ class CatalogRepository(
         val page = sourceCall(sourceId, callTimeout, attempts = attempts) { s.search(query, effectiveFilters, 1) }
         rememberItemsCovers(sourceId, page.items)
         val distinct = page.items.distinctBy { it.url }
-        val filtered = if (matchedCount == 0 || matchedCount < genres.size) {
-            distinct.filter { item -> item.genres.isEmpty() || GenreMatcher.matchesItem(item.genres, genres) }
-        } else {
-            distinct
-        }
+        // Some sources can apply only one genre. A missing tag list cannot
+        // confirm the remaining selections, so don't show unfiltered results.
+        val filtered = distinct.filter { item -> matchesSearchGenres(item.genres, genres, matchedCount) }
         return SearchRanking.rank(filtered, query)
     }
 
@@ -648,43 +922,38 @@ class CatalogRepository(
     ): Flow<List<GlobalSearchResult>> = channelFlow {
         sources.ready.first { it }
         val targets = searchTargets(onlyContent, languages ?: sources.languages.value, pinnedOnly)
-        val normalizedGenres = genres.map { it.trim() }.filter { it.isNotEmpty() }
-        val plans = withContext(Dispatchers.IO) {
-            targets.mapNotNull { info ->
-                if (normalizedGenres.isEmpty()) {
-                    Triple(info, null as FilterList?, 0)
-                } else {
-                    val src = runCatching { source(info.id) }.getOrNull() ?: return@mapNotNull null
-                    val applied = runCatching { GenreMatcher.applyGenres(src.getFilterList(), normalizedGenres) }
-                        .getOrElse { GenreApplyResult(FilterList(), 0) }
-                    if (applied.matchedCount == 0 && query.isBlank()) {
-                        null
-                    } else {
-                        Triple(info, applied.filters, applied.matchedCount)
-                    }
-                }
-            }
-        }
+        val normalizedGenres = normalizedGenreKeys(genres)
+        // Publish the ordered rows immediately. Each source prepares its own
+        // filters under the same concurrency bound as its network call.
         val results = LinkedHashMap<Long, GlobalSearchResult>()
-        plans.forEach { (info, _, _) ->
+        targets.forEach { info ->
             val name = info.lang.takeIf { it.isNotBlank() && it != "all" && it != "multi" }
                 ?.let { "${info.name} ($it)" } ?: info.name
             results[info.id] = GlobalSearchResult(info.id, name, emptyList(), loading = true)
         }
         send(results.values.toList())
         val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-        plans.forEach { (info, appliedFilters, matchedCount) ->
+        targets.forEach { info ->
             launch(Dispatchers.IO) {
                 val r = semaphore.withPermit {
                     runCatching {
                         if (normalizedGenres.isEmpty()) {
                             if (fast) searchSourceFast(info.id, query, timeoutMs) else searchSource(info.id, query)
                         } else {
+                            val plan = genrePlan(source(info.id), query, normalizedGenres)
+                            if (plan == null) {
+                                synchronized(results) {
+                                    results.remove(info.id)
+                                    trySend(results.values.toList())
+                                }
+                                return@launch
+                            }
+                            ensureActive()
                             searchSourceWithGenres(
                                 sourceId = info.id,
                                 query = query,
-                                filters = appliedFilters,
-                                matchedCount = matchedCount,
+                                filters = plan.filters,
+                                matchedCount = plan.matchedCount,
                                 genres = normalizedGenres,
                                 fast = fast,
                                 timeoutMs = timeoutMs,
@@ -695,6 +964,7 @@ class CatalogRepository(
                 ensureActive() // the search was cancelled (new query, screen closed); otherwise any error belongs to this row
                 synchronized(results) {
                     results[info.id] = results.getValue(info.id).copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)
+                    // The fused conflate() below drops older snapshots, never this last update.
                     trySend(results.values.toList())
                 }
             }
@@ -998,6 +1268,9 @@ class CatalogRepository(
         /** Pause between two titles of the same source during the update check. */
         const val UPDATE_PAUSE_MS = 400L
         private const val FAST_TIMEOUT_MS = 12_000L
+        private const val TAG_SCAN_CONCURRENCY = 8
+        private const val FAST_FILTER_SCHEMA_MS = 1_500L
+        private const val WARM_TAGS_TIMEOUT_MS = 2_500L
     }
 }
 
@@ -1017,13 +1290,16 @@ class OnlinePageSource(
         File(dir, "%05d.img".format(index)).takeIf { it.isFile && it.length() > 0 }
     }
 
-    /** One fetch per page: the page on screen and the preloader may ask for the same page at the same time. */
-    private val locks = java.util.concurrent.ConcurrentHashMap<Int, kotlinx.coroutines.sync.Mutex>()
+    // Reopening a chapter can overlap the last prefetch from the previous session.
+    // Bound the number of locks and protect the same .part file across both sessions.
+    private companion object {
+        val locks = Array(256) { kotlinx.coroutines.sync.Mutex() }
+    }
 
     override suspend fun file(index: Int): File = withContext(Dispatchers.IO) {
         val out = File(dir, "%05d.img".format(index))
         if (out.exists() && out.length() > 0) return@withContext out
-        locks.getOrPut(index) { kotlinx.coroutines.sync.Mutex() }.withLock {
+        locks[out.hashCode() and locks.lastIndex].withLock {
             if (!(out.exists() && out.length() > 0)) PageFetcher.fetch(context, client, source, pages[index], out)
         }
         out
@@ -1046,7 +1322,7 @@ data class GenreApplyResult(
     val matchedCount: Int,
 )
 
-private val TAG_FIELD_KEYWORDS = listOf("tag", "genre", "тег", "жанр", "category", "категор")
+private val TAG_FIELD_KEYWORDS = listOf("tag", "genre", "theme", "category", "label", "keyword", "тег", "тэг", "жанр", "тем", "категор", "метк")
 
 fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): GenreApplyResult {
     val keys = selectedKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -1054,10 +1330,10 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
     val copy = filters.deepCopy()
     val matchedKeys = HashSet<String>()
 
-    fun applyToList(list: List<Filter<*>>) {
+    fun applyStructured(list: List<Filter<*>>) {
         for (f in list) {
             when (f) {
-                is Filter.Group -> applyToList(f.filters)
+                is Filter.Group -> applyStructured(f.filters)
                 is Filter.TriState -> {
                     val matched = keys.firstOrNull { k ->
                         matchesToken(f.name, k) || matchesToken(f.key.substringAfterLast(':'), k)
@@ -1088,12 +1364,21 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
                         }
                     }
                 }
+                is Filter.Header, is Filter.Separator, is Filter.Sort, is Filter.Text -> Unit
+            }
+        }
+    }
+
+    fun applyText(list: List<Filter<*>>, remainingKeys: List<String>) {
+        for (f in list) {
+            when (f) {
+                is Filter.Group -> applyText(f.filters, remainingKeys)
                 is Filter.Text -> {
                     val nameNorm = normalize(f.name)
                     if (TAG_FIELD_KEYWORDS.any { it in nameNorm }) {
                         val existing = f.state.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
                         val existingNorm = existing.map { normalize(it) }.toHashSet()
-                        for (k in keys) {
+                        for (k in remainingKeys) {
                             val label = displayName(k, russian = false)
                             if (normalize(label) !in existingNorm) {
                                 existing += label
@@ -1104,11 +1389,127 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
                         f.state = existing.joinToString(", ")
                     }
                 }
-                is Filter.Header, is Filter.Separator, is Filter.Sort -> Unit
+                else -> Unit
             }
         }
     }
 
-    applyToList(copy.list)
+    applyStructured(copy.list)
+    val remaining = keys.filterNot { it in matchedKeys }
+    if (remaining.isNotEmpty()) {
+        applyText(copy.list, remaining)
+    }
     return GenreApplyResult(copy, matchedKeys.size)
 }
+
+
+internal fun matchesSearchGenres(metadata: List<String>, selected: List<String>, appliedCount: Int): Boolean =
+    if (metadata.isEmpty()) appliedCount == selected.size else GenreMatcher.matchesItem(metadata, selected)
+
+private val nonTagLabels = Regex(
+    "sort|order|status|lang|language|rating|age|date|year|time|chapter|page|author|artist|scanlat|translator|publisher|magazine|publication|source|server|mirror|quality|display|view|limit|сортир|порядок|статус|состоян|язык|рейтинг|возраст|год|дата|глав|страниц|автор|художн|перевод|издат|журнал",
+    RegexOption.IGNORE_CASE,
+)
+
+private val tagLabels = Regex(
+    "genre|subgenre|tag|theme|category|categories|trope|demographic|format|content|audience|warning|setting|style|keyword|topic|subject|fetish|parody|label|collection|жанр|поджанр|тег|тэг|тем[аыуе]|тематик|категор|метк|демограф|формат|контент|аудитор|направлен|предупрежд|сеттинг|стиль|особенност|ключев|género|genero|etiqueta|thème|kategorie",
+    RegexOption.IGNORE_CASE,
+)
+
+private val reloadHintRegex = Regex("\\b(reset|reload|refresh)\\b|сброс|обнов|загруз", RegexOption.IGNORE_CASE)
+private val edgePunctRegex = Regex("""^[\s\-—–_•.:,;()\[\]]+|[\s\-—–_•.:,;()\[\]]+$""")
+private val placeholderChoices = setOf(
+    "any", "all", "none", "default", "select", "choose", "select all", "clear", "reset",
+    "-", "--", "---", "—",
+    "все", "всё", "любой", "любая", "любое", "любые", "не выбрано", "без фильтра", "нет", "выбрать",
+)
+
+private fun isPlaceholderChoice(raw: String): Boolean {
+    val trimmed = raw.trim().lowercase()
+    if (trimmed.isEmpty()) return true
+    val stripped = trimmed.replace(edgePunctRegex, "")
+    return trimmed in placeholderChoices || stripped in placeholderChoices || stripped.isEmpty()
+}
+
+private fun isTagGroupByShape(group: Filter.Group): Boolean {
+    var triStates = 0
+    var checkOrTri = 0
+    var hasKnownGenre = false
+    fun countLeaves(filters: List<Filter<*>>) {
+        for (f in filters) {
+            when (f) {
+                is Filter.Group -> if (!nonTagLabels.containsMatchIn(f.name)) countLeaves(f.filters)
+                is Filter.TriState -> if (!isPlaceholderChoice(f.name) && !reloadHintRegex.containsMatchIn(f.name)) {
+                    triStates++
+                    checkOrTri++
+                    if (!hasKnownGenre && GenreMatcher.findGenre(f.name) != null) hasKnownGenre = true
+                }
+                is Filter.CheckBox -> if (!isPlaceholderChoice(f.name) && !reloadHintRegex.containsMatchIn(f.name)) {
+                    checkOrTri++
+                    if (!hasKnownGenre && GenreMatcher.findGenre(f.name) != null) hasKnownGenre = true
+                }
+                else -> Unit
+            }
+        }
+    }
+    countLeaves(group.filters)
+    return triStates >= 4 || (checkOrTri >= 5 && hasKnownGenre)
+}
+
+internal fun FilterList.hasReloadHint(): Boolean {
+    fun scan(list: List<Filter<*>>): Boolean = list.any { f ->
+        (f is Filter.Header && reloadHintRegex.containsMatchIn(f.name)) ||
+            (f is Filter.Group && scan(f.filters))
+    }
+    return scan(list)
+}
+
+internal fun FilterList.searchTagEntries(): List<Pair<String, String?>> = buildList {
+    val seen = HashSet<Pair<String, String?>>()
+    fun addEntry(name: String, group: String?) {
+        val clean = name.trim()
+        if (clean.isEmpty() || isPlaceholderChoice(clean) || reloadHintRegex.containsMatchIn(clean)) return
+        val entry = clean to group?.trim()?.takeIf { it.isNotEmpty() }
+        if (seen.add(entry)) add(entry)
+    }
+
+    fun visit(filters: List<Filter<*>>, inTags: Boolean, currentGroup: String?) {
+        for (filter in filters) {
+            val isNonTag = nonTagLabels.containsMatchIn(filter.name)
+            val explicitlyTag = !isNonTag && tagLabels.containsMatchIn(filter.name)
+            when (filter) {
+                is Filter.Group -> {
+                    val entersTags = when {
+                        isNonTag -> false
+                        inTags -> true
+                        explicitlyTag -> true
+                        else -> isTagGroupByShape(filter)
+                    }
+                    val nextGroup = if (entersTags) {
+                        currentGroup ?: filter.name.trim().takeIf { it.isNotEmpty() }
+                    } else {
+                        null
+                    }
+                    visit(filter.filters, entersTags, nextGroup)
+                }
+                is Filter.CheckBox, is Filter.TriState -> {
+                    if (inTags || GenreMatcher.findGenre(filter.name) != null) {
+                        addEntry(filter.name, currentGroup)
+                    }
+                }
+                is Filter.Select -> if (!isNonTag && (inTags || explicitlyTag)) {
+                    val selectGroup = currentGroup ?: filter.name.trim().takeIf { it.isNotEmpty() }
+                    filter.values.forEachIndexed { i, name ->
+                        if (filter.keys.getOrNull(i)?.isNotBlank() != false) {
+                            addEntry(name, selectGroup)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+    visit(this@searchTagEntries, false, null)
+}
+
+internal fun FilterList.searchTags(): Set<String> = searchTagEntries().mapTo(linkedSetOf()) { it.first }

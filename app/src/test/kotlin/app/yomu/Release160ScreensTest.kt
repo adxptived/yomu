@@ -342,6 +342,10 @@ class Release160ScreensTest {
             submit()
         }
 
+        override fun removeSearchQuery(query: String) {
+            searchHistory.value = searchHistory.value - query
+        }
+
         override fun clearSearchHistory() {
             searchHistory.value = emptyList()
         }

@@ -123,7 +123,6 @@ fun PdfReaderView(controller: PdfController, listener: PdfListener, textSettings
     val settings = controller.settings
     val dual = !settings.reflow && settings.mode == PdfMode.DUAL && landscape
     SideEffect { controller.dualPageLayout = dual }
-    LaunchedEffect(settings) { controller.invalidateBitmaps() }
     // The viewport is this whole reader area: page, scroll and reflow taps are measured against it, not
     // against the activity or a single page, so margins, crop, zoom and dual pages keep the same zones.
     var viewport by remember { mutableStateOf(Rect.Zero) }
@@ -535,14 +534,15 @@ private fun PdfPage(
             )
         }
     }
-    LaunchedEffect(index, settings) { ratio = controller.ratio(index) }
-    LaunchedEffect(index, widthPx, settings) {
+    val renderKey = settings.renderKey
+    LaunchedEffect(controller, index, renderKey.crop) { ratio = controller.ratio(index) }
+    LaunchedEffect(controller, index, widthPx, renderScale, renderKey) {
         if (widthPx > 0) bitmap = runCatching { controller.bitmap(index, (widthPx * renderScale).toInt()).asImageBitmap() }.getOrNull()
     }
     val selection = controller.selection
     val hit = controller.currentHit
     val tts = controller.ttsMark
-    LaunchedEffect(index, selection, hit, tts, widthPx, settings) {
+    LaunchedEffect(controller, index, selection, hit, tts) {
         val list = mutableListOf<Pair<RectF, Color>>()
         if (selection != null && selection.page == index) selection.rects.forEach { list += it to Color(0x553F51B5) }
         if (hit != null && hit.page == index) runCatching { controller.pdf.rects(index, hit.start, hit.length) }.getOrDefault(emptyList()).forEach { list += it to Color(0x66FFB300) }
@@ -558,7 +558,7 @@ private fun PdfPage(
         }
     }
     var viewRects by remember(index) { mutableStateOf<List<Triple<RectF, Color, HighlightStyle?>>>(emptyList()) }
-    LaunchedEffect(overlay, hlRects, widthPx, ratio) {
+    LaunchedEffect(controller, index, overlay, hlRects, widthPx, ratio, renderKey.crop) {
         if (widthPx <= 0) return@LaunchedEffect
         val w = widthPx.toFloat()
         val h = w * ratio

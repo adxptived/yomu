@@ -61,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,7 +71,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
-import app.yomu.core.ui.components.AnimatedCoverPlaceholder
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
@@ -89,7 +87,6 @@ import app.yomu.domain.catalog.DiscoverOrder
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackSearchResult
 import app.yomu.domain.tracking.TrackService
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
@@ -621,11 +618,7 @@ private fun DiscoverHero(title: TrackSearchResult, style: String, onClick: () ->
             }
             "SPOTLIGHT" -> Box(Modifier.fillMaxWidth().height(196.dp), contentAlignment = Alignment.BottomStart) {
                 if (!LocalHideCovers.current) {
-                    if (title.coverUrl != null) {
-                        AsyncImage(title.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        AnimatedCoverPlaceholder(title.title, Modifier.fillMaxSize())
-                    }
+                    CoverImage(title.coverUrl, title.title, Modifier.fillMaxSize())
                 }
                 Box(
                     Modifier.fillMaxSize().background(
@@ -639,10 +632,9 @@ private fun DiscoverHero(title: TrackSearchResult, style: String, onClick: () ->
                 HeroLabel(title, Modifier.fillMaxWidth(), lightOnDark = !LocalHideCovers.current, showDescription = false)
             }
             else -> Column {
-                if (!LocalHideCovers.current && title.coverUrl != null) {
+                if (!LocalHideCovers.current) {
                     Box(Modifier.fillMaxWidth().height(124.dp)) {
-                        AnimatedCoverPlaceholder(title.title, Modifier.fillMaxSize())
-                        AsyncImage(title.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        CoverImage(title.coverUrl, title.title, Modifier.fillMaxSize())
                     }
                 }
                 HeroLabel(title, showDescription = true)

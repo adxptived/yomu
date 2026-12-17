@@ -158,20 +158,28 @@ class CoverStore(private val context: Context) {
     fun save(key: String, bytes: ByteArray): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0) return null
-        var sample = 1
-        while (bounds.outHeight / (sample * 2) >= MAX_HEIGHT) sample *= 2
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val sample = sampleSize(bounds.outWidth, bounds.outHeight)
         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val scaled = if (bmp.height > MAX_HEIGHT) {
-            Bitmap.createScaledBitmap(bmp, bmp.width * MAX_HEIGHT / bmp.height, MAX_HEIGHT, true).also { if (it !== bmp) bmp.recycle() }
-        } else {
-            bmp
+        val longest = maxOf(bmp.width, bmp.height)
+        val scaled = try {
+            if (longest > MAX_HEIGHT) {
+                fun scale(side: Int) = (side.toLong() * MAX_HEIGHT / longest).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bmp, scale(bmp.width), scale(bmp.height), true)
+            } else bmp
+        } catch (e: Throwable) {
+            bmp.recycle()
+            throw e
         }
-        dir.listFiles { f -> f.name.startsWith("${key}_") }?.forEach { it.delete() }
-        val file = File(dir, "${key}_${System.currentTimeMillis()}.jpg")
-        file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        scaled.recycle()
-        file.absolutePath
+        if (scaled !== bmp) bmp.recycle()
+        try {
+            val file = File(dir, "${key}_${System.currentTimeMillis()}.jpg")
+            file.outputStream().use { check(scaled.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
+            dir.listFiles { f -> f != file && f.name.startsWith("${key}_") }?.forEach { it.delete() }
+            file.absolutePath
+        } finally {
+            scaled.recycle()
+        }
     }.getOrNull()
 
     fun delete(path: String?) {
@@ -195,5 +203,11 @@ class CoverStore(private val context: Context) {
 
     companion object {
         const val MAX_HEIGHT = 720
+
+        internal fun sampleSize(width: Int, height: Int): Int {
+            var sample = 1
+            while (maxOf(width, height) / (sample * 2) >= MAX_HEIGHT) sample *= 2
+            return sample
+        }
     }
 }

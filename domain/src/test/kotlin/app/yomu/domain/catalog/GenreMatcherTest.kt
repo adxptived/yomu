@@ -25,7 +25,21 @@ class GenreMatcherTest {
         assertEquals("slice_of_life", GenreMatcher.findGenre("Повседневность")?.key)
         assertEquals("sci_fi", GenreMatcher.findGenre("Научная фантастика")?.key)
         assertEquals("shounen", GenreMatcher.findGenre("Сенен")?.key)
+        assertEquals("boys_love", GenreMatcher.findGenre("Boy's Love")?.key)
+        assertEquals("girls_love", GenreMatcher.findGenre("Girl's Love")?.key)
+        assertEquals("slice_of_life", GenreMatcher.findGenre("slice-of-life")?.key)
         assertNull(GenreMatcher.findGenre("   "))
+    }
+
+    @Test
+    fun canonicalGenreGroupsCoverAllCanonicalGenresWithoutGaps() {
+        val grouped = GenreMatcher.CANONICAL_GENRES.groupBy { GenreMatcher.groupOf(it.key) }
+        assertTrue(CanonicalGenreGroup.CORE in grouped)
+        assertTrue(CanonicalGenreGroup.THEMES in grouped)
+        assertTrue(CanonicalGenreGroup.AUDIENCE in grouped)
+        assertEquals(GenreMatcher.CANONICAL_GENRES.size, grouped.values.sumOf { it.size })
+        assertEquals(CanonicalGenreGroup.CORE, GenreMatcher.groupOf("isekai"))
+        assertEquals(CanonicalGenreGroup.AUDIENCE, GenreMatcher.groupOf("Boy's Love"))
     }
 
     @Test

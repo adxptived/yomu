@@ -15,17 +15,17 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.yomu.core.database.CatalogItemEntity
@@ -44,6 +44,8 @@ import app.yomu.data.source.ExtensionStatus
 import app.yomu.data.source.InstalledExtension
 import app.yomu.data.source.SourceManager
 import app.yomu.domain.catalog.ContentPreference
+import app.yomu.domain.catalog.SearchTagsLayout
+import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.feature.catalog.CatalogSmartFeedScreen
 import app.yomu.feature.catalog.CatalogSmartFeedViewModel
 import app.yomu.source.CatalogSource
@@ -84,6 +86,8 @@ class CatalogSmartFeedScreensTest {
         resetScreenState()
         runBlocking {
             settings.catalogLanguages.set(setOf(SourceManager.ALL_LANGUAGES))
+            settings.catalogSourcesLayout.set(SourcesListLayout.LIST)
+            settings.catalogSourcesGrid.set(false)
             settings.incognito.set(false)
             settings.contentPreference.set(ContentPreference.SAFE)
             settings.hideNsfwInCatalogFeed.set(true)
@@ -263,10 +267,21 @@ class CatalogSmartFeedScreensTest {
 
         val pinned = compose.onNode(hasText("Fixture Books") and rail)
         val original = pinned.getUnclippedBoundsInRoot()
+        val banner = compose.onNodeWithText("Your online library is empty")
+        val before = banner.getUnclippedBoundsInRoot().top
+        val drag = 52.dp
         compose.onRoot().performTouchInput {
-            swipeUp(startY = height * 0.74f, endY = height * 0.42f, durationMillis = 500)
+            down(Offset(centerX, height * 0.74f))
+            moveBy(Offset(0f, -drag.toPx()))
         }
-        assertEquals(original, pinned.assertIsDisplayed().getUnclippedBoundsInRoot())
+        // Keep the finger still until the header settles, excluding fling from the measurement.
+        compose.mainClock.advanceTimeBy(600)
+        val displacement = before - banner.getUnclippedBoundsInRoot().top
+        compose.onRoot().performTouchInput { up() }
+        assertTrue("Header moved the feed by $displacement during a $drag drag", displacement <= drag + 1.dp)
+        compose.waitForIdle()
+        pinned.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search catalog…").assertIsDisplayed()
         assertTrue("the feed should have scrolled", feedOffset() > 0f)
         compose.runOnIdle { selected.value = false }
         compose.waitForIdle()
@@ -277,8 +292,11 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun sourcesManagerDeduplicatesGroupsWithSafeContentOnly() {
         seedSources()
+        var repositoriesOpened = false
+        var linkOpened = false
         compose.setContent {
             YomuTheme {
                 CatalogSmartFeedScreen(
@@ -287,6 +305,8 @@ class CatalogSmartFeedScreensTest {
                     onOpenTitle = {},
                     onReadChapter = {},
                     onOpenExtensions = {},
+                    onOpenRepositories = { repositoriesOpened = true },
+                    onAddSource = { linkOpened = true },
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -294,10 +314,34 @@ class CatalogSmartFeedScreensTest {
         }
 
         awaitText("Sources")
-        compose.onAllNodes(hasText("Sources") and hasClickAction())[0].performClick()
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sources").performClick()
         awaitText("2 languages")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_tab.png")
         compose.onNodeWithText("Hide 18+ in Pinned Rail & Discover").assertDoesNotExist()
 
+        compose.onNodeWithText("Link / OPDS").performTouchInput {
+            swipe(center, center + Offset(120.dp.toPx(), 0f))
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Repositories").assertIsDisplayed().performTouchInput {
+            swipe(Offset(width * 0.1f, centerY), Offset(width * 0.9f, centerY))
+        }
+        compose.mainClock.advanceTimeBy(500)
+        assertTrue(!linkOpened && !repositoriesOpened)
+        compose.onNodeWithText("Repositories").performClick()
+        compose.onNodeWithText("Link / OPDS").performClick()
+        assertTrue(repositoriesOpened && linkOpened)
+        compose.onNodeWithContentDescription("Discover").performTouchInput {
+            swipe(center, center + Offset(140.dp.toPx(), 0f))
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.awaitNode(hasTestTag("catalog-discover"))
+        compose.onRoot().performTouchInput {
+            swipe(Offset(width * 0.82f, height * 0.03f), Offset(width * 0.18f, height * 0.03f))
+        }
+        compose.awaitNode(hasText("Repositories"), timeoutMillis = 8_000)
         assertEquals(ContentPreference.SAFE, runBlocking { settings.contentPreference.get() })
         assertTrue(runBlocking { settings.hideNsfwInCatalogFeed.get() })
     }
@@ -307,6 +351,7 @@ class CatalogSmartFeedScreensTest {
     fun updatesSheetAndRecentHistorySheetOpenCleanly() {
         seedSources()
         runBlocking {
+            settings.sourceSearchHistory.set(listOf("First query", "Second query"))
             val now = System.currentTimeMillis()
             val entryId = db.catalog().insert(
                 CatalogItemEntity(
@@ -387,7 +432,7 @@ class CatalogSmartFeedScreensTest {
         }
 
         // Instant local matches + explicit-submit global search CTA
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithText("Search catalog…").performClick()
         awaitText("Global")
         for (label in listOf("Global", "Sources", "History")) {
             compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed().assertTouchHeightIsEqualTo(48.dp)
@@ -398,18 +443,72 @@ class CatalogSmartFeedScreensTest {
         assertEquals(close.left, filterBounds.left)
         assertEquals(close.right, filterBounds.right)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_search_controls.png")
+        awaitText("First query")
+        compose.onNodeWithContentDescription("Remove “First query” from search history").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("First query").fetchSemanticsNodes().isEmpty() }
+        assertEquals(listOf("Second query"), runBlocking { settings.sourceSearchHistory.get() })
+        compose.onNodeWithText("Clear all").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Second query").fetchSemanticsNodes().isEmpty() }
+        assertTrue(runBlocking { settings.sourceSearchHistory.get() }.isEmpty())
         filter.performClick()
+        awaitText("Genres and tags")
+        compose.onNode(hasText("Isekai") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        awaitText("Apply · 1")
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_groups.png")
+        compose.onNode(hasText("Grid") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.GRID }
+        awaitText("Isekai")
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_grid.png")
+        compose.onNode(hasText("Chips") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.CHIPS }
+        awaitText("Isekai")
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_chips.png")
+        compose.onNode(hasText("List") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.LIST }
+        awaitText("Isekai")
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_list.png")
+        compose.onNode(hasText("Groups") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.GROUPS }
+        compose.onNodeWithText("Saved").performClick()
+        compose.onNodeWithText("Save filters").performClick()
+        awaitText("Save these filters as")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performTextInput("Weekend")
+        compose.onNodeWithText("OK").performClick()
+        awaitText("Weekend")
+        assertEquals(setOf("isekai"), runBlocking { settings.catalogSearchPresets.get() }.single().tags)
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Weekend").performClick()
+        awaitText("Apply · 1")
+        compose.onNodeWithText("Saved").performClick()
+        compose.onNodeWithContentDescription("Delete template “Weekend”").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Weekend").fetchSemanticsNodes().isEmpty() }
+        assertTrue(runBlocking { settings.catalogSearchPresets.get() }.isEmpty())
+        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithText("Apply").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
+        filter.performClick()
+        awaitText("Genres and tags")
+        compose.onNodeWithText("Isekai").performClick()
+        awaitText("Apply · 1")
+        dialogBack()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
+        filter.performClick()
+        awaitText("Genres and tags")
+        compose.onNodeWithText("Apply").assertIsDisplayed()
+        compose.onNodeWithText("Filters").performClick()
         awaitText("Pinned")
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_filters.png")
         compose.onNode(hasText("Pinned") and hasClickAction()).performClick()
         awaitText("Reset")
         compose.onNodeWithText("Reset").performClick()
-        compose.onNodeWithText("Reset").assertDoesNotExist()
+        compose.onNodeWithText("Apply").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("History").performClick()
-        compose.onNodeWithContentDescription("Filters").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Filters").assertIsDisplayed()
         compose.onNodeWithText("Global").performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         awaitText("Fixture Books")
-        compose.onNode(hasSetTextAction()).performClick()
+        compose.onNodeWithText("Search catalog…").performClick()
         awaitText("Global")
         compose.onNode(hasSetTextAction()).performTextInput("Fixture")
         awaitText("Search all sources for \"Fixture\"")
@@ -504,7 +603,7 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
-    fun radialMenuWorksInSourcesManagerSheetAndOnDiscoverHoldDragRelease() {
+    fun radialMenuWorksInSourcesTabAndOnDiscoverHoldDragRelease() {
         seedSources()
         var openedTitleCount = 0
         compose.setContent {
@@ -549,12 +648,13 @@ class CatalogSmartFeedScreensTest {
         compose.awaitCondition { openedTitleCount == 1 }
         assertEquals(1, openedTitleCount)
 
-        // Open Sources Manager sheet and long-press a source row -> opens RadialMenu instead of bottom sheet directly.
-        compose.onNode(
-            hasText("Sources") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail")),
-        ).performClick()
+        // The full-page Sources tab keeps the radial shortcuts available.
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sources").performClick()
+        awaitText("Repositories")
         awaitText("2 languages")
-        compose.onNode(hasText("Fixture Books") and hasAnyAncestor(isDialog())).performTouchInput {
+        compose.onNodeWithText("Fixture Books").performTouchInput {
             longClick(Offset(left + 80f, centerY))
         }
         awaitText("Open")
@@ -562,5 +662,90 @@ class CatalogSmartFeedScreensTest {
         compose.onNode(hasText("Unpin") and hasClickAction()).performClick()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun sourcesTabSupportsAllViewLayoutsAndPersistsSelection() {
+        seedSources()
+        compose.setContent {
+            YomuTheme {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = {},
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+
+        awaitText("Sources")
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Sources").performClick()
+        awaitText("2 languages")
+        awaitText("Fixture Books")
+
+        compose.onNodeWithText("Compact").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.COMPACT }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_compact.png")
+
+        compose.onNodeWithText("Cards").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.CARDS }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_cards.png")
+
+        compose.onNodeWithText("Grid").performClick()
+        compose.waitUntil(5_000) {
+            runBlocking {
+                settings.catalogSourcesLayout.get() == SourcesListLayout.GRID &&
+                    settings.catalogSourcesGrid.get()
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_grid.png")
+
+        // Swiping horizontally across the view switcher stays on Sources instead of switching tabs.
+        val gridBounds = compose.onNodeWithText("Grid").fetchSemanticsNode().boundsInRoot
+        val listBounds = compose.onNodeWithText("List").fetchSemanticsNode().boundsInRoot
+        compose.onRoot().performTouchInput {
+            swipe(gridBounds.center, listBounds.center)
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.onNodeWithText("Repositories").assertIsDisplayed()
+
+        // Overflow menu lists all 4 view modes.
+        compose.onNodeWithTag("sources-more-button").performClick()
+        compose.waitForIdle()
+        val menuCards = compose.onAllNodes(hasText("Cards") and hasClickAction())
+        menuCards[menuCards.fetchSemanticsNodes().lastIndex].performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.CARDS }
+        }
+        compose.waitForIdle()
+
+        // Filter sheet also includes the View selector.
+        compose.onNodeWithContentDescription("Filters").performClick()
+        awaitText("View")
+        compose.onNode(hasText("List") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.waitUntil(5_000) {
+            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.LIST }
+        }
+        dialogBack()
+        compose.waitForIdle()
+        compose.onNodeWithText("2 languages", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Extension").assertIsDisplayed()
     }
 }

@@ -32,10 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
 
 /** Main colour of the generated placeholder for [title]; also tints pages of books without a cover image. */
 fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title), 0.42f, 0.45f)
@@ -66,15 +63,17 @@ fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title
 private fun placeholderHue(title: String): Float = (200f + title.hashCode().mod(180)) % 360f
 
 @Composable
-fun AnimatedCoverPlaceholder(title: String, modifier: Modifier = Modifier) {
+private fun BookCoverFallback(title: String) {
     val hue = placeholderHue(title)
-    val c1 = coverPlaceholderColor(title)
-    val c2 = Color.hsl((hue + 25f) % 360f, 0.46f, 0.30f)
-    Box(
-        modifier
-            .background(Brush.linearGradient(listOf(c1, c2)))
-            .background(shimmerBrush(c1.copy(alpha = 0.25f))),
-    )
+    val binding = remember(hue) {
+        val cloth = Color.hsl(hue, 0.38f, 0.34f)
+        val shade = Color.hsl((hue + 24f) % 360f, 0.40f, 0.21f)
+        Brush.horizontalGradient(
+            0f to shade, 0.035f to cloth, 0.06f to shade,
+            0.085f to cloth, 1f to shade,
+        )
+    }
+    Box(Modifier.fillMaxSize().background(binding))
 }
 
 /**
@@ -95,7 +94,8 @@ fun CoverImage(
     onAspectMeasured: ((Float) -> Unit)? = null,
 ) {
     val url = CoverCache.remoteCoverUrl(model) ?: (model as? String)?.takeIf { it.isNotBlank() }
-    val isRemote = CoverCache.remoteCoverUrl(model) != null
+    val remote = CoverCache.remoteCoverUrl(model)
+    val isRemote = remote != null
     var measuredAspect by remember(model, aspect) { mutableStateOf(url?.let { CoverAspectCache.ratioOf(it) }) }
     val lowerAspect = minAspect.coerceAtLeast(0.1f)
     val upperAspect = maxAspect.coerceAtLeast(lowerAspect)
@@ -110,25 +110,12 @@ fun CoverImage(
         animationSpec = if (reduceMotion) snap() else tween(200),
         label = "cover-aspect",
     )
-    var failed by remember(model, CoverCache.revision) { mutableStateOf(false) }
-    var retryCount by remember(model, CoverCache.revision) { mutableIntStateOf(0) }
-    var lastHeadersRev by remember(model) { mutableIntStateOf(CoverCache.headersRevision) }
-    val currentHeadersRev = CoverCache.headersRevision
-    LaunchedEffect(failed, currentHeadersRev) {
-        if (currentHeadersRev != lastHeadersRev) {
-            lastHeadersRev = currentHeadersRev
-            if (failed && isRemote) {
-                retryCount++
-                failed = false
-            }
-            return@LaunchedEffect
-        }
-        if (failed && isRemote && retryCount < 2) {
-            delay(if (retryCount == 0) 500L else 1500L)
-            retryCount++
-            failed = false
-        }
+    val revision = if (isRemote) CoverCache.revision else 0
+    val headers = if (isRemote) CoverCache.headersRevision else 0
+    var blocked by remember(model, revision, headers) {
+        mutableStateOf(remote != null && CoverCache.failures.blocked(remote))
     }
+    var loaded by remember(model, revision) { mutableStateOf(false) }
     val currentOnAspectMeasured by rememberUpdatedState(onAspectMeasured)
     BoxWithConstraints(
         modifier
@@ -137,10 +124,10 @@ fun CoverImage(
         contentAlignment = Alignment.Center,
     ) {
         val showImage = model != null && !LocalHideCovers.current
-        if (contentScale == ContentScale.Fit && showImage) {
+        if (showImage && loaded) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
         } else {
-            AnimatedCoverPlaceholder(title, Modifier.fillMaxSize())
+            BookCoverFallback(title)
             if (maxWidth < 80.dp) {
                 Text(
                     text = coverInitials(title),
@@ -161,18 +148,16 @@ fun CoverImage(
                 )
             }
         }
-        if (showImage) {
-            // A cover from the internet is requested again after a pull to refresh or transient/header recovery;
-            // a local file changes only with its path, so it is not reloaded on every refresh.
-            val imageKey = if (isRemote) CoverCache.revision to retryCount else Unit
-            key(imageKey) {
+        if (showImage && !blocked) {
+            key(model, revision) {
                 AsyncImage(
                     model = model,
                     contentDescription = null,
                     alignment = Alignment.Center,
                     contentScale = contentScale,
                     onSuccess = { state ->
-                        failed = false
+                        remote?.let(CoverCache.failures::remove)
+                        loaded = true
                         val img = state.result.image
                         if (img.width > 0 && img.height > 0) {
                             val r = img.width.toFloat() / img.height.toFloat()
@@ -181,7 +166,13 @@ fun CoverImage(
                             currentOnAspectMeasured?.invoke(r)
                         }
                     },
-                    onError = { failed = true },
+                    onError = {
+                        loaded = false
+                        if (remote != null && headers == CoverCache.headersRevision) {
+                            CoverCache.failures.record(remote)
+                            blocked = true
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -255,6 +246,16 @@ fun BookGridItem(
             ),
         ) {
             CoverImage(cover, title, coverModifier.fillMaxWidth().then(border))
+            if (progress > 0f && progress < 1f) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    strokeCap = StrokeCap.Round,
+                    trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp),
+                )
+            }
             if (badge != null) {
                 Surface(
                     color = MaterialTheme.colorScheme.primary,
@@ -275,18 +276,14 @@ fun BookGridItem(
                 )
             }
         }
-        if (progress > 0f && progress < 1f) {
-            LinearProgressIndicator(
-                progress = { progress },
-                strokeCap = StrokeCap.Round,
-                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
-            )
-        }
         Column(
-            Modifier.fillMaxWidth().padding(top = 6.dp).then(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+                // Keep metadata aligned across grid rows without reserving a
+                // phantom line between a short title and its author.
+                .heightIn(min = 56.dp)
+                .then(
                 if (onInfoClick != null) {
                     Modifier.combinedClickable(onClickLabel = infoLabel, role = Role.Button, onClick = onInfoClick, onLongClick = onLongClick).semantics(mergeDescendants = true) {}
                 } else {
@@ -294,9 +291,21 @@ fun BookGridItem(
                 },
             ),
         ) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            subtitle?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

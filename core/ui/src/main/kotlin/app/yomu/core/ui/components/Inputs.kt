@@ -60,6 +60,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
@@ -125,6 +128,7 @@ fun SearchField(
     focusRequester: FocusRequester = remember { FocusRequester() },
     trailing: @Composable (() -> Unit)? = null,
     glass: GlassBackdrop = GlassBackdrop.AlreadyBlurred,
+    placeholderModifier: Modifier = Modifier,
 ) {
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
@@ -154,7 +158,7 @@ fun SearchField(
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
-                                placeholder, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                                placeholder, modifier = placeholderModifier, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -211,6 +215,13 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
 /** Animated dismiss action provided inside [YomuSheet] so buttons smoothly slide the sheet away. */
 val LocalSheetDismiss = compositionLocalOf<(() -> Unit)?> { null }
 
+// At the end of a list, Material otherwise passes the unused upward velocity
+// to the already expanded sheet's spring. Keep downward drags for dismissal.
+internal object SheetFlingBoundary : NestedScrollConnection {
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        Velocity(0f, available.y.coerceAtMost(0f))
+}
+
 /** Bottom sheet used instead of centred dialogs (one-handed use). */
 @Composable
 fun YomuSheet(
@@ -258,7 +269,10 @@ fun YomuSheet(
         dragHandle = { SheetDragHandle() },
     ) {
         CompositionLocalProvider(LocalSheetDismiss provides dismiss) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = Dimens.l), content = content)
+            Column(
+                Modifier.fillMaxWidth().nestedScroll(SheetFlingBoundary).navigationBarsPadding().padding(bottom = Dimens.l),
+                content = content,
+            )
         }
     }
 }

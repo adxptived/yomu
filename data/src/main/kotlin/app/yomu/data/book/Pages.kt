@@ -15,6 +15,20 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
+
+/** Concurrent reader sessions can share a cache directory, but never a file being written. */
+private inline fun File.publishPage(write: (File) -> Unit) {
+    parentFile?.mkdirs()
+    val tmp = File.createTempFile("page-", ".tmp", parentFile)
+    try {
+        write(tmp)
+        if (tmp.length() == 0L) throw IOException("Empty page: $name")
+        if (!tmp.renameTo(this) && !(isFile && length() > 0)) throw IOException("Cannot save cached page: $name")
+    } finally {
+        tmp.delete()
+    }
+}
 
 /** Page data captured by a stable-folder reading session. */
 data class FolderPageProof(val path: String, val sha256: String, val size: Long)
@@ -73,17 +87,14 @@ class ArchivePageSource(
         if (out.exists() && out.length() > 0) return@withContext out
         lock.withLock {
             if (!(out.exists() && out.length() > 0)) {
-                cacheDir.mkdirs()
-                val tmp = File(cacheDir, "$index.tmp")
-                try {
+                out.publishPage { tmp ->
                     (container.open(name) ?: error("Missing page $name")).use { input ->
                         tmp.outputStream().use { output ->
                             val proof = folderProofs?.get(index)
                             if (proof == null) input.copyTo(output) else BookFileSync.copyVerified(input, output, proof.sha256, proof.size)
                         }
                     }
-                    if (!tmp.renameTo(out)) throw java.io.IOException("Cannot save cached page: $name")
-                } finally { tmp.delete() }
+                }
             }
         }
         out
@@ -93,6 +104,7 @@ class ArchivePageSource(
 }
 
 class PdfPageSource(private val pdf: PdfSource, private val width: Int, private val cacheDir: File, private val crop: RectF? = null) : PageSource {
+    private val renderLock = Mutex()
     private val sizes = java.util.concurrent.ConcurrentHashMap<Int, ImageSize>()
     override val count: Int get() = pdf.pageCount
     override fun name(index: Int): String = "${index + 1}"
@@ -106,12 +118,18 @@ class PdfPageSource(private val pdf: PdfSource, private val width: Int, private 
     override suspend fun file(index: Int): File = withContext(Dispatchers.IO) {
         val out = File(cacheDir, "p%05d_%d.jpg".format(index, width))
         if (out.exists() && out.length() > 0) return@withContext out
-        cacheDir.mkdirs()
-        val bmp = pdf.render(index, width, crop)
-        File(cacheDir, "$index.tmp").also { tmp ->
-            tmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            bmp.recycle()
-            tmp.renameTo(out)
+        renderLock.withLock {
+            if (out.isFile && out.length() > 0) return@withContext out
+            out.publishPage { tmp ->
+                val bmp = pdf.render(index, width, crop)
+                try {
+                    tmp.outputStream().use {
+                        if (!bmp.compress(Bitmap.CompressFormat.JPEG, 90, it)) throw IOException("Cannot encode PDF page $index")
+                    }
+                } finally {
+                    bmp.recycle()
+                }
+            }
         }
         out
     }

@@ -25,6 +25,7 @@ import app.yomu.data.catalog.CatalogRepository.BrowseMode
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.catalog.MetadataRepository
+import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.source.ExtensionManager
@@ -45,6 +46,7 @@ import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.LibraryDisplay
 import app.yomu.domain.catalog.LibrarySortMode
 import app.yomu.domain.catalog.NaturalOrder
+import app.yomu.domain.catalog.SearchTagsLayout
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.model.BookCollection
@@ -110,6 +112,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -585,6 +588,7 @@ interface BrowseModel {
     fun submit()
     fun searchFromHistory(q: String)
     fun clearSearchHistory()
+    fun removeSearchQuery(query: String)
     fun onFilterChanged()
     fun resetFilters()
 
@@ -916,6 +920,12 @@ class SourceBrowseViewModel(
         submit()
     }
 
+    override fun removeSearchQuery(query: String) {
+        viewModelScope.launch(ScreenErrors) {
+            settings.sourceSearchHistory.update { list -> list.filterNot { it.equals(query, ignoreCase = true) } }
+        }
+    }
+
     override fun clearSearchHistory() {
         viewModelScope.launch(ScreenErrors) { settings.sourceSearchHistory.set(emptyList()) }
     }
@@ -923,8 +933,9 @@ class SourceBrowseViewModel(
     /** Adds [q] to the top of the recent searches (not in incognito mode). */
     private fun rememberSearch(q: String) = viewModelScope.launch(ScreenErrors) {
         if (settings.incognito.get()) return@launch
-        val old = settings.sourceSearchHistory.get()
-        settings.sourceSearchHistory.set((listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCH_HISTORY_MAX))
+        settings.sourceSearchHistory.update { old ->
+            (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCH_HISTORY_MAX)
+        }
     }
 
     override fun onFilterChanged() {
@@ -1038,6 +1049,10 @@ class GlobalSearchViewModel(
 
     /** Hide sources that found nothing or failed. */
     val onlyWithResults: StateFlow<Boolean> = settings.globalSearchOnlyResults.stateIn(viewModelScope)
+    val searchTagsLayout: StateFlow<SearchTagsLayout> = settings.catalogSearchTagsLayout.stateIn(viewModelScope)
+    val hideAdult: StateFlow<Boolean> = settings.contentPreference.flow
+        .map { it == ContentPreference.SAFE }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
 
     /** Rows searched again with "Retry", replacing the rows of the running search. */
@@ -1076,7 +1091,7 @@ class GlobalSearchViewModel(
                         val hits = metadata.search(searchQuery, MetadataProvider.ANILIST, limit = 25)
                         val allowAdult = contentPref != ContentPreference.SAFE
                         val genreList = request.genres.toList()
-                        val filtered = hits.filter { item ->
+                        val filtered = hits.distinctBy { it.provider to it.id }.filter { item ->
                             (allowAdult || DiscoverFilters(hideAdult = true).accepts(item.tags.toSet())) &&
                                 (genreList.isEmpty() || GenreMatcher.matchesItem(item.tags, genreList))
                         }
@@ -1094,6 +1109,7 @@ class GlobalSearchViewModel(
 
     fun setMode(target: GlobalSearchMode) {
         if (migrateFrom != null) return
+        if (mode.value != target) clearRetries()
         mode.value = target
         val typed = query.value.trim()
         val genres = selectedGenres.value
@@ -1116,9 +1132,11 @@ class GlobalSearchViewModel(
         }
     }
 
-    fun clearGenres() {
-        selectedGenres.value = emptySet()
-        if (query.value.isNotBlank()) {
+    fun clearGenres() = applyGenres(emptySet())
+
+    fun applyGenres(keys: Set<String>) {
+        selectedGenres.value = keys
+        if (query.value.isNotBlank() || keys.isNotEmpty()) {
             submit()
         } else {
             clearRetries()
@@ -1163,20 +1181,29 @@ class GlobalSearchViewModel(
 
     fun setOnlyWithResults(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.globalSearchOnlyResults.set(value) }
 
+    fun setSearchTagsLayout(layout: SearchTagsLayout) = viewModelScope.launch(ScreenErrors) {
+        settings.catalogSearchTagsLayout.set(layout)
+    }
+
+    fun observeSuggestedTags(type: SourceContent?, langs: Set<String>, hideAdult: Boolean): Flow<SearchTagSnapshot> =
+        catalog.observeSearchTagSuggestions(type, langs, pinnedOnly = false, hideAdult = hideAdult)
+
     /** Searches one source again (after an error or a timeout). */
     fun retry(sourceId: Long) {
-        val q = submitted.value.query
+        val request = submitted.value
         val row = results.value?.firstOrNull { it.sourceId == sourceId } ?: return
-        if (q.isBlank() || row.loading) return
+        if ((request.query.isBlank() && request.genres.isEmpty()) || row.loading || retried.value[sourceId]?.loading == true) return
+        retryJobs.removeAll { it.isCompleted }
         retryJobs += viewModelScope.launch(ScreenErrors) {
             retried.update { it + (sourceId to row.copy(items = emptyList(), error = null, loading = true)) }
             val r = try {
-                Result.success(catalog.searchSource(sourceId, q))
+                Result.success(catalog.retrySourceSearch(sourceId, request.query, request.genres.toList(), fast = false))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Result.failure(e)
             }
+            if (!isActive || request != submitted.value) return@launch
             retried.update { it + (sourceId to row.copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)) }
         }
     }
@@ -1636,11 +1663,9 @@ class TitleViewModel(
     override fun searchTrack(query: String) {
         val state = trackSearch.value ?: return
         trackSearchJob?.cancel()
-        if (query.isBlank()) {
-            trackSearch.value = state.copy(query = query, loading = false, results = null, error = null)
-            return
-        }
-        trackSearch.value = state.copy(query = query, loading = true, results = null, error = null, match = null)
+        val pending = state.newQuery(query)
+        trackSearch.value = pending
+        if (!pending.loading) return
         trackSearchJob = viewModelScope.launch(ScreenErrors) {
             val q = trackQuery(state.service)
             val tracker = trackers.tracker(state.service)
@@ -1662,16 +1687,18 @@ class TitleViewModel(
                 )
                 val found = tracker.search(query.trim())
                 val alternative = q.altTitles.firstOrNull { !it.equals(query.trim(), ignoreCase = true) }
-                if (query.trim() != q.title || alternative == null || TrackMatcher.match(q, found).automatic) {
+                if (query.trim() != q.title || alternative == null || withContext(Dispatchers.Default) { TrackMatcher.match(q, found).automatic }) {
                     found
                 } else {
                     val additional = runCatchingApp { tracker.search(alternative) }.getOrDefault(emptyList())
                     (found + additional).distinctBy { it.remoteId }
                 }
             }.onSuccess { found ->
-                    trackSearch.update { it?.copy(loading = false, results = TrackMatcher.rank(q, found).map { c -> c.result }, match = TrackMatcher.match(q, found)) }
-                }
-                .onFailure { e -> trackSearch.update { it?.copy(loading = false, error = e) } }
+                val result = pending.rankedResults(q, found)
+                if (isActive) trackSearch.compareAndSet(pending, result)
+            }.onFailure { error ->
+                if (isActive) trackSearch.compareAndSet(pending, pending.copy(loading = false, error = error))
+            }
         }
     }
 
@@ -2028,3 +2055,16 @@ class TitleViewModel(
 }
 
 // endregion
+
+fun TrackSearchState.newQuery(text: String) = TrackSearchState(service, text, loading = text.isNotBlank())
+
+suspend fun TrackSearchState.rankedResults(query: TrackQuery, rows: List<TrackSearchResult>): TrackSearchState =
+    withContext(Dispatchers.Default) {
+        // The tracker sheet uses the remote ID as its lazy row key.
+        val unique = rows.distinctBy { it.remoteId }
+        copy(
+            loading = false,
+            results = TrackMatcher.rank(query, unique).map { it.result },
+            match = TrackMatcher.match(query, unique),
+        )
+    }

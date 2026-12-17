@@ -21,8 +21,8 @@ android {
     namespace = "app.yomu"
     defaultConfig {
         applicationId = "app.yomu.reader"
-        versionCode = 45
-        versionName = "3.0.0"
+        versionCode = 46
+        versionName = "3.0.1"
         versionSuffix?.let { versionNameSuffix = it }
         buildConfigField("String", "ANILIST_CLIENT_ID", "\"${trackerKey("YOMU_ANILIST_CLIENT_ID")}\"")
         buildConfigField("String", "MAL_CLIENT_ID", "\"${trackerKey("YOMU_MAL_CLIENT_ID")}\"")
@@ -170,6 +170,7 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.timber)
 
+    testImplementation(project(":feature:reader-manga"))
     testImplementation(libs.junit4)
     testRuntimeOnly(libs.junit.vintage)
     testImplementation(libs.robolectric)
@@ -187,3 +188,4 @@ dependencies {
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.espresso.core)
 }
+

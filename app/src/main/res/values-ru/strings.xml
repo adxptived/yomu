@@ -54,6 +54,12 @@
     <string name="whats_new_title">Что нового в Yomu</string>
     <string name="whats_new_ok">Понятно</string>
     <string name="whats_new_all">Все изменения</string>
+    <string-array name="whats_new_3_0_1">
+        <item>В поиске каталога стало больше жанров и тегов источников, а раскладку можно менять.</item>
+        <item>Названия и авторы в карточках книг выровнены без лишних пустых промежутков.</item>
+        <item>Загрузка обложек и отображение широких обложек стали надёжнее для разных источников.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_0">
         <item>Yomu Glass объединяет навигацию, каталоги, библиотеку и управление чтением в единый матовый интерфейс.</item>
         <item>Каталог, разделы активности и метаданные тайтлов стало проще просматривать благодаря понятной иерархии и анимациям.</item>
@@ -527,3 +533,5 @@
     <string name="activity_action_send_backup">Отправить</string>
     <string name="activity_action_profile">Профиль</string>
 </resources>
+
+

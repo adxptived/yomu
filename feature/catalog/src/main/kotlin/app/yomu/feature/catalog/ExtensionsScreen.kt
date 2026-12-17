@@ -158,6 +158,7 @@ fun ExtensionsScreen(
     onBack: () -> Unit,
     onOpenSourceSettings: (Long) -> Unit = {},
     addStoreUrl: String? = null,
+    openRepositories: Boolean = false,
     onOpenSource: (Long) -> Unit = {},
 ) {
     val installed by viewModel.installed.collectAsStateWithLifecycle()
@@ -182,7 +183,7 @@ fun ExtensionsScreen(
     val lnConcurrency by viewModel.lnConcurrency.collectAsStateWithLifecycle()
     val lnDelayMs by viewModel.lnDelayMs.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var tab by rememberSaveable { mutableIntStateOf(if (addStoreUrl != null) 2 else 0) }
+    var tab by rememberSaveable { mutableIntStateOf(if (openRepositories || addStoreUrl != null) 2 else 0) }
     var scopeFilter by rememberSaveable { mutableStateOf(ExtensionScopeFilter.ALL) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }

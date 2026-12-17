@@ -38,6 +38,16 @@ class NovelSourcesTest {
     private val base get() = server.url("/").toString().trimEnd('/')
 
     @Test
+    fun malformedMarksAndDeeplyNestedNodesDoNotBreakSiblingText() {
+        val paragraph = Json.parseToJsonElement("""{"type":"text","text":"Hello","marks":[{"type":[]}]}""")
+        var deep: kotlinx.serialization.json.JsonElement = paragraph
+        repeat(5000) { deep = kotlinx.serialization.json.JsonArray(listOf(deep)) }
+        val doc = kotlinx.serialization.json.JsonArray(listOf(deep, paragraph))
+        assertEquals("Hello", ProseMirror.toText(doc))
+        assertEquals("Hello", ProseMirror.toHtml(doc))
+    }
+
+    @Test
     fun proseMirrorBecomesHtml() {
         val doc = Json.parseToJsonElement(
             """{"type":"doc","content":[

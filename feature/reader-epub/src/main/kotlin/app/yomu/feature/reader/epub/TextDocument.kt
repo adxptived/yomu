@@ -38,26 +38,45 @@ interface TextDocument : Closeable {
     /** Bytes of a resource (image, CSS, font) by path, or null. */
     fun resource(path: String): ByteArray?
 
-    fun totalProgression(chapter: Int, progression: Float): Float {
-        if (chapterCount == 0) return 0f
-        val weights = (0 until chapterCount).map { weight(it).coerceAtLeast(1) }
-        val total = weights.sum().toFloat()
-        val before = weights.take(chapter.coerceIn(0, chapterCount)).sum()
-        val current = weights.getOrElse(chapter) { 0 }
-        return ((before + current * progression.coerceIn(0f, 1f)) / total).coerceIn(0f, 1f)
-    }
+    fun totalProgression(chapter: Int, progression: Float): Float =
+        ChapterProgress(chapterCount, ::weight).totalProgression(chapter, progression)
 
     /** Inverse of [totalProgression]: chapter and progression inside it. */
+    fun locate(total: Float): Pair<Int, Float> = ChapterProgress(chapterCount, ::weight).locate(total)
+}
+
+/** Prefix sums keep all chapter markers linear to generate, even for very large books. */
+internal class ChapterProgress(private val count: Int, weight: (Int) -> Long) {
+    private val offsets = DoubleArray(count + 1)
+
+    init {
+        for (i in 0 until count) offsets[i + 1] = offsets[i] + weight(i).coerceAtLeast(1L)
+    }
+
+    fun totalProgression(chapter: Int, progression: Float): Float {
+        if (count == 0 || chapter < 0) return 0f
+        if (chapter >= count) return 1f
+        val start = offsets[chapter]
+        val span = offsets[chapter + 1] - start
+        return ((start + span * (progression.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f)) / offsets.last()).toFloat()
+    }
+
     fun locate(total: Float): Pair<Int, Float> {
-        if (chapterCount == 0) return 0 to 0f
-        val weights = (0 until chapterCount).map { weight(it).coerceAtLeast(1) }
-        val target = weights.sum() * total.coerceIn(0f, 1f)
-        var acc = 0L
-        weights.forEachIndexed { i, w ->
-            if (acc + w >= target) return i to ((target - acc) / w).toFloat().coerceIn(0f, 1f)
-            acc += w
+        if (count == 0) return 0 to 0f
+        val fraction = total.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+        if (fraction == 1f) return count - 1 to 1f
+        // Compare in the same precision as the markers emitted by totalProgression.
+        var low = 1
+        var end = count
+        while (low < end) {
+            val mid = low + (end - low) / 2
+            if ((offsets[mid] / offsets.last()).toFloat() < fraction) low = mid + 1 else end = mid
         }
-        return chapterCount - 1 to 1f
+        if ((offsets[end] / offsets.last()).toFloat() == fraction) return end - 1 to 1f
+        val target = offsets.last() * fraction
+        val start = offsets[end - 1]
+        val span = offsets[end] - start
+        return end - 1 to if (span > 0) ((target - start) / span).toFloat().coerceIn(0f, 1f) else 1f
     }
 }
 
@@ -88,6 +107,7 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
         pkg.spine.mapIndexed { i, item -> TocItem(item.path.substringAfterLast('/').substringBeforeLast('.'), i) }
     }
     private val weights = pkg.spine.map { container.size(it.path).coerceAtLeast(1) }
+    private val progress = ChapterProgress(chapterCount, ::weight)
     private val titles: Map<Int, String> = pkg.toc.groupBy { it.chapter }.mapValues { it.value.first().title }
 
     override fun isFixedLayout(index: Int): Boolean = pkg.spine.getOrNull(index)?.layoutOverride ?: pkg.fixedLayout
@@ -97,6 +117,9 @@ class EpubTextDocument(private val container: ResourceContainer, val pkg: EpubPa
     override fun chapterIndexOf(path: String): Int = pkg.spineIndexOf(path)
     override fun chapterTitle(index: Int): String? = titles[index] ?: titles.filterKeys { it <= index }.maxByOrNull { it.key }?.value
     override fun weight(index: Int): Long = weights.getOrElse(index) { 1 }
+
+    override fun totalProgression(chapter: Int, progression: Float): Float = progress.totalProgression(chapter, progression)
+    override fun locate(total: Float): Pair<Int, Float> = progress.locate(total)
 
     override suspend fun chapterHtml(index: Int): String = withContext(Dispatchers.IO) {
         val bytes = container.read(chapterPath(index)) ?: return@withContext Xhtml.page("", "", language)

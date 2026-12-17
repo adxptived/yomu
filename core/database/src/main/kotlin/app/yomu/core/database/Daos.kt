@@ -666,6 +666,9 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_items")
     suspend fun all(): List<CatalogItemEntity>
 
+    @Query("SELECT DISTINCT genres FROM catalog_items WHERE sourceId IN (:sourceIds) AND genres != ''")
+    suspend fun distinctGenresForSources(sourceIds: Collection<Long>): List<String>
+
     @Query("UPDATE catalog_items SET favorite = :favorite, categoryId = :categoryId, addedAt = :at WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean, categoryId: Long?, at: Long)
 

@@ -22,11 +22,21 @@ import coil3.size.Size
 import coil3.transform.Transformation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import java.io.File
 
 /** A text block recognised on a page, with coordinates as fractions of the image. */
 data class OverlayBlock(val left: Float, val top: Float, val right: Float, val bottom: Float, val original: String, val translated: String?)
+
+internal data class MangaViewport(
+    val offset: Int = 0,
+    val scale: Float = 1f,
+    val panX: Float = 0f,
+    val panY: Float = 0f,
+    val boundary: Boolean = false,
+    val busy: Boolean = false,
+)
 
 /** State of the image based reader. */
 class MangaController(
@@ -38,6 +48,25 @@ class MangaController(
 
     /** The flat page the pager shows: inside the session for online chapters, inside the file for a local book. */
     var page by mutableIntStateOf(0)
+
+    internal var initialViewport = MangaViewport()
+    internal var viewport by mutableStateOf<() -> MangaViewport>({ MangaViewport() })
+
+    suspend fun awaitIdle() {
+        androidx.compose.runtime.snapshotFlow { viewport().busy }.first { !it }
+    }
+
+    /** Neighbour loading may outlast several page turns. Read the live anchor at handover. */
+    fun restoreWindow(previous: MangaController) {
+        val id = previous.chapter?.id ?: return
+        page = globalIndex(id, previous.localPage) ?: return
+        initialViewport = previous.viewport()
+        lockedZoom = previous.lockedZoom
+        for ((index, size) in previous.pageSizes) {
+            val chapterId = previous.chapterAt(index)?.id ?: continue
+            globalIndex(chapterId, previous.localOf(index))?.let { noteSize(it, size) }
+        }
+    }
 
     /** Bumped by "fit the page": every page drops its temporary zoom and pan. */
     var zoomReset by mutableIntStateOf(0)
@@ -83,8 +112,8 @@ class MangaController(
      */
     fun chapterBreaks(): Map<Int, String> {
         val s = session ?: return emptyMap()
-        return s.chapters.zipWithNext().associate { (chapter, next) ->
-            (s.startOf(chapter.id)!! + chapter.count - 1) to next.title
+        return s.slices.zipWithNext().associate { (chapter, next) ->
+            chapter.lastIndex to s.chapters.first { it.id == next.chapterId }.title
         }
     }
 
@@ -96,7 +125,7 @@ class MangaController(
     var preloadLimit by mutableStateOf<Int?>(null)
 
     /** Pages preloaded ahead of the current one. */
-    val preloadAhead: Int get() = preloadLimit?.let { minOf(it, settings.preload) } ?: settings.preload
+    val preloadAhead: Int get() = minOf(preloadLimit ?: 8, settings.preload).coerceIn(0, 8)
 
     /** Zoom kept for the next pages while [MangaSettings.zoomLock] is on. */
     var lockedZoom by mutableFloatStateOf(1f)

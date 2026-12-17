@@ -15,6 +15,14 @@ import org.junit.jupiter.api.Test
 
 /** The adapters feed the pure expression with the fields each item type actually has. */
 class LibrarySearchWiringTest {
+    @Test
+    fun `online-only select all excludes hidden local books despite empty SQL formats`() {
+        assertTrue(FormatGroup.ONLINE.formats.isEmpty())
+        assertFalse(setOf(FormatGroup.ONLINE).includesLocalBooks())
+        assertTrue(setOf(FormatGroup.ONLINE, FormatGroup.PDF).includesLocalBooks())
+        assertTrue(emptySet<FormatGroup>().includesLocalBooks())
+    }
+
     private fun book(
         title: String = "Dune",
         authors: List<String> = listOf("Frank Herbert"),

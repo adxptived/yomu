@@ -5,6 +5,7 @@ import app.yomu.source.HttpStatusException
 import app.yomu.source.SourceException
 import app.yomu.source.WebViewRequiredException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -100,6 +101,24 @@ class SourceCallsTest {
         assertThrows(AppError.Timeout::class.java) {
             runBlocking { SourceCalls.withDeadline(20) { delay(1_000) } }
         }
+    }
+
+    @Test
+    fun `parent timeout cancels the call without retries or a source failure`() {
+        var attempts = 0
+        assertThrows(TimeoutCancellationException::class.java) {
+            runBlocking {
+                withTimeout(50) {
+                    SourceCalls.withDeadline(5_000) {
+                        SourceCalls.retrying(attempts = 3, baseDelayMs = 0) {
+                            attempts++
+                            delay(1_000)
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(1, attempts)
     }
 
     @Test

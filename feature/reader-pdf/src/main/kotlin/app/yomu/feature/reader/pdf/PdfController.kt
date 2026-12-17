@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import app.yomu.data.book.PdfLink
 import app.yomu.data.book.PdfSource
 import app.yomu.data.book.PdfTextHit
+import app.yomu.domain.model.CropMargins
 import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.PdfSettings
 import kotlinx.coroutines.channels.Channel
@@ -20,6 +21,12 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** Only crop and night mode affect the pixels returned by PdfSource. A null crop means automatic. */
+internal data class PdfRenderKey(val crop: CropMargins?, val night: Boolean)
+
+internal val PdfSettings.renderKey: PdfRenderKey
+    get() = PdfRenderKey(if (autoCrop) null else manualCrop, night)
 
 /** Text selected on a PDF page; [rects] are in page points (origin top-left). */
 data class PdfSelection(val page: Int, val start: Int, val end: Int, val text: String, val rects: List<RectF>)
@@ -107,19 +114,15 @@ class PdfController(val pdf: PdfSource) {
     suspend fun bitmap(index: Int, width: Int): Bitmap {
         val night = settings.night
         val c = crop(index)
-        val key = "$index:$width:$night:${c.left},${c.top},${c.right},${c.bottom}"
+        val renderWidth = width.coerceIn(64, 4096)
+        val key = "$index:$renderWidth:$night:${c.left},${c.top},${c.right},${c.bottom}"
         cache.get(key)?.let { return it }
         return renderLock.withLock {
-            cache.get(key) ?: pdf.render(index, width.coerceIn(64, 4096), c, night).also { cache.put(key, it) }
+            cache.get(key) ?: pdf.render(index, renderWidth, c, night).also { cache.put(key, it) }
         }
     }
 
     suspend fun links(index: Int): List<PdfLink> = linkCache[index] ?: runCatching { pdf.links(index) }.getOrDefault(emptyList()).also { linkCache[index] = it }
-
-    /** Drops rendered pages but keeps detected margins: a settings change must not re-crop every page. */
-    fun invalidateBitmaps() {
-        cache.evictAll()
-    }
 
     fun clearCache() {
         cache.evictAll()

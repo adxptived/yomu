@@ -484,6 +484,11 @@
     <string name="sources_search_hint">Find a source by name or language</string>
     <string name="sources_show_grid">Show sources as a grid</string>
     <string name="sources_show_list">Show sources as a list</string>
+    <string name="sources_layout_title">View</string>
+    <string name="sources_layout_list">List</string>
+    <string name="sources_layout_compact">Compact</string>
+    <string name="sources_layout_cards">Cards</string>
+    <string name="sources_layout_grid">Grid</string>
     <string name="sources_not_found">No sources match “%1$s”</string>
     <string name="source_sort">Sort sources</string>
     <string name="source_sort_recent">Recently used</string>
@@ -910,4 +915,32 @@
     <string name="catalog_wheel_check_short">Check</string>
     <string name="catalog_wheel_hide_short">Hide</string>
     <string name="catalog_wheel_show_short">Show</string>
+    <string name="catalog_hide_library">Hide titles in my library</string>
+    <string name="catalog_with_cover">With a cover URL</string>
+    <string name="catalog_order_titles">Sort titles A-Z per source</string>
+    <string name="catalog_find_genres_tags">Genres and tags</string>
+    <string name="catalog_find_genre_hint">Find a genre or tag</string>
+    <string name="catalog_find_genre_match_all">Matches all selected genres and tags</string>
+    <string name="catalog_find_format_sources">Format and sources</string>
+    <string name="catalog_find_title_author">Title or author</string>
+    <string name="catalog_find_custom_tag">Add tag “%1$s”</string>
+    <string name="catalog_remove_query">Remove “%1$s” from search history</string>
+    <string name="catalog_clear_queries">Clear all</string>
+    <string name="catalog_saved_filters">Saved</string>
+    <string name="catalog_saved_hint">Choose tags or filters, then save them here. Tap a saved set to load it.</string>
+    <string name="catalog_find_result_tags">Source tags</string>
+    <string name="search_tags_layout_groups">Groups</string>
+    <string name="search_tags_layout_grid">Grid</string>
+    <string name="search_tags_layout_chips">Chips</string>
+    <string name="search_tags_layout_list">List</string>
+    <string name="catalog_genre_group_core">Popular genres</string>
+    <string name="catalog_genre_group_themes">Themes &amp; worlds</string>
+    <string name="catalog_genre_group_audience">Audience</string>
+    <string name="catalog_tag_group_other">Other tags</string>
+    <string name="catalog_tags_loading">Loading source tags…</string>
+    <string name="catalog_tags_count">%1$s · %2$d</string>
+    <plurals name="catalog_tag_sources_count">
+        <item quantity="one">%d source</item>
+        <item quantity="other">%d sources</item>
+    </plurals>
 </resources>

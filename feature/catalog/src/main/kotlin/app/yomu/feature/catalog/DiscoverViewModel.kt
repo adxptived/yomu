@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -358,7 +359,7 @@ class DiscoverViewModel(
     }
 
     fun loadMore(order: DiscoverOrder = selectedOrder.value) {
-        if (order in loadingMoreOrders.value) return
+        if (loadJobs[order]?.isActive == true || order in loadingMoreOrders.value) return
         if (sectionHasMore.value[order] != true) return
         val existing = (rawSections.value[order] as? UiState.Data)?.value ?: return
         val nextPage = (sectionPages.value[order] ?: 1) + 1
@@ -368,6 +369,7 @@ class DiscoverViewModel(
         loadMoreJobs[order] = viewModelScope.launch(ScreenErrors) {
             try {
                 val page = metadata.browseDiscoverPage(order, isAdultAllowed(), nextPage)
+                ensureActive()
                 val merged = (existing + page.items).distinctBy { it.remoteId }
                 val hasMore = page.hasMore && merged.size > existing.size
                 sectionPages.update { it + (order to nextPage) }
@@ -462,9 +464,11 @@ class DiscoverViewModel(
         }
         loadJobs[order] = viewModelScope.launch(ScreenErrors) {
             try {
-                val items = metadata.browseDiscover(order, allowAdult)
+                val response = metadata.browseDiscover(order, allowAdult)
+                ensureActive()
+                val items = response.distinctBy { it.remoteId }
                 sectionPages.update { it + (order to 1) }
-                sectionHasMore.update { it + (order to (items.size >= PAGE_SIZE)) }
+                sectionHasMore.update { it + (order to (response.size >= PAGE_SIZE)) }
                 rawSections.update {
                     it + (order to if (items.isEmpty()) UiState.Empty else UiState.Data(items))
                 }

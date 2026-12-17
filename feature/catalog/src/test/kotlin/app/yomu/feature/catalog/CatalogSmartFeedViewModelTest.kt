@@ -16,6 +16,7 @@ import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.domain.catalog.SourceSortMode
 import app.yomu.domain.catalog.SourceViewLayout
+import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ChapterInfo
 import app.yomu.domain.model.ContentType
@@ -77,6 +78,7 @@ class CatalogSmartFeedViewModelTest {
     private val sourceFilterFlow = MutableStateFlow(SourceListFilter())
     private val sourceSortFlow = MutableStateFlow(SourceSortMode.RECENT)
     private val sourceGridFlow = MutableStateFlow(false)
+    private val sourcesLayoutFlow = MutableStateFlow(SourcesListLayout.LIST)
     private val viewLayoutFlow = MutableStateFlow(SourceViewLayout.GRID_3)
     private val historyFlow = MutableStateFlow<List<HistoryEntry>>(emptyList())
     private val updatesFlow = MutableStateFlow<List<HistoryEntry>>(emptyList())
@@ -118,6 +120,12 @@ class CatalogSmartFeedViewModelTest {
         every { settings.catalogSourceFilter } returns mockPref(sourceFilterFlow)
         every { settings.sourceSort } returns mockPref(sourceSortFlow)
         every { settings.catalogSourcesGrid } returns mockPref(sourceGridFlow)
+        every { settings.catalogSourcesLayout } returns mockPref(sourcesLayoutFlow)
+        coEvery { settings.setCatalogSourcesLayout(any()) } answers {
+            val layout = firstArg<SourcesListLayout>()
+            sourcesLayoutFlow.value = layout
+            sourceGridFlow.value = layout == SourcesListLayout.GRID
+        }
         every { settings.catalogSourceViewLayout } returns mockPref(viewLayoutFlow)
         every { settings.catalogHeroRecentKeys } returns mockPref(heroRecentKeysFlow)
     }
@@ -408,6 +416,37 @@ class CatalogSmartFeedViewModelTest {
     }
 
     @Test
+    fun `retry uses submitted genres even after editing the search field`() = runTest(dispatcher) {
+        val failure = app.yomu.data.catalog.GlobalSearchResult(50L, "Source", emptyList(), error = IllegalStateException())
+        coEvery { catalog.globalSearch("", any(), any(), any(), any(), true, 12_000L, any()) } returns MutableStateFlow(listOf(failure))
+        coEvery { catalog.retrySourceSearch(50L, "", any(), true, 12_000L) } returns listOf(SItem("/ok", "Found"))
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.globalSearchResults.collect {} }
+        vm.toggleSearchGenre("action")
+        vm.submitGlobalSearch()
+        vm.globalSearchResults.first { it.isNotEmpty() }
+        vm.setSearchQuery("unsubmitted")
+        vm.retryGlobalSearchSource(50L)
+        coVerify(exactly = 1) { catalog.retrySourceSearch(50L, "", listOf("action"), true, 12_000L) }
+        assertEquals("Found", vm.globalSearchResults.first { it.firstOrNull()?.items?.isNotEmpty() == true }.single().items.single().title)
+        collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `cached source filters stay isolated after switching sources`() {
+        val first = SourcePagerFilters()
+        first.applied = FilterList(Filter.CheckBox("Completed", true))
+        first.defaults = FilterList(Filter.CheckBox("Completed"))
+        val other = SourcePagerFilters()
+        assertTrue(other.forQuery("", SourceCapabilities()).isEmpty())
+        val snapshot = first.forQuery("", SourceCapabilities())
+        (snapshot.first() as Filter.CheckBox).state = false
+        assertTrue((first.applied.first() as Filter.CheckBox).state)
+        assertFalse((first.forQuery("text", SourceCapabilities(combinedSearchAndFilters = false)).first() as Filter.CheckBox).state)
+    }
+
+    @Test
     fun `global search does not query network until explicit submit and supports cancel`() = runTest(dispatcher) {
         val info = sourceInfo(50L, "SearchSource", pinned = true)
         infosFlow.value = listOf(info)
@@ -559,6 +598,33 @@ class CatalogSmartFeedViewModelTest {
 
         heroCollector.cancel()
         secCollector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `setSourcesLayout updates layout flow and keeps catalogSourcesGrid synced`() = runTest(dispatcher) {
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.sourcesLayout.collect {} }
+
+        assertEquals(SourcesListLayout.LIST, vm.sourcesLayout.value)
+
+        vm.setSourcesLayout(SourcesListLayout.COMPACT)
+        assertEquals(SourcesListLayout.COMPACT, vm.sourcesLayout.first { it == SourcesListLayout.COMPACT })
+        assertFalse(sourceGridFlow.value)
+
+        vm.setSourcesLayout(SourcesListLayout.CARDS)
+        assertEquals(SourcesListLayout.CARDS, vm.sourcesLayout.first { it == SourcesListLayout.CARDS })
+        assertFalse(sourceGridFlow.value)
+
+        vm.setSourcesLayout(SourcesListLayout.GRID)
+        assertEquals(SourcesListLayout.GRID, vm.sourcesLayout.first { it == SourcesListLayout.GRID })
+        assertTrue(sourceGridFlow.value)
+
+        vm.setSourcesLayout(SourcesListLayout.LIST)
+        assertEquals(SourcesListLayout.LIST, vm.sourcesLayout.first { it == SourcesListLayout.LIST })
+        assertFalse(sourceGridFlow.value)
+
+        collector.cancel()
         vm.clearAndAwaitForTest()
     }
 }

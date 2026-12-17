@@ -188,6 +188,7 @@ class UiOverhaulRegressionTest {
             override val events: Flow<CatalogEvent> = emptyFlow()
             override fun submit() = Unit
             override fun searchFromHistory(q: String) = Unit
+            override fun removeSearchQuery(query: String) = Unit
             override fun clearSearchHistory() = Unit
             override fun onFilterChanged() = Unit
             override fun resetFilters() = Unit

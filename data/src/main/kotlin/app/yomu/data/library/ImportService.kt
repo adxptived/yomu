@@ -55,6 +55,19 @@ data class ImportProgress(val done: Int, val total: Int, val current: String?) {
     val running: Boolean get() = done < total
 }
 
+/** Tree depth is bounded by SafTree. Avoid rescanning every page for each chapter. */
+internal fun leafImageFolders(paths: Set<String>): List<String> {
+    val parents = hashSetOf<String>()
+    for (path in paths) {
+        var slash = path.indexOf('/')
+        while (slash >= 0) {
+            parents.add(path.substring(0, slash))
+            slash = path.indexOf('/', slash + 1)
+        }
+    }
+    return paths.filterNot { it in parents }
+}
+
 /** Imports documents into the library: format detection, de-duplication, copy or SAF link, metadata and covers. */
 class ImportService(
     private val context: Context,
@@ -76,18 +89,23 @@ class ImportService(
             val asLink = link ?: (settings.importMode.get() == "LINK")
             val out = mutableListOf<ImportOutcome>()
             _progress.value = ImportProgress(0, uris.size, null)
-            uris.forEachIndexed { i, uri ->
-                val name = Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
-                _progress.value = ImportProgress(i, uris.size, name)
-                out += runCatching { importOne(uri, name, asLink, scanFolder, null) }
-                    // Leaving the screen stops the import; it must not count as a failed file and go on.
-                    .onFailure { if (it is CancellationException) throw it }
-                    .getOrElse { e ->
+            try {
+                uris.forEachIndexed { i, uri ->
+                    currentCoroutineContext().ensureActive()
+                    val name = Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
+                    _progress.value = ImportProgress(i, uris.size, name)
+                    out += try {
+                        importOne(uri, name, asLink, scanFolder, null)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
                         Timber.w(e, "Import failed for $name")
                         ImportOutcome.Failed(name, e)
                     }
+                }
+            } finally {
+                _progress.value = ImportProgress(out.size, out.size, null)
             }
-            _progress.value = ImportProgress(uris.size, uris.size, null)
             out
         }
     }
@@ -381,12 +399,13 @@ class ImportService(
 
     /** Scans a SAF folder tree: new documents are linked, folders with only images become comics. */
     suspend fun scanTree(treeUri: Uri): List<ImportOutcome> = withContext(Dispatchers.IO) {
-        val files = SafTree.walk(context, treeUri)
+        val files = SafTree.walk(context, treeUri, requireRoot = true) { ensureActive() }
+        val directories = files.filter { it.isDirectory }.associateBy { it.path }
         val known = books.urisInFolder(treeUri.toString()).toSet()
         // Folders with several audio files are audiobooks: their tracks are not separate books.
-        val audioDirs = files.filter { !it.isDirectory && AudioFiles.isAudio(it.name) }
-            .groupBy { it.path.substringBeforeLast('/', "") }
-            .filter { (dir, tracks) -> dir.isNotEmpty() && tracks.size >= 2 }.keys
+        val audioDirs = files.asSequence().filter { !it.isDirectory && AudioFiles.isAudio(it.name) }
+            .groupingBy { it.path.substringBeforeLast('/', "") }.eachCount()
+            .filter { (dir, tracks) -> dir.isNotEmpty() && tracks >= 2 }.keys
         val supported = files.filter {
             !it.isDirectory && FormatDetector.extension(it.name).let { ext -> ext in SUPPORTED_EXT } && it.uri.toString() !in known &&
                 !(AudioFiles.isAudio(it.name) && it.path.substringBeforeLast('/', "") in audioDirs)
@@ -394,19 +413,21 @@ class ImportService(
         val out = mutableListOf<ImportOutcome>()
         if (supported.isNotEmpty()) out += import(supported.map { it.uri }, link = true, scanFolder = treeUri.toString())
         audioDirs.forEach { dirPath ->
-            val dir = files.firstOrNull { it.isDirectory && it.path == dirPath } ?: return@forEach
+            ensureActive()
+            val dir = directories[dirPath] ?: return@forEach
             if (dir.uri.toString() in known) return@forEach
             out += mutex.withLock {
-                runCatching { audio.addFolder(dir.uri, dir.name, linked = true, scanFolder = treeUri.toString()) }.getOrElse { ImportOutcome.Failed(dir.name, it) }
+                runCatching { audio.addFolder(dir.uri, dir.name, linked = true, scanFolder = treeUri.toString()) }
+                    .getOrElse { if (it is CancellationException) throw it else ImportOutcome.Failed(dir.name, it) }
             }
         }
-        val imageDirs = files.filter { !it.isDirectory && FormatDetector.isImage(it.name) }
-            .groupBy { it.path.substringBeforeLast('/', "") }
-            .filter { (dir, imgs) -> dir.isNotEmpty() && imgs.size >= 3 && dir !in audioDirs }
-        imageDirs.keys.forEach { dirPath ->
-            val dir = files.firstOrNull { it.isDirectory && it.path == dirPath } ?: return@forEach
+        val imageDirs = files.asSequence().filter { !it.isDirectory && FormatDetector.isImage(it.name) }
+            .groupingBy { it.path.substringBeforeLast('/', "") }.eachCount()
+            .filter { (dir, imgs) -> dir in directories && dir.isNotEmpty() && imgs >= 3 && dir !in audioDirs }
+        leafImageFolders(imageDirs.keys).forEach { dirPath ->
+            ensureActive()
+            val dir = directories.getValue(dirPath)
             if (dir.uri.toString() in known) return@forEach
-            if (files.any { it.isDirectory && it.path.startsWith("$dirPath/") && imageDirs.containsKey(it.path) }) return@forEach
             out += importFolder(dir.uri, dir.name, treeUri.toString())
         }
         out

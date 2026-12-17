@@ -79,6 +79,8 @@ enum class FormatGroup(val formats: Set<BookFormat>) {
     ONLINE(emptySet()),
 }
 
+internal fun Set<FormatGroup>.includesLocalBooks(): Boolean = isEmpty() || any { it != FormatGroup.ONLINE }
+
 /** The legacy SQL sort keys and the versioned query's keys, mapped where they mean the same thing. */
 private fun LibrarySort.toSpecKey(): LibrarySortKey = when (this) {
     LibrarySort.TITLE -> LibrarySortKey.TITLE
@@ -468,7 +470,7 @@ class LibraryViewModel(
     val typeFilter: StateFlow<Set<FormatGroup>> = types
 
     /** False when the type filter leaves only the online titles. */
-    val showBooks: StateFlow<Boolean> = types.map { t -> t.isEmpty() || t.any { it != FormatGroup.ONLINE } }
+    val showBooks: StateFlow<Boolean> = types.map { it.includesLocalBooks() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** Number of active filters (type, status, tag, language), for the badge of the filter button. */
@@ -565,17 +567,20 @@ class LibraryViewModel(
 
     /** Local book ids of the selection (kept as the shape the existing bulk actions use). */
     fun toggleSelect(id: Long) {
+        selectAllJob?.cancel()
         _typedSelection.update { it.toggle(LibraryItemKey.LocalBook(id)) }
         syncLegacySelection()
     }
 
     /** Toggles an online entry of the selection; the online grid uses this while selecting. */
     fun toggleSelectOnline(id: Long) {
+        selectAllJob?.cancel()
         _typedSelection.update { it.toggle(LibraryItemKey.OnlineEntry(id)) }
         syncLegacySelection()
     }
 
     fun clearSelection() {
+        selectAllJob?.cancel()
         _typedSelection.value = LibrarySelection()
         _selection.value = emptySet()
     }
@@ -588,25 +593,37 @@ class LibraryViewModel(
         _selection.value = _typedSelection.value.keys.filterIsInstance<LibraryItemKey.LocalBook>().mapTo(mutableSetOf()) { it.id }
     }
 
-    fun selectAll() = viewModelScope.launch(ScreenErrors) {
-        val q = query.first()
-        val parsed = parsedSearch.value.query
-        // One predicate for "select all", the page and the count: the ids come from the same query the grid reads.
-        val pending = pendingDelete.value
-        val notes = bookNotes.value
-        val (ids, snapshot) = kotlinx.coroutines.withContext(Dispatchers.IO) {
-            books.observeBooks(q).first()
-                .filter { !parsed.usesAdvanced || parsed.expression.matches(it.toSearchFields(notes[it.id])) }
-                .map { it.id }.filter { it !in pending } to q.toString()
+    private var selectAllJob: kotlinx.coroutines.Job? = null
+
+    fun selectAll() {
+        selectAllJob?.cancel()
+        selectAllJob = viewModelScope.launch(ScreenErrors) {
+            val q = query.first()
+            val snapshot = parsedSearch.value
+            val parsed = snapshot.query
+            val pending = pendingDelete.value
+            val notes = bookNotes.value
+            val groups = types.value
+            val favorites = onlineAll.value
+            val tabsOf = onlineTabs.value
+            val names = sourceNames.value
+            val (ids, selection) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                val onlineQuery = LibrarySearchAndSort(snapshot.raw, parsed, q.sort, q.ascending)
+                val online = favorites.forLibrary(q.filter, groups, onlineQuery, tabsOf, names)
+                val local = if (!groups.includesLocalBooks()) emptySet() else books.observeBooks(q).first().asSequence()
+                    .filter { it.id !in pending }
+                    .filter { !parsed.usesAdvanced || parsed.expression.matches(it.toSearchFields(notes[it.id])) }
+                    .map { it.id }.toSet()
+                val keys = mutableSetOf<LibraryItemKey>()
+                local.mapTo(keys) { LibraryItemKey.LocalBook(it) }
+                online.mapTo(keys) { LibraryItemKey.OnlineEntry(it.id) }
+                local to LibrarySelection().replaceAll(keys, q.toString())
+            }
+            // A delayed query must not combine the old books with a different filter's online titles.
+            if (search.value != snapshot.raw || filter.value != q.filter || groups != types.value || pendingDelete.value != pending) return@launch
+            _selection.value = ids
+            _typedSelection.value = selection
         }
-        _selection.value = ids.toSet()
-        // The online tiles visible under the same query belong to the same "all": a mixed selection keeps its typed keys.
-        val online = onlineShown.value.map { LibraryItemKey.OnlineEntry(it.id) }
-        val keys = mutableSetOf<LibraryItemKey>()
-        ids.mapTo(keys) { LibraryItemKey.LocalBook(it) }
-        keys.addAll(online)
-        // "Select all" is a snapshot of the query, not of the loaded tiles: the same set feeds the typed state.
-        _typedSelection.value = LibrarySelection().replaceAll(keys, snapshot)
     }
 
     /** "Continue" on an online title opens the chapter to read next; the title page only when it has no chapters. */
@@ -623,7 +640,7 @@ class LibraryViewModel(
         if (uris.isEmpty()) return@launch
         val started = System.currentTimeMillis()
         // The picker may grant a persisted read permission; taking it is what makes a retry after a restart possible.
-        uris.forEach { persistRead(it) }
+        kotlinx.coroutines.withContext(Dispatchers.IO) { uris.forEach { persistRead(it) } }
         val outcomes = importer.import(uris, link)
         val asLink = link ?: (runCatching { settings.importMode.get() }.getOrDefault("COPY") == "LINK")
         reports.save(
@@ -644,7 +661,7 @@ class LibraryViewModel(
         val retry = reports.latest.value?.retryable?.mapNotNull { runCatching { Uri.parse(it.uri) }.getOrNull() }.orEmpty()
         if (retry.isEmpty()) return@launch
         val started = System.currentTimeMillis()
-        retry.forEach { persistRead(it) }
+        kotlinx.coroutines.withContext(Dispatchers.IO) { retry.forEach { persistRead(it) } }
         val outcomes = importer.import(retry)
         reports.save(
             app.yomu.data.library.ImportReportStore.report(
@@ -713,9 +730,10 @@ class LibraryViewModel(
     }
 
     fun importFolderAsBook(tree: Uri) = viewModelScope.launch(ScreenErrors) {
-        persist(tree)
-        persistRead(tree)
-        val name = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)?.name ?: "Folder"
+        val name = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            persist(tree)
+            androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)?.name ?: "Folder"
+        }
         val started = System.currentTimeMillis()
         val outcome = importer.importFolder(tree, name)
         reports.save(
@@ -732,7 +750,7 @@ class LibraryViewModel(
     }
 
     fun addScanFolder(tree: Uri) = viewModelScope.launch(ScreenErrors) {
-        persist(tree)
+        kotlinx.coroutines.withContext(Dispatchers.IO) { persist(tree) }
         settings.scanFolders.update { it + tree.toString() }
         report(importer.scanTree(tree))
     }

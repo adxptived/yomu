@@ -19,9 +19,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentHashMap
 
 /** MangaDex through its official public API (https://api.mangadex.org/docs). */
 class MangaDexSource(
@@ -35,6 +36,7 @@ class MangaDexSource(
     override val supportsLatest = true
 
     private var tagCache: Map<String, String>? = null
+    private val observedTags = ConcurrentHashMap<String, MdTagDef>()
 
     // MangaDex redirects browser-like User-Agents on api.* and uploads.* to an anti-bot HTML page, while API clients
     // must identify themselves (https://api.mangadex.org/docs/2-limitations/). So never send the shared browser UA here.
@@ -69,6 +71,8 @@ class MangaDexSource(
         val b = mangaUrl(page)
         if (query.isNotBlank()) b.addQueryParameter("title", query)
         var ratings = listOf("safe", "suggestive")
+        val includedTags = LinkedHashSet<String>()
+        val excludedTags = LinkedHashSet<String>()
         for (f in filters.leaves()) when {
             f is Filter.Sort && f.name == SORT -> f.state?.let { s -> b.addQueryParameter("order[${f.keys[s.index]}]", if (s.ascending) "asc" else "desc") }
             f is Filter.CheckBox && f.key.startsWith("status:") && f.state -> b.addQueryParameter("status[]", f.key.removePrefix("status:"))
@@ -81,17 +85,20 @@ class MangaDexSource(
             f is Filter.Text && f.name == YEAR && f.state.toIntOrNull() != null -> b.addQueryParameter("year", f.state)
             f is Filter.Select && f.name == ORIGINAL && f.state > 0 -> b.addQueryParameter("originalLanguage[]", f.selectedKey)
             f is Filter.TriState && f.state != Filter.TriState.IGNORE -> {
-                val uuid = f.key.removePrefix("tag:").takeIf { it != f.key } ?: MANGADEX_GENRE_UUIDS[f.name]
+                val uuid = f.key.removePrefix("tag:").takeIf { it != f.key && it.isNotBlank() }
+                    ?: MANGADEX_GENRE_UUIDS[f.name]
+                    ?: tags()[f.name.lowercase()]
                 if (uuid != null) {
-                    val param = if (f.state == Filter.TriState.INCLUDE) "includedTags[]" else "excludedTags[]"
-                    b.addQueryParameter(param, uuid)
+                    if (f.state == Filter.TriState.INCLUDE) includedTags += uuid else excludedTags += uuid
                 }
             }
             f is Filter.Text && f.name == TAGS && f.state.isNotBlank() -> {
                 val tags = tags()
-                f.state.split(',').map { it.trim().lowercase() }.forEach { t -> tags[t]?.let { b.addQueryParameter("includedTags[]", it) } }
+                f.state.split(',').map { it.trim().lowercase() }.forEach { t -> tags[t]?.let { includedTags += it } }
             }
         }
+        includedTags.forEach { b.addQueryParameter("includedTags[]", it) }
+        excludedTags.forEach { b.addQueryParameter("excludedTags[]", it) }
         b.ratings(ratings)
         if (filters.none { it is Filter.Sort }) b.addQueryParameter("order[relevance]", "desc")
         return list(b.build().toString())
@@ -99,21 +106,69 @@ class MangaDexSource(
 
     private fun okhttp3.HttpUrl.Builder.ratings(list: List<String>) = apply { list.forEach { addQueryParameter("contentRating[]", it) } }
 
-    private suspend fun tags(): Map<String, String> = tagCache ?: run {
+    suspend fun warmTagCatalog() {
+        val key = "$apiUrl|$lang"
+        if (remoteTagCatalogCache.containsKey(key)) return
         val res = json.decodeFromString(MdList.serializer(), getJsonText("$apiUrl/manga/tag"))
-        res.data.associate { localized(it.attributes?.name).lowercase() to it.id }.also { tagCache = it }
+        val defs = res.data.mapNotNull { t ->
+            val tagName = localized(t.attributes?.name).trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val group = t.attributes?.group?.trim()?.lowercase().orEmpty()
+            MdTagDef(id = t.id, name = tagName, group = group)
+        }.sortedBy { it.name.lowercase() }
+        if (defs.isNotEmpty()) {
+            remoteTagCatalogCache[key] = defs
+            tagCache = defs.associate { it.name.lowercase() to it.id }
+        }
     }
 
-    override fun getFilterList() = FilterList(
-        Filter.Sort(SORT, listOf("Relevance", "Popularity", "Latest chapter", "Title", "Year", "Rating"), Filter.Sort.Selection(1, false),
-            keys = listOf("relevance", "followedCount", "latestUploadedChapter", "title", "year", "rating")),
-        Filter.Group("Status", listOf("ongoing", "completed", "hiatus", "cancelled").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "status:$it") }),
-        Filter.Group("Demographic", listOf("shounen", "shoujo", "seinen", "josei", "none").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "demo:$it") }),
-        Filter.Group("Genres", MANGADEX_GENRE_TAGS.map { (name, uuid) -> Filter.TriState(name, key = "tag:$uuid") }),
-        Filter.Select(RATING, listOf("Safe + suggestive", "Safe only", "Include erotica")),
-        Filter.Select(ORIGINAL, listOf("Any", "Japanese", "Korean", "Chinese", "English"), keys = listOf("", "ja", "ko", "zh", "en")),
-        Filter.Text(YEAR),
-    )
+    private suspend fun tags(): Map<String, String> = tagCache ?: remoteTagCatalogCache["$apiUrl|$lang"]
+        ?.associate { it.name.lowercase() to it.id }
+        ?.also { tagCache = it }
+        ?: run {
+            warmTagCatalog()
+            tagCache.orEmpty()
+        }
+
+    override fun getFilterList(): FilterList {
+        val cachedDefs = remoteTagCatalogCache["$apiUrl|$lang"]
+            ?: observedTags.values.sortedBy { it.name.lowercase() }
+        val extraGenres = cachedDefs.filter {
+            it.group == "genre" && it.id !in MANGADEX_GENRE_UUID_SET && it.name.lowercase() !in MANGADEX_GENRE_NAMES_LOWER
+        }
+        val themes = cachedDefs.filter {
+            it.group == "theme" && it.id !in MANGADEX_GENRE_UUID_SET && it.name.lowercase() !in MANGADEX_GENRE_NAMES_LOWER
+        }
+        val formats = cachedDefs.filter {
+            it.group == "format" && it.id !in MANGADEX_GENRE_UUID_SET && it.name.lowercase() !in MANGADEX_GENRE_NAMES_LOWER
+        }
+        val contents = cachedDefs.filter {
+            it.group == "content" && it.id !in MANGADEX_GENRE_UUID_SET && it.name.lowercase() !in MANGADEX_GENRE_NAMES_LOWER
+        }
+        val genreFilters = MANGADEX_GENRE_TAGS.map { (name, uuid) -> Filter.TriState(name, key = "tag:$uuid") } +
+            extraGenres.map { Filter.TriState(it.name, key = "tag:${it.id}") }
+        return FilterList(
+            buildList {
+                add(
+                    Filter.Sort(
+                        SORT,
+                        listOf("Relevance", "Popularity", "Latest chapter", "Title", "Year", "Rating"),
+                        Filter.Sort.Selection(1, false),
+                        keys = listOf("relevance", "followedCount", "latestUploadedChapter", "title", "year", "rating"),
+                    ),
+                )
+                add(Filter.Group("Status", listOf("ongoing", "completed", "hiatus", "cancelled").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "status:$it") }))
+                add(Filter.Group("Demographic", listOf("shounen", "shoujo", "seinen", "josei", "none").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "demo:$it") }))
+                add(Filter.Group("Genres", genreFilters))
+                if (themes.isNotEmpty()) add(Filter.Group("Themes", themes.map { Filter.TriState(it.name, key = "tag:${it.id}") }))
+                if (formats.isNotEmpty()) add(Filter.Group("Format", formats.map { Filter.TriState(it.name, key = "tag:${it.id}") }))
+                if (contents.isNotEmpty()) add(Filter.Group("Content", contents.map { Filter.TriState(it.name, key = "tag:${it.id}") }))
+                add(Filter.Select(RATING, listOf("Safe + suggestive", "Safe only", "Include erotica")))
+                add(Filter.Select(ORIGINAL, listOf("Any", "Japanese", "Korean", "Chinese", "English"), keys = listOf("", "ja", "ko", "zh", "en")))
+                add(Filter.Text(YEAR))
+                add(Filter.Text(TAGS))
+            },
+        )
+    }
 
     override suspend fun getDetails(item: SItem): SItem {
         val id = item.url.substringAfterLast('/')
@@ -136,8 +191,9 @@ class MangaDexSource(
                 .ratings(listOf("safe", "suggestive", "erotica", "pornographic"))
                 .build().toString()
             val res = json.decodeFromString(MdList.serializer(), getJsonText(url))
-            res.data.filter { it.attributes?.externalUrl == null }.forEach { c ->
-                val a = c.attributes!!
+            res.data.forEach { c ->
+                val a = c.attributes ?: return@forEach
+                if (a.externalUrl != null) return@forEach
                 val title = buildString {
                     a.volume?.let { append("Vol.$it ") }
                     a.chapter?.let { append("Ch.$it") }
@@ -168,6 +224,13 @@ class MangaDexSource(
         val a = e.attributes
         val cover = e.relationships.firstOrNull { it.type == "cover_art" }?.attributes?.fileName
         val title = title(a?.title, a?.altTitles) ?: e.id
+        a?.tags.orEmpty().forEach { tag ->
+            val tagName = localized(tag.attributes?.name).trim()
+            val group = tag.attributes?.group?.trim()?.lowercase().orEmpty()
+            if (tag.id.isNotBlank() && tagName.isNotEmpty() && group.isNotEmpty()) {
+                observedTags.putIfAbsent(tag.id, MdTagDef(tag.id, tagName, group))
+            }
+        }
         return SItem(
             url = "/manga/${e.id}",
             title = title,
@@ -206,7 +269,14 @@ class MangaDexSource(
         return pick(lang) ?: pick("en") ?: localized(main).ifBlank { null }
     }
 
-    private fun parseDate(s: String?): Long = s?.let { runCatching { dateFormat.parse(it.substring(0, 19))?.time }.getOrNull() } ?: 0L
+    private fun parseDate(s: String?): Long {
+        if (s == null) return 0L
+        return runCatching {
+            val timestamp = DateTimeFormatter.ISO_DATE_TIME.parse(s)
+            val offset = timestamp.query(java.time.temporal.TemporalQueries.offset()) ?: ZoneOffset.UTC
+            LocalDateTime.from(timestamp).toInstant(offset).toEpochMilli()
+        }.getOrDefault(0L)
+    }
 
     companion object {
         const val LIMIT = 20
@@ -245,7 +315,9 @@ class MangaDexSource(
             "Girls' Love" to "a3c67850-4684-404e-9b7f-c69850ee5da6",
         )
         private val MANGADEX_GENRE_UUIDS: Map<String, String> = MANGADEX_GENRE_TAGS.toMap()
-        private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        private val MANGADEX_GENRE_UUID_SET: Set<String> = MANGADEX_GENRE_TAGS.map { it.second }.toSet()
+        private val MANGADEX_GENRE_NAMES_LOWER: Set<String> = MANGADEX_GENRE_TAGS.map { it.first.lowercase() }.toSet()
+        private val remoteTagCatalogCache = ConcurrentHashMap<String, List<MdTagDef>>()
         val languages =
             listOf("en", "ru", "uk", "es", "es-la", "fr", "de", "it", "pt-br", "pl", "id", "vi", "tr", "zh", "zh-hk", "ko", "ja")
     }
@@ -255,3 +327,5 @@ class MangaDexSource(
 class MangaDexFactory : SourceFactory {
     override fun createSources(): List<Source> = MangaDexSource.languages.map { MangaDexSource(it) }
 }
+
+private data class MdTagDef(val id: String, val name: String, val group: String)

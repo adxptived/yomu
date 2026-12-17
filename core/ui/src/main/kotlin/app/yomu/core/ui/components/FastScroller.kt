@@ -56,7 +56,13 @@ class FastScrollTarget internal constructor(
     internal val visibleCount: () -> Int,
     internal val isScrolling: () -> Boolean,
     internal val scrollToItem: suspend (Int) -> Unit,
-)
+) {
+    internal fun scrollFraction(): Float {
+        val scrollable = itemCount() - visibleCount()
+        if (scrollable <= 0) return 0f
+        return (firstVisibleIndex().toFloat() / scrollable).coerceIn(0f, 1f)
+    }
+}
 
 @Composable
 fun LazyListState.asFastScrollTarget(): FastScrollTarget = remember(this) {
@@ -107,10 +113,9 @@ fun FastScroller(
     val thumbPx = with(LocalDensity.current) { ThumbTouchHeight.roundToPx() }
     val range = (trackPx - thumbPx).coerceAtLeast(1)
 
-    val scrollable = (count - visible).coerceAtLeast(1)
-    val fraction = if (dragging) dragFraction else (target.firstVisibleIndex().toFloat() / scrollable).coerceIn(0f, 1f)
+    val fraction = if (dragging) dragFraction else target.scrollFraction()
     val index = (fraction * (count - 1).coerceAtLeast(0)).roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
-    val text = if (dragging) label(index) else null
+    val text = if (dragging && count > 0) label(index) else null
 
     var lastText by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(text) {
@@ -160,9 +165,9 @@ fun FastScroller(
                                 },
                             )
                         }
-                        .pointerInput(count, range) {
+                        .pointerInput(target, count, range) {
                             detectVerticalDragGestures(
-                                onDragStart = { dragFraction = fraction; dragging = true },
+                                onDragStart = { dragFraction = target.scrollFraction(); dragging = true },
                                 onDragEnd = { dragging = false },
                                 onDragCancel = { dragging = false },
                             ) { change, dy ->

@@ -12,6 +12,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.datastore.SettingsJson
+import app.yomu.data.importing.readBounded
 import app.yomu.data.repository.AnnotationRepositoryImpl
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.StatsRepositoryImpl
@@ -23,7 +24,6 @@ import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookReaderSettings
 import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.tracking.TrackEntry
-import app.yomu.domain.tracking.TrackMatcher
 import app.yomu.domain.tracking.TrackQuery
 import app.yomu.domain.tracking.TrackQueryType
 import app.yomu.domain.tracking.TrackSearchResult
@@ -33,6 +33,8 @@ import app.yomu.domain.translation.CloudConsentRequired
 import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.feature.catalog.TrackSearchState
 import app.yomu.feature.catalog.TrackingViewModel
+import app.yomu.feature.catalog.newQuery
+import app.yomu.feature.catalog.rankedResults
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -45,6 +47,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -134,24 +137,25 @@ class BookDetailsViewModel(
     override fun trackerAccountId(service: TrackService): Long = trackers.store.userId(service)
     override fun refreshTracks() = viewModelScope.launch(ScreenErrors) { runCatchingApp { trackers.refreshBook(bookId) } }
     override fun openTrackSearch(service: TrackService) {
-        trackSearch.value = TrackSearchState(service, book.value?.title.orEmpty())
-        searchTrack(trackSearch.value!!.query)
+        val query = book.value?.title.orEmpty()
+        trackSearch.value = TrackSearchState(service, query)
+        searchTrack(query)
     }
     override fun closeTrackSearch() { trackSearchJob?.cancel(); trackSearch.value = null }
     override fun searchTrack(query: String) {
         val state = trackSearch.value ?: return
         trackSearchJob?.cancel()
-        if (query.isBlank()) { trackSearch.value = state.copy(query = query, loading = false, results = null, error = null); return }
-        trackSearch.value = state.copy(query = query, loading = true, error = null)
+        val pending = state.newQuery(query)
+        trackSearch.value = pending
+        if (!pending.loading) return
         trackSearchJob = viewModelScope.launch(ScreenErrors) {
-            runCatchingApp { trackers.tracker(state.service).search(query.trim()) }
-                .onSuccess { found ->
-                    val q = trackQuery()
-                    trackSearch.update {
-                        it?.copy(loading = false, results = TrackMatcher.rank(q, found).map { c -> c.result }, match = TrackMatcher.match(q, found))
-                    }
-                }
-                .onFailure { e -> trackSearch.update { it?.copy(loading = false, error = e) } }
+            val q = trackQuery()
+            runCatchingApp { trackers.tracker(state.service).search(query.trim()) }.onSuccess { found ->
+                val result = pending.rankedResults(q, found)
+                if (isActive) trackSearch.compareAndSet(pending, result)
+            }.onFailure { error ->
+                if (isActive) trackSearch.compareAndSet(pending, pending.copy(loading = false, error = error))
+            }
         }
     }
 
@@ -196,8 +200,11 @@ class BookDetailsViewModel(
     }
 
     fun setCover(uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } ?: return@launch
-        books.setCover(bookId, bytes)
+        withContext(Dispatchers.IO) {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBounded(16L * 1024 * 1024) }
+                ?: return@withContext
+            books.setCover(bookId, bytes)
+        }
     }
 
     fun delete(deleteFiles: Boolean) = viewModelScope.launch(ScreenErrors) { books.delete(listOf(bookId), deleteFiles) }

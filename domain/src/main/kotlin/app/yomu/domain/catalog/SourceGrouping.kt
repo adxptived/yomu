@@ -3,6 +3,12 @@ package app.yomu.domain.catalog
 /** Layout options for browsing a single catalog source. */
 enum class SourceViewLayout { GRID_3, GRID_2, DETAILED_LIST, LIST }
 
+/** Display modes for the Sources tab. */
+enum class SourcesListLayout { LIST, COMPACT, CARDS, GRID }
+
+/** Display modes for the Genres & tags picker in catalog search filters. */
+enum class SearchTagsLayout { GROUPS, GRID, CHIPS, LIST }
+
 /** Target scope for Omnisearch while viewing the global catalog feed. */
 enum class CatalogSearchScope { GLOBAL, SOURCES, HISTORY_LIBRARY }
 

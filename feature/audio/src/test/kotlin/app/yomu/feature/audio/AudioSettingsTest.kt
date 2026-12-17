@@ -11,6 +11,20 @@ import org.junit.jupiter.api.Test
 
 class AudioSettingsTest {
     @Test
+    fun damagedFieldsDoNotDiscardOtherSettings() {
+        val restored = AudioSettings.of(
+            """{"audio":{"speed":"NaN","skipSilence":true,"rewindMode":[],"metadata":{"series":{}},
+              "offline":{"mode":"selected","tracks":[[],1,{}]},
+              "bookmarks":[{"track":[],"ms":1},{"track":3,"ms":10,"note":{}}]}}""",
+        )
+        assertEquals(
+            AudioSettings(skipSilence = true, offlinePlan = AudioOfflinePlan.Selected(setOf(1)), bookmarks = listOf(Bookmark(3, 10))),
+            restored,
+        )
+        assertEquals(AudioSettings(), AudioSettings.of("""{"audio":{"speed":{}}}"""))
+    }
+
+    @Test
     fun settingsRoundTripAndKeepOtherKeys() {
         val json = AudioSettings(1.35f, skipSilence = true).merge("""{"fontSize":18,"audio":{"speed":2.0}}""")
         assertEquals(AudioSettings(1.35f, true), AudioSettings.of(json))

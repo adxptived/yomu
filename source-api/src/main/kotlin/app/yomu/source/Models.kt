@@ -104,7 +104,7 @@ object RetryAfter {
         val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         text.toLongOrNull()?.let { seconds ->
             if (seconds < 0) return null
-            return (seconds * 1_000L).coerceAtMost(MAX_MS)
+            return seconds.coerceAtMost(MAX_MS / 1_000L) * 1_000L
         }
         return runCatching {
             val at = java.time.ZonedDateTime.parse(text, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli()

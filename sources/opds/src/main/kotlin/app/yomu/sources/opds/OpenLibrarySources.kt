@@ -6,7 +6,9 @@ import app.yomu.source.ItemsPage
 import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -15,7 +17,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.URLEncoder
 
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
-private fun JsonObject.str(key: String) = this[key]?.jsonPrimitive?.contentOrNull
+private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
 /** Project Gutenberg through the public Gutendex JSON API (fast search, popular, newest). */
 class GutenbergSource(private val api: String = "https://gutendex.com") : HttpSource() {
@@ -70,11 +72,11 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
         val url = "$api/advancedsearch.php?q=${enc("($q) AND mediatype:(texts) AND format:(EPUB)")}" +
             "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&sort[]=${enc(sort)}&rows=30&page=$page&output=json"
         val resp = json.parseToJsonElement(getText(url)).jsonObject["response"]!!.jsonObject
-        val docs = resp["docs"]!!.jsonArray.map { it.jsonObject }
+        val docs = resp["docs"]!!.jsonArray.filterIsInstance<JsonObject>()
         val total = resp["numFound"]?.jsonPrimitive?.intOrNull ?: 0
-        val items = docs.map { d ->
-            val id = d.str("identifier")!!
-            fun first(k: String) = d[k]?.let { runCatching { it.jsonArray.firstOrNull()?.jsonPrimitive?.contentOrNull }.getOrNull() ?: it.jsonPrimitive.contentOrNull }
+        val items = docs.mapNotNull { d ->
+            val id = d.str("identifier")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            fun first(k: String) = d.str(k) ?: (d[k] as? JsonArray)?.firstNotNullOfOrNull { (it as? JsonPrimitive)?.contentOrNull }
             SItem(
                 url = "$api/details/$id",
                 title = first("title") ?: id,
@@ -95,11 +97,11 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
     override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
         val id = book.url.substringAfterLast("/details/").substringBefore('/')
         val meta = json.parseToJsonElement(getText("$api/metadata/$id")).jsonObject
-        return meta["files"]?.jsonArray.orEmpty().map { it.jsonObject }.filter { f ->
+        return (meta["files"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().filter { f ->
             val format = f.str("format").orEmpty()
             (format == "EPUB" || format == "Text PDF" || format == "DjVuTXT") && f.str("private") != "true"
-        }.map { f ->
-            val file = f.str("name")!!
+        }.mapNotNull { f ->
+            val file = f.str("name")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val mime = when {
                 file.endsWith(".epub") -> "application/epub+zip"
                 file.endsWith(".pdf") -> "application/pdf"

@@ -1,9 +1,22 @@
 package app.yomu.feature.reader.pdf
 
+import app.yomu.domain.model.CropMargins
+import app.yomu.domain.model.PdfSettings
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 
 class PdfNavigationTest {
+    @Test
+    fun displayFiltersReuseRenderedPagesAndCropChangesRebuildThem() {
+        val settings = PdfSettings()
+        val filtered = settings.copy(grayscale = true, contrast = 1.4f, zoomLock = true)
+        assertEquals(settings.renderKey, filtered.renderKey)
+        assertNotEquals(settings.renderKey, settings.copy(night = true).renderKey)
+        assertNotEquals(settings.renderKey, settings.copy(autoCrop = true).renderKey)
+        assertNotEquals(settings.renderKey, settings.copy(manualCrop = CropMargins(left = 0.1f)).renderKey)
+    }
+
     @Test
     fun `turning advances by a spread from either selected page`() {
         assertEquals(2, adjacentPdfPage(0, 5, dual = true, forward = true))

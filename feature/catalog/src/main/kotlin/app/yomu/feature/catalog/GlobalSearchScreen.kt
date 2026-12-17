@@ -53,7 +53,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,6 +67,7 @@ import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.TabCrossfade
@@ -92,12 +92,12 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.MigrationCategory
 import app.yomu.data.catalog.MigrationPlan
 import app.yomu.data.catalog.SearchRanking
+import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.source.SourceManager
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.tracking.TrackService
 import app.yomu.source.SourceContent
-import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -129,6 +129,8 @@ fun GlobalSearchScreen(
     val migrationCategories by viewModel.migrationCategories.collectAsStateWithLifecycle()
     val infos by viewModel.sourceInfos.collectAsStateWithLifecycle()
     val onlyWithResults by viewModel.onlyWithResults.collectAsStateWithLifecycle()
+    val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
+    val hideAdult by viewModel.hideAdult.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val focus = remember { FocusRequester() }
@@ -162,12 +164,8 @@ fun GlobalSearchScreen(
                     onSearch = { viewModel.submit() },
                     focusRequester = focus,
                     trailing = {
-                        if (viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
-                            SearchFilterMenu(
-                                SourceContent.entries, content, viewModel::setContent,
-                                stringResource(R.string.global_search_only_results), onlyWithResults,
-                                onToggle = { viewModel.setOnlyWithResults(!onlyWithResults) },
-                            )
+                        CatalogFilterButton(selectedGenres.size + listOf(content != null, onlyWithResults).count { it }) {
+                            showAllGenres = true
                         }
                     },
                 )
@@ -185,7 +183,6 @@ fun GlobalSearchScreen(
                     GenreFilterRow(
                         selectedGenres = selectedGenres,
                         onToggleGenre = viewModel::toggleGenre,
-                        onOpenAllGenres = { showAllGenres = true },
                     )
                 }
                 ExpandVisibility(visible = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
@@ -444,10 +441,39 @@ fun GlobalSearchScreen(
     }
 
     if (showAllGenres) {
-        AllGenresSheet(
+        var type by remember { mutableStateOf(content) }
+        var onlyMatches by remember { mutableStateOf(onlyWithResults) }
+        var tagSnapshot by remember(type, languages, hideAdult) { mutableStateOf(SearchTagSnapshot()) }
+        LaunchedEffect(type, languages, hideAdult, viewModel.migrateFrom) {
+            if (viewModel.migrateFrom == null) {
+                viewModel.observeSuggestedTags(type, languages, hideAdult).collect { tagSnapshot = it }
+            }
+        }
+        CatalogFiltersSheet(
+            showGenres = viewModel.migrateFrom == null,
+            optionCount = listOf(type != null, onlyMatches).count { it },
+            showOptions = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES,
+            hideAdult = hideAdult,
+            tags = remember(results) { results.orEmpty().flatMap { row -> row.items.flatMap { it.genres } } },
+            tagItems = tagSnapshot.tags,
+            tagsLoading = tagSnapshot.loading,
+            tagsLayout = searchTagsLayout,
+            onSelectTagsLayout = viewModel::setSearchTagsLayout,
+            options = {
+                SearchTypeOptions(type) { type = it }
+                SearchCheck(R.string.global_search_only_results, onlyMatches) { onlyMatches = it }
+                TextButton(onClick = { showLanguages = true }) {
+                    Text(stringResource(R.string.global_search_languages, languagesSummary(languages)))
+                }
+            },
             selected = selectedGenres,
-            onToggle = viewModel::toggleGenre,
-            onClear = viewModel::clearGenres,
+            onClear = { type = null; onlyMatches = false },
+            onApply = { keys ->
+                showAllGenres = false
+                if (type != content) viewModel.setContent(type)
+                viewModel.setOnlyWithResults(onlyMatches)
+                if (keys != selectedGenres) viewModel.applyGenres(keys)
+            },
             onDismiss = { showAllGenres = false },
         )
     }
@@ -560,13 +586,8 @@ private fun GlobalDiscoverCard(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
-                if (!LocalHideCovers.current && !item.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = item.coverUrl,
-                        contentDescription = null,
-                        modifier = Modifier.size(width = 44.dp, height = 62.dp),
-                        contentScale = ContentScale.Crop,
-                    )
+                if (!LocalHideCovers.current) {
+                    CoverImage(item.coverUrl, item.title, Modifier.size(width = 44.dp, height = 62.dp))
                 }
             },
             headlineContent = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },

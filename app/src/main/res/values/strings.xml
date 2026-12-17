@@ -53,6 +53,12 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_1">
+        <item>Catalog search now supports more source genres and tags with flexible layouts.</item>
+        <item>Book cards keep titles and authors aligned without awkward spacing.</item>
+        <item>Cover loading and wide-cover presentation are more reliable across sources.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_0">
         <item>Yomu Glass gives navigation, catalogs, libraries and reading controls a unified frosted interface.</item>
         <item>Catalog discovery, activity sections and title metadata are easier to browse with clearer hierarchy and motion.</item>
@@ -495,3 +501,5 @@
     <string name="activity_action_send_backup">Send backup</string>
     <string name="activity_action_profile">Profile</string>
 </resources>
+
+

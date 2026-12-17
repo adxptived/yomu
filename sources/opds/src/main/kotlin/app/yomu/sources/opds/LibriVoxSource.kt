@@ -8,6 +8,7 @@ import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import app.yomu.source.Status
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,10 +41,20 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
         val q = query.trim()
         if (q.isEmpty()) return getPopular(page)
-        val byTitle = runCatching { parse(getJsonText(feed("title=${enc("^$q")}", page))) }.getOrDefault(emptyList())
+        var failure: Exception? = null
+        suspend fun lookup(params: String): List<SItem> = try {
+            parse(getJsonText(feed(params, page)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failure = e
+            emptyList()
+        }
+        val byTitle = lookup("title=${enc("^$q")}")
         val surname = q.split(' ').last()
-        val byAuthor = runCatching { parse(getJsonText(feed("author=${enc(surname)}", page))) }.getOrDefault(emptyList())
+        val byAuthor = lookup("author=${enc(surname)}")
         val items = (byTitle + byAuthor).distinctBy { it.url }
+        if (items.isEmpty()) failure?.let { throw it }
         return ItemsPage(items, byTitle.size >= PAGE || byAuthor.size >= PAGE)
     }
 

@@ -648,6 +648,7 @@ private fun SearchPage(
                         model.searchFromHistory(q)
                     },
                     onClearHistory = model::clearSearchHistory,
+                    onRemoveHistory = model::removeSearchQuery,
                     onChanged = onFilterChanged,
                     onReset = model::resetFilters,
                     onReload = onReload,
@@ -700,6 +701,7 @@ private fun SearchPanel(
     canSubmit: Boolean,
     onPick: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onRemoveHistory: (String) -> Unit,
     onChanged: () -> Unit,
     onReset: () -> Unit,
     onReload: () -> Unit,
@@ -721,7 +723,7 @@ private fun SearchPanel(
         ) {
             if (history.isNotEmpty()) {
                 PanelHeader(stringResource(R.string.browse_recent))
-                SearchHistoryRow(history, onPick = onPick, onClear = onClearHistory, modifier = Modifier.padding(bottom = Dimens.s))
+                SearchHistoryRow(history, onPick = onPick, onClear = onClearHistory, onRemove = onRemoveHistory, modifier = Modifier.padding(bottom = Dimens.s))
             }
             if (filters.isNotEmpty()) {
                 Row(

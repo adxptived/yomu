@@ -475,6 +475,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 onOpenTitle = { nav.navigate(TitleRoute(it)) },
                                 onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
                                 onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
+                                onOpenRepositories = { nav.navigate(ExtensionsRoute(repositories = true)) },
                                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                                 onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
                                 onOpenWebView = { nav.navigate(WebViewRoute(it)) },
@@ -789,6 +790,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onBack = back,
                 onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
                 addStoreUrl = r.addStore,
+                openRepositories = r.repositories,
                 onOpenSource = { nav.navigate(SourceRoute(it)) },
             )
         }

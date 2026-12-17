@@ -31,6 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * anew.
  */
 object CoverCache {
+    internal val failures = CoverFailureWindow()
+
     /** Increases in [refresh]; [CoverImage] reads it, so a remote cover on screen is requested again. */
     var revision by mutableIntStateOf(0)
         private set
@@ -48,11 +50,13 @@ object CoverCache {
         val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
         if (mainLooper == null || Looper.myLooper() == mainLooper) {
             headersNotifyPending.set(false)
+            failures.clear()
             headersRevision++
         } else if (headersNotifyPending.compareAndSet(false, true)) {
             val posted = runCatching {
                 Handler(mainLooper).post {
                     headersNotifyPending.set(false)
+                    failures.clear()
                     headersRevision++
                 }
             }.getOrDefault(false)
@@ -76,7 +80,7 @@ object CoverCache {
         if (urls.isEmpty()) return
         val loader = SingletonImageLoader.get(context)
         urls.forEach { url ->
-            if (!warmed.add(url)) return@forEach
+            if (failures.blocked(url) || !warmed.add(url)) return@forEach
             scope.launch {
                 permits.withPermit {
                     val request = ImageRequest.Builder(context)
@@ -113,7 +117,11 @@ object CoverCache {
             warmed.removeAll(list.toSet())
             // State for the covers on screen: written on the main thread, like every other view state.
             withContext(Dispatchers.Main) {
-                loader.memoryCache?.clear()
+                val refreshed = list.toSet()
+                refreshed.forEach(failures::remove)
+                loader.memoryCache?.let { memory ->
+                    memory.keys.filter { it.key in refreshed }.forEach { memory.remove(it) }
+                }
                 revision++
             }
         }
@@ -198,5 +206,24 @@ object CoverAspectCache {
             urlRatios.clear()
             sourceStats.clear()
         }
+    }
+}
+
+// Lazy grids dispose offscreen items. Keep a short, bounded retry window across those disposals.
+internal class CoverFailureWindow(private val clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
+    private val failedAt = object : LinkedHashMap<String, Long>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?) = size > 512
+    }
+
+    @Synchronized fun record(url: String) { failedAt[url] = clock() }
+    @Synchronized fun remove(url: String) { failedAt.remove(url) }
+    @Synchronized fun clear() { failedAt.clear() }
+
+    @Synchronized
+    fun blocked(url: String): Boolean {
+        val start = failedAt[url] ?: return false
+        if (clock() - start < 60_000L) return true
+        failedAt.remove(url)
+        return false
     }
 }

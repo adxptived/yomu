@@ -34,13 +34,18 @@ fun glassTopBarColors(solid: Boolean = false): TopAppBarColors {
 fun GlassTopBarBackground(
     state: HazeState,
     modifier: Modifier = Modifier,
+    untinted: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier
             .fillMaxWidth()
             .clipToBounds()
-            .barBackdrop(state)
+            .glassFinish(
+                GlassFinishRole.TopBar,
+                androidx.compose.ui.graphics.RectangleShape,
+                GlassBackdrop.Capture(state, untinted = untinted),
+            )
             // The bar owns touches in its gaps as well as on its controls, so a tap between two icons never reaches
             // the list scrolling underneath.
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },

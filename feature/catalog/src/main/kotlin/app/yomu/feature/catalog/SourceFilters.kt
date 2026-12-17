@@ -197,24 +197,33 @@ fun ActiveFiltersRow(
 
 /** Recent searches as chips under the search field; tapping one searches again. */
 @Composable
-fun SearchHistoryRow(history: List<String>, onPick: (String) -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    LazyRow(
-        modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = Dimens.l),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(history, key = { "h$it" }) { q ->
-            YomuAssistChip(
-                onClick = { onPick(q) },
-                label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
-                leadingIcon = { Icon(Icons.Outlined.History, null, Modifier.size(FilterChipDefaults.IconSize)) },
-                modifier = motionItem(),
-            )
+fun SearchHistoryRow(
+    history: List<String>,
+    onPick: (String) -> Unit,
+    onClear: () -> Unit,
+    onRemove: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        LazyRow(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(horizontal = Dimens.l),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            items(history, key = { "h$it" }) { q ->
+                app.yomu.core.ui.components.YomuFilterChip(
+                    selected = false,
+                    onClick = { onPick(q) },
+                    label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = { onRemove(q) }) {
+                            Icon(Icons.Filled.Close, stringResource(R.string.catalog_remove_query, q), Modifier.size(16.dp))
+                        }
+                    },
+                )
+            }
         }
-        item(key = "clear") {
-            TextButton(onClick = onClear) { Text(stringResource(R.string.search_history_clear)) }
-        }
+        TextButton(onClick = onClear) { Text(stringResource(R.string.search_history_clear)) }
     }
 }
 

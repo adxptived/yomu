@@ -13,7 +13,6 @@ import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
@@ -85,23 +84,25 @@ data class AudioSettings(
         val SKIP_FORWARD_OPTIONS = listOf(10, 15, 30, 60)
         val REWIND_OPTIONS = listOf(3, 5, 10, 15, 30)
 
+        private fun JsonObject.primitive(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
+
         fun of(json: String?): AudioSettings {
             val audio = json?.let { runCatching { Json.parseToJsonElement(it).jsonObject["audio"]?.jsonObject }.getOrNull() } ?: return AudioSettings()
             return AudioSettings(
-                speed = audio["speed"]?.jsonPrimitive?.floatOrNull?.coerceIn(MIN_SPEED, MAX_SPEED) ?: 1f,
-                skipSilence = audio["skipSilence"]?.jsonPrimitive?.booleanOrNull ?: false,
-                skipBackSec = audio["skipBack"]?.jsonPrimitive?.intOrNull?.takeIf { it in SKIP_BACK_OPTIONS } ?: DEFAULT_SKIP_BACK,
-                skipForwardSec = audio["skipForward"]?.jsonPrimitive?.intOrNull?.takeIf { it in SKIP_FORWARD_OPTIONS } ?: DEFAULT_SKIP_FORWARD,
+                speed = audio.primitive("speed")?.floatOrNull?.takeIf { it.isFinite() }?.coerceIn(MIN_SPEED, MAX_SPEED) ?: 1f,
+                skipSilence = audio.primitive("skipSilence")?.booleanOrNull ?: false,
+                skipBackSec = audio.primitive("skipBack")?.intOrNull?.takeIf { it in SKIP_BACK_OPTIONS } ?: DEFAULT_SKIP_BACK,
+                skipForwardSec = audio.primitive("skipForward")?.intOrNull?.takeIf { it in SKIP_FORWARD_OPTIONS } ?: DEFAULT_SKIP_FORWARD,
                 bookmarks = decodeBookmarks(audio["bookmarks"]?.let { runCatching { it.jsonArray }.getOrNull() }),
                 offlinePlan = decodePlan(audio["offline"]?.let { runCatching { it.jsonObject }.getOrNull() }),
                 // Migration: a book saved before rewind modes existed keeps the adaptive behaviour it had.
-                rewindMode = audio["rewindMode"]?.jsonPrimitive?.contentOrNull
+                rewindMode = audio.primitive("rewindMode")?.contentOrNull
                     ?.let { name -> RewindMode.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
                     ?: RewindMode.ADAPTIVE,
-                rewindSeconds = audio["rewindSeconds"]?.jsonPrimitive?.intOrNull?.coerceIn(REWIND_MIN, REWIND_MAX)
+                rewindSeconds = audio.primitive("rewindSeconds")?.intOrNull?.coerceIn(REWIND_MIN, REWIND_MAX)
                     ?: DEFAULT_REWIND_SECONDS,
                 metadata = decodeMetadata(audio["metadata"]?.let { runCatching { it.jsonObject }.getOrNull() }),
-                gainEnabled = audio["gainEnabled"]?.jsonPrimitive?.booleanOrNull ?: false,
+                gainEnabled = audio.primitive("gainEnabled")?.booleanOrNull ?: false,
             )
         }
 
@@ -115,7 +116,7 @@ data class AudioSettings(
 
         fun decodeMetadata(json: JsonObject?): AudioMetadata {
             fun value(key: String): String? =
-                json?.get(key)?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+                json?.primitive(key)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
             return AudioMetadata(
                 narrator = value("narrator"),
                 series = value("series"),
@@ -140,12 +141,12 @@ data class AudioSettings(
         }
 
         fun decodePlan(json: JsonObject?): AudioOfflinePlan {
-            val mode = json?.get("mode")?.jsonPrimitive?.contentOrNull ?: return AudioOfflinePlan.All
+            val mode = json?.primitive("mode")?.contentOrNull ?: return AudioOfflinePlan.All
             return when (mode) {
-                "next" -> AudioOffline.next(json["count"]?.jsonPrimitive?.intOrNull ?: AudioOffline.NEXT_DEFAULT)
+                "next" -> AudioOffline.next(json.primitive("count")?.intOrNull ?: AudioOffline.NEXT_DEFAULT)
                 "selected" -> AudioOfflinePlan.Selected(
                     json["tracks"]?.let { runCatching { it.jsonArray }.getOrNull() }
-                        ?.mapNotNull { it.jsonPrimitive.intOrNull }
+                        ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
                         ?.filter { it >= 0 }
                         ?.toSet()
                         .orEmpty(),
@@ -167,10 +168,10 @@ data class AudioSettings(
 
         fun decodeBookmarks(array: JsonArray?): List<Bookmark> = array.orEmpty().mapNotNull { e ->
             val o = runCatching { e.jsonObject }.getOrNull() ?: return@mapNotNull null
-            val track = o["track"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
-            val ms = o["ms"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+            val track = o.primitive("track")?.intOrNull ?: return@mapNotNull null
+            val ms = o.primitive("ms")?.longOrNull ?: return@mapNotNull null
             if (track < 0 || ms < 0) return@mapNotNull null
-            Bookmark(track, ms, o["note"]?.jsonPrimitive?.contentOrNull.orEmpty(), o["at"]?.jsonPrimitive?.longOrNull ?: 0)
+            Bookmark(track, ms, o.primitive("note")?.contentOrNull.orEmpty(), o.primitive("at")?.longOrNull ?: 0)
         }.sortedWith(compareBy({ it.track }, { it.positionMs }))
 
         fun decodeBookmarks(json: String?): List<Bookmark> =

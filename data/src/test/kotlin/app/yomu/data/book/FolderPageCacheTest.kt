@@ -4,6 +4,8 @@ import android.net.Uri
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import org.junit.After
 import org.junit.Assert.*
 import app.yomu.data.backup.BookFileSync
@@ -21,6 +23,28 @@ class FolderPageCacheTest {
     private val context = RuntimeEnvironment.getApplication()
     private val root = File(context.cacheDir, "folder-pages-${UUID.randomUUID()}").apply { mkdirs() }
     @After fun cleanup() { root.deleteRecursively(); File(context.cacheDir, "pages/book_12345678").deleteRecursively() }
+    @Test fun simultaneousPageSourcesPublishOnlyCompletePages() = runBlocking {
+        val barrier = java.util.concurrent.CyclicBarrier(2)
+        val results = List(2) {
+            async {
+                val container = object : ResourceContainer {
+                    override val entries = listOf("page.jpg")
+                    override val entrySet = entries.toSet()
+                    override fun open(path: String) = object : java.io.ByteArrayInputStream("page".toByteArray()) {
+                        override fun close() {
+                            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            super.close()
+                        }
+                    }
+                    override fun close() = Unit
+                }
+                ArchivePageSource(container, container.entries, root).use { it.file(0).readText() }
+            }
+        }.awaitAll()
+        assertEquals(listOf("page", "page"), results)
+        assertEquals(1, root.listFiles()!!.size)
+    }
+
     @Test fun reopeningFolderAfterEditDoesNotShowCachedOldImages() = runBlocking {
         val first = File(root, "2.jpg").apply { writeText("old page") }
         val uri = Uri.fromFile(root)

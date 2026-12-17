@@ -53,7 +53,7 @@ import kotlinx.serialization.Serializable
 /** C3: the public page of a tracker title (service = [app.yomu.domain.tracking.TrackService.id]). */
 @Serializable data class TrackerTitleRoute(val service: Int, val remoteId: Long)
 
-@Serializable data class ExtensionsRoute(val addStore: String? = null)
+@Serializable data class ExtensionsRoute(val addStore: String? = null, val repositories: Boolean = false)
 
 /**
  * The connection wizard: what the catalog's "Add" and the library's import sheet lead to (S01). [link] is a shared

@@ -3,7 +3,9 @@ package app.yomu.data.source
 import app.yomu.core.common.AppError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -39,6 +41,8 @@ object SourceCalls {
     suspend fun <T> withDeadline(timeoutMs: Long, block: suspend () -> T): T = try {
         withTimeout(timeoutMs) { block() }
     } catch (e: TimeoutCancellationException) {
+        // A shorter deadline owned by the caller must not count against the source.
+        currentCoroutineContext().ensureActive()
         throw AppError.Timeout(SocketTimeoutException("No answer in ${timeoutMs / 1000} s"))
     }
 
@@ -57,11 +61,13 @@ object SourceCalls {
             try {
                 return block(attempt)
             } catch (e: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
                 // Inner withTimeout of the block: treated like any other timeout below.
                 if (attempt + 1 >= attempts || !retryIf(e)) throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                currentCoroutineContext().ensureActive()
                 if (attempt + 1 >= attempts || !retryIf(e)) throw e
             }
             delay(backoff(baseDelayMs, attempt))

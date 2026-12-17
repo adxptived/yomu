@@ -1,5 +1,8 @@
 package app.yomu.domain.catalog
 
+/** Thematic grouping for canonical catalog genres. */
+enum class CanonicalGenreGroup { CORE, THEMES, AUDIENCE }
+
 /** Bilingual canonical genre definition used for cross-source genre filtering and matching. */
 data class CanonicalGenre(
     val key: String,
@@ -37,9 +40,9 @@ object GenreMatcher {
             "sci_fi",
             "Sci-Fi",
             "Фантастика",
-            listOf("sci-fi", "scifi", "sci fi", "science fiction", "фантастика", "научная фантастика"),
+            listOf("sci-fi", "scifi", "sci fi", "science fiction", "science-fiction", "фантастика", "научная фантастика"),
         ),
-        CanonicalGenre("slice_of_life", "Slice of Life", "Повседневность", listOf("slice of life", "повседневность")),
+        CanonicalGenre("slice_of_life", "Slice of Life", "Повседневность", listOf("slice of life", "slice-of-life", "повседневность")),
         CanonicalGenre("sports", "Sports", "Спорт", listOf("sports", "sport", "спорт")),
         CanonicalGenre("supernatural", "Supernatural", "Сверхъестественное", listOf("supernatural", "сверхъестественное")),
         CanonicalGenre("thriller", "Thriller", "Триллер", listOf("thriller", "триллер")),
@@ -49,9 +52,9 @@ object GenreMatcher {
             "martial_arts",
             "Martial Arts",
             "Боевые искусства",
-            listOf("martial arts", "боевые искусства", "wuxia", "xianxia", "уся", "сянься"),
+            listOf("martial arts", "martial-arts", "боевые искусства", "wuxia", "xianxia", "уся", "сянься"),
         ),
-        CanonicalGenre("school_life", "School Life", "Школа", listOf("school life", "school", "школа", "школьная жизнь")),
+        CanonicalGenre("school_life", "School Life", "Школа", listOf("school life", "school-life", "school", "школа", "школьная жизнь")),
         CanonicalGenre("shounen", "Shounen", "Сёнен", listOf("shounen", "shonen", "сёнен", "сенен")),
         CanonicalGenre("seinen", "Seinen", "Сэйнэн", listOf("seinen", "сэйнэн", "сейнен")),
         CanonicalGenre("shoujo", "Shoujo", "Сёдзё", listOf("shoujo", "shojo", "сёдзё", "седзе")),
@@ -63,15 +66,70 @@ object GenreMatcher {
             "boys_love",
             "Boys' Love",
             "Яой",
-            listOf("boys' love", "boys love", "bl", "yaoi", "shounen ai", "shounen-ai", "яой", "сёнэн-ай"),
+            listOf(
+                "boys' love",
+                "boys love",
+                "boy's love",
+                "boy love",
+                "bl",
+                "yaoi",
+                "shounen ai",
+                "shounen-ai",
+                "яой",
+                "сёнэн-ай",
+                "сёнэн ай",
+                "сенен ай",
+            ),
         ),
         CanonicalGenre(
             "girls_love",
             "Girls' Love",
             "Юри",
-            listOf("girls' love", "girls love", "gl", "yuri", "shoujo ai", "shoujo-ai", "юри", "сёдзё-ай"),
+            listOf(
+                "girls' love",
+                "girls love",
+                "girl's love",
+                "girl love",
+                "gl",
+                "yuri",
+                "shoujo ai",
+                "shoujo-ai",
+                "юри",
+                "сёдзё-ай",
+                "сёдзё ай",
+                "седзе ай",
+            ),
         ),
     )
+
+    private val CORE_GENRE_KEYS = setOf(
+        "action",
+        "adventure",
+        "comedy",
+        "drama",
+        "fantasy",
+        "isekai",
+        "romance",
+        "sci_fi",
+    )
+
+    private val AUDIENCE_GENRE_KEYS = setOf(
+        "shounen",
+        "seinen",
+        "shoujo",
+        "josei",
+        "boys_love",
+        "girls_love",
+    )
+
+    fun groupOf(genreKey: String): CanonicalGenreGroup {
+        val canonicalKey = findGenre(genreKey)?.key ?: genreKey.trim().lowercase()
+        return when (canonicalKey) {
+            in CORE_GENRE_KEYS -> CanonicalGenreGroup.CORE
+            in AUDIENCE_GENRE_KEYS -> CanonicalGenreGroup.AUDIENCE
+            else -> CanonicalGenreGroup.THEMES
+        }
+    }
 
     private val genresByKey: Map<String, CanonicalGenre> = CANONICAL_GENRES.associateBy { it.key.lowercase() }
 

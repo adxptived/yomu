@@ -1,5 +1,6 @@
 package app.yomu.sources.mangadex
 
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpStatusException
 import app.yomu.source.SChapter
@@ -50,6 +51,18 @@ class MangaDexSourceTest {
           {"id":"m2","type":"manga","attributes":{"title":{"ja-ro":"Romaji Only"},"status":"completed"},"relationships":[]}
         ]}
     """.trimIndent()
+
+    @Test
+    fun `chapter dates preserve the server offset and fractional seconds`() = runBlocking {
+        respond(
+            """{"result":"ok","limit":100,"offset":0,"total":2,"data":[
+                {"id":"broken","type":"chapter","attributes":null},
+                {"id":"a","type":"chapter","attributes":{"chapter":"1","publishAt":"2024-01-01T03:00:00.500+03:00"}}
+            ]}""",
+        )
+        val chapter = source.getChapters(SItem("/manga/m1", "Test")).single()
+        assertEquals(1704067200500L, chapter.dateUpload)
+    }
 
     @Test
     fun `popular parses titles and builds the request`() = runBlocking {
@@ -196,5 +209,32 @@ class MangaDexSourceTest {
     fun `html anti-bot page becomes a webview request, not a json error`() {
         respond("<!doctype html><html><body>challenge</body></html>")
         assertThrows<WebViewRequiredException> { runBlocking { source.getPopular(1) } }
+    }
+
+    @Test
+    fun `warmTagCatalog populates theme format and content groups and search deduplicates tag ids`() = runBlocking {
+        respond(
+            """{"result":"ok","data":[
+                {"id":"u-action","type":"tag","attributes":{"name":{"en":"Action"},"group":"genre"}},
+                {"id":"u-time","type":"tag","attributes":{"name":{"en":"Time Travel"},"group":"theme"}},
+                {"id":"u-web","type":"tag","attributes":{"name":{"en":"Web Comic"},"group":"format"}},
+                {"id":"u-gore","type":"tag","attributes":{"name":{"en":"Gore"},"group":"content"}}
+            ]}""",
+        )
+        source.warmTagCatalog()
+        assertEquals("/manga/tag", server.takeRequest().url.encodedPath)
+        val groups = source.getFilterList().filterIsInstance<Filter.Group>()
+        assertEquals(listOf("Time Travel"), groups.first { it.name == "Themes" }.filters.map { it.name })
+        assertEquals(listOf("Web Comic"), groups.first { it.name == "Format" }.filters.map { it.name })
+        assertEquals(listOf("Gore"), groups.first { it.name == "Content" }.filters.map { it.name })
+
+        val updatedFilters = source.getFilterList().apply {
+            leaves().filterIsInstance<Filter.TriState>().first { it.name == "Time Travel" }.state = Filter.TriState.INCLUDE
+            leaves().filterIsInstance<Filter.Text>().first { it.name == "Tags (comma separated)" }.state = "Time Travel"
+        }
+        respond(mangaList)
+        source.search("", updatedFilters, 1)
+        val req = server.takeRequest()
+        assertEquals(listOf("u-time"), req.url.queryParameterValues("includedTags[]"))
     }
 }
