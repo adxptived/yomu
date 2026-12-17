@@ -87,6 +87,7 @@ internal fun CatalogHeroCarousel(
     favoriteUrlsBySource: Map<Long, Set<String>> = emptyMap(),
     onLongClickSlide: ((HeroSlide) -> Unit)? = null,
     onToggleLibrary: ((HeroSlide) -> Unit)? = null,
+    onGenreClick: ((String) -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
 ) {
     if (slides.isEmpty()) return
@@ -173,6 +174,7 @@ internal fun CatalogHeroCarousel(
                 onClick = { onOpenSlide(slide) },
                 onLongClick = onLongClickSlide?.let { cb -> { cb(slide) } },
                 onToggleLibrary = onToggleLibrary?.let { cb -> { cb(slide) } },
+                onGenreClick = onGenreClick,
                 modifier = if (reduceMotion) {
                     Modifier
                 } else {
@@ -264,6 +266,7 @@ private fun HeroSlideCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
     onToggleLibrary: (() -> Unit)? = null,
+    onGenreClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -422,6 +425,14 @@ private fun HeroSlideCard(
                         }
                     }
 
+                    val slideGenres = remember(slide) {
+                        (slide.enrichment?.genres?.takeIf { it.isNotEmpty() } ?: slide.item.genres)
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                            .distinct()
+                            .take(2)
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = slide.item.title,
@@ -432,14 +443,13 @@ private fun HeroSlideCard(
                             overflow = TextOverflow.Ellipsis,
                         )
 
-                        val metaLine = remember(slide, context) {
+                        val metaLine = remember(slide, context, slideGenres) {
                             buildList {
                                 slide.enrichment?.year?.let { add(it.toString()) }
-                                val genres = slide.enrichment?.genres?.takeIf { it.isNotEmpty() }
-                                    ?: slide.item.genres.take(2)
-                                if (genres.isNotEmpty()) add(genres.joinToString(" · "))
-                                if (isEmpty()) slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
-                                if (isEmpty()) add(contentLabel(context, slide.source.content))
+                                slide.item.author?.takeIf { it.isNotBlank() }?.let(::add)
+                                if (slideGenres.isEmpty() && isEmpty()) {
+                                    add(contentLabel(context, slide.source.content))
+                                }
                             }.joinToString(" · ")
                         }
                         if (metaLine.isNotEmpty()) {
@@ -459,36 +469,26 @@ private fun HeroSlideCard(
                             HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
                         }.orEmpty()
                     }
-                    if (cleanDesc.isNotEmpty()) {
-                        Text(
-                            text = cleanDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.86f),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        val fallbackTags = remember(slide, context) {
-                            (slide.enrichment?.genres?.takeIf { it.isNotEmpty() } ?: slide.item.genres)
-                                .take(2)
-                                .ifEmpty { listOf(contentLabel(context, slide.source.content)) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (cleanDesc.isNotEmpty()) {
+                            Text(
+                                text = cleanDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.86f),
+                                maxLines = if (slideGenres.isNotEmpty()) 2 else 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            fallbackTags.forEach { tag ->
-                                Surface(
-                                    shape = CircleShape,
-                                    color = Color.White.copy(alpha = 0.14f),
-                                    contentColor = Color.White.copy(alpha = 0.90f),
-                                ) {
-                                    Text(
-                                        text = tag,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                    )
-                                }
-                            }
+                        if (slideGenres.isNotEmpty()) {
+                            HeroGenrePillsRow(
+                                labels = slideGenres,
+                                onTagClick = onGenreClick,
+                            )
+                        } else if (cleanDesc.isEmpty()) {
+                            HeroGenrePillsRow(
+                                labels = listOf(contentLabel(context, slide.source.content)),
+                                onTagClick = null,
+                            )
                         }
                     }
                 }
@@ -528,6 +528,38 @@ private fun HeroSlideCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroGenrePillsRow(
+    labels: List<String>,
+    onTagClick: ((String) -> Unit)?,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        labels.forEach { tag ->
+            val modifier = if (onTagClick != null) {
+                Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) { onTagClick(tag) }
+            } else {
+                Modifier
+            }
+            Surface(
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.14f),
+                contentColor = Color.White.copy(alpha = 0.90f),
+                modifier = modifier,
+            ) {
+                Text(
+                    text = tag,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
             }
         }
     }

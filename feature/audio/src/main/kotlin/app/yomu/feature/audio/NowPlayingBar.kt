@@ -71,11 +71,11 @@ import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * The mini player above the navigation bar while an audiobook is loaded: cover, title, chapter, play/pause, stop and
@@ -364,7 +364,7 @@ internal fun AudioTimeline(state: PlayerSnapshot?, span: ChapterSpan, onSeek: (L
     val elapsed = ((drag?.let(span::positionAt) ?: position) - span.startMs).coerceIn(0L, if (length > 0) length else Long.MAX_VALUE)
     val label = stringResource(R.string.audio_seek)
     val description = if (length > 0) stringResource(R.string.audio_seek_position, time(elapsed), time(length)) else time(elapsed)
-    val style = MaterialTheme.typography.labelMedium
+    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     ExpressiveSlider(
         value = value,
         onValueChange = { drag = it },
@@ -381,7 +381,7 @@ internal fun AudioTimeline(state: PlayerSnapshot?, span: ChapterSpan, onSeek: (L
         modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
         compact = true,
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(time(elapsed), style = style)
         if (length > 0) Text("−${time(length - elapsed)}", style = style)
     }

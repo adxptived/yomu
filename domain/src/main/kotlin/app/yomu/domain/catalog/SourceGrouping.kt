@@ -1,7 +1,7 @@
 package app.yomu.domain.catalog
 
 /** Layout options for browsing a single catalog source. */
-enum class SourceViewLayout { GRID_3, GRID_2, LIST }
+enum class SourceViewLayout { GRID_3, GRID_2, DETAILED_LIST, LIST }
 
 /** Target scope for Omnisearch while viewing the global catalog feed. */
 enum class CatalogSearchScope { GLOBAL, SOURCES, HISTORY_LIBRARY }

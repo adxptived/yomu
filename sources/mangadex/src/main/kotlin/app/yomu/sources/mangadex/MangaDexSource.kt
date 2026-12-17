@@ -80,6 +80,13 @@ class MangaDexSource(
             }
             f is Filter.Text && f.name == YEAR && f.state.toIntOrNull() != null -> b.addQueryParameter("year", f.state)
             f is Filter.Select && f.name == ORIGINAL && f.state > 0 -> b.addQueryParameter("originalLanguage[]", f.selectedKey)
+            f is Filter.TriState && f.state != Filter.TriState.IGNORE -> {
+                val uuid = f.key.removePrefix("tag:").takeIf { it != f.key } ?: MANGADEX_GENRE_UUIDS[f.name]
+                if (uuid != null) {
+                    val param = if (f.state == Filter.TriState.INCLUDE) "includedTags[]" else "excludedTags[]"
+                    b.addQueryParameter(param, uuid)
+                }
+            }
             f is Filter.Text && f.name == TAGS && f.state.isNotBlank() -> {
                 val tags = tags()
                 f.state.split(',').map { it.trim().lowercase() }.forEach { t -> tags[t]?.let { b.addQueryParameter("includedTags[]", it) } }
@@ -102,10 +109,10 @@ class MangaDexSource(
             keys = listOf("relevance", "followedCount", "latestUploadedChapter", "title", "year", "rating")),
         Filter.Group("Status", listOf("ongoing", "completed", "hiatus", "cancelled").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "status:$it") }),
         Filter.Group("Demographic", listOf("shounen", "shoujo", "seinen", "josei", "none").map { Filter.CheckBox(it.replaceFirstChar(Char::uppercase), key = "demo:$it") }),
+        Filter.Group("Genres", MANGADEX_GENRE_TAGS.map { (name, uuid) -> Filter.TriState(name, key = "tag:$uuid") }),
         Filter.Select(RATING, listOf("Safe + suggestive", "Safe only", "Include erotica")),
         Filter.Select(ORIGINAL, listOf("Any", "Japanese", "Korean", "Chinese", "English"), keys = listOf("", "ja", "ko", "zh", "en")),
         Filter.Text(YEAR),
-        Filter.Text(TAGS),
     )
 
     override suspend fun getDetails(item: SItem): SItem {
@@ -211,6 +218,33 @@ class MangaDexSource(
         private const val ORIGINAL = "Original language"
         private const val YEAR = "Year"
         private const val TAGS = "Tags (comma separated)"
+        val MANGADEX_GENRE_TAGS: List<Pair<String, String>> = listOf(
+            "Action" to "391b0423-d847-456f-aff0-8b0cfc03066b",
+            "Adventure" to "87cc87cd-a395-47af-b27a-93258283bbc6",
+            "Comedy" to "4d32cc48-9f00-4cca-9b5a-a399f226f93b",
+            "Drama" to "b9af3a63-f058-46de-a9a0-e0c13906197a",
+            "Fantasy" to "cdc58593-87dd-415e-bbc0-2627bf4c8e6f",
+            "Horror" to "cdad7e68-1419-41dd-bdce-27753074a640",
+            "Isekai" to "ace04997-f6bd-436e-b261-779182193d3d",
+            "Mystery" to "ee968100-4191-4968-93d3-f82d72be7e46",
+            "Psychological" to "3b60b75c-a2d7-4860-ab56-05f391bb889c",
+            "Romance" to "423e2eae-a7a2-4a8b-ac03-a8351462d71d",
+            "Sci-Fi" to "256c8bd9-4904-4360-bf4f-508a76d67183",
+            "Slice of Life" to "e5301a23-ebd9-49dd-a0cb-2add944c7fe9",
+            "Sports" to "69964a64-2f90-4d33-beeb-f3ed2875eb4c",
+            "Thriller" to "07251805-a27e-4d59-b488-f0bfbec15168",
+            "Tragedy" to "f8f62932-27da-4fe4-8ee1-6779a8c5edba",
+            "Historical" to "33771934-028e-4cb3-8744-691e866a923e",
+            "Martial Arts" to "799c202e-7daa-44eb-9cf7-8a3c0441531e",
+            "School Life" to "caaa44eb-cd40-4177-b930-79d3ef2afe87",
+            "Supernatural" to "eabc5b4c-6aff-42f3-b657-3e90cbd00b75",
+            "Magic" to "a1f53773-c69a-4ce5-8cab-fffcd90b1565",
+            "Mecha" to "50880a9d-5440-4732-9afb-8f457127e836",
+            "Detective" to "df33b754-73a3-4c54-80e6-1a74a8058539",
+            "Boys' Love" to "5920b825-4181-4a17-beeb-9918b0ff7a30",
+            "Girls' Love" to "a3c67850-4684-404e-9b7f-c69850ee5da6",
+        )
+        private val MANGADEX_GENRE_UUIDS: Map<String, String> = MANGADEX_GENRE_TAGS.toMap()
         private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         val languages =
             listOf("en", "ru", "uk", "es", "es-la", "fr", "de", "it", "pt-br", "pl", "id", "vi", "tr", "zh", "zh-hk", "ko", "ja")

@@ -25,14 +25,12 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -42,7 +40,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,9 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
@@ -62,11 +61,15 @@ import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TopLevelBody
-import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.copyToClipboard
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -129,17 +132,18 @@ fun DictionaryScreen(
                     ),
                     selectedIndex = tab,
                     onSelect = { tab = it },
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                    modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.xs),
                 )
             } }
         },
     ) { padding ->
-        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop)) {
+        TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
+            val topInset = padding.calculateTopPadding()
             app.yomu.core.ui.components.TabCrossfade(tab) { pane ->
                 when (pane) {
-                    0 -> LookupTab(viewModel, onStartReview, onOpenDictionaries)
-                    1 -> WordsContent(wordsViewModel, onOpenBook)
-                    else -> GlossaryContent(glossaryViewModel, onOpenBook)
+                    0 -> LookupTab(viewModel, onStartReview, onOpenDictionaries, topInset = topInset)
+                    1 -> WordsContent(wordsViewModel, onOpenBook, topInset = topInset)
+                    else -> GlossaryContent(glossaryViewModel, onOpenBook, topInset = topInset)
                 }
             }
         }
@@ -147,13 +151,20 @@ fun DictionaryScreen(
 }
 
 @Composable
-private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit, onOpenDictionaries: () -> Unit) {
+private fun LookupTab(
+    viewModel: DictionaryViewModel,
+    onStartReview: () -> Unit,
+    onOpenDictionaries: () -> Unit,
+    topInset: Dp = 0.dp,
+) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val result by viewModel.result.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val due by viewModel.dueCount.collectAsStateWithLifecycle()
     val wordCount by viewModel.wordCount.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val incognito = LocalIncognito.current
     val keyboard = LocalSoftwareKeyboardController.current
     val submit: (String) -> Unit = { text ->
         keyboard?.hide()
@@ -170,7 +181,7 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
             onQueryChange = viewModel::setQuery,
             placeholder = stringResource(R.string.dict_search_hint),
             onSearch = submit,
-            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+            modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = Dimens.s),
         )
         val r = result
         when {
@@ -180,6 +191,7 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.dict_search_for, term)) },
                         leadingContent = { Icon(Icons.Default.Search, null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { submit(term) },
                     )
                 }
@@ -187,6 +199,7 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                     ListItem(
                         headlineContent = { Text(suggestion) },
                         leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { submit(suggestion) },
                     )
                 }
@@ -194,23 +207,23 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
             r == null -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(Dimens.xl))) {
                 if (wordCount > 0) {
                     item {
-                        Card(
+                        YomuCard(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
                             ListItem(
                                 headlineContent = { Text(stringResource(R.string.review_title)) },
                                 supportingContent = { Text(pluralStringResource(R.plurals.review_due, due, due)) },
                                 leadingContent = { Icon(Icons.Default.School, null) },
                                 trailingContent = { YomuSecondaryButton(onClick = onStartReview) { Text(stringResource(R.string.review_start)) } },
-                                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             )
                         }
                     }
                 }
                 if (dicts?.isEmpty() == true) {
                     item {
-                        Card(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+                        YomuCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
                             Column(Modifier.padding(Dimens.l)) {
                                 Text(stringResource(R.string.dict_no_dicts_title), style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.dict_no_dicts_text), style = MaterialTheme.typography.bodyMedium)
@@ -227,7 +240,12 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                         }
                     }
                     items(history.take(50)) { h ->
-                        ListItem(headlineContent = { Text(h) }, leadingContent = { Icon(Icons.Default.History, null) }, modifier = Modifier.clickable { submit(h) })
+                        ListItem(
+                            headlineContent = { Text(h) },
+                            leadingContent = { Icon(Icons.Default.History, null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { submit(h) },
+                        )
                     }
                 }
             }
@@ -253,10 +271,16 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
             r is UiState.Error -> ErrorState(r.error, onRetry = { viewModel.search() })
             r is UiState.Data -> LazyColumn(contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.s, bottom = navBarBottomPadding(Dimens.s))) {
                 item {
+                    val word = r.value.matched ?: r.value.query
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(r.value.matched ?: r.value.query, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                        GlassIconButton(onClick = { speaker.speak(r.value.matched ?: r.value.query, null) }) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }
-                        GlassIconButton(onClick = { translate = r.value.matched ?: r.value.query }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
+                        Text(word, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                        GlassIconButton(onClick = { copyToClipboard(context, word, word, sensitive = incognito) }) {
+                            Icon(Icons.Default.ContentCopy, stringResource(app.yomu.core.ui.R.string.copy))
+                        }
+                        GlassIconButton(onClick = { speaker.speak(word, null) }) {
+                            Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak))
+                        }
+                        GlassIconButton(onClick = { translate = word }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
                         GlassIconButton(onClick = viewModel::toggleSave) {
                             if (saved != null) Icon(Icons.Default.Bookmark, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
                             else Icon(Icons.Outlined.BookmarkBorder, stringResource(R.string.dict_save))
@@ -266,7 +290,10 @@ private fun LookupTab(viewModel: DictionaryViewModel, onStartReview: () -> Unit,
                     Spacer(Modifier.height(Dimens.s))
                 }
                 items(r.value.entries) { e ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = Dimens.xs), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    YomuCard(
+                        Modifier.fillMaxWidth().padding(vertical = Dimens.xs),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
                         Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(2.dp)) { EntryBlock(e) }
                     }
                 }

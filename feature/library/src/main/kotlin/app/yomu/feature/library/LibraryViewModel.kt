@@ -21,14 +21,15 @@ import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.data.library.LibraryProjection
 import app.yomu.data.library.LibraryTabs
+import app.yomu.data.repository.AnnotationRepositoryImpl
 import app.yomu.data.repository.BookRepositoryImpl
+import app.yomu.data.source.SourceManager
 import app.yomu.data.work.LibraryScanWorker
 import app.yomu.domain.library.BulkAction
 import app.yomu.domain.library.BulkExecutor
 import app.yomu.domain.library.BulkOutcome
 import app.yomu.domain.library.ContentOrigin
 import app.yomu.domain.library.ContentType
-import app.yomu.domain.model.ContentType as CatalogContentType
 import app.yomu.domain.library.LibraryItemKey
 import app.yomu.domain.library.LibraryQuerySpec
 import app.yomu.domain.library.LibraryQuerySpecData
@@ -43,14 +44,15 @@ import app.yomu.domain.model.BatchMetadata
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CatalogEntry
+import app.yomu.domain.model.ContentType as CatalogContentType
 import app.yomu.domain.model.LibraryFilter
 import app.yomu.domain.model.LibraryQuery
 import app.yomu.domain.model.LibrarySort
 import app.yomu.domain.model.Locator
 import app.yomu.domain.model.ReadingStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -164,7 +166,9 @@ internal data class LibrarySearchAndSort(
 )
 
 /** A local book's view for the advanced search expression. */
-internal fun Book.toSearchFields(): LibrarySearchFields = object : LibrarySearchFields {
+internal fun Book.toSearchFields(notes: String? = null): LibrarySearchFields = object : LibrarySearchFields {
+    private val notesText = notes?.takeIf { it.isNotBlank() }
+
     override val searchText: String
         get() = buildList {
             add(title)
@@ -174,6 +178,7 @@ internal fun Book.toSearchFields(): LibrarySearchFields = object : LibrarySearch
             publisher?.let { add(it) }
             language?.let { add(it) }
             addAll(tags)
+            notesText?.let { add(it) }
         }.joinToString(" ")
 
     override fun text(field: LibrarySearchField): String? = when (field) {
@@ -181,6 +186,7 @@ internal fun Book.toSearchFields(): LibrarySearchFields = object : LibrarySearch
         LibrarySearchField.AUTHOR -> authorsText.takeIf { it.isNotBlank() }
         LibrarySearchField.DESCRIPTION -> description
         LibrarySearchField.GENRE -> tags.joinToString(" ").takeIf { it.isNotBlank() }
+        LibrarySearchField.NOTES -> notesText
         LibrarySearchField.LANGUAGE -> language
         else -> null
     }
@@ -194,7 +200,9 @@ internal fun Book.toSearchFields(): LibrarySearchFields = object : LibrarySearch
 }
 
 /** An online title's view: it has artist/source/update fields that a local book does not. */
-internal fun CatalogEntry.toSearchFields(): LibrarySearchFields = object : LibrarySearchFields {
+internal fun CatalogEntry.toSearchFields(sourceName: String? = null): LibrarySearchFields = object : LibrarySearchFields {
+    private val resolvedSource = sourceName?.takeIf { it.isNotBlank() } ?: sourceId.toString()
+
     override val searchText: String
         get() = buildList {
             add(title)
@@ -202,7 +210,7 @@ internal fun CatalogEntry.toSearchFields(): LibrarySearchFields = object : Libra
             artist?.let { add(it) }
             description?.let { add(it) }
             genres.joinToString(" ").takeIf { it.isNotBlank() }?.let { add(it) }
-            add(sourceId.toString())
+            add(resolvedSource)
         }.joinToString(" ")
 
     override fun text(field: LibrarySearchField): String? = when (field) {
@@ -211,7 +219,7 @@ internal fun CatalogEntry.toSearchFields(): LibrarySearchFields = object : Libra
         LibrarySearchField.ARTIST -> artist
         LibrarySearchField.DESCRIPTION -> description
         LibrarySearchField.GENRE -> genres.joinToString(" ").takeIf { it.isNotBlank() }
-        LibrarySearchField.SOURCE -> sourceId.toString()
+        LibrarySearchField.SOURCE -> resolvedSource
         else -> null
     }
 
@@ -237,6 +245,7 @@ internal fun List<CatalogEntry>.forLibrary(
     types: Set<FormatGroup>,
     query: LibrarySearchAndSort,
     tabsOf: Map<Long, Set<Long>>,
+    sourceNames: Map<Long, String> = emptyMap(),
 ): List<CatalogEntry> {
     // "Online" is an origin, not a content type: it widens the selection to every network title. Without it, the
     // remaining chips still match by the title's own kind (manga → comics, novel → books), so the manga filter no
@@ -250,7 +259,7 @@ internal fun List<CatalogEntry>.forLibrary(
         (types.isEmpty() || onlineOnly || e.type.formatGroup() in contentTypes) &&
             (filter.collectionId == null || tabsOf[e.id]?.contains(filter.collectionId) == true) &&
             (if (query.parsed.usesAdvanced) {
-                query.parsed.expression.matches(e.toSearchFields())
+                query.parsed.expression.matches(e.toSearchFields(sourceNames[e.sourceId]))
             } else {
                 q.isEmpty() || e.title.contains(q, ignoreCase = true) || e.author?.contains(q, ignoreCase = true) == true
             }) &&
@@ -288,6 +297,8 @@ class LibraryViewModel(
     private val history: app.yomu.data.repository.ReadingHistoryRepository,
     downloads: DownloadOverview,
     private val reports: app.yomu.data.library.ImportReportStore,
+    private val sources: SourceManager,
+    private val annotations: AnnotationRepositoryImpl,
 ) : ViewModel() {
     private val search = MutableStateFlow("")
     private val filter = MutableStateFlow(LibraryFilter())
@@ -404,6 +415,23 @@ class LibraryViewModel(
     private val parsedSearch: StateFlow<SearchSnapshot> = search.debounce(200)
         .map { SearchSnapshot(it, LibrarySearchQuery.parse(it)) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchSnapshot("", LibrarySearchQuery.parse("")))
+    private val sourceNames: StateFlow<Map<Long, String>> = sources.sources
+        .map { list -> list.associate { it.id to it.name } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    private val bookNotes: StateFlow<Map<Long, String>> = combine(
+        annotations.observeAllNotes(),
+        annotations.observeAllHighlights(),
+        annotations.observeAllBookmarks(),
+    ) { notes, highlights, bookmarks ->
+        buildMap<Long, MutableList<String>> {
+            notes.forEach { n -> n.text.takeIf { it.isNotBlank() }?.let { getOrPut(n.bookId) { mutableListOf() } += it } }
+            highlights.forEach { h ->
+                h.note?.takeIf { it.isNotBlank() }?.let { getOrPut(h.bookId) { mutableListOf() } += it }
+                h.text.takeIf { it.isNotBlank() }?.let { getOrPut(h.bookId) { mutableListOf() } += it }
+            }
+            bookmarks.forEach { b -> b.title.takeIf { it.isNotBlank() }?.let { getOrPut(b.bookId) { mutableListOf() } += it } }
+        }.mapValues { (_, snippets) -> snippets.joinToString(" ") }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     private val repositorySearch: Flow<String> = parsedSearch.map { snapshot ->
         // The SQL LIKE/FTS path would read operators as literals; advanced syntax is evaluated on the loaded items.
         if (snapshot.query.usesAdvanced) "" else snapshot.raw
@@ -419,8 +447,8 @@ class LibraryViewModel(
             books.pagedBooks(query).map { data -> data.filter { it.id !in pending } }
         }
         .cachedIn(viewModelScope)
-        .combine(parsedSearch) { data, snapshot ->
-            if (snapshot.query.usesAdvanced) data.filter { snapshot.query.expression.matches(it.toSearchFields()) } else data
+        .combine(combine(parsedSearch, bookNotes, ::Pair)) { data, (snapshot, notes) ->
+            if (snapshot.query.usesAdvanced) data.filter { snapshot.query.expression.matches(it.toSearchFields(notes[it.id])) } else data
         }
 
     val continueReading = books.observeContinueReading(12)
@@ -460,10 +488,10 @@ class LibraryViewModel(
     /** Online titles of the current tab that pass the search and the filters. */
     val onlineShown: StateFlow<List<CatalogEntry>> = combine(
         onlineAll, onlineTabs, filter, types,
-        combine(parsedSearch, settings.librarySort.flow, settings.libraryAscending.flow) { snapshot, so, asc ->
-            LibrarySearchAndSort(snapshot.raw, snapshot.query, so, asc)
+        combine(parsedSearch, settings.librarySort.flow, settings.libraryAscending.flow, sourceNames) { snapshot, so, asc, names ->
+            LibrarySearchAndSort(snapshot.raw, snapshot.query, so, asc) to names
         },
-    ) { list, tabsOf, f, t, q -> list.forLibrary(f, t, q, tabsOf) }
+    ) { list, tabsOf, f, t, (q, names) -> list.forLibrary(f, t, q, tabsOf, names) }
         // Filtering and ordering are a pass over the user's online library: it runs on a worker, never on the thread
         // that composes the grid.
         .flowOn(Dispatchers.Default)
@@ -565,9 +593,10 @@ class LibraryViewModel(
         val parsed = parsedSearch.value.query
         // One predicate for "select all", the page and the count: the ids come from the same query the grid reads.
         val pending = pendingDelete.value
+        val notes = bookNotes.value
         val (ids, snapshot) = kotlinx.coroutines.withContext(Dispatchers.IO) {
             books.observeBooks(q).first()
-                .filter { !parsed.usesAdvanced || parsed.expression.matches(it.toSearchFields()) }
+                .filter { !parsed.usesAdvanced || parsed.expression.matches(it.toSearchFields(notes[it.id])) }
                 .map { it.id }.filter { it !in pending } to q.toString()
         }
         _selection.value = ids.toSet()

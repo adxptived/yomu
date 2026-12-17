@@ -1,9 +1,5 @@
 package app.yomu.feature.annotations
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,15 +44,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -100,6 +92,7 @@ import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OneTimeHint
 import app.yomu.core.ui.components.SearchTransition
@@ -111,9 +104,13 @@ import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuTab
+import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
@@ -147,12 +144,6 @@ fun HighlightStyle.label(): Int = when (this) {
     HighlightStyle.STRIKETHROUGH -> R.string.style_strike
 }
 
-fun copyToClipboard(context: Context, text: String) {
-    val cm = context.getSystemService(ClipboardManager::class.java)
-    cm.setPrimaryClip(ClipData.newPlainText("yomu", text))
-    if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, context.getString(UiR.string.copied), Toast.LENGTH_SHORT).show()
-}
-
 @Composable
 fun AnnotationsScreen(
     viewModel: AnnotationsViewModel,
@@ -161,6 +152,7 @@ fun AnnotationsScreen(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val incognito = LocalIncognito.current
     val scope = rememberCoroutineScope()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -205,7 +197,7 @@ fun AnnotationsScreen(
 
     val topBarBackdrop = rememberHazeState()
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -393,11 +385,20 @@ fun AnnotationsScreen(
                                 stringResource(if (e.highlight.isQuote) R.string.annotations_unmark_quote else R.string.annotations_mark_quote),
                             ) { sheetFor = null; viewModel.toggleQuote(e) }
                         }
-                        add {
-                            SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
-                                sheetFor = null
-                                scope.launch(ScreenErrors) {
-                                    QuoteImage.share(context, e.text, e.bookTitle, viewModel.authorsOf(e.bookId), dark, resources.getString(R.string.quote_share_title))
+                        if (!incognito) {
+                            add {
+                                SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
+                                    sheetFor = null
+                                    scope.launch(ScreenErrors) {
+                                        QuoteImage.share(
+                                            context,
+                                            e.text,
+                                            e.bookTitle,
+                                            viewModel.authorsOf(e.bookId),
+                                            dark,
+                                            resources.getString(R.string.quote_share_title),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -409,8 +410,15 @@ fun AnnotationsScreen(
                         SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
                     }
                 }
-                add { SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) { sheetFor = null; copyToClipboard(context, e.shareText()) } }
-                add { SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) } }
+                add {
+                    SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) {
+                        sheetFor = null
+                        copyText(context, e.shareText(), sensitive = incognito)
+                    }
+                }
+                if (!incognito) {
+                    add { SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) } }
+                }
             }
             SettingsGroup {
                 actions.forEachIndexed { idx, row ->
@@ -498,9 +506,9 @@ fun AnnotationCard(entry: AnnotationEntry, showBook: Boolean, onClick: () -> Uni
     val h = (entry as? AnnotationEntry.H)?.highlight
     val stripe = h?.let { Color(it.color.argb) } ?: MaterialTheme.colorScheme.outlineVariant
     val colorName = h?.let { stringResource(it.color.label()) + ", " + stringResource(it.style.label()) }
-    Card(
+    YomuCard(
         modifier = modifier.fillMaxWidth().padding(vertical = Dimens.xs),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = Dimens.touch)

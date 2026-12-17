@@ -1,9 +1,7 @@
 package app.yomu.feature.library
 
 import androidx.activity.compose.BackHandler
-
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,7 +32,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -62,15 +59,16 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
+import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
@@ -78,6 +76,7 @@ import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -85,14 +84,18 @@ import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.components.topLevelContentInsets
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.repository.ReadingHistoryItem
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.domain.repository.StatsRepository
 import app.yomu.domain.stats.StatsCalculator
 import app.yomu.domain.stats.StatsPeriod
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -103,12 +106,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.io.File
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import app.yomu.core.ui.R as CoreR
 
 data class HistoryDay(val day: LocalDate, val totalMs: Long, val items: List<ReadingHistoryItem>)
 
@@ -171,7 +168,7 @@ fun HistoryScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -442,7 +439,7 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
 @Composable
 private fun DayHeader(day: HistoryDay) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(dayLabel(day.day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
@@ -508,13 +505,14 @@ private fun HistoryRow(
 
 @Composable
 private fun dayLabel(day: LocalDate): String {
+    val locale = TimeFormat.localeOf(LocalContext.current)
     val today = LocalDate.now()
     return when (day) {
         today -> stringResource(R.string.history_today)
         today.minusDays(1) -> stringResource(R.string.history_yesterday)
         else -> {
             val pattern = if (day.year == today.year) "EEEE, d MMMM" else "d MMMM yyyy"
-            DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(day).replaceFirstChar { it.titlecase(Locale.getDefault()) }
+            DateTimeFormatter.ofPattern(pattern, locale).format(day).replaceFirstChar { it.titlecase(locale) }
         }
     }
 }

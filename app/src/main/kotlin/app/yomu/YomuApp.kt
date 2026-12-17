@@ -9,6 +9,7 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.ImageCache
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.DataSaver
+import app.yomu.core.network.HostHeaders
 import app.yomu.core.network.NetworkClients
 import app.yomu.core.network.NetworkMonitor
 import app.yomu.core.network.TrafficMeter
@@ -17,6 +18,8 @@ import app.yomu.data.audio.YouTubeAuth
 import app.yomu.data.book.pdf.PdfAnnotationStore
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.di.dataModule
+import app.yomu.data.source.SourceImageRegistry
+import app.yomu.data.source.SourceManager
 import app.yomu.data.work.Notifications
 import app.yomu.data.work.WorkScheduler
 import app.yomu.feature.annotations.annotationsModule
@@ -82,6 +85,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         if (BuildConfig.DEBUG && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
         cacheDir.resolve("images").deleteRecursively()
+
+        HostHeaders.onUpdated = { CoverCache.notifyHeadersChanged() }
 
         // Host objects for Mihon/Tachiyomi extensions (Injekt) must exist before any extension class is loaded.
         TachiyomiCompat.init(
@@ -181,12 +186,24 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         // setting without rebuilding it.
         appScope.launch {
             settings.userAgent.flow.collect { value ->
-                clients.userAgent = value.ifBlank { app.yomu.core.network.DEFAULT_USER_AGENT }
+                val resolved = value.ifBlank { app.yomu.core.network.DEFAULT_USER_AGENT }
+                clients.userAgent = resolved
+                SourceNetwork.userAgent = resolved
+                TachiyomiCompat.currentUserAgent = resolved
             }
         }
         // The same for DNS-over-HTTPS: the resolver is read per lookup, and a private name never leaves the device.
         appScope.launch {
             settings.dnsProvider.flow.collect { value -> clients.dnsProvider = app.yomu.core.network.DohProvider.of(value) }
+        }
+        // Register favorite cover hosts/clients once extension and plugin scanning finishes so cold restarts resolve covers.
+        appScope.launch {
+            runCatching {
+                val catalog = get<CatalogRepository>()
+                val sourceManager = get<SourceManager>()
+                sourceManager.ready.first { it }
+                catalog.observeFavorites().first().forEach { catalog.rememberCoverHeaders(it.sourceId, it.coverUrl) }
+            }.onFailure { Timber.w(it, "Registering favorite cover headers failed") }
         }
         // Covers of the online shelf are fetched once the first screen has settled, so a later entry loads them from
         // the device (and they are there offline). Hidden covers are not fetched at all.
@@ -201,9 +218,22 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val clients = get<NetworkClients>()
+        val delegatingFactory = okhttp3.Call.Factory { request ->
+            val url = request.url.toString()
+            val factory = SourceImageRegistry.clientFor(request.url.host) ?: clients.client
+            val extra = HostHeaders.forUrl(url)
+            val enriched = if (extra.isNullOrEmpty()) {
+                request
+            } else {
+                request.newBuilder().apply {
+                    extra.forEach { (k, v) -> if (request.header(k) == null) header(k, v) }
+                }.build()
+            }
+            factory.newCall(enriched)
+        }
         return ImageLoader.Builder(context)
             .components {
-                add(OkHttpNetworkFetcherFactory(callFactory = { clients.client }))
+                add(OkHttpNetworkFetcherFactory(callFactory = { delegatingFactory }))
                 add(CoverTrafficInterceptor)
             }
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.20).build() }

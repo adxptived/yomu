@@ -67,7 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -103,6 +102,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
@@ -121,6 +121,7 @@ import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassCardPress
@@ -135,11 +136,21 @@ import app.yomu.data.backup.RestoreResult
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
-import app.yomu.core.ui.R as CoreR
 
 /** Sections of the settings screen. [items] are the titles used by the settings search. */
 enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVector, val items: List<Int>, val visible: Boolean = true) {
-    APPEARANCE(R.string.set_appearance, R.string.set_appearance_sum, Icons.Outlined.Palette, listOf(R.string.set_theme, R.string.set_dynamic_color, R.string.set_cover_accent, R.string.set_amoled, R.string.set_accent, R.string.set_accent_custom, R.string.set_app_icon, R.string.set_language, R.string.set_time_format, R.string.set_haptics, R.string.set_reduce_motion, R.string.set_paper_press)),
+    APPEARANCE(
+        R.string.set_appearance,
+        R.string.set_appearance_sum,
+        Icons.Outlined.Palette,
+        listOf(
+            R.string.set_theme, R.string.set_dynamic_color, R.string.set_cover_accent, R.string.set_amoled,
+            R.string.set_accent, R.string.set_accent_custom, R.string.set_app_icon, R.string.set_language,
+            R.string.set_time_format, R.string.set_haptics, R.string.set_reduce_motion, R.string.set_paper_press,
+            R.string.set_always_open_browser, R.string.set_discover_preferences, R.string.set_discover_banner_style,
+            R.string.set_discover_auto_rotate, R.string.set_discover_hide_carousels,
+        ),
+    ),
     NAVIGATION(R.string.set_navigation, R.string.set_navigation_sum, Icons.Outlined.CallToAction, listOf(R.string.set_nav_labels, R.string.set_nav_tabs, R.string.set_nav_reset)),
     LIBRARY(R.string.set_library, R.string.set_library_sum, Icons.Outlined.LocalLibrary, listOf(R.string.set_grid, R.string.set_columns, R.string.set_show_continue, R.string.set_hide_covers, R.string.set_import_mode, R.string.set_folders, R.string.set_auto_scan, R.string.set_scan_now, R.string.set_ask_delete, R.string.set_widget_shelf)),
     PROFILE(R.string.set_profile, R.string.set_profile_sum, Icons.Outlined.AutoStories, listOf(R.string.set_profile_blocks, R.string.set_profile_stats, R.string.set_profile_milestones, R.string.set_profile_top, R.string.set_profile_recent, R.string.set_profile_share)),
@@ -295,7 +306,7 @@ fun SettingsScreen(
                                         modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
                                     )
                                 }
-                                if (busy) LinearProgressIndicator(Modifier.padding(horizontal = Dimens.l))
+                                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
                             }
                         }
                     },
@@ -332,7 +343,7 @@ fun SettingsScreen(
                     }
                 }
             }
-            SnackbarHost(
+            YomuSnackbarHost(
                 hostState = snackbar,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
             )

@@ -15,9 +15,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,19 +23,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -65,6 +64,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -87,7 +87,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -111,16 +110,19 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.os.ConfigurationCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -141,17 +143,26 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
+import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SheetListCard
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TabCrossfade
+import app.yomu.core.ui.components.ToolbarPill
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
@@ -169,6 +180,7 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.domain.catalog.CatalogSearchScope
+import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackService
@@ -210,10 +222,14 @@ fun CatalogSmartFeedScreen(
     val feedSlot by viewModel.sourceFeed.collectAsStateWithLifecycle()
     val inLibrary by viewModel.inLibraryForActiveSource.collectAsStateWithLifecycle()
     val cachedForSource by viewModel.cachedForActiveSource.collectAsStateWithLifecycle()
+    val enrichedItems by viewModel.enrichedItems.collectAsStateWithLifecycle()
     val favsBySource by viewModel.favoriteUrlsBySource.collectAsStateWithLifecycle()
     val draftFilters by viewModel.draftFilters.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val updates by viewModel.updates.collectAsStateWithLifecycle()
+    val searchLanguages by viewModel.languages.collectAsStateWithLifecycle()
+    val allSearchLanguages by viewModel.allLanguages.collectAsStateWithLifecycle()
+    val searchLanguageCounts by viewModel.languageCounts.collectAsStateWithLifecycle()
 
     val availableHubTypes by viewModel.availableHubTypes.collectAsStateWithLifecycle()
     val hubContentFilter by viewModel.hubContentFilter.collectAsStateWithLifecycle()
@@ -224,6 +240,7 @@ fun CatalogSmartFeedScreen(
 
     val globalResults by viewModel.globalSearchResults.collectAsStateWithLifecycle()
     val submittedGlobalQuery by viewModel.submittedGlobalQuery.collectAsStateWithLifecycle()
+    val submittedGlobalGenres by viewModel.submittedGlobalGenres.collectAsStateWithLifecycle()
     val searchContentFilter by viewModel.searchContentFilter.collectAsStateWithLifecycle()
     val searchPinnedOnly by viewModel.searchPinnedOnly.collectAsStateWithLifecycle()
     val instantSources by viewModel.instantSourceMatches.collectAsStateWithLifecycle()
@@ -235,6 +252,8 @@ fun CatalogSmartFeedScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var showMenu by remember { mutableStateOf(false) }
+    var showSearchLanguages by remember { mutableStateOf(false) }
+    var showAllGenres by remember { mutableStateOf(false) }
     var sourceScrollResetTick by remember { mutableIntStateOf(0) }
     val discoverListState = rememberLazyListState()
     val wheel = rememberRadialWheelController()
@@ -245,8 +264,6 @@ fun CatalogSmartFeedScreen(
     val wheelSaveShort = stringResource(R.string.catalog_wheel_save_short)
     val wheelRemove = stringResource(R.string.title_remove_from_library)
     val wheelRemoveShort = stringResource(R.string.library_remove_short)
-    val wheelPreview = stringResource(R.string.catalog_wheel_preview)
-    val wheelPreviewShort = stringResource(R.string.catalog_wheel_preview_short)
     val wheelFindInSources = stringResource(R.string.global_search_find_in_sources)
     val wheelSearchShort = stringResource(R.string.catalog_wheel_search_short)
     val wheelOpenSource = stringResource(R.string.catalog_wheel_source)
@@ -265,7 +282,6 @@ fun CatalogSmartFeedScreen(
 
     fun catalogItemWheelActions(
         sourceId: Long,
-        sourceName: String,
         item: SItem,
         showOpenSource: Boolean,
         onAfterAction: () -> Unit = {},
@@ -286,12 +302,6 @@ fun CatalogSmartFeedScreen(
                     destructive = inLib,
                     shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
                 ) { viewModel.toggleLibrary(item, overrideSourceId = sourceId) },
-            )
-            add(
-                RadialAction(Icons.Outlined.Info, wheelPreview, shortLabel = wheelPreviewShort) {
-                    onAfterAction()
-                    viewModel.openQuickPreview(item, overrideSourceId = sourceId, overrideSourceName = sourceName)
-                },
             )
             add(
                 RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
@@ -318,9 +328,9 @@ fun CatalogSmartFeedScreen(
         }
     }
 
-    fun openCatalogItemWheel(sourceId: Long, sourceName: String, item: SItem, showOpenSource: Boolean) {
+    fun openCatalogItemWheel(sourceId: Long, item: SItem, showOpenSource: Boolean) {
         haptic.perform()
-        wheel.open(catalogItemWheelActions(sourceId, sourceName, item, showOpenSource), item.title)
+        wheel.open(catalogItemWheelActions(sourceId, item, showOpenSource), item.title)
     }
 
     fun openSourceGroupWheel(group: GroupedSource) {
@@ -460,9 +470,8 @@ fun CatalogSmartFeedScreen(
         }
     }
 
-    val hasActiveSearch = state.searchActive || state.searchQuery.isNotBlank()
+    val hasActiveSearch = state.searchActive || state.searchQuery.isNotBlank() || state.searchGenres.isNotEmpty()
     val density = LocalDensity.current
-    val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
     var headerHeightPx by remember(density) { mutableIntStateOf(with(density) { 96.dp.roundToPx() }) }
 
     BackHandler(
@@ -527,7 +536,7 @@ fun CatalogSmartFeedScreen(
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
-                    snackbarHost = { SnackbarHost(snackbar) },
+                    snackbarHost = { YomuSnackbarHost(snackbar) },
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
                         CancelableSearchField(
@@ -566,8 +575,27 @@ fun CatalogSmartFeedScreen(
                                     standalone = true,
                                 )
                             } else {
-                                androidx.compose.foundation.layout.Spacer(Modifier.width(48.dp))
+                                Spacer(Modifier.width(48.dp))
                             }
+                        }
+                        if (state.searchScope == CatalogSearchScope.GLOBAL || state.searchScope == CatalogSearchScope.HISTORY_LIBRARY) {
+                            GenreFilterRow(
+                                selectedGenres = state.searchGenres,
+                                onToggleGenre = viewModel::toggleSearchGenre,
+                                onOpenAllGenres = { showAllGenres = true },
+                                leading = if (state.searchScope == CatalogSearchScope.GLOBAL) {
+                                    {
+                                        ToolbarPill(
+                                            icon = Icons.Filled.Translate,
+                                            label = languagesSummary(searchLanguages),
+                                            onClick = { showSearchLanguages = true },
+                                            badge = if (app.yomu.data.source.SourceManager.ALL_LANGUAGES in searchLanguages) 0 else searchLanguages.size,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                         if (state.searchScope == CatalogSearchScope.GLOBAL) {
                             ActiveSearchFilters(
@@ -581,6 +609,8 @@ fun CatalogSmartFeedScreen(
                         DiscoverOmnisearchBody(
                             query = state.searchQuery,
                             submittedGlobalQuery = submittedGlobalQuery,
+                            selectedGenres = state.searchGenres,
+                            submittedGlobalGenres = submittedGlobalGenres,
                             scope = state.searchScope,
                             topInset = 0.dp,
                             recentQueries = state.recentQueries,
@@ -608,8 +638,8 @@ fun CatalogSmartFeedScreen(
                             },
                             onOpenGroup = { group -> viewModel.selectSource(group) },
                             onOpenGlobalItem = viewModel::openGlobalResult,
-                            onLongClickGlobalItem = { sourceId, sourceName, item ->
-                                openCatalogItemWheel(sourceId, sourceName, item, showOpenSource = true)
+                            onLongClickGlobalItem = { sourceId, _, item ->
+                                openCatalogItemWheel(sourceId, item, showOpenSource = true)
                             },
                             onRetryGlobalSource = viewModel::retryGlobalSearchSource,
                             onReadChapter = onReadChapter,
@@ -620,16 +650,16 @@ fun CatalogSmartFeedScreen(
                         )
                     }
                 }
-                if (discoverSearch) {
+                if (discoverSearch && state.searchQuery.isEmpty() && state.searchGenres.isEmpty()) {
                     LaunchedEffect(Unit) { focus.requestFocus() }
                 }
             } else {
                 val topBarBackdrop = rememberHazeState()
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
-                    snackbarHost = { SnackbarHost(snackbar) },
+                    snackbarHost = { YomuSnackbarHost(snackbar) },
                 ) { padding ->
-                    val topInset = with(density) { (statusBarHeightPx + headerHeightPx).toDp() }
+                    val topInset = with(density) { headerHeightPx.toDp() }
                     Box(Modifier.fillMaxSize()) {
                         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
                             AnimatedContent(
@@ -693,7 +723,6 @@ fun CatalogSmartFeedScreen(
                                                 onLongClickHeroSlide = { slide ->
                                                     openCatalogItemWheel(
                                                         sourceId = slide.source.id,
-                                                        sourceName = slide.group.title,
                                                         item = slide.item,
                                                         showOpenSource = true,
                                                     )
@@ -701,6 +730,7 @@ fun CatalogSmartFeedScreen(
                                                 onToggleLibraryHeroSlide = { slide ->
                                                     viewModel.toggleLibrary(slide.item, overrideSourceId = slide.source.id)
                                                 },
+                                                onGenreClick = { genre -> viewModel.searchByGenre(genre) },
                                                 onOpenSource = { shelf ->
                                                     viewModel.selectSource(shelf.group, overrideSourceId = shelf.source.id, initialTab = shelf.browseTab)
                                                 },
@@ -708,7 +738,6 @@ fun CatalogSmartFeedScreen(
                                                 onLongClickItem = { source, item ->
                                                     openCatalogItemWheel(
                                                         sourceId = source.id,
-                                                        sourceName = source.name,
                                                         item = item,
                                                         showOpenSource = true,
                                                     )
@@ -716,7 +745,6 @@ fun CatalogSmartFeedScreen(
                                                 buildItemWheelActions = { source, item, after ->
                                                     catalogItemWheelActions(
                                                         sourceId = source.id,
-                                                        sourceName = source.name,
                                                         item = item,
                                                         showOpenSource = true,
                                                         onAfterAction = after,
@@ -752,6 +780,7 @@ fun CatalogSmartFeedScreen(
                                                 topInset = topInset,
                                                 resetScrollTrigger = sourceScrollResetTick,
                                                 cachedItems = cachedForSource,
+                                                enrichedItems = enrichedItems,
                                                 sourceWebUrl = state.activeSource?.webUrl,
                                                 sourceName = scopeName,
                                                 onOpenFilters = viewModel::openFilterSheet,
@@ -764,7 +793,8 @@ fun CatalogSmartFeedScreen(
                                                 onCycleViewLayout = {
                                                     val next = when (state.viewLayout) {
                                                         SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
-                                                        SourceViewLayout.GRID_2 -> SourceViewLayout.LIST
+                                                        SourceViewLayout.GRID_2 -> SourceViewLayout.DETAILED_LIST
+                                                        SourceViewLayout.DETAILED_LIST -> SourceViewLayout.LIST
                                                         SourceViewLayout.LIST -> SourceViewLayout.GRID_3
                                                     }
                                                     viewModel.setViewLayout(next)
@@ -775,12 +805,12 @@ fun CatalogSmartFeedScreen(
                                                     viewModel.clearSearch()
                                                 },
                                                 onScrollSettled = viewModel::onSourceScroll,
+                                                onRequestDetailPreview = viewModel::requestDetailPreview,
                                                 onOpenItem = { item -> viewModel.openItem(item) },
                                                 onLongClickItem = { item ->
                                                     val srcId = state.activeSource?.id ?: return@SourceScopeContent
                                                     openCatalogItemWheel(
                                                         sourceId = srcId,
-                                                        sourceName = scopeName,
                                                         item = item,
                                                         showOpenSource = false,
                                                     )
@@ -836,7 +866,6 @@ fun CatalogSmartFeedScreen(
                                             keyboard?.hide()
                                             viewModel.clearSearch()
                                         },
-                                        onDisableIncognito = { viewModel.setIncognito(false) },
                                         onOpenSourcesManager = { viewModel.openSheet(CatalogSheet.SourcesManager) },
                                         onToggleIncognito = { showMenu = false; viewModel.setIncognito(!state.isIncognito) },
                                         onOpenLibrary = { showMenu = false; onOpenLibrary() },
@@ -970,17 +999,27 @@ fun CatalogSmartFeedScreen(
             onDownload = viewModel::downloadChapters,
             onDismiss = viewModel::closeSheet,
         )
-        is CatalogSheet.QuickPreview -> {
-            val isInLib = sheet.item.url in favsBySource[sheet.sourceId].orEmpty() ||
-                sheet.cached?.favorite == true
-            QuickPreviewSheet(
-                preview = sheet,
-                inLibrary = isInLib,
-                onToggleLibrary = { viewModel.toggleLibrary(sheet.item, sheet.sourceId) },
-                onOpen = { viewModel.openItem(sheet.item, sheet.sourceId) },
-                onDismiss = viewModel::closeSheet,
-            )
-        }
+    }
+
+    if (showSearchLanguages) {
+        SourceLanguagesSheet(
+            all = allSearchLanguages,
+            counts = searchLanguageCounts,
+            selected = searchLanguages,
+            onToggle = viewModel::toggleLanguage,
+            onAll = viewModel::clearLanguages,
+            onDefault = viewModel::defaultLanguages,
+            onDismiss = { showSearchLanguages = false },
+        )
+    }
+
+    if (showAllGenres) {
+        AllGenresSheet(
+            selected = state.searchGenres,
+            onToggle = viewModel::toggleSearchGenre,
+            onClear = viewModel::clearSearchGenres,
+            onDismiss = { showAllGenres = false },
+        )
     }
 }
 
@@ -1048,6 +1087,8 @@ private fun EmptyOnlineLibraryBanner(
 private fun DiscoverOmnisearchBody(
     query: String,
     submittedGlobalQuery: String,
+    selectedGenres: Set<String>,
+    submittedGlobalGenres: Set<String>,
     scope: CatalogSearchScope,
     topInset: androidx.compose.ui.unit.Dp,
     recentQueries: List<String>,
@@ -1073,16 +1114,20 @@ private fun DiscoverOmnisearchBody(
     onLongClickSource: (GroupedSource) -> Unit,
 ) {
     val clean = query.trim()
+    val hasSearchCriteria = clean.isNotEmpty() || selectedGenres.isNotEmpty()
+    val isSubmittedCurrent = submittedGlobalQuery == clean && submittedGlobalGenres == selectedGenres
     TabCrossfade(scope.ordinal) { pane ->
         when (CatalogSearchScope.entries[pane]) {
             CatalogSearchScope.GLOBAL -> {
-            var showOtherSources by rememberSaveable(submittedGlobalQuery) { mutableStateOf(false) }
+            var showOtherSources by rememberSaveable(submittedGlobalQuery, submittedGlobalGenres.sorted().joinToString(",")) {
+                mutableStateOf(false)
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
                 verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
-                if (clean.isBlank()) {
+                if (!hasSearchCriteria) {
                     if (recentQueries.isNotEmpty()) {
                         item(key = "search-recent") {
                             SearchHistoryRow(
@@ -1158,7 +1203,7 @@ private fun DiscoverOmnisearchBody(
                         }
                     }
 
-                    if (submittedGlobalQuery != clean) {
+                    if (!isSubmittedCurrent) {
                         item(key = "global-submit-cta") {
                             YomuCard(
                                 onClick = onSubmitGlobalSearch,
@@ -1179,7 +1224,11 @@ private fun DiscoverOmnisearchBody(
                                 ) {
                                     Icon(Icons.Filled.Search, contentDescription = null)
                                     Text(
-                                        text = stringResource(R.string.catalog_search_run_global, clean),
+                                        text = if (clean.isNotEmpty()) {
+                                            stringResource(R.string.catalog_search_run_global, clean)
+                                        } else {
+                                            stringResource(R.string.catalog_search_run_global_genres)
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         modifier = Modifier.weight(1f),
                                         maxLines = 2,
@@ -1548,7 +1597,6 @@ private fun CatalogCompactTopBar(
     onSubmitSearch: () -> Unit,
     onClearQuery: () -> Unit,
     onCloseSearch: () -> Unit,
-    onDisableIncognito: () -> Unit,
     onOpenSourcesManager: () -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenLibrary: () -> Unit,
@@ -1612,28 +1660,6 @@ private fun CatalogCompactTopBar(
                             .fillMaxWidth()
                             .onFocusChanged { if (it.isFocused) onFocusSearch() },
                     )
-                }
-                if (isIncognito) {
-                    Surface(
-                        onClick = onDisableIncognito,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(Icons.Filled.VisibilityOff, null, Modifier.size(13.dp))
-                            Text(
-                                text = stringResource(R.string.catalog_incognito_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                            )
-                        }
-                    }
                 }
                 if (query.isNotEmpty()) {
                     androidx.compose.material3.IconButton(onClick = onClearQuery, modifier = Modifier.size(36.dp)) {
@@ -1721,6 +1747,156 @@ private fun CatalogCompactTopBar(
                     icon = Icons.Outlined.NewReleases,
                     onClick = onOpenUpdatesPlan,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun isRussianLocale(): Boolean {
+    val configuration = LocalConfiguration.current
+    val lang = ConfigurationCompat.getLocales(configuration)[0]?.language
+        ?: java.util.Locale.getDefault().language
+    return lang.equals("ru", ignoreCase = true)
+}
+
+@Composable
+internal fun GenreFilterRow(
+    selectedGenres: Set<String>,
+    onToggleGenre: (String) -> Unit,
+    onOpenAllGenres: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+) {
+    val russian = isRussianLocale()
+    val baseGenres = remember { GenreMatcher.CANONICAL_GENRES.take(10) }
+    val baseKeys = remember(baseGenres) { baseGenres.mapTo(HashSet()) { it.key } }
+    val extraKeys = remember(selectedGenres, baseKeys) {
+        selectedGenres.filter { it !in baseKeys }
+    }
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            item(key = "leading") { leading() }
+        }
+        items(baseGenres, key = { "genre-${it.key}" }) { genre ->
+            val selected = genre.key in selectedGenres
+            YomuFilterChip(
+                selected = selected,
+                onClick = { onToggleGenre(genre.key) },
+                label = {
+                    Text(
+                        text = if (russian) genre.ru else genre.en,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                shape = CircleShape,
+            )
+        }
+        items(extraKeys, key = { "extra-genre-$it" }) { key ->
+            YomuFilterChip(
+                selected = true,
+                onClick = { onToggleGenre(key) },
+                label = {
+                    Text(
+                        text = GenreMatcher.displayName(key, russian),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                shape = CircleShape,
+            )
+        }
+        item(key = "all-genres") {
+            ToolbarPill(
+                icon = Icons.Filled.FilterList,
+                label = stringResource(R.string.catalog_search_all_genres),
+                onClick = onOpenAllGenres,
+                badge = selectedGenres.size,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun AllGenresSheet(
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val russian = isRussianLocale()
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(query, russian) {
+        val needle = query.trim()
+        if (needle.isEmpty()) {
+            GenreMatcher.CANONICAL_GENRES
+        } else {
+            GenreMatcher.CANONICAL_GENRES.filter { g ->
+                g.en.contains(needle, ignoreCase = true) ||
+                    g.ru.contains(needle, ignoreCase = true) ||
+                    g.aliases.any { it.contains(needle, ignoreCase = true) }
+            }
+        }
+    }
+    YomuSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = Dimens.l),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    SheetTitle(stringResource(R.string.catalog_search_genres_sheet_title))
+                }
+                if (selected.isNotEmpty()) {
+                    TextButton(onClick = onClear) {
+                        Text(stringResource(R.string.filters_reset))
+                    }
+                }
+            }
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.catalog_search_genres_hint),
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+            )
+            SheetListCard(Modifier.weight(1f, fill = false).padding(top = Dimens.xs)) {
+                if (filtered.isEmpty()) {
+                    EmptyState(
+                        title = stringResource(R.string.catalog_search_genres_empty),
+                        icon = Icons.Filled.Search,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.xl),
+                    )
+                } else {
+                    LazyColumn {
+                        items(filtered.size, key = { filtered[it].key }) { index ->
+                            val genre = filtered[index]
+                            if (index > 0) SheetRowDivider()
+                            val checked = genre.key in selected
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = Dimens.touch)
+                                    .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle(genre.key) })
+                                    .padding(horizontal = Dimens.l),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                YomuCheckbox(checked = checked, onCheckedChange = null)
+                                Text(
+                                    text = if (russian) genre.ru else genre.en,
+                                    modifier = Modifier.weight(1f).padding(start = Dimens.m),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

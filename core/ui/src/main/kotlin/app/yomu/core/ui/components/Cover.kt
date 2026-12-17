@@ -1,5 +1,8 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,8 +32,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /** Main colour of the generated placeholder for [title]; also tints pages of books without a cover image. */
 fun coverPlaceholderColor(title: String): Color = Color.hsl(placeholderHue(title), 0.42f, 0.45f)
@@ -78,10 +88,51 @@ fun CoverImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     aspect: Float = 2f / 3f,
+    adaptiveAspect: Boolean = false,
+    minAspect: Float = 2f / 3f,
+    maxAspect: Float = 16f / 10f,
+    sourceId: Long? = null,
+    onAspectMeasured: ((Float) -> Unit)? = null,
 ) {
+    val url = CoverCache.remoteCoverUrl(model) ?: (model as? String)?.takeIf { it.isNotBlank() }
+    val isRemote = CoverCache.remoteCoverUrl(model) != null
+    var measuredAspect by remember(model, aspect) { mutableStateOf(url?.let { CoverAspectCache.ratioOf(it) }) }
+    val lowerAspect = minAspect.coerceAtLeast(0.1f)
+    val upperAspect = maxAspect.coerceAtLeast(lowerAspect)
+    val targetAspect = if (adaptiveAspect && measuredAspect != null) {
+        measuredAspect!!.coerceIn(lowerAspect, upperAspect)
+    } else {
+        aspect.coerceAtLeast(0.1f)
+    }
+    val reduceMotion = LocalReduceMotion.current
+    val effectiveAspect by animateFloatAsState(
+        targetValue = targetAspect,
+        animationSpec = if (reduceMotion) snap() else tween(200),
+        label = "cover-aspect",
+    )
+    var failed by remember(model, CoverCache.revision) { mutableStateOf(false) }
+    var retryCount by remember(model, CoverCache.revision) { mutableIntStateOf(0) }
+    var lastHeadersRev by remember(model) { mutableIntStateOf(CoverCache.headersRevision) }
+    val currentHeadersRev = CoverCache.headersRevision
+    LaunchedEffect(failed, currentHeadersRev) {
+        if (currentHeadersRev != lastHeadersRev) {
+            lastHeadersRev = currentHeadersRev
+            if (failed && isRemote) {
+                retryCount++
+                failed = false
+            }
+            return@LaunchedEffect
+        }
+        if (failed && isRemote && retryCount < 2) {
+            delay(if (retryCount == 0) 500L else 1500L)
+            retryCount++
+            failed = false
+        }
+    }
+    val currentOnAspectMeasured by rememberUpdatedState(onAspectMeasured)
     BoxWithConstraints(
         modifier
-            .aspectRatio(aspect)
+            .aspectRatio(effectiveAspect.coerceAtLeast(0.1f))
             .clip(MaterialTheme.shapes.small),
         contentAlignment = Alignment.Center,
     ) {
@@ -111,14 +162,28 @@ fun CoverImage(
             }
         }
         if (showImage) {
-            // A cover from the internet is requested again after a pull to refresh; a local file changes only with
-            // its path, so it is not reloaded on every refresh.
-            if (CoverCache.remoteCoverUrl(model) != null) {
-                key(CoverCache.revision) {
-                    AsyncImage(model = model, contentDescription = null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
-                }
-            } else {
-                AsyncImage(model = model, contentDescription = null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
+            // A cover from the internet is requested again after a pull to refresh or transient/header recovery;
+            // a local file changes only with its path, so it is not reloaded on every refresh.
+            val imageKey = if (isRemote) CoverCache.revision to retryCount else Unit
+            key(imageKey) {
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    alignment = Alignment.Center,
+                    contentScale = contentScale,
+                    onSuccess = { state ->
+                        failed = false
+                        val img = state.result.image
+                        if (img.width > 0 && img.height > 0) {
+                            val r = img.width.toFloat() / img.height.toFloat()
+                            CoverAspectCache.record(url, r, sourceId)
+                            measuredAspect = r
+                            currentOnAspectMeasured?.invoke(r)
+                        }
+                    },
+                    onError = { failed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
     }

@@ -871,6 +871,7 @@
     <string name="catalog_clear_search">Очистить поиск</string>
     <string name="catalog_layout_grid3">Сетка 3 в ряд</string>
     <string name="catalog_layout_grid2">Сетка 2 в ряд</string>
+    <string name="catalog_layout_detailed_list">Подробный список</string>
     <string name="catalog_layout_list">Список</string>
     <string name="catalog_hide_nsfw_in_feed">Скрывать 18+ в панели и обзоре</string>
     <string name="catalog_filter_search_tags">Поиск по тегам…</string>
@@ -902,6 +903,11 @@
     <string name="catalog_hub_section_empty">В этом источнике пока ничего не загружено</string>
     <string name="catalog_search_pinned_only">Закреплённые</string>
     <string name="catalog_search_run_global">Искать «%1$s» во всех источниках</string>
+    <string name="catalog_search_run_global_genres">Искать по жанрам</string>
+    <string name="catalog_search_all_genres">Все жанры</string>
+    <string name="catalog_search_genres_sheet_title">Жанры</string>
+    <string name="catalog_search_genres_hint">Поиск жанра…</string>
+    <string name="catalog_search_genres_empty">Жанры не найдены</string>
     <string name="catalog_search_progress">Поиск: %1$d из %2$d источников…</string>
     <string name="catalog_search_cancel">Остановить</string>
     <string name="catalog_search_other_empty_failed">Без результатов или с ошибкой (%1$d)</string>

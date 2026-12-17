@@ -1,6 +1,7 @@
 package app.yomu
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -8,6 +9,7 @@ import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -15,6 +17,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.KeyBus
 import app.yomu.core.ui.components.LauncherIcons
+import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.ui.YomuRoot
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -37,6 +40,8 @@ class YomuActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        WebViewLocaleFix.applicationLocalesProvider = { AppCompatDelegate.getApplicationLocales() }
+        WebViewLocaleFix.captureInitial(this)
         // Reopening from the recent apps list delivers the old intent again: the shared file or notification was handled then.
         val fromHistory = intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         if (savedInstanceState == null && !fromHistory) viewModel.handleIntent(intent)
@@ -67,6 +72,11 @@ class YomuActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         viewModel.handleIntent(intent)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        WebViewLocaleFix.restoreIfReset(this)
     }
 
     /** Volume keys turn pages while the reader asks for it; page-turner and D-pad keys follow the same bus. */

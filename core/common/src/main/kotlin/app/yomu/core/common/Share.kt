@@ -2,15 +2,43 @@ package app.yomu.core.common
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 
 /** Sharing helpers. Files are exposed through the app FileProvider (`<packageName>.files`). */
 object Share {
+    /**
+     * Copies [text] to the system clipboard with [label].
+     * When [sensitive] is true, marks the clip as sensitive so Android 13+ hides it from clipboard previews.
+     */
+    fun copyToClipboard(context: Context, label: String, text: String, sensitive: Boolean = false): Boolean {
+        val cm = context.getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = ClipData.newPlainText(label, text).apply {
+            if (sensitive) {
+                description.extras = PersistableBundle().apply {
+                    putBoolean(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            ClipDescription.EXTRA_IS_SENSITIVE
+                        } else {
+                            "android.content.extra.IS_SENSITIVE"
+                        },
+                        true,
+                    )
+                }
+            }
+        }
+        cm.setPrimaryClip(clip)
+        return true
+    }
+
     fun uriFor(context: Context, file: File): Uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
 
     fun fileIntent(context: Context, file: File, mime: String, title: String? = null): Intent {

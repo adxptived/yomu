@@ -169,8 +169,9 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
-    fun opensDiscoverSwitchesToSourceScopeAndQuickPreview() {
+    fun opensDiscoverSwitchesToSourceScopeAndRadialMenu() {
         val selected = androidx.compose.runtime.mutableStateOf(true)
+        val openedTitles = mutableListOf<Long>()
         seedSources()
         compose.setContent {
             YomuTheme {
@@ -178,7 +179,7 @@ class CatalogSmartFeedScreensTest {
                     tabSelected = selected.value,
                     viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
                     onOpenNavigation = { _, _, _ -> },
-                    onOpenTitle = {},
+                    onOpenTitle = { openedTitles += it },
                     onReadChapter = {},
                     onOpenExtensions = {},
                     onOpenDownloads = {},
@@ -222,34 +223,32 @@ class CatalogSmartFeedScreensTest {
         awaitText("Action")
         awaitText("Fixture Horizon")
 
-        // Long press item -> opens RadialMenu instead of QuickPreviewSheet directly
+        // Long press item -> opens RadialMenu with "Open" directly instead of redundant "Info" / QuickPreviewSheet
         compose.onNodeWithText("Fixture Horizon").performTouchInput { longClick() }
-        awaitText("Info")
+        awaitText("Open")
         awaitText("Save")
+        compose.onNode(hasText("Info") and hasClickAction()).assertDoesNotExist()
         compose.onNode(hasText("Add to library") and hasClickAction()).assertDoesNotExist()
 
-        // Choose "Info" in RadialMenu -> opens QuickPreviewSheet
-        compose.onNode(hasText("Info") and hasClickAction()).performClick()
+        // Choose "Open" in RadialMenu -> opens TitleScreen directly (no duplicate bottom sheet)
+        compose.onNode(hasText("Open") and hasClickAction()).performClick()
         compose.mainClock.advanceTimeBy(300)
-        awaitText("Add to library")
-        awaitText("Open")
-        compose.onNodeWithText("Preview description text for Smart Feed test.").assertIsDisplayed()
+        compose.awaitCondition { openedTitles.isNotEmpty() }
+        assertTrue(openedTitles.isNotEmpty())
+        compose.onNodeWithText("Preview description text for Smart Feed test.").assertDoesNotExist()
 
-        // Close QuickPreviewSheet via dialog back and tap All to return to Discover
-        dialogBack()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Add to library").fetchSemanticsNodes().isEmpty()
-        }
+        // Tap All to return to Discover
         compose.onNode(hasText("All") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         checkDiscoverStart()
 
         compose.onNode(hasTestTag("catalog-discover")).performScrollToKey("src-900001-POPULAR")
         awaitText("Fixture Horizon")
 
-        // Long press item on Discover -> also opens RadialMenu
+        // Long press item on Discover -> also opens RadialMenu directly without "Info"
         val discoverHorizon = compose.onAllNodesWithText("Fixture Horizon")
         discoverHorizon[discoverHorizon.fetchSemanticsNodes().lastIndex].performTouchInput { longClick() }
-        awaitText("Info")
+        awaitText("Open")
+        compose.onNode(hasText("Info") and hasClickAction()).assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()

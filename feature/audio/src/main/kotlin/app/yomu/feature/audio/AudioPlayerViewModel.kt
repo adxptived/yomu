@@ -1,5 +1,6 @@
 package app.yomu.feature.audio
 
+import android.view.TextureView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.datastore.AppSettings
@@ -16,6 +17,7 @@ import app.yomu.domain.audio.LinkedEditions
 import app.yomu.domain.model.AudioNavEntry
 import app.yomu.domain.model.AudioOrigin
 import app.yomu.domain.model.AudioPositions
+import app.yomu.domain.model.AudiobookManifest
 import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.LibraryQuery
@@ -99,16 +101,32 @@ class AudioPlayerViewModel(
 
     val radialDrag: StateFlow<Boolean> = settings.radialDrag.stateIn(viewModelScope)
 
+    val videoSize: StateFlow<Pair<Int, Int>> = audio.videoSize
+    val firstFrameRendered: StateFlow<Boolean> = audio.firstFrameRendered
+    val videoMode: StateFlow<Boolean> = audio.videoModeEnabled
+    val videoMaxHeight: StateFlow<Int> = audio.videoMaxHeight
+    val availableVideoHeights: StateFlow<List<Int>> = audio.availableVideoHeights
+    val currentTrackIsYouTube: StateFlow<Boolean> = audio.currentTrackIsYouTube
+
+    private val _isYouTube = MutableStateFlow(false)
+    val isYouTube: StateFlow<Boolean> = _isYouTube.asStateFlow()
+
     init {
         viewModelScope.launch {
             runCatching {
                 val b = withContext(Dispatchers.IO) { books.getBook(bookId) } ?: return@launch
-                _origin.value = withContext(Dispatchers.IO) { store.origin(b) }
+                val detectedOrigin = withContext(Dispatchers.IO) { store.origin(b) }
+                _origin.value = detectedOrigin
                 val tracks = store.tracks(b)
+                val yt = detectedOrigin == AudioOrigin.YOUTUBE || tracks.any { AudiobookManifest.youtubeId(it.uri) != null }
+                _isYouTube.value = yt
                 trackDurations = tracks.map { it.durationMs }
                 _chapters.value = AudioPositions.navigation(tracks)
                 _chapterLengths.value = PlayerMath.lengths(_chapters.value, trackDurations)
                 refreshOffline()
+                if (yt && audio.state.value?.bookId != bookId) {
+                    audio.setVideoMode(true)
+                }
                 audio.open(bookId, play = false)
                 estimateDownload()
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
@@ -173,6 +191,14 @@ class AudioPlayerViewModel(
     fun updateMetadata(meta: AudioMetadata) = audio.setMetadata(meta)
 
     fun setGain(enabled: Boolean) = audio.setGain(enabled)
+
+    fun attachVideoView(view: TextureView) = audio.attachVideoView(view)
+
+    fun detachVideoView(view: TextureView) = audio.detachVideoView(view)
+
+    fun setVideoMode(enabled: Boolean) = audio.setVideoMode(enabled)
+
+    fun setVideoMaxHeight(maxHeight: Int) = audio.setVideoMaxHeight(maxHeight)
 
     /** Links the two editions by hand: each id is saved in the other book's reader settings. */
     fun linkEdition(textBookId: Long) = viewModelScope.launch {

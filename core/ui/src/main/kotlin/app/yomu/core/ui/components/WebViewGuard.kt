@@ -1,6 +1,9 @@
 package app.yomu.core.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.LocaleList
 import android.webkit.CookieManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,10 +27,88 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.os.ConfigurationCompat
+import androidx.core.os.LocaleListCompat
 import app.yomu.core.common.Share
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
 import timber.log.Timber
+import java.util.Locale
+
+/**
+ * Guards against Chromium/Android System WebView resetting app locales on first initialization
+ * (when the WebView APK loads its own resource splits into the process).
+ */
+object WebViewLocaleFix {
+    @Volatile
+    private var fallbackLocales: LocaleListCompat = LocaleListCompat.getEmptyLocaleList()
+
+    /** Optional direct hook set by the app module so R8 never touches reflection on AppCompatDelegate. */
+    @Volatile
+    var applicationLocalesProvider: (() -> LocaleListCompat)? = null
+
+    private fun readApplicationLocales(): LocaleListCompat {
+        applicationLocalesProvider?.invoke()?.let { return it }
+        return runCatching {
+            val cls = Class.forName("androidx.appcompat.app.AppCompatDelegate")
+            cls.getMethod("getApplicationLocales").invoke(null) as? LocaleListCompat
+        }.getOrNull() ?: LocaleListCompat.getEmptyLocaleList()
+    }
+
+    fun captureInitial(context: Context) {
+        runCatching {
+            if (readApplicationLocales().isEmpty && fallbackLocales.isEmpty) {
+                val current = ConfigurationCompat.getLocales(context.resources.configuration)
+                if (!current.isEmpty) {
+                    fallbackLocales = current
+                }
+            }
+        }
+    }
+
+    fun desiredLocales(): LocaleListCompat =
+        readApplicationLocales().takeIf { !it.isEmpty } ?: fallbackLocales
+
+    fun restoreIfReset(context: Context) {
+        runCatching {
+            val desired = desiredLocales()
+            if (desired.isEmpty) return
+            val desiredTags = desired.toLanguageTags()
+            val primary = if (desired.size() > 0) desired[0] else null
+            val current = ConfigurationCompat.getLocales(context.resources.configuration)
+            val appResources = context.applicationContext?.resources
+            val configDrifted = current.toLanguageTags() != desiredTags
+            val appConfigDrifted = appResources != null &&
+                appResources !== context.resources &&
+                ConfigurationCompat.getLocales(appResources.configuration).toLanguageTags() != desiredTags
+            val defaultDrifted = primary != null && Locale.getDefault().toLanguageTag() != primary.toLanguageTag()
+            if (!configDrifted && !appConfigDrifted && !defaultDrifted) return
+
+            val platformList = LocaleList.forLanguageTags(desiredTags)
+            updateResourcesLocales(context.resources, platformList)
+            if (appResources != null && appResources !== context.resources) {
+                updateResourcesLocales(appResources, platformList)
+            }
+            primary?.let { Locale.setDefault(it) }
+        }
+    }
+
+    inline fun <T> guardLocale(context: Context, block: () -> T): T {
+        captureInitial(context)
+        return try {
+            block()
+        } finally {
+            restoreIfReset(context)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateResourcesLocales(resources: Resources, locales: LocaleList) {
+        val config = Configuration(resources.configuration)
+        config.setLocales(locales)
+        resources.updateConfiguration(config, resources.displayMetrics)
+    }
+}
 
 /** Whether WebView can be used right now. */
 object WebViewSupport {
@@ -38,7 +119,7 @@ object WebViewSupport {
      * loading the cookie store needs the same provider and fails the same way, without creating a view.
      */
     fun isAvailable(context: Context): Boolean = try {
-        CookieManager.getInstance()
+        WebViewLocaleFix.guardLocale(context) { CookieManager.getInstance() }
         true
     } catch (e: Throwable) {
         Timber.w(e, "WebView is not available")

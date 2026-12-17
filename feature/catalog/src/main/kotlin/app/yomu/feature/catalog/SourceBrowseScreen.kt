@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -41,8 +41,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
@@ -51,32 +51,25 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Tune
-import app.yomu.core.ui.components.YomuAssistChip
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import app.yomu.core.ui.components.ExpressiveLoadingIndicator
-import androidx.compose.ui.graphics.Color
-import app.yomu.core.ui.components.GlassFinishRole
-import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
@@ -87,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +90,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -112,42 +107,51 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.yomu.core.common.AppError
-import app.yomu.core.ui.components.BookGridItem
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.RadialAction
-import app.yomu.core.ui.components.RadialMenu
-import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.RadialAction
+import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonGrid
-import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuInputChip
+import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuTab
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.radialHost
-import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.source.FilterList
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
-import kotlinx.coroutines.launch
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.abs
-import app.yomu.core.ui.R as CoreR
+import kotlinx.coroutines.launch
 
 /**
  * Browsing one source: "Popular", "Latest" and "Search" tabs that can also be swiped. The search tab holds the search
@@ -169,7 +173,14 @@ fun SourceBrowseScreen(
     val variants by viewModel.variants.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var listMode by rememberSaveable { mutableStateOf(viewModel.content == SourceContent.BOOK || viewModel.content == SourceContent.AUDIO || viewModel.isNavigation) }
+    val initialLayout = remember(viewModel.content, viewModel.isNavigation) {
+        if (viewModel.content == SourceContent.BOOK || viewModel.content == SourceContent.AUDIO || viewModel.isNavigation) {
+            SourceViewLayout.LIST
+        } else {
+            SourceViewLayout.GRID_3
+        }
+    }
+    var viewLayout by rememberSaveable { mutableStateOf(initialLayout) }
     val tabs = viewModel.tabs
     val pager = rememberPagerState(initialPage = tabs.indexOf(viewModel.initialTab).coerceAtLeast(0)) { tabs.size }
     val scope = rememberCoroutineScope()
@@ -258,8 +269,23 @@ fun SourceBrowseScreen(
                                 }
                             }
                         }
-                        GlassIconButton(onClick = { listMode = !listMode }) {
-                            Icon(if (listMode) Icons.Filled.GridView else Icons.AutoMirrored.Filled.ViewList, stringResource(R.string.toggle_layout))
+                        GlassIconButton(
+                            onClick = {
+                                viewLayout = when (viewLayout) {
+                                    SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
+                                    SourceViewLayout.GRID_2 -> SourceViewLayout.DETAILED_LIST
+                                    SourceViewLayout.DETAILED_LIST -> SourceViewLayout.LIST
+                                    SourceViewLayout.LIST -> SourceViewLayout.GRID_3
+                                }
+                            },
+                        ) {
+                            val (layoutIcon, layoutCdRes) = when (viewLayout) {
+                                SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
+                                SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
+                                SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
+                                SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
+                            }
+                            Icon(layoutIcon, stringResource(layoutCdRes))
                         }
                         viewModel.webUrl?.let { url ->
                             GlassIconButton(onClick = { onOpenWebView(url) }) { Icon(Icons.Filled.Public, stringResource(CoreR.string.open_webview)) }
@@ -279,7 +305,7 @@ fun SourceBrowseScreen(
                 }
             } }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val sides = Modifier.padding(
@@ -297,8 +323,9 @@ fun SourceBrowseScreen(
                     BrowseTab.POPULAR, BrowseTab.LATEST -> {
                         val items = (if (tab == BrowseTab.LATEST) viewModel.latest else viewModel.popular).collectAsLazyPagingItems()
                         BrowseList(
+                            sourceId = viewModel.sourceId,
                             items = items,
-                            listMode = listMode,
+                            viewLayout = viewLayout,
                             inLibrary = inLibrary,
                             gridState = if (tab == BrowseTab.LATEST) latestGrid else popularGrid,
                             listState = if (tab == BrowseTab.LATEST) latestList else popularList,
@@ -312,7 +339,7 @@ fun SourceBrowseScreen(
                     BrowseTab.SEARCH -> SearchPage(
                         model = viewModel,
                         results = results,
-                        listMode = listMode,
+                        viewLayout = viewLayout,
                         inLibrary = inLibrary,
                         gridState = searchGrid,
                         listState = searchList,
@@ -387,8 +414,9 @@ private fun LazyPagingItems<SItem>.stableKey(index: Int): Any =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowseList(
+    sourceId: Long,
     items: LazyPagingItems<SItem>,
-    listMode: Boolean,
+    viewLayout: SourceViewLayout,
     inLibrary: Set<String>,
     gridState: LazyGridState,
     listState: LazyListState,
@@ -402,6 +430,14 @@ private fun BrowseList(
     val context = LocalContext.current
     val refresh = items.loadState.refresh
     val empty = items.itemCount == 0
+    val isListLayout = viewLayout.isListMode()
+    var aspectMeasureTick by remember(sourceId) { mutableIntStateOf(0) }
+    val sourceWide = remember(sourceId, aspectMeasureTick) { CoverAspectCache.isPredominantlyWide(sourceId) }
+    val onAspectMeasured: (Float) -> Unit = {
+        if (!sourceWide && CoverAspectCache.isPredominantlyWide(sourceId)) {
+            aspectMeasureTick++
+        }
+    }
     // A refresh that fails while titles are on screen (pull to refresh) keeps them and tells why in a snackbar.
     LaunchedEffect(refresh) {
         if (refresh is LoadState.Error && items.itemCount > 0) snackbar.showSnackbar(errorMessage(context, refresh.error))
@@ -430,7 +466,7 @@ private fun BrowseList(
         // Finished with nothing (the first load of a list has not reached the end yet, so it shows the skeleton).
         empty && refresh is LoadState.NotLoading && items.loadState.append.endOfPaginationReached ->
             EmptyState(title = stringResource(R.string.browse_nothing), icon = Icons.Outlined.SearchOff, modifier = modifier.fillMaxSize())
-        empty -> if (listMode) SkeletonList(modifier.fillMaxSize()) else SkeletonGrid(modifier.fillMaxSize())
+        empty -> if (isListLayout) SkeletonList(modifier.fillMaxSize()) else SkeletonGrid(modifier.fillMaxSize())
         else -> PullToRefreshBox(
             isRefreshing = settled && refresh is LoadState.Loading,
             onRefresh = {
@@ -441,7 +477,7 @@ private fun BrowseList(
             },
             modifier = modifier.fillMaxSize(),
         ) {
-            if (listMode) {
+            if (isListLayout) {
                 LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
                     items(count = items.itemCount, key = { i -> items.stableKey(i) }) { i ->
                         // items[i] (not peek) reports the access to Paging so the next page is requested; the index is
@@ -454,6 +490,17 @@ private fun BrowseList(
                                 supportingContent = item.description?.takeIf { it.isNotBlank() }?.let { d -> { Text(d, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
                                 leadingContent = { Icon(Icons.Filled.Folder, null) },
                                 modifier = motionItem().clickable { onItem(item) },
+                            )
+                        } else if (viewLayout == SourceViewLayout.DETAILED_LIST) {
+                            CatalogDetailedListCard(
+                                item = item,
+                                sourceId = sourceId,
+                                inLibrary = item.url in inLibrary,
+                                predominantlyWide = sourceWide,
+                                onAspectMeasured = onAspectMeasured,
+                                onClick = { onItem(item) },
+                                onLongClick = { onLongItem(item) },
+                                modifier = motionItem(),
                             )
                         } else {
                             BookListItem(
@@ -474,8 +521,9 @@ private fun BrowseList(
                     item(key = "footer") { AppendFooter(items) }
                 }
             } else {
+                val baseColumns = if (viewLayout == SourceViewLayout.GRID_2) 2 else 3
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(Dimens.gridMin),
+                    columns = GridCells.Fixed(baseColumns),
                     state = gridState,
                     contentPadding = PaddingValues(start = Dimens.m, top = topInset + Dimens.m, end = Dimens.m, bottom = navBarBottomPadding(Dimens.m)),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
@@ -487,12 +535,12 @@ private fun BrowseList(
                         // checked against the live count because the list can shrink between building and drawing.
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item == null) return@items
-                        BookGridItem(
-                            title = item.title,
-                            subtitle = item.author,
-                            cover = item.thumbnailUrl,
-                            progress = 0f,
-                            badge = if (item.url in inLibrary) "✓" else null,
+                        CatalogGridItem(
+                            item = item,
+                            sourceId = sourceId,
+                            inLibrary = item.url in inLibrary,
+                            predominantlyWide = sourceWide,
+                            onAspectMeasured = onAspectMeasured,
                             onClick = { onItem(item) },
                             onLongClick = { onLongItem(item) },
                             modifier = motionItem(),
@@ -514,7 +562,7 @@ private fun BrowseList(
 private fun SearchPage(
     model: BrowseModel,
     results: SearchResults?,
-    listMode: Boolean,
+    viewLayout: SourceViewLayout,
     inLibrary: Set<String>,
     gridState: LazyGridState,
     listState: LazyListState,
@@ -622,8 +670,9 @@ private fun SearchPage(
                     }
                     key(results.id) {
                         BrowseList(
+                            sourceId = model.sourceId,
                             items = results.items.collectAsLazyPagingItems(),
-                            listMode = listMode,
+                            viewLayout = viewLayout,
                             inLibrary = inLibrary,
                             gridState = gridState,
                             listState = listState,

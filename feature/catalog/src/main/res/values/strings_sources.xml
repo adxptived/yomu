@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sources Manager Sheet -->
+    <string name="sources_quick_add_link">Link / OPDS</string>
+    <string name="sources_quick_add_extensions">Extensions &amp; Plugins</string>
+    <string name="sources_quick_add_folder">Local folder</string>
+    <string name="sources_section_active">Active</string>
+    <string name="sources_section_more">Disabled &amp; Hidden</string>
+    <string name="sources_languages_chip">Languages</string>
+    <string name="source_wheel_folder_short">Folder</string>
+    <string name="source_wheel_hide_ext_short">Hide ext</string>
+    <string name="source_wheel_show_ext_short">Show ext</string>
+
+    <!-- Link-First Source Connection Hub -->
+    <string name="connection_hero_title">Paste any link</string>
+    <string name="connection_hero_subtitle">OPDS catalogs, YouTube videos &amp; playlists, RSS podcasts, or extension &amp; novel plugin repositories.</string>
+    <string name="connection_hero_placeholder">https://… or youtube.com/…</string>
+    <string name="connection_connect">Connect</string>
+    <string name="connection_quick_choices">Or choose a source type</string>
+    <string name="connection_card_extensions_title">Extensions &amp; Novel Plugins</string>
+    <string name="connection_card_extensions_hint">Manga, comics &amp; light novel sources</string>
+    <string name="connection_card_opds_title">OPDS / Book Catalog</string>
+    <string name="connection_card_opds_hint">URL and optional login for Calibre, Standard Ebooks &amp; servers</string>
+    <string name="connection_card_audio_title">YouTube / Podcast / Audio</string>
+    <string name="connection_card_audio_hint">Probe videos, playlists, channels, RSS feeds &amp; audio files</string>
+    <string name="connection_card_local_title">Local Folder</string>
+    <string name="connection_card_local_hint">Browse a catalog folder or import into library</string>
+    <string name="connection_audio_guide">Paste a YouTube video, playlist, or channel link, an RSS/Atom podcast feed, or a direct audio file URL.</string>
+    <string name="connection_repo_detected_tachi">Extension repository detected</string>
+    <string name="connection_repo_detected_ln">Novel plugin repository detected</string>
+    <string name="connection_repo_detected_hint">Open it in Extensions &amp; Plugins to inspect and install sources safely.</string>
+    <string name="connection_repo_open_extensions">Open in Extensions</string>
+    <string name="connection_local_catalog_title">Browse as catalog folder</string>
+    <string name="connection_local_catalog_hint">Browse CBZ, EPUB, and folders straight from the Catalog without copying files.</string>
+    <string name="connection_local_catalog_action">Pick catalog folder</string>
+    <string name="connection_local_library_title">Import into library</string>
+    <string name="connection_local_library_hint">Scan a folder or pick files to add books and comics into your Library.</string>
+    <string name="connection_local_catalog_done">Local catalog folder connected.</string>
+    <string name="connection_kind_youtube">YouTube audio</string>
+
+    <!-- Extensions & Novel Plugins -->
+    <string name="ext_scope_all">All</string>
+    <string name="ext_scope_manga">Manga Extensions</string>
+    <string name="ext_scope_novels">Novel Plugins</string>
+    <string name="ext_ln_installed_header">Novel Plugins (LNReader JS)</string>
+    <string name="ext_ln_discover_title">Light novel sources (LNReader JS)</string>
+    <string name="ext_ln_discover_hint">Add an LNReader plugins.min.json repository in Repositories to install novel sources.</string>
+    <string name="ext_ln_manage_repos">Manage novel repos</string>
+    <string name="ext_ln_available_hint">Load a plugins.min.json repository in Repositories to browse available novel plugins here.</string>
+    <string name="ext_repo_section_tachi">Manga Extension Repositories (APK)</string>
+    <string name="ext_repo_section_ln">Novel Plugin Repositories (LNReader JS)</string>
+    <string name="ext_repos_jump_manga">Manga Repos</string>
+    <string name="ext_repos_jump_novels">Novel Repos</string>
+</resources>

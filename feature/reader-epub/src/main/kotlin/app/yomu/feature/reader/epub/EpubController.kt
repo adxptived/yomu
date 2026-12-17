@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.data.book.EpubPaths
 import app.yomu.domain.model.Highlight
 import app.yomu.domain.model.HighlightStyle
@@ -218,6 +219,7 @@ class EpubController(
         view.setBackgroundColor(if (settings.backgroundImageUri != null) android.graphics.Color.TRANSPARENT else settings.background.toInt())
         view.addJavascriptInterface(Bridge(), "YomuBridge")
         view.webViewClient = Client()
+        WebViewLocaleFix.restoreIfReset(view.context)
     }
 
     /**
@@ -314,6 +316,7 @@ class EpubController(
             mainPath = document.chapterPath(chapter)
             view.loadUrl("https://$HOST/${encodePath(mainPath)}?v=$nonce")
         }
+        WebViewLocaleFix.restoreIfReset(view.context)
     }
 
     fun updateSettings(value: TextReaderSettings, relayout: Boolean = true) {
@@ -839,6 +842,10 @@ internal fun sanitizeChapter(doc: Document) {
 
 /** WebView that keeps the text selection but hides the system floating toolbar (Yomu shows its own). */
 class EpubWebView(context: Context) : WebView(context) {
+    init {
+        WebViewLocaleFix.restoreIfReset(context)
+    }
+
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
         super.startActionMode(SilentCallback(callback), type)
 

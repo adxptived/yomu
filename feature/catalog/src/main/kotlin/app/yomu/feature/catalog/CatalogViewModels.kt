@@ -41,6 +41,7 @@ import app.yomu.domain.catalog.ChapterOrder
 import app.yomu.domain.catalog.ChapterSortMode
 import app.yomu.domain.catalog.ContentPreference
 import app.yomu.domain.catalog.DiscoverFilters
+import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.LibraryDisplay
 import app.yomu.domain.catalog.LibrarySortMode
 import app.yomu.domain.catalog.NaturalOrder
@@ -685,8 +686,13 @@ class SourceBrowseViewModel(
     override val activeFilters: StateFlow<List<ActiveFilter>> = combine(filters, filterVersion) { list, _ -> SourceFilterState.active(list, defaults) }
         .state(this, emptyList())
 
-    /** Recent searches in sources, newest first. */
-    override val searchHistory: StateFlow<List<String>> = settings.sourceSearchHistory.flow.state(this, emptyList())
+    /** Recent searches in sources, newest first (hidden in incognito mode). */
+    override val searchHistory: StateFlow<List<String>> = combine(
+        settings.sourceSearchHistory.flow,
+        settings.incognito.flow,
+    ) { history, incognito ->
+        if (incognito) emptyList() else history
+    }.state(this, emptyList())
 
     override val inLibrary: StateFlow<Set<String>> = catalog.observeFavorites()
         .map { list -> list.filter { it.sourceId == sourceId }.map { it.url }.toSet() }
@@ -1007,9 +1013,15 @@ class GlobalSearchViewModel(
     val sourceInfos: StateFlow<Map<Long, SourceInfo>> = sources.infos.map { list -> list.associateBy { it.id } }.state(this, emptyMap())
     val query = MutableStateFlow(initialQuery.orEmpty())
     val content = MutableStateFlow<SourceContent?>(null)
+    val selectedGenres = MutableStateFlow<Set<String>>(emptySet())
     val mode = MutableStateFlow(GlobalSearchMode.SOURCES)
     private val discoverRetry = MutableStateFlow(0)
-    private data class SearchRequest(val query: String, val content: SourceContent?, val revision: Long = 0)
+    private data class SearchRequest(
+        val query: String,
+        val content: SourceContent?,
+        val genres: Set<String> = emptySet(),
+        val revision: Long = 0,
+    )
     private val submitted = MutableStateFlow(SearchRequest(initialQuery.orEmpty().trim(), null))
     val activeQuery = submitted.map { it.query }.state(this, submitted.value.query)
     val searchLanguages = sources.languages
@@ -1035,10 +1047,12 @@ class GlobalSearchViewModel(
     val results: StateFlow<List<GlobalSearchResult>?> = combine(submitted, searchLanguages, mode) { request, languages, currentMode ->
         Triple(request, languages, currentMode)
     }.flatMapLatest { (request, languages, currentMode) ->
-        if (request.query.isBlank() || (migrateFrom == null && currentMode != GlobalSearchMode.SOURCES)) {
+        if ((request.query.isBlank() && request.genres.isEmpty()) || (migrateFrom == null && currentMode != GlobalSearchMode.SOURCES)) {
             flowOf(null)
-        } else {
+        } else if (request.genres.isEmpty()) {
             catalog.globalSearch(request.query, request.content, languages)
+        } else {
+            catalog.globalSearch(request.query, request.content, languages, genres = request.genres.toList())
         }
     }.let { base -> combine(base, retried) { list, overrides -> list?.map { overrides[it.sourceId] ?: it } } }
         .state(this, null)
@@ -1050,18 +1064,21 @@ class GlobalSearchViewModel(
         settings.contentPreference.flow,
     ) { request, currentMode, _, contentPref -> Triple(request, currentMode, contentPref) }
         .flatMapLatest { (request, currentMode, contentPref) ->
-            if (migrateFrom != null || currentMode != GlobalSearchMode.DISCOVER || request.query.isBlank() || metadata == null) {
+            if (migrateFrom != null || currentMode != GlobalSearchMode.DISCOVER || (request.query.isBlank() && request.genres.isEmpty()) || metadata == null) {
                 flowOf<UiState<List<ExternalMetadata>>?>(null)
             } else {
                 flow<UiState<List<ExternalMetadata>>?> {
                     emit(UiState.Loading)
                     val result = try {
-                        val hits = metadata.search(request.query, MetadataProvider.ANILIST, limit = 25)
+                        val searchQuery = request.query.ifBlank {
+                            request.genres.firstOrNull()?.let { GenreMatcher.displayName(it, russian = false) }.orEmpty()
+                        }
+                        val hits = metadata.search(searchQuery, MetadataProvider.ANILIST, limit = 25)
                         val allowAdult = contentPref != ContentPreference.SAFE
-                        val filtered = if (allowAdult) {
-                            hits
-                        } else {
-                            hits.filter { DiscoverFilters(hideAdult = true).accepts(it.tags.toSet()) }
+                        val genreList = request.genres.toList()
+                        val filtered = hits.filter { item ->
+                            (allowAdult || DiscoverFilters(hideAdult = true).accepts(item.tags.toSet())) &&
+                                (genreList.isEmpty() || GenreMatcher.matchesItem(item.tags, genreList))
                         }
                         if (filtered.isEmpty()) UiState.Empty else UiState.Data(filtered)
                     } catch (e: CancellationException) {
@@ -1079,8 +1096,33 @@ class GlobalSearchViewModel(
         if (migrateFrom != null) return
         mode.value = target
         val typed = query.value.trim()
-        if (typed.isNotBlank() && typed != submitted.value.query) {
+        val genres = selectedGenres.value
+        if ((typed.isNotBlank() && typed != submitted.value.query) || (genres.isNotEmpty() && genres != submitted.value.genres)) {
             submit()
+        }
+    }
+
+    fun toggleGenre(genreKey: String) {
+        val resolved = GenreMatcher.findGenre(genreKey)?.key ?: genreKey.trim()
+        if (resolved.isEmpty()) return
+        selectedGenres.update { current ->
+            if (resolved in current) current - resolved else current + resolved
+        }
+        if (query.value.isNotBlank() || selectedGenres.value.isNotEmpty()) {
+            submit()
+        } else {
+            clearRetries()
+            submitted.update { SearchRequest("", content.value, emptySet(), it.revision + 1) }
+        }
+    }
+
+    fun clearGenres() {
+        selectedGenres.value = emptySet()
+        if (query.value.isNotBlank()) {
+            submit()
+        } else {
+            clearRetries()
+            submitted.update { SearchRequest("", content.value, emptySet(), it.revision + 1) }
         }
     }
 
@@ -1102,7 +1144,7 @@ class GlobalSearchViewModel(
 
     fun submit() {
         clearRetries()
-        submitted.update { SearchRequest(query.value.trim(), content.value, it.revision + 1) }
+        submitted.update { SearchRequest(query.value.trim(), content.value, selectedGenres.value, it.revision + 1) }
     }
 
     fun setSearchLanguages(languages: Set<String>) = viewModelScope.launch(ScreenErrors) {

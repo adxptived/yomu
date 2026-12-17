@@ -1,9 +1,10 @@
 package app.yomu.feature.catalog
 
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -26,16 +28,20 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -44,20 +50,14 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -75,31 +76,50 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.text.HtmlCompat
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.yomu.core.common.AppError
-import app.yomu.core.ui.components.BookGridItem
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverCache
+import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.ToolbarPill
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuInputChip
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.SourceViewLayout
@@ -107,8 +127,9 @@ import app.yomu.domain.model.CatalogEntry
 import app.yomu.source.Filter
 import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
+import app.yomu.source.SourceContent
+import app.yomu.source.Status
 import kotlinx.coroutines.flow.distinctUntilChanged
-import app.yomu.core.ui.R as CoreR
 
 /**
  * Source Scope browsing view inside Smart Feed: contextual Inline Filter Bar + infinite source grid/list.
@@ -137,8 +158,10 @@ internal fun SourceScopeContent(
     onOpenWebView: (String) -> Unit,
     modifier: Modifier = Modifier,
     cachedItems: List<CatalogEntry> = emptyList(),
+    enrichedItems: Map<String, SItem> = emptyMap(),
     sourceWebUrl: String? = null,
     sourceName: String = "",
+    onRequestDetailPreview: (Long, SItem) -> Unit = { _, _ -> },
     onOpenCachedEntry: (Long) -> Unit = {},
     onLongClickCachedEntry: ((CatalogEntry) -> Unit)? = null,
     onOpenSourcesManager: () -> Unit = {},
@@ -184,6 +207,7 @@ internal fun SourceScopeContent(
                 initialScrollOffset = state.initialScrollOffset,
                 resetScrollTrigger = resetScrollTrigger,
                 cachedItems = cachedItems,
+                enrichedItems = enrichedItems,
                 sourceWebUrl = sourceWebUrl,
                 sourceName = sourceName,
                 headerControls = headerControls,
@@ -192,6 +216,7 @@ internal fun SourceScopeContent(
                 onClearSearch = onClearSearch,
                 onOpenItem = onOpenItem,
                 onLongClickItem = onLongClickItem,
+                onRequestDetailPreview = onRequestDetailPreview,
                 onOpenNavigation = onOpenNavigation,
                 onOpenWebView = onOpenWebView,
                 onOpenCachedEntry = onOpenCachedEntry,
@@ -205,7 +230,7 @@ internal fun SourceScopeContent(
         Column(modifier = modifier.fillMaxSize().padding(top = topInset)) {
             headerControls(Dimens.l)
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (state.viewLayout == SourceViewLayout.LIST) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
+                if (state.viewLayout.isListMode()) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
             }
         }
     }
@@ -277,7 +302,8 @@ private fun InlineFilterBar(
             val (icon, cdRes) = when (viewLayout) {
                 SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
                 SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
-                SourceViewLayout.LIST -> Icons.AutoMirrored.Filled.ViewList to R.string.catalog_layout_list
+                SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
+                SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
             }
             GlassIconButton(onClick = onCycleViewLayout) {
                 Icon(icon, contentDescription = stringResource(cdRes))
@@ -527,6 +553,7 @@ private fun SourceScopeFeedList(
     initialScrollOffset: Int,
     resetScrollTrigger: Int,
     cachedItems: List<CatalogEntry>,
+    enrichedItems: Map<String, SItem>,
     sourceWebUrl: String?,
     sourceName: String,
     headerControls: @Composable (Dp) -> Unit,
@@ -535,6 +562,7 @@ private fun SourceScopeFeedList(
     onClearSearch: () -> Unit,
     onOpenItem: (SItem) -> Unit,
     onLongClickItem: (SItem) -> Unit,
+    onRequestDetailPreview: (Long, SItem) -> Unit,
     onOpenNavigation: (Long, String, String) -> Unit,
     onOpenWebView: (String) -> Unit,
     onOpenCachedEntry: (Long) -> Unit,
@@ -549,6 +577,15 @@ private fun SourceScopeFeedList(
     val refresh = items.loadState.refresh
     val empty = items.itemCount == 0
     val refreshState = rememberPullToRefreshState()
+    val isListLayout = viewLayout.isListMode()
+    val cachedByUrl = remember(cachedItems) { cachedItems.associateBy { it.url } }
+    var aspectMeasureTick by remember(sourceId) { mutableIntStateOf(0) }
+    val sourceWide = remember(sourceId, aspectMeasureTick) { CoverAspectCache.isPredominantlyWide(sourceId) }
+    val onAspectMeasured: (Float) -> Unit = {
+        if (!sourceWide && CoverAspectCache.isPredominantlyWide(sourceId)) {
+            aspectMeasureTick++
+        }
+    }
 
     val gridState = rememberSaveable(sourceId, saver = LazyGridState.Saver) {
         LazyGridState(initialScrollIndex, initialScrollOffset)
@@ -560,7 +597,7 @@ private fun SourceScopeFeedList(
     val reduceMotion = LocalReduceMotion.current
     LaunchedEffect(resetScrollTrigger, reduceMotion) {
         if (resetScrollTrigger > 0) {
-            if (viewLayout == SourceViewLayout.LIST) {
+            if (isListLayout) {
                 if (reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
             } else {
                 if (reduceMotion) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)
@@ -568,8 +605,8 @@ private fun SourceScopeFeedList(
         }
     }
 
-    LaunchedEffect(gridState, sourceId, viewLayout) {
-        if (viewLayout != SourceViewLayout.LIST) {
+    LaunchedEffect(gridState, sourceId, isListLayout) {
+        if (!isListLayout) {
             snapshotFlow { gridState.isScrollInProgress to (gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset) }
                 .distinctUntilChanged()
                 .collect { (scrolling, pos) ->
@@ -577,8 +614,8 @@ private fun SourceScopeFeedList(
                 }
         }
     }
-    LaunchedEffect(listState, sourceId, viewLayout) {
-        if (viewLayout == SourceViewLayout.LIST) {
+    LaunchedEffect(listState, sourceId, isListLayout) {
+        if (isListLayout) {
             snapshotFlow { listState.isScrollInProgress to (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset) }
                 .distinctUntilChanged()
                 .collect { (scrolling, pos) ->
@@ -675,7 +712,7 @@ private fun SourceScopeFeedList(
             Column(modifier.fillMaxSize().padding(top = topInset)) {
                 headerControls(Dimens.l)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (viewLayout == SourceViewLayout.LIST) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
+                    if (isListLayout) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
                 }
             }
         }
@@ -695,7 +732,7 @@ private fun SourceScopeFeedList(
             },
             modifier = modifier.fillMaxSize(),
         ) {
-            if (viewLayout == SourceViewLayout.LIST) {
+            if (isListLayout) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     state = listState,
@@ -715,19 +752,42 @@ private fun SourceScopeFeedList(
                                     modifier = motionItem().clickable { onClick(item) },
                                 )
                             } else {
-                                BookListItem(
-                                    title = item.title,
-                                    subtitle = item.author,
-                                    cover = item.thumbnailUrl,
-                                    progress = 0f,
-                                    meta = listOfNotNull(
-                                        if (item.url in inLibrary) stringResource(R.string.in_library) else null,
-                                        item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
-                                    ).joinToString(" · "),
-                                    onClick = { onClick(item) },
-                                    onLongClick = { onLongClick(item) },
-                                    modifier = motionItem(),
+                                val merged = mergeCatalogItemMetadata(
+                                    item = item,
+                                    cached = cachedByUrl[item.url],
+                                    enriched = enrichedItems[detailPreviewKey(sourceId, item.url)],
                                 )
+                                if (viewLayout == SourceViewLayout.DETAILED_LIST) {
+                                    LaunchedEffect(sourceId, item.url, viewLayout) {
+                                        if (merged.description.isNullOrBlank() || merged.genres.isEmpty()) {
+                                            onRequestDetailPreview(sourceId, item)
+                                        }
+                                    }
+                                    CatalogDetailedListCard(
+                                        item = merged,
+                                        sourceId = sourceId,
+                                        inLibrary = item.url in inLibrary,
+                                        predominantlyWide = sourceWide,
+                                        onAspectMeasured = onAspectMeasured,
+                                        onClick = { onClick(item) },
+                                        onLongClick = { onLongClick(item) },
+                                        modifier = motionItem(),
+                                    )
+                                } else {
+                                    BookListItem(
+                                        title = merged.title,
+                                        subtitle = merged.author,
+                                        cover = merged.thumbnailUrl,
+                                        progress = 0f,
+                                        meta = listOfNotNull(
+                                            if (item.url in inLibrary) stringResource(R.string.in_library) else null,
+                                            item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
+                                        ).joinToString(" · "),
+                                        onClick = { onClick(item) },
+                                        onLongClick = { onLongClick(item) },
+                                        modifier = motionItem(),
+                                    )
+                                }
                             }
                         }
                     }
@@ -753,12 +813,12 @@ private fun SourceScopeFeedList(
                     items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
-                            BookGridItem(
-                                title = item.title,
-                                subtitle = item.author,
-                                cover = item.thumbnailUrl,
-                                progress = 0f,
-                                badge = if (item.url in inLibrary) "✓" else null,
+                            CatalogGridItem(
+                                item = item,
+                                sourceId = sourceId,
+                                inLibrary = item.url in inLibrary,
+                                predominantlyWide = sourceWide,
+                                onAspectMeasured = onAspectMeasured,
                                 onClick = { onClick(item) },
                                 onLongClick = { onLongClick(item) },
                                 modifier = motionItem(),
@@ -777,7 +837,8 @@ private fun LazyPagingItems<SItem>.safeKey(index: Int): Any =
 
 @Composable
 private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
-    when (val append = items.loadState.append) {
+    val append = items.loadState.append
+    when (append) {
         is LoadState.Loading -> Box(
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
             contentAlignment = Alignment.Center,
@@ -798,6 +859,264 @@ private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
             }
         }
         else -> Spacer(Modifier.size(Dimens.xs))
+    }
+}
+
+internal fun SourceViewLayout.isListMode(): Boolean =
+    this == SourceViewLayout.LIST || this == SourceViewLayout.DETAILED_LIST
+
+internal fun mergeCatalogItemMetadata(
+    item: SItem,
+    cached: CatalogEntry?,
+    enriched: SItem? = null,
+): SItem {
+    val author = enriched?.author?.takeIf { it.isNotBlank() }
+        ?: cached?.author?.takeIf { it.isNotBlank() }
+        ?: item.author
+    val artist = enriched?.artist?.takeIf { it.isNotBlank() }
+        ?: cached?.artist?.takeIf { it.isNotBlank() }
+        ?: item.artist
+    val description = enriched?.description?.takeIf { it.isNotBlank() }
+        ?: cached?.description?.takeIf { it.isNotBlank() }
+        ?: item.description
+    val genres = when {
+        enriched != null && enriched.genres.isNotEmpty() -> enriched.genres
+        cached != null && cached.genres.isNotEmpty() -> cached.genres
+        else -> item.genres
+    }
+    val status = when {
+        enriched != null && enriched.status != Status.UNKNOWN -> enriched.status
+        cached != null && cached.status != Status.UNKNOWN -> cached.status
+        else -> item.status
+    }
+    val cover = enriched?.thumbnailUrl?.takeIf { it.isNotBlank() }
+        ?: cached?.coverUrl?.takeIf { it.isNotBlank() }
+        ?: item.thumbnailUrl
+    return item.copy(
+        author = author,
+        artist = artist,
+        description = description,
+        genres = genres,
+        status = status,
+        thumbnailUrl = cover,
+    )
+}
+
+@Composable
+internal fun CatalogGridItem(
+    item: SItem,
+    sourceId: Long,
+    inLibrary: Boolean,
+    predominantlyWide: Boolean,
+    onAspectMeasured: (Float) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val coverAspect = when {
+        item.type == SourceContent.AUDIO -> 16f / 10f
+        predominantlyWide -> 4f / 3f
+        else -> 2f / 3f
+    }
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .clip(MaterialTheme.shapes.small)
+            .pressPulse(interaction, scaleOnPress = true, pulseShape = MaterialTheme.shapes.small)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull(
+                    item.title,
+                    item.author?.takeIf { it.isNotBlank() },
+                ).joinToString(", ")
+            }
+            .padding(Dimens.xs),
+    ) {
+        Box(Modifier.fillMaxWidth()) {
+            CoverImage(
+                model = item.thumbnailUrl,
+                title = item.title,
+                modifier = Modifier.fillMaxWidth(),
+                contentScale = ContentScale.Crop,
+                aspect = coverAspect,
+                sourceId = sourceId,
+                onAspectMeasured = onAspectMeasured,
+            )
+            if (inLibrary) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                ) {
+                    Text(
+                        text = "✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!item.author.isNullOrBlank()) {
+                Text(
+                    text = item.author.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun CatalogDetailedListCard(
+    item: SItem,
+    sourceId: Long,
+    inLibrary: Boolean,
+    predominantlyWide: Boolean,
+    onAspectMeasured: (Float) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val interaction = remember { MutableInteractionSource() }
+    val wide = predominantlyWide || item.type == SourceContent.AUDIO
+    val coverWidth = if (wide) 108.dp else 88.dp
+    val coverAspect = if (item.type == SourceContent.AUDIO) 16f / 10f else if (wide) 4f / 3f else 2f / 3f
+    val statusText = statusLabel(context, item.status)
+    val metaLine = remember(item.author, statusText) {
+        listOfNotNull(item.author?.takeIf { it.isNotBlank() }, statusText).joinToString(" · ")
+    }
+    val genres = remember(item.genres) {
+        item.genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(4)
+    }
+    val cleanDesc = remember(item.description) {
+        item.description?.takeIf { it.isNotBlank() }?.let {
+            HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+        }.orEmpty()
+    }
+
+    YomuCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs)
+            .glassCardPress(interaction)
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.m),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(coverWidth)
+                    .clip(RoundedCornerShape(12.dp)),
+            ) {
+                CoverImage(
+                    model = item.thumbnailUrl,
+                    title = item.title,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.Crop,
+                    aspect = coverAspect,
+                    sourceId = sourceId,
+                    onAspectMeasured = onAspectMeasured,
+                )
+                if (inLibrary) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = CircleShape,
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.in_library),
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (metaLine.isNotEmpty()) {
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (genres.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        genres.forEach { genre ->
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ) {
+                                Text(
+                                    text = genre,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (cleanDesc.isNotEmpty()) {
+                    Text(
+                        text = cleanDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

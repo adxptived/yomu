@@ -13,7 +13,7 @@ import dev.chrisbanes.haze.hazeEffect
 /** One capture for the entire toolbar, including the tabs and actions above it. */
 @Composable
 fun Modifier.barBackdrop(state: HazeState): Modifier =
-    glassFinish(GlassFinishRole.TopBar, RectangleShape, GlassBackdrop.Capture(state, untinted = true))
+    glassFinish(GlassFinishRole.TopBar, RectangleShape, GlassBackdrop.Capture(state, untinted = false))
 
 /** Softens the page around the floating bar without drawing a solid strip outside the controls. */
 @Composable

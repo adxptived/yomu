@@ -1,6 +1,11 @@
 package app.yomu.feature.reader.pdf
 
 import android.graphics.RectF
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -8,18 +13,15 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -40,10 +42,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -52,21 +57,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.common.QuietErrors
+import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.data.book.PdfReflow
 import app.yomu.data.book.PdfReflowText
 import app.yomu.domain.model.Highlight
@@ -77,6 +90,7 @@ import app.yomu.domain.reader.ReaderInput
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomLimit
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.rememberZoomableState
@@ -127,29 +141,281 @@ fun PdfReaderView(controller: PdfController, listener: PdfListener, textSettings
     }
 }
 
+private fun maxOffsetX(s: Float, w: Float): Float = (w * (s - 1f) / 2f).coerceAtLeast(0f)
+
+private fun maxOffsetY(s: Float, h: Float): Float = (h * (s - 1f) / 2f).coerceAtLeast(0f)
+
 @Composable
 private fun ScrollView(controller: PdfController, listener: PdfListener, onTap: (Offset) -> Unit) {
     val state = rememberLazyListState(initialFirstVisibleItemIndex = controller.page)
-    var zoom by remember { mutableFloatStateOf(1f) }
-    val hScroll = rememberScrollState()
+    var scale by rememberSaveable { mutableFloatStateOf(1f) }
+    var offsetX by rememberSaveable { mutableFloatStateOf(0f) }
+    var offsetY by rememberSaveable { mutableFloatStateOf(0f) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var scrollCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
+    val scope = rememberCoroutineScope()
+    val reduceMotion = LocalReduceMotion.current
+    val settingsNow by rememberUpdatedState(controller.settings)
+    val reduceMotionNow by rememberUpdatedState(reduceMotion)
     val zoomReset = controller.zoomReset
     LaunchedEffect(zoomReset) {
-        zoom = 1f
-        hScroll.scrollTo(0)
+        flingJob?.cancel()
+        zoomAnimJob?.cancel()
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+    LaunchedEffect(viewportSize) {
+        if (viewportSize.width > 0 && viewportSize.height > 0) {
+            val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+            val maxY = maxOffsetY(scale, viewportSize.height.toFloat())
+            offsetX = offsetX.coerceIn(-maxX, maxX)
+            offsetY = offsetY.coerceIn(-maxY, maxY)
+        }
+    }
+    fun applyVerticalShift(screenDy: Float) {
+        val h = viewportSize.height.toFloat()
+        val maxY = maxOffsetY(scale, h)
+        var remaining = screenDy
+        if (remaining < 0f && offsetY > 0f) {
+            val newY = (offsetY + remaining).coerceAtLeast(0f)
+            remaining -= (newY - offsetY)
+            offsetY = newY
+        } else if (remaining > 0f && offsetY < 0f) {
+            val newY = (offsetY + remaining).coerceAtMost(0f)
+            remaining -= (newY - offsetY)
+            offsetY = newY
+        }
+        var unconsumedScreen = remaining
+        if (kotlin.math.abs(remaining) > 0.01f) {
+            val requestedScroll = -remaining / scale
+            val consumedScroll = state.dispatchRawDelta(requestedScroll)
+            unconsumedScreen = -(requestedScroll - consumedScroll) * scale
+        }
+        offsetY = (offsetY + unconsumedScreen).coerceIn(-maxY, maxY)
+    }
+    val triggerDoubleTap: (Offset) -> Unit = { pos ->
+        flingJob?.cancel()
+        zoomAnimJob?.cancel()
+        val targetScale = if (scale > 1.05f) 1f else 1.7f
+        val w = viewportSize.width.toFloat()
+        val h = viewportSize.height.toFloat()
+        if (reduceMotionNow) {
+            if (targetScale > 1f) {
+                val oldScale = scale
+                val ratio = targetScale / oldScale
+                val fx = pos.x - w / 2f
+                val fy = pos.y - h / 2f
+                scale = targetScale
+                val maxX = maxOffsetX(targetScale, w)
+                offsetX = (fx - (fx - offsetX) * ratio).coerceIn(-maxX, maxX)
+                val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY
+                applyVerticalShift(dyTotal)
+            } else {
+                scale = 1f
+                offsetX = 0f
+                offsetY = 0f
+            }
+        } else {
+            val startScale = scale
+            val startX = offsetX
+            val startY = offsetY
+            zoomAnimJob = scope.launch {
+                if (targetScale > 1f) {
+                    val fx = pos.x - w / 2f
+                    val fy = pos.y - h / 2f
+                    val anim = Animatable(startScale)
+                    anim.animateTo(targetScale, tween(220, easing = GlassEase)) {
+                        val oldScale = scale
+                        val newScale = value
+                        if (oldScale > 0f && newScale != oldScale) {
+                            val ratio = newScale / oldScale
+                            scale = newScale
+                            val maxX = maxOffsetX(newScale, w)
+                            offsetX = (fx - (fx - offsetX) * ratio).coerceIn(-maxX, maxX)
+                            val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY
+                            applyVerticalShift(dyTotal)
+                        }
+                    }
+                } else {
+                    val anim = Animatable(0f)
+                    anim.animateTo(1f, tween(220, easing = GlassEase)) {
+                        scale = startScale + (1f - startScale) * value
+                        offsetX = startX * (1f - value)
+                        offsetY = startY * (1f - value)
+                    }
+                    scale = 1f
+                    offsetX = 0f
+                    offsetY = 0f
+                }
+            }
+        }
     }
     PdfListNavigation(state, controller, listener)
-    BoxWithConstraints(Modifier.fillMaxSize().pinchToZoom { factor ->
-        // Locked, the scroll view keeps the scale the user chose: only vertical scrolling remains.
-        if (!controller.settings.zoomLock) zoom = (zoom * factor).coerceIn(1f, 4f)
-    }) {
-        val width = maxWidth * zoom
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { scrollCoords = it }
+            .pointerInput(Unit) {
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    flingJob?.cancel()
+                    var prevCount = 1
+                    var prevSpan = 0f
+                    var prevCentroid = down.position
+                    var draggingZoomed = false
+                    var longPressPassed = false
+                    var downPos = down.position
+                    var downTime = down.uptimeMillis
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pressed = event.changes.filter { it.pressed }
+                        if (pressed.isEmpty()) break
+                        val locked = settingsNow.zoomLock
+                        if (pressed.size != prevCount) {
+                            prevSpan = 0f
+                            prevCentroid = if (pressed.size == 1) pressed[0].position else Offset.Unspecified
+                            downPos = pressed[0].position
+                            downTime = pressed[0].uptimeMillis
+                            draggingZoomed = false
+                            longPressPassed = false
+                            prevCount = pressed.size
+                            if (pressed.size == 1) {
+                                velocityTracker.resetTracking()
+                                velocityTracker.addPosition(pressed[0].uptimeMillis, pressed[0].position)
+                            }
+                        }
+                        if (pressed.size >= 2) {
+                            zoomAnimJob?.cancel()
+                            val centroid = (pressed[0].position + pressed[1].position) / 2f
+                            val span = (pressed[0].position - pressed[1].position).getDistance()
+                            if (!locked && prevSpan > 1f && span > 1f && prevCentroid.isSpecified) {
+                                val oldScale = scale
+                                val newScale = (oldScale * (span / prevSpan)).coerceIn(1f, 4f)
+                                val ratio = newScale / oldScale
+                                val w = viewportSize.width.toFloat()
+                                val h = viewportSize.height.toFloat()
+                                val fx = centroid.x - w / 2f
+                                val fy = centroid.y - h / 2f
+                                val pan = centroid - prevCentroid
+                                scale = newScale
+                                val maxX = maxOffsetX(newScale, w)
+                                offsetX = (fx - (fx - offsetX) * ratio + pan.x).coerceIn(-maxX, maxX)
+                                val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY + pan.y
+                                applyVerticalShift(dyTotal)
+                                if (newScale <= 1.01f) {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                            prevSpan = span
+                            prevCentroid = centroid
+                            event.changes.forEach { it.consume() }
+                        } else if (pressed.size == 1 && scale > 1.01f && !locked) {
+                            val change = pressed[0]
+                            val delta = if (prevCentroid.isSpecified) change.position - prevCentroid else Offset.Zero
+                            if (!draggingZoomed && !longPressPassed) {
+                                if (change.uptimeMillis - downTime >= longPressTimeout) {
+                                    longPressPassed = true
+                                } else if ((change.position - downPos).getDistance() > touchSlop) {
+                                    draggingZoomed = true
+                                    zoomAnimJob?.cancel()
+                                }
+                            }
+                            if (draggingZoomed) {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+                                offsetX = (offsetX + delta.x).coerceIn(-maxX, maxX)
+                                applyVerticalShift(delta.y)
+                                change.consume()
+                            }
+                            prevCentroid = change.position
+                        }
+                    }
+                    if (draggingZoomed && scale > 1.01f && !settingsNow.zoomLock) {
+                        val vel = velocityTracker.calculateVelocity()
+                        val maxVel = viewConfiguration.maximumFlingVelocity
+                        val vx = vel.x.coerceIn(-maxVel, maxVel)
+                        val vy = vel.y.coerceIn(-maxVel, maxVel)
+                        if (kotlin.math.abs(vx) > 50f || kotlin.math.abs(vy) > 50f) {
+                            val decay = exponentialDecay<Float>()
+                            flingJob?.cancel()
+                            flingJob = scope.launch {
+                                launch {
+                                    if (kotlin.math.abs(vx) > 50f) {
+                                        var prev = 0f
+                                        AnimationState(0f, vx).animateDecay(decay) {
+                                            val dx = value - prev
+                                            prev = value
+                                            val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+                                            val nextX = (offsetX + dx).coerceIn(-maxX, maxX)
+                                            offsetX = nextX
+                                            if (nextX <= -maxX || nextX >= maxX) cancelAnimation()
+                                        }
+                                    }
+                                }
+                                launch {
+                                    if (kotlin.math.abs(vy) > 50f) {
+                                        var prev = 0f
+                                        AnimationState(0f, vy).animateDecay(decay) {
+                                            val dy = value - prev
+                                            prev = value
+                                            applyVerticalShift(dy)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .pointerInput(controller.settings.zoomLock) {
+                if (!controller.settings.zoomLock) {
+                    detectTapGestures(onDoubleTap = { pos -> triggerDoubleTap(pos) })
+                }
+            },
+    ) {
+        val boxSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        SideEffect {
+            if (viewportSize != boxSize) viewportSize = boxSize
+        }
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxHeight().horizontalScroll(hScroll, enabled = zoom > 1.01f && !controller.settings.zoomLock).width(width),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                },
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             items(controller.pageCount, key = { it }) { index ->
-                PdfPage(controller, index, listener, onTap, Modifier.fillMaxWidth(), renderScale = 1f)
+                PdfPage(
+                    controller = controller,
+                    index = index,
+                    listener = listener,
+                    onTap = onTap,
+                    modifier = Modifier.fillMaxWidth(),
+                    renderScale = 1f,
+                    onDoubleTap = if (!controller.settings.zoomLock) {
+                        { root ->
+                            scrollCoords?.takeIf { it.isAttached }?.let { box ->
+                                triggerDoubleTap(root - box.positionInRoot())
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                )
             }
         }
     }
@@ -183,6 +449,8 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
             }
         }
     }
+    val scope = rememberCoroutineScope()
+    val doubleClick = remember { DoubleClickToZoomListener.cycle(maxZoomFactor = 1.75f) }
     // A locked page keeps its position: swiping must not turn the page while the zoom stays as the user set it.
     val zoomReset = controller.zoomReset
     HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1, userScrollEnabled = !controller.settings.zoomLock) { p ->
@@ -203,18 +471,29 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
                 if (target > 1.01f && current < target - 0.01f) zoomState.zoomBy(target / current)
             }
         }
-        Box(Modifier.fillMaxSize().zoomable(zoomState), contentAlignment = Alignment.Center) {
-            if (dual) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = 1.5f)
-                    if (p * 2 + 1 < controller.pageCount) PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = 1.5f)
+        var boxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        val onPageDoubleTap: (Offset) -> Unit = { root ->
+            boxCoords?.takeIf { it.isAttached }?.let { box ->
+                val local = root - box.positionInRoot()
+                scope.launch { doubleClick.onDoubleClick(zoomState, local) }
+            }
+        }
+        Box(Modifier.fillMaxSize().onGloballyPositioned { boxCoords = it }) {
+            Box(Modifier.fillMaxSize().zoomable(zoomState, onDoubleClick = doubleClick), contentAlignment = Alignment.Center) {
+                if (dual) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        PdfPage(controller, p * 2, listener, onTap, Modifier.weight(1f), renderScale = 1.5f, onDoubleTap = onPageDoubleTap)
+                        if (p * 2 + 1 < controller.pageCount) {
+                            PdfPage(controller, p * 2 + 1, listener, onTap, Modifier.weight(1f), renderScale = 1.5f, onDoubleTap = onPageDoubleTap)
+                        }
+                    }
+                } else if (controller.settings.fitWidth) {
+                    Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                        PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = 2f, onDoubleTap = onPageDoubleTap)
+                    }
+                } else {
+                    PdfPage(controller, p, listener, onTap, Modifier, renderScale = 2f, fitHeight = true, onDoubleTap = onPageDoubleTap)
                 }
-            } else if (controller.settings.fitWidth) {
-                Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
-                    PdfPage(controller, p, listener, onTap, Modifier.fillMaxWidth(), renderScale = 2f)
-                }
-            } else {
-                PdfPage(controller, p, listener, onTap, Modifier, renderScale = 2f, fitHeight = true)
             }
         }
     }
@@ -222,7 +501,16 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
 
 /** One rendered page with highlight, search and selection overlays. */
 @Composable
-private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener, onTap: (Offset) -> Unit, modifier: Modifier, renderScale: Float, fitHeight: Boolean = false) {
+private fun PdfPage(
+    controller: PdfController,
+    index: Int,
+    listener: PdfListener,
+    onTap: (Offset) -> Unit,
+    modifier: Modifier,
+    renderScale: Float,
+    fitHeight: Boolean = false,
+    onDoubleTap: ((Offset) -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     var ratio by remember(index) { mutableFloatStateOf(1.414f) }
     var bitmap by remember(index) { mutableStateOf<ImageBitmap?>(null) }
@@ -279,41 +567,54 @@ private fun PdfPage(controller: PdfController, index: Int, listener: PdfListener
         overlay.forEach { (r, c) -> out += Triple(controller.toView(index, r, w, h), c, null) }
         viewRects = out
     }
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnDoubleTap by rememberUpdatedState(onDoubleTap)
     val base = if (fitHeight) modifier.aspectRatio(1f / ratio, matchHeightConstraintsFirst = ratio > 1.3f) else modifier.aspectRatio(1f / ratio)
     Box(
         base
             .background(if (settings.night) Color.Black else Color.White)
             .onGloballyPositioned { coords = it; widthPx = it.size.width }
-            .pointerInput(index) {
-                detectTapGestures { pos ->
-                    scope.launch(QuietErrors) {
-                        val w = size.width.toFloat()
-                        val h = size.height.toFloat()
-                        val (px, py) = controller.toPage(index, pos.x, pos.y, w, h)
-                        controller.links(index).firstOrNull { it.bounds.contains(px, py) }?.let { link ->
-                            when {
-                                link.page != null -> controller.goTo(link.page!!)
-                                link.uri != null -> listener.onLink(link.uri!!)
+            .pointerInput(index, onDoubleTap != null) {
+                detectTapGestures(
+                    onDoubleTap = if (onDoubleTap != null) {
+                        { pos ->
+                            coords?.takeIf { it.isAttached }?.let { coordinates ->
+                                currentOnDoubleTap?.invoke(coordinates.localToRoot(pos))
                             }
-                            return@launch
                         }
-                        hlRects.firstOrNull { (_, rects) -> rects.any { it.contains(px, py) } }?.let { (hl, _) ->
-                            val point = coords?.takeIf { it.isAttached }?.localToWindow(pos) ?: return@launch
-                            listener.onHighlightTap(hl, Rect(point, point))
-                            return@launch
+                    } else {
+                        null
+                    },
+                    onTap = { pos ->
+                        scope.launch(QuietErrors) {
+                            val w = size.width.toFloat()
+                            val h = size.height.toFloat()
+                            val (px, py) = controller.toPage(index, pos.x, pos.y, w, h)
+                            controller.links(index).firstOrNull { it.bounds.contains(px, py) }?.let { link ->
+                                when {
+                                    link.page != null -> controller.goTo(link.page!!)
+                                    link.uri != null -> listener.onLink(link.uri!!)
+                                }
+                                return@launch
+                            }
+                            hlRects.firstOrNull { (_, rects) -> rects.any { it.contains(px, py) } }?.let { (hl, _) ->
+                                val point = coords?.takeIf { it.isAttached }?.localToWindow(pos) ?: return@launch
+                                listener.onHighlightTap(hl, Rect(point, point))
+                                return@launch
+                            }
+                            if (controller.selection != null) {
+                                controller.selection = null
+                                listener.onSelection(null, null)
+                                return@launch
+                            }
+                            // Only the viewport fractions go to the zone resolver: the gesture position here is
+                            // local to the page, which is not the navigation area once the page is zoomed, cropped
+                            // or shown beside another page. A drag or pinch never reaches this tap handler.
+                            val coordinates = coords?.takeIf { it.isAttached } ?: return@launch
+                            currentOnTap(coordinates.localToRoot(pos))
                         }
-                        if (controller.selection != null) {
-                            controller.selection = null
-                            listener.onSelection(null, null)
-                            return@launch
-                        }
-                        // Only the viewport fractions go to the zone resolver: the gesture position here is
-                        // local to the page, which is not the navigation area once the page is zoomed, cropped
-                        // or shown beside another page. A drag or pinch never reaches this tap handler.
-                        val coordinates = coords?.takeIf { it.isAttached } ?: return@launch
-                        onTap(coordinates.localToRoot(pos))
-                    }
-                }
+                    },
+                )
             }
             .pointerInput(index) {
                 var anchor = -1
@@ -521,29 +822,6 @@ internal fun highlightReflowParagraph(
             append(paragraph.substring(range.first, range.last + 1))
         }
         append(paragraph.substring(range.last + 1))
-    }
-}
-
-/** Two-finger pinch detector that leaves single-finger scrolling to the content. */
-private fun Modifier.pinchToZoom(onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        awaitFirstDown(requireUnconsumed = false)
-        var previous = 0f
-        while (true) {
-            val event = awaitPointerEvent()
-            val pressed = event.changes.filter { it.pressed }
-            if (pressed.isEmpty()) break
-            if (pressed.size >= 2) {
-                val a = pressed[0].position
-                val b = pressed[1].position
-                val distance = (a - b).getDistance()
-                if (previous > 0f && distance > 0f) onZoom(distance / previous)
-                previous = distance
-                event.changes.forEach { it.consume() }
-            } else {
-                previous = 0f
-            }
-        }
     }
 }
 

@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -26,9 +27,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +76,10 @@ internal fun tagPreview(count: Int, maxWidth: Int, gap: Int, widthOf: (Int) -> I
 }
 
 @Composable
-fun TitleTags(tags: List<String>) {
+fun TitleTags(
+    tags: List<String>,
+    onTagClick: ((String) -> Unit)? = null,
+) {
     val normalized = remember(tags) { normalizeTitleTags(tags) }
     if (normalized.isEmpty()) return
     var showAll by rememberSaveable { mutableStateOf(false) }
@@ -95,7 +101,13 @@ fun TitleTags(tags: List<String>) {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 preview.rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                        row.forEach { CompactTag(normalized[it]) }
+                        row.forEach { idx ->
+                            val tag = normalized[idx]
+                            CompactTag(
+                                text = tag,
+                                onClick = onTagClick?.let { cb -> { cb(tag) } },
+                            )
+                        }
                     }
                 }
                 if (preview.overflow) {
@@ -106,15 +118,24 @@ fun TitleTags(tags: List<String>) {
             }
         }
     }
-    if (showAll) TitleTagsSheet(normalized) { showAll = false }
+    if (showAll) TitleTagsSheet(normalized, onDismiss = { showAll = false }, onTagClick = onTagClick)
 }
 
 @Composable
-private fun CompactTag(text: String) {
+private fun CompactTag(
+    text: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(6.dp)
     Surface(
-        shape = RoundedCornerShape(6.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = if (onClick != null) {
+            Modifier.clip(shape).clickable(role = Role.Button, onClick = onClick)
+        } else {
+            Modifier
+        },
     ) {
         Text(
             text,
@@ -127,7 +148,11 @@ private fun CompactTag(text: String) {
 }
 
 @Composable
-private fun TitleTagsSheet(tags: List<String>, onDismiss: () -> Unit) {
+private fun TitleTagsSheet(
+    tags: List<String>,
+    onDismiss: () -> Unit,
+    onTagClick: ((String) -> Unit)? = null,
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
     YomuSheet(onDismiss = onDismiss, skipPartial = true) {
@@ -155,7 +180,19 @@ private fun TitleTagsSheet(tags: List<String>, onDismiss: () -> Unit) {
                     Text(
                         tag,
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.s),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (onTagClick != null) {
+                                    Modifier.clickable(role = Role.Button) {
+                                        close()
+                                        onTagClick(tag)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = Dimens.xl, vertical = Dimens.s),
                     )
                 }
             }

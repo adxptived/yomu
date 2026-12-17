@@ -65,8 +65,8 @@ internal fun filterSettings(entries: List<SettingsSearchEntry>, query: String): 
 private val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_font_size" to listOf("шрифт", "размер текста", "font", "text size"),
     "set_fonts" to listOf("шрифт", "гарнитура", "font", "typeface"),
-    "set_folders" to listOf("где файлы", "папка", "files", "folder", "library files"),
-    "set_import_mode" to listOf("где файлы", "импорт", "import", "files"),
+    "set_folders" to listOf("где файлы", "папка", "локальная папка", "files", "folder", "local folder", "library files"),
+    "set_import_mode" to listOf("где файлы", "импорт", "локальная папка", "import", "files", "local folder"),
     "set_storage" to listOf("где файлы", "хранилище", "storage", "files", "space"),
     "set_pdf_autocrop" to listOf("поля pdf", "обрезка", "pdf margins", "crop"),
     "set_pdf_mode" to listOf("поля pdf", "pdf layout", "страницы pdf"),
@@ -78,6 +78,22 @@ private val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_profile_stats" to listOf("активность", "журнал", "статистика", "activity", "journal", "statistics", "stats"),
     "set_cover_accent" to listOf("обложка", "акцент", "кнопка", "cover", "accent", "continue", "player"),
     "set_radial_labels" to listOf("круговое", "подписи", "иконки", "radial", "wheel", "labels", "icons"),
+    "set_catalog" to listOf("opds", "опдс", "каталог", "расширения", "плагины", "lnreader", "plugin", "plugins", "extensions"),
+    "set_extensions" to listOf("opds", "опдс", "lnreader", "плагин", "плагины", "расширение", "расширения", "источники", "plugin", "plugins", "extension"),
+    "set_youtube" to listOf("youtube", "ютуб", "видео", "аудио", "подкаст", "video", "audio", "podcast"),
+    "set_youtube_sign_in" to listOf("youtube", "ютуб", "видео", "video"),
+    "set_library" to listOf("жанр", "жанры", "тег", "теги", "локальная папка", "genre", "genres", "tag", "tags", "local folder"),
+    "set_app_lock" to listOf("pin", "пин", "пин-код", "пароль", "блокировка", "приватность", "lock", "privacy"),
+    "set_change_pin" to listOf("pin", "пин", "пин-код", "пароль", "password"),
+    "set_incognito" to listOf("инкогнито", "приватность", "конфиденциальность", "incognito", "privacy", "private"),
+    "set_privacy" to listOf("инкогнито", "приватность", "конфиденциальность", "incognito", "privacy"),
+    "set_secure_screen" to listOf("приватность", "скриншоты", "privacy", "incognito", "screenshots"),
+    "set_check_updates" to listOf("apk", "апк", "обновление", "релиз", "github", "update", "release"),
+    "set_update_auto" to listOf("apk", "апк", "обновление", "update"),
+    "set_scale" to listOf("zoom", "зум", "масштаб", "растянуть", "fit"),
+    "set_direction" to listOf("webtoon", "вебтун", "лента", "прокрутка", "vertical", "scroll"),
+    "set_always_open_browser" to listOf("браузер", "ссылка", "внешний", "browser", "external"),
+    "set_discover_preferences" to listOf("discover", "обзор", "подборки", "баннер", "карусель", "карусели", "banner", "carousel"),
 )
 
 /** Index built from the same string resources the sections render; `<title>_sum` is used as the summary when present. */

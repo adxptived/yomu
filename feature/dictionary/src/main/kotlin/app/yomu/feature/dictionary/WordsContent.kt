@@ -1,18 +1,15 @@
 package app.yomu.feature.dictionary
 
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.SortByAlpha
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,25 +27,25 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.Spellcheck
-import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.YomuDialog
-import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,25 +57,37 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
+import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpressiveMenu
+import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.copyToClipboard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -87,7 +96,6 @@ import app.yomu.domain.export.WordFormat
 import app.yomu.domain.model.Locator
 import app.yomu.domain.model.Word
 import kotlinx.coroutines.launch
-import app.yomu.core.ui.R as UiR
 
 fun LevelFilter.label(): Int = when (this) {
     LevelFilter.ALL -> R.string.words_level_all
@@ -105,7 +113,11 @@ fun WordSort.label(): Int = when (this) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String) -> Unit) {
+fun WordsContent(
+    viewModel: WordsViewModel,
+    onOpenBook: (Long, Locator?, String) -> Unit,
+    topInset: Dp = 0.dp,
+) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val level by viewModel.level.collectAsStateWithLifecycle()
@@ -127,7 +139,9 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val incognito = LocalIncognito.current
     var menu by remember { mutableStateOf(false) }
+    var selectionMenu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var bookMenu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Word?>(null) }
@@ -156,34 +170,52 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (selection.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = Dimens.s, end = Dimens.s, top = topInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     GlassIconButton(onClick = viewModel::clearSelection) { Icon(Icons.Default.Close, stringResource(UiR.string.cancel)) }
-                    Text(stringResource(R.string.words_selected, selection.size), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    Text(
+                        stringResource(R.string.words_selected, selection.size),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Default.SelectAll, stringResource(UiR.string.select_all)) }
-                    GlassIconButton(onClick = { tagDialog = true }) { Icon(Icons.AutoMirrored.Filled.Label, stringResource(R.string.words_add_tag)) }
-                    GlassIconButton(onClick = { exportDialog = true }) { Icon(Icons.Default.FileDownload, stringResource(R.string.words_export)) }
                     GlassIconButton(onClick = { viewModel.delete(selection) }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
+                    Box {
+                        GlassIconButton(onClick = { selectionMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        ExpressiveMenu(
+                            expanded = selectionMenu,
+                            onDismissRequest = { selectionMenu = false },
+                            items = buildList {
+                                add(
+                                    ExpressiveMenuItem(
+                                        label = stringResource(R.string.words_add_tag),
+                                        icon = Icons.AutoMirrored.Filled.Label,
+                                    ) { tagDialog = true },
+                                )
+                                if (!incognito) {
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.words_export),
+                                            icon = Icons.Default.FileDownload,
+                                        ) { exportDialog = true },
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Dimens.xs)) {
-                    SearchField(query, { viewModel.query.value = it }, stringResource(R.string.words_search), Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s))
-                    Box {
-                        GlassIconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.words_filter_book)) }
-                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.words_all_books),
-                                icon = Icons.Default.LibraryBooks, selected = bookFilter == null,
-                                onClick = { bookMenu = false; viewModel.bookFilter.value = null },
-                            )
-                            booksWithWords.forEach { (id, title) ->
-                                YomuMenuItem(
-                                    text = title,
-                                    icon = Icons.Default.Book, selected = bookFilter == id,
-                                    onClick = { bookMenu = false; viewModel.bookFilter.value = id },
-                                )
-                            }
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = topInset, end = Dimens.xs)) {
+                    SearchField(
+                        query,
+                        { viewModel.query.value = it },
+                        stringResource(R.string.words_search),
+                        Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s),
+                    )
                     Box {
                         GlassIconButton(onClick = { sortMenu = true }) { Icon(Icons.AutoMirrored.Filled.Sort, stringResource(R.string.words_sort)) }
                         YomuDropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -205,9 +237,40 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                     Box {
                         GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            YomuMenuItem(text = stringResource(R.string.words_export), icon = Icons.Default.FileDownload, onClick = { menu = false; exportDialog = true })
-                            YomuMenuItem(text = stringResource(R.string.words_send_ankidroid), icon = Icons.AutoMirrored.Filled.OpenInNew, onClick = { menu = false; viewModel.sendToAnkiDroid() })
+                            if (booksWithWords.isNotEmpty()) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_filter_book),
+                                    icon = Icons.Default.Book,
+                                    onClick = { menu = false; bookMenu = true },
+                                )
+                            }
+                            if (!incognito) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_export),
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { menu = false; exportDialog = true },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_send_ankidroid),
+                                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                                    onClick = { menu = false; viewModel.sendToAnkiDroid() },
+                                )
+                            }
                             YomuMenuItem(text = stringResource(R.string.words_import_csv), icon = Icons.Default.FileUpload, onClick = { menu = false; importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) })
+                        }
+                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                            YomuMenuItem(
+                                text = stringResource(R.string.words_all_books),
+                                icon = Icons.Default.LibraryBooks, selected = bookFilter == null,
+                                onClick = { bookMenu = false; viewModel.bookFilter.value = null },
+                            )
+                            booksWithWords.forEach { (id, title) ->
+                                YomuMenuItem(
+                                    text = title,
+                                    icon = Icons.Default.Book, selected = bookFilter == id,
+                                    onClick = { bookMenu = false; viewModel.bookFilter.value = id },
+                                )
+                            }
                         }
                     }
                 }
@@ -239,7 +302,9 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                             enabled = selection.isEmpty(),
                         ) {
                             ListItem(
-                                colors = if (selected) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+                                colors = ListItemDefaults.colors(
+                                    containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                                ),
                                 headlineContent = { Text(w.term, maxLines = 1) },
                                 supportingContent = {
                                     Column {
@@ -258,7 +323,7 @@ fun WordsContent(viewModel: WordsViewModel, onOpenBook: (Long, Locator?, String)
                 }
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding()))
+        YomuSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding()))
     }
     editing?.let { w ->
         WordEditDialog(
@@ -305,6 +370,8 @@ fun LevelIndicator(level: Int) {
 
 @Composable
 private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Unit, onOpenBook: (() -> Unit)?, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val incognito = LocalIncognito.current
     var term by rememberSaveable { mutableStateOf(word.term) }
     var translation by rememberSaveable { mutableStateOf(word.translation.orEmpty()) }
     var definition by rememberSaveable { mutableStateOf(word.definition.orEmpty()) }
@@ -314,14 +381,23 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.words_edit)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 GlassTextField(term, { term = it }, label = { Text(stringResource(R.string.words_term)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(translation, { translation = it }, singleLine = false, label = { Text(stringResource(R.string.words_translation)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(definition, { definition = it }, singleLine = false, label = { Text(stringResource(R.string.words_definition)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(contextText, { contextText = it }, singleLine = false, label = { Text(stringResource(R.string.words_context)) }, modifier = Modifier.fillMaxWidth())
                 GlassTextField(tags, { tags = it }, label = { Text(stringResource(R.string.words_tags)) }, modifier = Modifier.fillMaxWidth())
-                word.bookTitle?.let { Text(stringResource(R.string.words_from_book, it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = Dimens.s)) }
-                Row {
+                word.bookTitle?.let { Text(stringResource(R.string.words_from_book, it), style = MaterialTheme.typography.bodySmall) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    TextButton(
+                        onClick = {
+                            val summary = listOfNotNull(
+                                term.trim().takeIf { it.isNotEmpty() },
+                                translation.trim().takeIf { it.isNotEmpty() } ?: definition.trim().takeIf { it.isNotEmpty() },
+                            ).joinToString(" — ")
+                            if (summary.isNotEmpty()) copyToClipboard(context, term, summary, sensitive = incognito)
+                        },
+                    ) { Text(stringResource(UiR.string.copy)) }
                     if (onOpenBook != null) TextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
                     TextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
                     TextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
@@ -367,7 +443,7 @@ private fun WordExportDialog(onPick: (WordFormat) -> Unit, onDismiss: () -> Unit
                     ListItem(
                         headlineContent = { Text(stringResource(title)) },
                         supportingContent = { Text(stringResource(summary)) },
-                        colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { onPick(f) },
                     )
                 }

@@ -318,13 +318,28 @@ fun ErrorState(
 }
 
 /** Copies [text] to the clipboard and confirms it on Android versions without the system clipboard toast. */
-fun copyText(context: android.content.Context, text: String, label: String = "Yomu") {
-    val cm = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
-    cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+fun copyText(
+    context: android.content.Context,
+    text: String,
+    label: String = "Yomu",
+    sensitive: Boolean = false,
+) {
+    if (!app.yomu.core.common.Share.copyToClipboard(context, label, text, sensitive)) return
     if (android.os.Build.VERSION.SDK_INT < 33) {
         android.widget.Toast.makeText(context, R.string.copied, android.widget.Toast.LENGTH_SHORT).show()
     }
 }
+
+/**
+ * Copies [text] to the clipboard with [label] and shows a fallback confirmation toast on pre-Android 13 devices.
+ * When [sensitive] is true, marks the clip as sensitive.
+ */
+fun copyToClipboard(
+    context: android.content.Context,
+    label: String,
+    text: String,
+    sensitive: Boolean = false,
+) = copyText(context = context, text = text, label = label, sensitive = sensitive)
 
 @Composable
 fun shimmerBrush(base: Color = MaterialTheme.colorScheme.surfaceVariant): Brush {

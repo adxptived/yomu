@@ -82,7 +82,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -159,6 +158,7 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.KeyBus
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.OneTimeHint
@@ -174,7 +174,9 @@ import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.barBackdrop
+import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassSelection
@@ -191,6 +193,7 @@ import app.yomu.domain.model.HighlightColor
 import app.yomu.domain.model.HighlightStyle
 import app.yomu.domain.model.Locator
 import app.yomu.domain.model.MangaDirection
+import app.yomu.domain.model.PageAction
 import app.yomu.domain.model.QuickActions
 import app.yomu.domain.model.QuickMenuStyle
 import app.yomu.domain.model.ReaderBarAction
@@ -201,7 +204,6 @@ import app.yomu.domain.model.WebSearchEngine
 import app.yomu.feature.annotations.NoteDialog
 import app.yomu.feature.annotations.QuoteImage
 import app.yomu.feature.annotations.SelectionMenu
-import app.yomu.feature.annotations.copyToClipboard
 import app.yomu.feature.annotations.icon
 import app.yomu.feature.annotations.label
 import app.yomu.feature.annotations.shortLabel
@@ -249,6 +251,7 @@ fun ReaderScreen(
 ) {
     val context = LocalContext.current
     val resources = LocalResources.current
+    val incognito = LocalIncognito.current
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val density = LocalDensity.current.density
@@ -665,20 +668,24 @@ fun ReaderScreen(
             SelectionAction.TRANSLATE -> { viewModel.translateText.value = sel.text; viewModel.clearSelection() }
             SelectionAction.SAVE_WORD -> viewModel.saveSelectionAsWord()
             SelectionAction.COPY -> {
-                copyToClipboard(context, sel.text)
+                copyText(context, sel.text, sensitive = incognito)
                 viewModel.clearSelection()
             }
             SelectionAction.SHARE -> {
-                val quote = buildString {
-                    append('“').append(sel.text.trim()).append('”')
-                    append("\n— ").append(listOfNotNull(author?.ifBlank { null }, title.ifBlank { null }).joinToString(", "))
+                if (!incognito) {
+                    val quote = buildString {
+                        append('“').append(sel.text.trim()).append('”')
+                        append("\n— ").append(listOfNotNull(author?.ifBlank { null }, title.ifBlank { null }).joinToString(", "))
+                    }
+                    Share.shareText(context, quote, resources.getString(CoreR.string.share))
                 }
-                Share.shareText(context, quote, resources.getString(CoreR.string.share))
                 viewModel.clearSelection()
             }
             SelectionAction.SHARE_IMAGE -> {
-                val dark = Color(readerText.background).luminance() < 0.5f
-                scope.launch { runCatching { QuoteImage.share(context, sel.text.trim(), title, author, dark, resources.getString(CoreR.string.share)) } }
+                if (!incognito) {
+                    val dark = Color(readerText.background).luminance() < 0.5f
+                    scope.launch { runCatching { QuoteImage.share(context, sel.text.trim(), title, author, dark, resources.getString(CoreR.string.share)) } }
+                }
                 viewModel.clearSelection()
             }
             SelectionAction.SEARCH_BOOK -> {
@@ -739,7 +746,7 @@ fun ReaderScreen(
     val normalizedPageActions = remember(pageActions) { QuickActions.normalize(pageActions) }
     val pageMenuEntries = pageMenu?.let { req ->
         normalizedPageActions
-            .filter { it.enabled && viewModel.isPageActionSupported(it.action, req.context) }
+            .filter { it.enabled && (!incognito || it.action != PageAction.SHARE) && viewModel.isPageActionSupported(it.action, req.context) }
             .map { cfg ->
                 QuickMenuItem(
                     key = cfg.action.name,
@@ -1162,7 +1169,7 @@ fun ReaderScreen(
 
         // ---------------------------------------------------------------- bottom area
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            SnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
+            YomuSnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
             chapterPull?.takeIf { it.forward }?.let { pull ->
                 ChapterPullPill(pull, Modifier.align(Alignment.CenterHorizontally))
             }

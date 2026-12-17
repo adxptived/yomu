@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Панель управления источниками -->
+    <string name="sources_quick_add_link">Ссылка / OPDS</string>
+    <string name="sources_quick_add_extensions">Расширения и плагины</string>
+    <string name="sources_quick_add_folder">Локальная папка</string>
+    <string name="sources_section_active">Активные</string>
+    <string name="sources_section_more">Отключённые и скрытые</string>
+    <string name="sources_languages_chip">Языки</string>
+    <string name="source_wheel_folder_short">Папка</string>
+    <string name="source_wheel_hide_ext_short">Скрыть расш.</string>
+    <string name="source_wheel_show_ext_short">Показать расш.</string>
+
+    <!-- Быстрое подключение источника -->
+    <string name="connection_hero_title">Вставьте любую ссылку</string>
+    <string name="connection_hero_subtitle">OPDS-каталоги, видео и плейлисты YouTube, RSS-подкасты, репозитории расширений и плагинов ранобэ.</string>
+    <string name="connection_hero_placeholder">https://… или youtube.com/…</string>
+    <string name="connection_connect">Подключить</string>
+    <string name="connection_quick_choices">Или выберите тип источника</string>
+    <string name="connection_card_extensions_title">Расширения и плагины ранобэ</string>
+    <string name="connection_card_extensions_hint">Источники манги, комиксов и ранобэ</string>
+    <string name="connection_card_opds_title">OPDS / Каталог книг</string>
+    <string name="connection_card_opds_hint">Ссылка и вход для Calibre, Standard Ebooks и серверов</string>
+    <string name="connection_card_audio_title">YouTube / Подкаст / Аудио</string>
+    <string name="connection_card_audio_hint">Видео, плейлисты, каналы, RSS-ленты и аудиофайлы</string>
+    <string name="connection_card_local_title">Локальная папка</string>
+    <string name="connection_card_local_hint">Открыть папку в каталоге или импортировать в библиотеку</string>
+    <string name="connection_audio_guide">Вставьте ссылку на видео, плейлист или канал YouTube, RSS/Atom-ленту подкаста или прямой аудиофайл.</string>
+    <string name="connection_repo_detected_tachi">Обнаружен репозиторий расширений</string>
+    <string name="connection_repo_detected_ln">Обнаружен репозиторий плагинов ранобэ</string>
+    <string name="connection_repo_detected_hint">Откройте его в разделе «Расширения и плагины», чтобы проверить и безопасно установить источники.</string>
+    <string name="connection_repo_open_extensions">Открыть в расширениях</string>
+    <string name="connection_local_catalog_title">Открыть как папку каталога</string>
+    <string name="connection_local_catalog_hint">Открывайте CBZ, EPUB и папки прямо из каталога без копирования файлов.</string>
+    <string name="connection_local_catalog_action">Выбрать папку каталога</string>
+    <string name="connection_local_library_title">Импортировать в библиотеку</string>
+    <string name="connection_local_library_hint">Сканируйте папку или выберите файлы, чтобы добавить книги и комиксы в библиотеку.</string>
+    <string name="connection_local_catalog_done">Папка локального каталога подключена.</string>
+    <string name="connection_kind_youtube">Аудио с YouTube</string>
+
+    <!-- Расширения и плагины ранобэ -->
+    <string name="ext_scope_all">Все</string>
+    <string name="ext_scope_manga">Расширения манги</string>
+    <string name="ext_scope_novels">Плагины ранобэ</string>
+    <string name="ext_ln_installed_header">Плагины ранобэ (LNReader JS)</string>
+    <string name="ext_ln_discover_title">Источники ранобэ (LNReader JS)</string>
+    <string name="ext_ln_discover_hint">Добавьте репозиторий plugins.min.json во вкладке «Репозитории», чтобы устанавливать источники ранобэ.</string>
+    <string name="ext_ln_manage_repos">Репозитории ранобэ</string>
+    <string name="ext_ln_available_hint">Загрузите репозиторий plugins.min.json во вкладке «Репозитории», чтобы здесь отобразились доступные плагины.</string>
+    <string name="ext_repo_section_tachi">Репозитории расширений манги (APK)</string>
+    <string name="ext_repo_section_ln">Репозитории плагинов ранобэ (LNReader JS)</string>
+    <string name="ext_repos_jump_manga">Репо манги</string>
+    <string name="ext_repos_jump_novels">Репо ранобэ</string>
+</resources>

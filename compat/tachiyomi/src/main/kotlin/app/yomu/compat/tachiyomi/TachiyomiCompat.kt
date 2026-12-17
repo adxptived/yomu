@@ -37,7 +37,10 @@ object TachiyomiCompat {
         internal set
 
     @Volatile
-    internal var userAgent: () -> String = { DEFAULT_USER_AGENT }
+    var currentUserAgent: String = DEFAULT_USER_AGENT
+
+    @Volatile
+    internal var userAgent: () -> String = { currentUserAgent }
 
     /** Lets the host add e.g. DNS-over-HTTPS or logging to the extensions' client. */
     @Volatile

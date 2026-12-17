@@ -841,6 +841,7 @@
     <string name="catalog_clear_search">Clear search</string>
     <string name="catalog_layout_grid3">3-column grid</string>
     <string name="catalog_layout_grid2">2-column grid</string>
+    <string name="catalog_layout_detailed_list">Detailed list</string>
     <string name="catalog_layout_list">List view</string>
     <string name="catalog_hide_nsfw_in_feed">Hide 18+ in Pinned Rail &amp; Discover</string>
     <string name="catalog_filter_search_tags">Search tags…</string>
@@ -872,6 +873,11 @@
     <string name="catalog_hub_section_empty">Nothing loaded from this source yet</string>
     <string name="catalog_search_pinned_only">Pinned</string>
     <string name="catalog_search_run_global">Search all sources for \"%1$s\"</string>
+    <string name="catalog_search_run_global_genres">Search by genres</string>
+    <string name="catalog_search_all_genres">All genres</string>
+    <string name="catalog_search_genres_sheet_title">Genres</string>
+    <string name="catalog_search_genres_hint">Find a genre…</string>
+    <string name="catalog_search_genres_empty">No genres match your search</string>
     <string name="catalog_search_progress">Searching %1$d of %2$d sources…</string>
     <string name="catalog_search_cancel">Stop</string>
     <string name="catalog_search_other_empty_failed">Empty or failed sources (%1$d)</string>

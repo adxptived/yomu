@@ -25,6 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -40,7 +46,7 @@ import java.util.Locale
 
 /**
  * Slim horizontal quick-access strip under the compact search bar:
- * `[All]` (Source Hub) -> pinned or recent [GroupedSource] pills -> `[Sources]` manager sheet trigger.
+ * `[All]` (Source Hub) -> pinned or recent [GroupedSource] pills -> `[Sources]` & `[+]` triggers.
  */
 @Composable
 internal fun PinnedSourcesRail(
@@ -57,7 +63,7 @@ internal fun PinnedSourcesRail(
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
     LazyRow(
         modifier = modifier.fillMaxWidth().testTag("pinned-sources-rail"),
-        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -113,7 +119,31 @@ internal fun PinnedSourcesRail(
                     ) {
                         Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
-                    Text(label, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = label,
+                        modifier = Modifier.widthIn(max = 180.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        if (railSources.isNotEmpty()) {
+            item(key = "quick-add-source") {
+                val addLabel = stringResource(R.string.connection_title)
+                GlassPill(
+                    onClick = onAddSource,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.semantics { contentDescription = addLabel },
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -128,11 +158,14 @@ private fun RailActionChip(
     onClick: () -> Unit,
 ) {
     val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     GlassPill(
         onClick = onClick,
         selected = selected,
         contentColor = content,
-        modifier = Modifier.semantics { this.selected = selected },
+        modifier = Modifier
+            .activePillRing(selected, ringColor)
+            .semantics { this.selected = selected },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
@@ -140,7 +173,13 @@ private fun RailActionChip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(label, Modifier.widthIn(max = 180.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = label,
+                modifier = Modifier.widthIn(max = 180.dp),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -153,6 +192,7 @@ private fun SourceRailChip(
     onLongClick: (() -> Unit)? = null,
 ) {
     val content = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
     val langBadge = if (group.variants.size > 1) shortLanguageCode(group.active.lang) else null
     val cd = if (group.variants.size > 1) {
         "${group.title}, ${langLabel(group.active.lang, single = true)}"
@@ -164,7 +204,9 @@ private fun SourceRailChip(
         selected = selected,
         contentColor = content,
         onLongClick = onLongClick,
-        modifier = Modifier.semantics { contentDescription = cd; this.selected = selected },
+        modifier = Modifier
+            .activePillRing(selected, ringColor)
+            .semantics { contentDescription = cd; this.selected = selected },
     ) {
         Row(
             modifier = Modifier.padding(start = 10.dp, end = Dimens.m, top = 5.dp, bottom = 5.dp),
@@ -204,6 +246,25 @@ private fun SourceRailChip(
         }
     }
 }
+
+private fun Modifier.activePillRing(selected: Boolean, color: Color): Modifier =
+    if (!selected) {
+        this
+    } else {
+        drawWithContent {
+            drawContent()
+            val stroke = 1.5.dp.toPx()
+            val half = stroke / 2f
+            val r = (size.height - stroke).coerceAtLeast(0f) / 2f
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(half, half),
+                size = Size(size.width - stroke, size.height - stroke),
+                cornerRadius = CornerRadius(r, r),
+                style = Stroke(stroke),
+            )
+        }
+    }
 
 internal fun shortLanguageCode(lang: String): String = when {
     SourceGrouping.isMultiLang(lang) -> "ML"

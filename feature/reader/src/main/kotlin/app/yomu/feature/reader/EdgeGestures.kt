@@ -6,12 +6,11 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessMedium
 import androidx.compose.material.icons.filled.WbTwilight
@@ -32,7 +31,9 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.glassFinish
 import kotlin.math.abs
 
 /** Value being changed by an edge swipe: screen brightness (0..1) or the warm filter (0..[WARM_MAX]). */
@@ -112,17 +113,17 @@ internal fun EdgeAdjustPill(edge: EdgeAdjust?, visible: Boolean, modifier: Modif
         if (edge == null) return@AnimatedVisibility
         val percent = if (edge.brightness) edge.value else edge.value / WARM_MAX
         Row(
-            Modifier.background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.88f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 if (edge.brightness) Icons.Filled.BrightnessMedium else Icons.Filled.WbTwilight,
                 stringResource(if (edge.brightness) R.string.rs_brightness_pill else R.string.rs_warm_pill),
-                tint = MaterialTheme.colorScheme.inverseOnSurface,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 "${(percent * 100).toInt()}%",
-                color = MaterialTheme.colorScheme.inverseOnSurface,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 8.dp),
             )

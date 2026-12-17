@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -27,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -49,12 +49,15 @@ import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
+import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.aboveNavBar
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.glassTopBarColors
@@ -74,6 +77,7 @@ import app.yomu.core.ui.R as CoreR
 @Composable
 fun WebViewScreen(url: String, onBack: () -> Unit) {
     val context = LocalContext.current
+    val incognito = LocalIncognito.current
     // The site's hosts and paths are remembered without values, so "clear site data" can expire a nested-path cookie
     // the WebView set during this sign-in.
     val cookies = koinInject<NetworkClients>().cookieJar
@@ -93,7 +97,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
 
     val topBarBackdrop = rememberHazeState()
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { Column {
                 TopAppBar(
@@ -112,16 +116,22 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         ExpressiveMenu(
                             expanded = showMenu,
                             onDismissRequest = { showMenu = false },
-                            items = listOf(
-                                ExpressiveMenuItem(
-                                    label = stringResource(R.string.webview_open_browser),
-                                    icon = Icons.Filled.OpenInBrowser,
-                                ) { Share.openUrl(context, current) },
-                                ExpressiveMenuItem(
-                                    label = stringResource(CoreR.string.share),
-                                    icon = Icons.Filled.Share,
-                                ) { Share.shareText(context, current) },
-                            ),
+                            items = buildList {
+                                add(
+                                    ExpressiveMenuItem(
+                                        label = stringResource(R.string.webview_open_browser),
+                                        icon = Icons.Filled.OpenInBrowser,
+                                    ) { Share.openUrl(context, current) },
+                                )
+                                if (!incognito) {
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(CoreR.string.share),
+                                            icon = Icons.Filled.Share,
+                                        ) { Share.shareText(context, current) },
+                                    )
+                                }
+                            },
                         )
                     },
                 )
@@ -141,10 +151,13 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
             AndroidView(
                 modifier = insets.fillMaxSize(),
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    WebViewLocaleFix.guardLocale(ctx) { WebView(ctx) }.apply {
                         settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
+                        settings.domStorageEnabled = !incognito
+                        settings.databaseEnabled = !incognito
+                        if (incognito) {
+                            settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                        }
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         settings.builtInZoomControls = true
@@ -161,13 +174,13 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 current = url
                                 canGoBack = view.canGoBack()
-                                cookies.visited(url)
+                                if (!incognito) cookies.visited(url)
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 current = url
                                 canGoBack = view.canGoBack()
-                                cookies.visited(url)
+                                if (!incognito) cookies.visited(url)
                                 CookieManager.getInstance().flush()
                             }
                         }
@@ -211,10 +224,10 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                 onOpenBrowser = { longPressedLink = null; Share.openUrl(context, link) },
                 onCopy = {
                     longPressedLink = null
-                    copyText(context, link)
+                    copyText(context, link, sensitive = incognito)
                     scope.launch { snackbar.showSnackbar(linkCopiedText) }
                 },
-                onShare = { longPressedLink = null; Share.shareText(context, link) },
+                onShare = if (incognito) null else ({ longPressedLink = null; Share.shareText(context, link) }),
                 onDismiss = { longPressedLink = null },
             )
         }
@@ -226,7 +239,7 @@ fun WebViewLinkActionsSheet(
     url: String,
     onOpenBrowser: () -> Unit,
     onCopy: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
@@ -235,8 +248,10 @@ fun WebViewLinkActionsSheet(
             SheetAction(Icons.Filled.OpenInBrowser, stringResource(R.string.webview_open_browser), onClick = onOpenBrowser)
             SheetRowDivider()
             SheetAction(Icons.Filled.ContentCopy, stringResource(R.string.webview_copy_link), onClick = onCopy)
-            SheetRowDivider()
-            SheetAction(Icons.Filled.Share, stringResource(R.string.webview_share_link), onClick = onShare)
+            if (onShare != null) {
+                SheetRowDivider()
+                SheetAction(Icons.Filled.Share, stringResource(R.string.webview_share_link), onClick = onShare)
+            }
         }
         Spacer(Modifier.height(Dimens.s))
     }

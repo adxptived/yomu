@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,25 +22,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VerifiedUser
-import app.yomu.core.ui.components.YomuDialog
-import app.yomu.core.ui.components.YomuSheet
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import app.yomu.core.ui.components.YomuSecondaryButton
-import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +42,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -52,12 +50,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDialog
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.lnreader.LnPlugin
 import app.yomu.data.source.lnreader.LnPluginManifest
-import app.yomu.core.ui.R as CoreR
 
 private val CONCURRENCY_OPTIONS = listOf(1, 2, 4, 6)
 private val DELAY_OPTIONS_MS = listOf(0L, 250L, 500L, 1000L)
@@ -80,17 +85,26 @@ fun LnPluginsSection(
     onRemovePlugin: (String) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
     onDelayChange: (Long) -> Unit,
+    initialRepoUrl: String = "",
 ) {
-    var repoInput by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    var repoInput by rememberSaveable { mutableStateOf(initialRepoUrl) }
     val installedIds = remember(plugins) { plugins.map { it.manifest.id }.toSet() }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    LaunchedEffect(initialRepoUrl) {
+        if (initialRepoUrl.isNotEmpty() && initialRepoUrl != repoInput) {
+            repoInput = initialRepoUrl
+            onLoadRepo(initialRepoUrl)
+        }
+    }
+
+    YomuCard(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.ln_section_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalAlignment = Alignment.Top) {
                 Icon(Icons.Outlined.VerifiedUser, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(
                     stringResource(R.string.ln_section_security),
@@ -107,7 +121,16 @@ fun LnPluginsSection(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { if (repoInput.isNotBlank()) onLoadRepo(repoInput) }),
                 trailingIcon = {
-                    if (repoInput.isNotEmpty()) {
+                    if (repoInput.isEmpty()) {
+                        GlassIconButton(onClick = {
+                            lnClipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { pasted ->
+                                repoInput = pasted
+                                onLoadRepo(pasted)
+                            }
+                        }) {
+                            Icon(Icons.Filled.ContentPaste, stringResource(R.string.ext_repo_paste))
+                        }
+                    } else {
                         GlassIconButton(onClick = { repoInput = ""; onDismissPreview() }) {
                             Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
                         }
@@ -116,7 +139,7 @@ fun LnPluginsSection(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 YomuSecondaryButton(
                     onClick = { onLoadRepo(repoInput) },
                     enabled = repoInput.isNotBlank() && repoPreview !is LnRepoPreview.Loading,
@@ -137,7 +160,10 @@ fun LnPluginsSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 savedRepos.sorted().forEach { url ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TextButton(
                             onClick = {
                                 repoInput = url
@@ -181,7 +207,10 @@ fun LnPluginsSection(
                             val isInstalling = manifest.id in installing
                             val isInstalled = manifest.id in installedIds
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(
                                             "${manifest.name} ${manifest.version}".trim(),
@@ -204,7 +233,7 @@ fun LnPluginsSection(
                                         }
                                     }
                                     when {
-                                        isInstalling -> Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                        isInstalling -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {
                                             ExpressiveLoadingIndicator(Modifier.size(20.dp))
                                         }
                                         isInstalled -> Text(
@@ -239,7 +268,10 @@ fun LnPluginsSection(
                 Text(stringResource(R.string.ln_none_installed), style = MaterialTheme.typography.bodyMedium)
             } else {
                 plugins.forEach { plugin ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "${plugin.manifest.name} ${plugin.manifest.version}".trim(),
@@ -269,7 +301,7 @@ fun LnPluginsSection(
 
             Text(stringResource(R.string.ln_network_title), style = MaterialTheme.typography.labelLarge)
             Text(stringResource(R.string.ln_network_concurrency, concurrency), style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 CONCURRENCY_OPTIONS.forEach { option ->
                     YomuFilterChip(
                         selected = concurrency == option,
@@ -279,7 +311,7 @@ fun LnPluginsSection(
                 }
             }
             Text(stringResource(R.string.ln_network_delay, delayMs), style = MaterialTheme.typography.bodySmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 DELAY_OPTIONS_MS.forEach { ms ->
                     YomuFilterChip(
                         selected = delayMs == ms,
@@ -302,7 +334,7 @@ fun LnPluginInstallConfirmDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.ln_install_confirm_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Text("${manifest.name} (${manifest.version.ifBlank { manifest.id }})", style = MaterialTheme.typography.titleSmall)
                 Text(
                     stringResource(
@@ -338,7 +370,10 @@ fun LnPluginSettingsDialog(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
+        YomuCard(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+        ) {
             LnPluginSettingsPanel(
                 pluginName = plugin.manifest.name,
                 initial = initial,
@@ -375,7 +410,11 @@ fun LnPluginSettingsPanel(
             Text(stringResource(R.string.ln_plugin_settings_empty), style = MaterialTheme.typography.bodySmall)
         } else {
             entries.keys.sorted().forEach { key ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
                     GlassTextField(
                         value = entries[key].orEmpty(),
                         onValueChange = { entries = entries + (key to it) },
@@ -390,7 +429,11 @@ fun LnPluginSettingsPanel(
         }
 
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
             GlassTextField(
                 value = newKey,
                 onValueChange = { newKey = it },
@@ -420,7 +463,7 @@ fun LnPluginSettingsPanel(
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(Dimens.s))
             GlassButton(accent = true, onClick = {
                 val out = entries.toMutableMap()
                 val pendingKey = newKey.trim()
@@ -432,5 +475,10 @@ fun LnPluginSettingsPanel(
         }
     }
 }
+
+private fun lnClipboardText(context: Context): String? = runCatching {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+}.getOrNull()
 
 private const val MAX_PREVIEW_PLUGINS = 25

@@ -57,6 +57,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.domain.model.CustomAction
 import app.yomu.domain.model.HighlightColor
@@ -185,8 +186,13 @@ fun SelectionToolbar(
                         GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight)) }
                     }
                 }
+                val incognito = LocalIncognito.current
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
-                    actions.filter { it.enabled && it.action != SelectionAction.CUSTOM }.forEach { cfg ->
+                    actions.filter {
+                        it.enabled &&
+                            it.action != SelectionAction.CUSTOM &&
+                            (!incognito || (it.action != SelectionAction.SHARE && it.action != SelectionAction.SHARE_IMAGE))
+                    }.forEach { cfg ->
                         val label = stringResource(cfg.action.label())
                         GlassIconButton(onClick = {
                             when (cfg.action) {

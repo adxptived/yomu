@@ -3,12 +3,15 @@ package app.yomu.feature.audio
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.view.TextureView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,8 +23,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /** What the player is doing, for the player screen and the "now playing" bar. */
 data class PlayerSnapshot(
@@ -60,6 +61,13 @@ class AudioController(
 
     /** Null while no book is loaded (or the service has stopped). */
     val state: StateFlow<PlayerSnapshot?> = _state.asStateFlow()
+
+    val videoSize: StateFlow<Pair<Int, Int>> = AudioPlaybackService.videoSize.asStateFlow()
+    val firstFrameRendered: StateFlow<Boolean> = AudioPlaybackService.firstFrameRendered.asStateFlow()
+    val videoModeEnabled: StateFlow<Boolean> = AudioPlaybackService.videoModeEnabled.asStateFlow()
+    val videoMaxHeight: StateFlow<Int> = AudioPlaybackService.videoMaxHeight.asStateFlow()
+    val availableVideoHeights: StateFlow<List<Int>> = AudioPlaybackService.availableVideoHeights.asStateFlow()
+    val currentTrackIsYouTube: StateFlow<Boolean> = AudioPlaybackService.currentTrackIsYouTube.asStateFlow()
 
     /** [state] without the moving position, for views that do not show it (they would recompose on every tick). */
     val nowPlaying: Flow<PlayerSnapshot?> = _state.map { it?.copy(positionMs = 0, durationMs = 0, isBuffering = false) }.distinctUntilChanged()
@@ -131,6 +139,27 @@ class AudioController(
                 putLong(AudioPlaybackService.KEY_BOOK, bookId)
                 putBoolean(AudioPlaybackService.KEY_PLAY, play)
             },
+        )
+    }
+
+    fun attachVideoView(view: TextureView) = AudioPlaybackService.attachVideoView(view)
+
+    fun detachVideoView(view: TextureView) = AudioPlaybackService.detachVideoView(view)
+
+    fun setVideoMode(enabled: Boolean) {
+        AudioPlaybackService.videoModeEnabled.value = enabled
+        controller?.sendCustomCommand(
+            SessionCommand(AudioPlaybackService.CMD_VIDEO_MODE, Bundle.EMPTY),
+            Bundle().apply { putBoolean(AudioPlaybackService.KEY_VIDEO_ENABLED, enabled) },
+        )
+    }
+
+    fun setVideoMaxHeight(maxHeight: Int) {
+        val clamped = maxHeight.coerceAtLeast(0)
+        AudioPlaybackService.videoMaxHeight.value = clamped
+        controller?.sendCustomCommand(
+            SessionCommand(AudioPlaybackService.CMD_VIDEO_MODE, Bundle.EMPTY),
+            Bundle().apply { putInt(AudioPlaybackService.KEY_VIDEO_MAX_HEIGHT, clamped) },
         )
     }
 

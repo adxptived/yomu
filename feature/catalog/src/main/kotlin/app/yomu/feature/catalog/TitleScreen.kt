@@ -2,6 +2,8 @@ package app.yomu.feature.catalog
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -113,7 +115,6 @@ import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -160,6 +161,7 @@ import app.yomu.core.common.Files
 import app.yomu.core.common.Share
 import app.yomu.core.network.TrafficMeter
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.CoverTheme
@@ -169,6 +171,8 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalIncognito
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.MetaItem
 import app.yomu.core.ui.components.MetaLine
 import app.yomu.core.ui.components.MotionContent
@@ -186,6 +190,7 @@ import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.pressPulse
@@ -280,6 +285,7 @@ private fun TitleContent(
     onOpenMetadataMatch: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val incognito = LocalIncognito.current
     val entry by viewModel.entry.collectAsStateWithLifecycle()
     val externalMetadata by viewModel.externalMetadata.collectAsStateWithLifecycle()
     val related by viewModel.related.collectAsStateWithLifecycle()
@@ -534,11 +540,13 @@ private fun TitleContent(
                                         icon = Icons.Filled.OpenInBrowser,
                                         onClick = { showMenu = false; Share.openUrl(context, url) },
                                     )
-                                    YomuMenuItem(
-                                        text = stringResource(CoreR.string.share),
-                                        icon = Icons.Filled.Share,
-                                        onClick = { showMenu = false; Share.shareText(context, "${e?.title.orEmpty()}\n$url") },
-                                    )
+                                    if (!incognito) {
+                                        YomuMenuItem(
+                                            text = stringResource(CoreR.string.share),
+                                            icon = Icons.Filled.Share,
+                                            onClick = { showMenu = false; Share.shareText(context, "${e?.title.orEmpty()}\n$url") },
+                                        )
+                                    }
                                 }
                                 if (e?.favorite == true) {
                                     YomuMenuItem(
@@ -597,7 +605,7 @@ private fun TitleContent(
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         if (e == null) {
             SkeletonList(Modifier.padding(padding).fillMaxSize())
@@ -692,6 +700,15 @@ private fun TitleContent(
                         }
                     }
                 }
+                val displayGenres = e.genres.ifEmpty { externalMetadata?.tags.orEmpty() }
+                if (displayGenres.isNotEmpty()) {
+                    item(key = "genres") {
+                        TitleTags(
+                            tags = displayGenres,
+                            onTagClick = onFindInSources,
+                        )
+                    }
+                }
                 if (!displayDescription.isNullOrBlank()) item(key = "description") { Description(displayDescription!!) }
 
                 // C2: one quiet hint after the first read chapter of a title with no tracker, only while a service is
@@ -776,7 +793,6 @@ private fun TitleContent(
                         )
                     }
                 }
-                if (e.genres.isNotEmpty()) item(key = "genres") { TitleTags(e.genres) }
                 item(key = "divider") { HorizontalDivider(Modifier.padding(top = Dimens.s)) }
 
                 loadError?.let { err ->
@@ -1290,7 +1306,19 @@ private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, c
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = topInset).padding(Dimens.l)) {
             // The same card as a book's details: a poster on a phone, the cover beside the text on a wide pane.
             val poster = !inPane && maxWidth < 480.dp
-            val coverWidth = if (poster) (maxWidth * 0.46f).coerceAtMost(176.dp) else 112.dp
+            var measuredRatio by remember(coverUrl) { mutableStateOf(CoverAspectCache.ratioOf(coverUrl)) }
+            val isWideCover = (measuredRatio ?: 0f) > 1.15f
+            val targetCoverWidth = when {
+                poster && isWideCover -> (maxWidth * 0.82f).coerceAtMost(296.dp)
+                poster -> (maxWidth * 0.46f).coerceAtMost(176.dp)
+                else -> 112.dp
+            }
+            val reduceMotion = LocalReduceMotion.current
+            val coverWidth by animateDpAsState(
+                targetValue = targetCoverWidth,
+                animationSpec = if (reduceMotion) snap() else tween(220),
+                label = "title-cover-width",
+            )
             val details: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     Text(e.title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
@@ -1314,14 +1342,29 @@ private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, c
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
                     CoverImage(
-                        coverUrl, e.title,
-                        Modifier.width(coverWidth).clip(MaterialTheme.shapes.extraLarge),
+                        model = coverUrl,
+                        title = e.title,
+                        modifier = Modifier.width(coverWidth).clip(MaterialTheme.shapes.extraLarge),
+                        adaptiveAspect = true,
+                        minAspect = 2f / 3f,
+                        maxAspect = 16f / 10f,
+                        sourceId = e.sourceId,
+                        onAspectMeasured = { measuredRatio = it },
                     )
                     Box(Modifier.fillMaxWidth()) { details() }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.l), verticalAlignment = Alignment.CenterVertically) {
-                    CoverImage(coverUrl, e.title, Modifier.width(coverWidth))
+                    CoverImage(
+                        model = coverUrl,
+                        title = e.title,
+                        modifier = Modifier.width(coverWidth),
+                        adaptiveAspect = true,
+                        minAspect = 2f / 3f,
+                        maxAspect = 16f / 10f,
+                        sourceId = e.sourceId,
+                        onAspectMeasured = { measuredRatio = it },
+                    )
                     Box(Modifier.weight(1f)) { details() }
                 }
             }

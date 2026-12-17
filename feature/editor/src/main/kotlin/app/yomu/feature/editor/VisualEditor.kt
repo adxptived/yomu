@@ -90,6 +90,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.glassTopBarColors
 import coil3.compose.AsyncImage
@@ -276,7 +277,7 @@ internal fun VisualEditorScreen(
             AndroidView(
                 modifier = Modifier.fillMaxSize().imePadding(),
                 factory = { ctx ->
-                    WebView(ctx).apply {
+                    WebViewLocaleFix.guardLocale(ctx) { WebView(ctx) }.apply {
                         settings.javaScriptEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
@@ -310,6 +311,7 @@ internal fun VisualEditorScreen(
                             }
                         }
                         loadUrl(pageUrl)
+                        WebViewLocaleFix.restoreIfReset(ctx)
                         webView = this
                     }
                 },

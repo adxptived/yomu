@@ -188,6 +188,7 @@
     <string name="library_no_books_text">Import EPUB, PDF, FB2, CBZ and other files — they will appear here next to your online titles.</string>
     <string name="library_tab_empty_title">This tab is empty</string>
     <string name="library_tab_empty_text">Long-press books to select them and tap “To tabs”. For an online title, long-press it and choose “Tabs…”.</string>
+    <string name="library_tab_add_books">Add books</string>
     <string name="library_section_online">From the catalog</string>
     <string name="library_section_books">Books</string>
     <string name="library_select_mode">Select books</string>

@@ -13,11 +13,16 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import app.yomu.core.datastore.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.koin.core.context.GlobalContext
 
 /**
  * Keeps read-aloud alive with the screen off and puts play/pause/stop into the notification shade and on the lock
@@ -27,10 +32,14 @@ import kotlinx.coroutines.launch
 class ReaderTtsService : Service() {
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val settings: AppSettings? by lazy { runCatching { GlobalContext.getOrNull()?.getOrNull<AppSettings>() }.getOrNull() }
+    private var incognito = false
+    private var notifyPrivacy = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        refreshPrivacySync()
         session = MediaSession(this, "YomuTts").apply {
             setCallback(
                 object : MediaSession.Callback() {
@@ -45,7 +54,18 @@ class ReaderTtsService : Service() {
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             isActive = true
         }
-        scope.launch { TtsBus.status.collect { update(it) } }
+        val prefs = settings
+        if (prefs != null) {
+            scope.launch {
+                combine(TtsBus.status, prefs.incognito.flow, prefs.notifyPrivacy.flow) { status, hidden, hideLock ->
+                    incognito = hidden
+                    notifyPrivacy = hideLock
+                    status
+                }.collect { update(it) }
+            }
+        } else {
+            scope.launch { TtsBus.status.collect { update(it) } }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -64,9 +84,22 @@ class ReaderTtsService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        refreshPrivacySync()
         startForeground(NOTIFICATION_ID, build(TtsBus.status.value))
         return START_NOT_STICKY
     }
+
+    private fun refreshPrivacySync() {
+        val prefs = settings ?: return
+        runCatching {
+            runBlocking {
+                incognito = prefs.incognito.flow.first()
+                notifyPrivacy = prefs.notifyPrivacy.flow.first()
+            }
+        }
+    }
+
+    private fun isPrivate(): Boolean = incognito || notifyPrivacy
 
     private fun update(status: TtsStatus) {
         if (!status.active) {
@@ -80,6 +113,7 @@ class ReaderTtsService : Service() {
 
     private fun build(status: TtsStatus): Notification {
         val playing = status.playing
+        val private = isPrivate()
         val toggle = PendingIntent.getService(
             this, 1,
             Intent(this, ReaderTtsService::class.java).setAction(if (playing) ACTION_PAUSE else ACTION_PLAY),
@@ -92,14 +126,16 @@ class ReaderTtsService : Service() {
         )
         val toggleIcon = Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
         val toggleLabel = getString(if (playing) R.string.tts_pause else R.string.tts_play)
+        val title = if (private) getString(R.string.reader_tts) else (status.title ?: getString(R.string.reader_tts))
+        val text = if (private) getString(R.string.tts_channel) else (status.subtitle ?: getString(R.string.tts_channel))
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_tts)
-            .setContentTitle(status.title ?: getString(R.string.reader_tts))
-            .setContentText(status.subtitle ?: getString(R.string.tts_channel))
+            .setContentTitle(title)
+            .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(if (private) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(toggleIcon, toggleLabel, toggle).build())
             .addAction(
                 Notification.Action.Builder(
@@ -117,10 +153,11 @@ class ReaderTtsService : Service() {
 
     private fun updateSession(status: TtsStatus) {
         val playing = status.playing
+        val title = if (isPrivate()) getString(R.string.reader_tts) else (status.title ?: getString(R.string.reader_tts))
         session?.apply {
             setMetadata(
                 MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, status.title ?: getString(R.string.reader_tts))
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                     .putString(MediaMetadata.METADATA_KEY_ARTIST, getString(R.string.tts_channel))
                     .build(),
             )

@@ -194,9 +194,11 @@ class BookRepositoryImpl(
 
     fun pagedBooks(query: LibraryQuery): Flow<PagingData<Book>> =
         Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, enablePlaceholders = false)) { books.pagingSource(buildQuery(query)) }
-            .flow.map { data -> data.map { it.toDomain() } }
+            .flow.map { data -> data.map { it.toDomain(db.tags().tagsFor(it.id)) } }
 
-    override fun observeBooks(query: LibraryQuery): Flow<List<Book>> = books.observeRaw(buildQuery(query)).map { l -> l.map { it.toDomain() } }
+    override fun observeBooks(query: LibraryQuery): Flow<List<Book>> = books.observeRaw(buildQuery(query)).map { l ->
+        l.map { it.toDomain(db.tags().tagsFor(it.id)) }
+    }
 
     override fun observeContinueReading(limit: Int): Flow<List<Book>> = books.observeContinue(limit).map { l -> l.map { it.toDomain() } }
 

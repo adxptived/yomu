@@ -147,7 +147,7 @@ class NavigationUxScreensTest {
         val addSource = hasContentDescription("Add a source") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).assertIsDisplayed().performClick()
-        awaitText("What do you want to add?")
+        awaitText("Link (URL)")
         shot("ui_audit_${scenario}_catalog")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         awaitText("Internet Archive")

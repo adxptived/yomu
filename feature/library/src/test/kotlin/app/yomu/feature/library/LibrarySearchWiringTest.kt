@@ -85,4 +85,20 @@ class LibrarySearchWiringTest {
         val shown = listOf(manga, novel).forLibrary(LibraryFilter(), setOf(FormatGroup.COMICS, FormatGroup.ONLINE), q, emptyMap())
         assertEquals(listOf(1L, 2L), shown.map { it.id })
     }
+
+    @Test
+    fun `a local book exposes notes to the expression`() {
+        val b = book()
+        assertTrue(LibrarySearchQuery.parse("notes:spice").expression.matches(b.toSearchFields("The spice extends life")))
+        assertFalse(LibrarySearchQuery.parse("notes:spice").expression.matches(b.toSearchFields(null)))
+    }
+
+    @Test
+    fun `an online title matches human-readable source names when supplied`() {
+        val md = CatalogEntry(id = 1, sourceId = 42, url = "u", title = "Frieren")
+        val other = CatalogEntry(id = 2, sourceId = 99, url = "u2", title = "Other")
+        val q = LibrarySearchAndSort("source:mangadex", LibrarySearchQuery.parse("source:mangadex"), LibrarySort.TITLE, true)
+        val shown = listOf(md, other).forLibrary(LibraryFilter(), emptySet(), q, emptyMap(), mapOf(42L to "MangaDex", 99L to "Gutenberg"))
+        assertEquals(listOf(1L), shown.map { it.id })
+    }
 }

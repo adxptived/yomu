@@ -64,9 +64,7 @@ import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.PrimaryScrollableTabRow
 import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,6 +104,8 @@ import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuFab
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.YomuTab
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.book.EpubPaths
@@ -214,7 +214,7 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
             PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp, indicator = {}, divider = {}) {

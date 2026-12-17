@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.os.bundleOf
 import androidx.fragment.compose.AndroidFragment
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,16 +51,33 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
     val topBarBackdrop = rememberHazeState()
     Scaffold(
         topBar = {
-            GlassTopBarBackground(topBarBackdrop) { TopAppBar(
-                colors = glassTopBarColors(),
-                title = {
-                    Column {
-                        Text(source?.name ?: stringResource(R.string.ext_source_settings))
-                        if (source != null) Text(langLabel(source.lang, single = true), style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
-            ) }
+            GlassTopBarBackground(topBarBackdrop) {
+                TopAppBar(
+                    colors = glassTopBarColors(),
+                    title = {
+                        Column {
+                            Text(
+                                text = source?.name ?: stringResource(R.string.ext_source_settings),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (source != null) {
+                                Text(
+                                    text = langLabel(source.lang, single = true),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        GlassIconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         // A source's own preference screen cannot scroll under the pill: it ends above it.

@@ -3,10 +3,13 @@ package app.yomu.feature.catalog
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
+import app.yomu.data.audio.AudioSubscriptionRepository
 import app.yomu.data.audio.AudiobookStore
+import app.yomu.data.audio.YouTubeClient
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
@@ -15,6 +18,7 @@ import app.yomu.source.ConnectionKind
 import app.yomu.source.ConnectionProbe
 import app.yomu.source.ProbeResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,20 +34,23 @@ sealed interface SourceConnectionEvent {
      * subscription. The caller can open the exact result instead of guessing from the title.
      */
     data class Saved(val sourceId: Long?, val title: String, val bookId: Long? = null) : SourceConnectionEvent
+
+    /** A pasted link was recognised as a Tachiyomi extension store or LNReader plugin repository. */
+    data class OpenExtensionRepo(val url: String, val isNovelPlugins: Boolean) : SourceConnectionEvent
 }
 
 /**
  * The connection wizard's owner.
  *
  * The checks and the save run here, not in the composable: a rotation during the probe must not lose it, and a second
- * tap on "Add" must not save the same catalogue twice ([saving] guards the whole flow).
+ * tap on "Add" must not save the same catalogue twice ([saveJob] guards the whole flow).
  */
 class SourceConnectionViewModel(
     private val context: Context,
     private val catalog: CatalogRepository,
     private val sources: SourceManager,
     private val audiobooks: AudiobookStore,
-    private val subscriptions: app.yomu.data.audio.AudioSubscriptionRepository,
+    private val subscriptions: AudioSubscriptionRepository,
     private val importer: ImportService,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SourceConnectionFlow.initial)
@@ -53,8 +60,8 @@ class SourceConnectionViewModel(
     val events: Flow<SourceConnectionEvent> = _events.receiveAsFlow()
 
     /** One request at a time: a second check would race the first answer into the screen. */
-    private var checkJob: kotlinx.coroutines.Job? = null
-    private var saveJob: kotlinx.coroutines.Job? = null
+    private var checkJob: Job? = null
+    private var saveJob: Job? = null
 
     fun chooseContent(content: ConnectionContent) = _state.update { SourceConnectionFlow.chooseContent(it, content) }
 
@@ -79,33 +86,80 @@ class SourceConnectionViewModel(
     private fun check(next: SourceConnectionState) {
         _state.value = next
         val probing = next.step as? ConnectionStep.Probing ?: return
-        // An audio link is resolved by the audio importer itself (YouTube, a podcast feed, a file): here only the
-        // address is validated, so a working link is not rejected because its server calls it octet-stream.
-        if (next.method == ConnectionMethod.AUDIO_LINK) {
-            val invalid = ConnectionProbe.validateUrl(probing.address)
-            _state.update {
-                SourceConnectionFlow.checked(
-                    it,
-                    invalid ?: ProbeResult.Recognised(ConnectionKind.AUDIO),
+        val rawAddress = probing.address
+
+        if (next.method == null) {
+            SourceConnectionFlow.detectRepoLink(rawAddress)?.let { repo ->
+                val isNovel = repo.kind == RepoLinkKind.LNREADER
+                ExtensionRepoHandoff.set(repo.url, isNovel)
+                _state.update { SourceConnectionFlow.extensionRepoDetected(it, repo.url, isNovel) }
+                _events.trySend(SourceConnectionEvent.OpenExtensionRepo(repo.url, isNovel))
+                return
+            }
+        }
+
+        if ((next.method == null || next.method == ConnectionMethod.AUDIO_LINK) && YouTubeClient.parseUrl(rawAddress) != null) {
+            val ytUrl = if (rawAddress.startsWith("http://", ignoreCase = true) || rawAddress.startsWith("https://", ignoreCase = true)) {
+                rawAddress
+            } else {
+                "https://$rawAddress"
+            }
+            _state.update { state ->
+                SourceConnectionFlow.detected(
+                    state.copy(address = ytUrl, checkedAddress = ytUrl),
+                    ProbeResult.Recognised(ConnectionKind.AUDIO),
                 )
             }
             return
         }
-        if (next.method == null && looksLikeAudioFile(probing.address) && ConnectionProbe.validateUrl(probing.address) == null) {
-            _state.update { SourceConnectionFlow.detected(it, ProbeResult.Recognised(ConnectionKind.AUDIO)) }
+
+        val probeUrl = webAddress(rawAddress) ?: rawAddress
+
+        if (looksLikeAudioFile(probeUrl) && (next.method == null || next.method == ConnectionMethod.AUDIO_LINK)) {
+            val invalid = ConnectionProbe.validateUrl(probeUrl)
+            _state.update { state ->
+                if (invalid == null) {
+                    SourceConnectionFlow.detected(
+                        state.copy(address = probeUrl, checkedAddress = probeUrl),
+                        ProbeResult.Recognised(ConnectionKind.AUDIO),
+                    )
+                } else {
+                    SourceConnectionFlow.checked(state, invalid)
+                }
+            }
             return
         }
+
+        if (next.method == ConnectionMethod.AUDIO_LINK) {
+            ConnectionProbe.validateUrl(probeUrl)?.let { invalid ->
+                _state.update { SourceConnectionFlow.checked(it, invalid) }
+                return
+            }
+        }
+
         checkJob = viewModelScope.launch(ScreenErrors) {
             val result = catalog.probeConnection(
-                url = probing.address,
+                url = probeUrl,
                 username = next.username.ifBlank { null },
                 password = next.password.ifBlank { null },
                 supported = supported(next.method),
             )
+            val resolved = if (
+                next.method == ConnectionMethod.AUDIO_LINK &&
+                result is ProbeResult.Unsupported &&
+                result.detected == ConnectionKind.UNKNOWN
+            ) {
+                ProbeResult.Recognised(ConnectionKind.AUDIO)
+            } else {
+                result
+            }
             // A late answer to an address the user already replaced must not overwrite the current one.
             _state.update {
                 if (it.step is ConnectionStep.Probing && it.checkedAddress == probing.address) {
-                    SourceConnectionFlow.detected(it, result)
+                    SourceConnectionFlow.detected(
+                        it.copy(address = probeUrl, checkedAddress = probeUrl),
+                        resolved,
+                    )
                 } else {
                     it
                 }
@@ -114,8 +168,8 @@ class SourceConnectionViewModel(
     }
 
     /**
-     * "Paste a link": checks the address without asking what it is and lets the document choose the method. Ordinary
-     * web pages come back with the feeds they advertise, if any, for a second, explicit check.
+     * "Paste any link": probes without asking the type up front and routes to OPDS, YouTube, RSS, audio file,
+     * extension repository, or novel plugin repository.
      */
     fun checkLink(address: String) {
         checkJob?.cancel()
@@ -195,6 +249,27 @@ class SourceConnectionViewModel(
         }
     }
 
+    /** Connects a picked directory as the browsable Local catalog source without copying files into the library. */
+    fun configureLocalCatalog(tree: Uri) {
+        val current = _state.value
+        _state.value = SourceConnectionFlow.importing(current)
+        viewModelScope.launch(ScreenErrors) {
+            persist(listOf(tree))
+            val folderName = runCatching { DocumentFile.fromTreeUri(context, tree)?.name }
+                .getOrNull()
+                .orEmpty()
+                .ifBlank { "Folder" }
+            runCatching { sources.configureLocal(tree.toString()) }
+                .onSuccess {
+                    _state.update { SourceConnectionFlow.localConfigured(it, folderName) }
+                }
+                .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    _state.update { SourceConnectionFlow.saveFailed(it, error) }
+                }
+        }
+    }
+
     /**
      * The files the user picked: imported through the same service the library uses, so the report, the duplicate check
      * and the copy/link decision are the same. The result names every outcome.
@@ -218,7 +293,7 @@ class SourceConnectionViewModel(
         _state.value = SourceConnectionFlow.importing(current)
         viewModelScope.launch(ScreenErrors) {
             persist(listOf(tree))
-            val folderName = runCatching { androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)?.name }
+            val folderName = runCatching { DocumentFile.fromTreeUri(context, tree)?.name }
                 .getOrNull()
                 .orEmpty()
                 .ifBlank { "Folder" }
@@ -232,19 +307,22 @@ class SourceConnectionViewModel(
     private fun persist(uris: List<Uri>) {
         uris.forEach { uri ->
             runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
             }.recoverCatching {
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
     }
 
-    /** The document kinds a save can accept for [method]; an audio link is not probed (the audio importer resolves it). */
+    /** The document kinds a save can accept for [method]. */
     private fun supported(method: ConnectionMethod?): Set<ConnectionKind> = when (method) {
         null -> AUTO_SUPPORTED
         ConnectionMethod.OPDS -> setOf(ConnectionKind.OPDS)
         ConnectionMethod.RSS -> setOf(ConnectionKind.RSS)
-        ConnectionMethod.AUDIO_LINK -> setOf(ConnectionKind.AUDIO, ConnectionKind.RSS, ConnectionKind.OPDS)
+        ConnectionMethod.AUDIO_LINK -> setOf(ConnectionKind.RSS, ConnectionKind.AUDIO, ConnectionKind.WEB_PAGE)
         else -> emptySet()
     }
 

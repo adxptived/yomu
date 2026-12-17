@@ -27,6 +27,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -266,6 +267,7 @@ class TrackerManager(
     fun onChaptersRead(itemId: Long) {
         scope.launch {
             runCatching {
+                if (settings?.incognito?.flow?.first() == true) return@runCatching
                 if (settings != null && !settings.trackAutoUpdate.get()) return@runCatching
                 advance(itemId)
             }.onFailure { Timber.w(it, "Tracking update") }

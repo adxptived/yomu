@@ -1,6 +1,5 @@
 package app.yomu.feature.catalog
 
-import androidx.compose.material.icons.filled.Translate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,11 +21,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,9 +46,8 @@ import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Block
-import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
@@ -62,28 +59,16 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import app.yomu.core.ui.components.YomuSecondaryButton
-import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import app.yomu.core.ui.components.YomuInputChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.ui.layout.ContentScale
-import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -99,9 +84,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -109,16 +97,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.CircleIconButton
 import app.yomu.core.ui.components.ConfirmDialog
-import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.PulseClickable
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
@@ -129,20 +121,33 @@ import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuAssistChip
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuCheckbox
+import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuInputChip
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
+import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.theme.Dimens
-import app.yomu.core.ui.components.SheetSectionHeader as SharedSheetSectionHeader
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.source.SourceHealth
 import app.yomu.data.source.SourceInfo
+import app.yomu.data.source.SourceManager
 import app.yomu.domain.catalog.HistoryFilter
+import app.yomu.domain.catalog.NsfwFilter
+import app.yomu.domain.catalog.SourceListFilter
 import app.yomu.source.Filter
 import app.yomu.source.FilterList
-import app.yomu.core.ui.R as CoreR
+import app.yomu.source.SourceContent
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -174,7 +179,6 @@ internal fun SourcesManagerSheet(
     var showBulk by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var showLanguages by remember { mutableStateOf(false) }
-    var menuFor by remember { mutableStateOf<SourceInfo?>(null) }
     var removeFor by remember { mutableStateOf<SourceInfo?>(null) }
 
     val groups = state.allGroups
@@ -234,7 +238,13 @@ internal fun SourcesManagerSheet(
     val wheelShowShort = stringResource(R.string.catalog_wheel_show_short)
     val wheelDisable = stringResource(R.string.source_disable)
     val wheelEnable = stringResource(R.string.source_enable)
-    val wheelMore = stringResource(CoreR.string.more)
+    val wheelFolder = stringResource(R.string.catalog_local_folder)
+    val wheelFolderShort = stringResource(R.string.source_wheel_folder_short)
+    val wheelHideExtShort = stringResource(R.string.source_wheel_hide_ext_short)
+    val wheelShowExtShort = stringResource(R.string.source_wheel_show_ext_short)
+    val wheelRemove = stringResource(R.string.source_remove)
+    val wheelRemoveShort = stringResource(CoreR.string.delete)
+    val resources = LocalResources.current
 
     fun openSourceWheel(group: GroupedSource) {
         val s = group.active
@@ -291,236 +301,319 @@ internal fun SourcesManagerSheet(
                     shortLabel = if (s.enabled) wheelDisable else wheelEnable,
                 ) { viewModel.setEnabled(s.id, !s.enabled) },
             )
-            add(
-                RadialAction(Icons.Filled.MoreVert, wheelMore, shortLabel = wheelMore) {
-                    menuFor = s
-                },
-            )
+            if (s.kind == SourceInfo.Kind.LOCAL) {
+                add(
+                    RadialAction(Icons.Filled.Folder, wheelFolder, shortLabel = wheelFolderShort) {
+                        onPickFolder()
+                    },
+                )
+            }
+            s.extensionPkg?.let { pkg ->
+                val extLabel = resources.getString(
+                    if (s.extensionHidden) R.string.source_unhide_extension else R.string.source_hide_extension,
+                    s.extensionName ?: pkg,
+                )
+                add(
+                    RadialAction(
+                        if (s.extensionHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        extLabel,
+                        shortLabel = if (s.extensionHidden) wheelShowExtShort else wheelHideExtShort,
+                    ) { viewModel.setExtensionHidden(pkg, !s.extensionHidden) },
+                )
+            }
+            if (s.kind == SourceInfo.Kind.OPDS) {
+                add(
+                    RadialAction(
+                        Icons.Filled.Delete,
+                        wheelRemove,
+                        destructive = true,
+                        shortLabel = wheelRemoveShort,
+                    ) { removeFor = s },
+                )
+            }
         }
         sheetWheel.open(actions, group.title)
     }
 
     YomuSheet(onDismiss = onDismiss) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.88f).radialHost(sheetWheel)) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(end = Dimens.m),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-            ) {
-                Box(Modifier.weight(1f)) {
-                    SheetTitle(stringResource(R.string.catalog_sources_manage_title))
-                }
-                if (!editing) {
-                    GlassIconButton(onClick = { onDismiss(); onAddSource() }) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.connection_title))
-                    }
-                    GlassIconButton(onClick = { onDismiss(); onOpenExtensions() }) {
-                        BadgedBox(
-                            badge = {
-                                if (state.extensionUpdates > 0) {
-                                    Badge(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                                    ) {
-                                        Text(state.extensionUpdates.coerceAtMost(99).toString())
-                                    }
-                                }
-                            },
-                        ) {
-                            Icon(Icons.Filled.Extension, contentDescription = stringResource(R.string.ext_title))
-                        }
-                    }
-                }
-                if (editing || groups.isNotEmpty()) {
-                    CircleIconButton(
-                        icon = if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
-                        contentDescription = stringResource(if (editing) R.string.source_bulk_done else R.string.source_bulk_edit),
-                        onClick = { editing = !editing },
-                    )
-                }
-                if (!editing && groups.isNotEmpty()) {
-                    CircleIconButton(
-                        icon = if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Filled.GridView,
-                        contentDescription = stringResource(if (grid) R.string.sources_show_list else R.string.sources_show_grid),
-                        onClick = { viewModel.setSourceGrid(!grid) },
-                    )
-                }
-            }
-
-            if (!state.ready) {
-                SkeletonList(Modifier.fillMaxWidth().weight(1f))
-                return@Column
-            }
-
-            SearchField(
-                query = query,
-                onQueryChange = { viewModel.sourceQuery.value = it },
-                placeholder = stringResource(R.string.sources_search_hint),
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-            )
-
-            SourceFilterBar(
-                filter = filter,
-                langs = langs,
-                listing = listingCompat,
-                searching = query.isNotBlank(),
-                onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
-                onOpenFilters = { viewModel.showExcludedSources(false); showFilters = true },
-                onOpenLanguages = { viewModel.showExcludedSources(false); showLanguages = true },
-                onUpdate = { viewModel.updateSourceFilter(it) },
-                modifier = Modifier.padding(bottom = Dimens.xs),
-            )
-
-            if (!editing && state.canToggleNsfwInFeed) {
+            Column(Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.setHideNsfwInFeed(!state.hideNsfwInFeed) }
-                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                    modifier = Modifier.fillMaxWidth().padding(end = Dimens.m),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
-                    Text(
-                        text = stringResource(R.string.catalog_hide_nsfw_in_feed),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    YomuSwitch(
-                        checked = state.hideNsfwInFeed,
-                        onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
-                    )
-                }
-            }
-
-            if (!editing && installedAdultSourcesHidden) {
-                TextButton(
-                    onClick = { viewModel.showInstalledAdultSources() },
-                    modifier = Modifier.padding(horizontal = Dimens.l),
-                ) {
-                    Text(stringResource(R.string.catalog_show_installed_adult))
-                }
-            }
-
-            if (editing && groups.isNotEmpty()) {
-                SourceBulkBar(
-                    selected = selectedVisible.size,
-                    onSelectAll = { selected = visibleIds },
-                    onClear = { selected = emptySet() },
-                    onActions = { showBulk = true },
-                )
-            }
-
-            val (pinned, others) = remember(groups) { groups.partition { it.pinned } }
-
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = { if (!editing) viewModel.refreshSources() },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = Dimens.l),
-                ) {
-                    if (groups.isEmpty() && query.isNotEmpty()) {
-                        item(key = "not-found") {
-                            EmptyState(
-                                title = stringResource(R.string.sources_not_found, query),
-                                icon = Icons.Filled.Search,
-                                actionLabel = stringResource(CoreR.string.clear),
-                                onAction = { viewModel.sourceQuery.value = "" },
-                                message = if (filtered) stringResource(R.string.source_filter_empty) else null,
-                                modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl),
-                            )
-                        }
-                    } else if (groups.isEmpty() && filtered) {
-                        item(key = "filtered-empty") {
-                            EmptyState(
-                                title = stringResource(R.string.source_filter_empty),
-                                icon = Icons.Filled.FilterList,
-                                modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl),
-                            )
-                        }
-                    } else if (groups.isEmpty()) {
-                        item(key = "empty") {
-                            EmptyState(
-                                title = stringResource(R.string.sources_empty),
-                                message = stringResource(R.string.sources_empty_hint),
-                                icon = Icons.Outlined.Public,
-                                actionLabel = stringResource(R.string.ext_title),
-                                onAction = { onDismiss(); onOpenExtensions() },
-                            )
-                        }
+                    Box(Modifier.weight(1f)) {
+                        SheetTitle(stringResource(R.string.catalog_sources_manage_title))
                     }
+                    if (!editing) {
+                        CircleIconButton(
+                            icon = Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.connection_title),
+                            onClick = { onDismiss(); onAddSource() },
+                        )
+                    }
+                    if (editing || groups.isNotEmpty()) {
+                        CircleIconButton(
+                            icon = if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
+                            contentDescription = stringResource(if (editing) R.string.source_bulk_done else R.string.source_bulk_edit),
+                            onClick = { editing = !editing },
+                        )
+                    }
+                    if (!editing && groups.isNotEmpty()) {
+                        CircleIconButton(
+                            icon = if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Filled.GridView,
+                            contentDescription = stringResource(if (grid) R.string.sources_show_list else R.string.sources_show_grid),
+                            onClick = { viewModel.setSourceGrid(!grid) },
+                        )
+                    }
+                }
 
-                    fun LazyListScope.groupEntries(sectionKey: String, list: List<GroupedSource>) {
-                        if (!grid) {
-                            items(list, key = { "$sectionKey-${it.groupKey}" }) { group ->
-                                GroupedSourceRow(
-                                    group = group,
-                                    health = health[group.active.id],
-                                    checking = group.active.id in checkingSources,
-                                    editing = editing,
-                                    selected = group.active.id in selectedVisible,
-                                    onOpen = {
-                                        if (editing) toggleSelect(group.active.id) else onSelectGroup(group)
-                                    },
-                                    onSwitchLanguage = { variant ->
-                                        viewModel.switchGroupLanguage(group.groupKey, variant)
-                                    },
-                                    onPin = { viewModel.setPinned(group.active.id, !group.pinned) },
-                                    onMenu = { menuFor = group.active },
-                                    onLongClick = { openSourceWheel(group) },
+                if (!state.ready) {
+                    SkeletonList(Modifier.fillMaxWidth().weight(1f))
+                    return@Column
+                }
+
+                SearchField(
+                    query = query,
+                    onQueryChange = { viewModel.sourceQuery.value = it },
+                    placeholder = stringResource(R.string.sources_search_hint),
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                )
+
+                if (!editing) {
+                    QuickAddActionsStrip(
+                        extensionUpdates = state.extensionUpdates,
+                        onAddLink = { onDismiss(); onAddSource() },
+                        onOpenExtensions = { onDismiss(); onOpenExtensions() },
+                        onPickFolder = onPickFolder,
+                    )
+                }
+
+                InlineSourceFiltersStrip(
+                    filter = filter,
+                    langs = langs,
+                    onUpdate = { viewModel.updateSourceFilter(it) },
+                    onOpenLanguages = { viewModel.showExcludedSources(false); showLanguages = true },
+                    onOpenFilters = { viewModel.showExcludedSources(false); showFilters = true },
+                )
+
+                SourceActiveFilterChips(
+                    filter = filter,
+                    showingExcluded = listingCompat.showingExcluded,
+                    includeContent = false,
+                    onUpdate = { viewModel.updateSourceFilter(it) },
+                )
+
+                SourceExcludedNoticeRow(
+                    listing = listingCompat,
+                    searching = query.isNotBlank(),
+                    onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
+                )
+
+                if (!editing && state.canToggleNsfwInFeed) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = Dimens.touch)
+                            .clickable { viewModel.setHideNsfwInFeed(!state.hideNsfwInFeed) }
+                            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.catalog_hide_nsfw_in_feed),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        YomuSwitch(
+                            checked = state.hideNsfwInFeed,
+                            onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
+                        )
+                    }
+                }
+
+                if (!editing && installedAdultSourcesHidden) {
+                    TextButton(
+                        onClick = { viewModel.showInstalledAdultSources() },
+                        modifier = Modifier.padding(horizontal = Dimens.l),
+                    ) {
+                        Text(stringResource(R.string.catalog_show_installed_adult))
+                    }
+                }
+
+                if (editing && groups.isNotEmpty()) {
+                    SourceBulkBar(
+                        selected = selectedVisible.size,
+                        onSelectAll = { selected = visibleIds },
+                        onClear = { selected = emptySet() },
+                        onActions = { showBulk = true },
+                    )
+                }
+
+                val pinned = remember(groups) { groups.filter { it.pinned } }
+                val activeOthers = remember(groups) { groups.filter { !it.pinned && it.active.enabled && !it.active.hidden } }
+                val disabledOrHidden = remember(groups) { groups.filter { !it.pinned && (!it.active.enabled || it.active.hidden) } }
+
+                PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = { if (!editing) viewModel.refreshSources() },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = Dimens.l),
+                    ) {
+                        if (groups.isEmpty() && query.isNotEmpty()) {
+                            item(key = "not-found") {
+                                EmptyState(
+                                    title = stringResource(R.string.sources_not_found, query),
+                                    icon = Icons.Filled.Search,
+                                    actionLabel = stringResource(CoreR.string.clear),
+                                    onAction = { viewModel.sourceQuery.value = "" },
+                                    message = if (filtered) stringResource(R.string.source_filter_empty) else null,
+                                    modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl),
                                 )
                             }
-                        } else {
-                            list.chunked(columns).forEachIndexed { idx, chunk ->
-                                item(key = "g-$sectionKey-$idx") {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.m),
-                                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        } else if (groups.isEmpty() && filtered) {
+                            item(key = "filtered-empty") {
+                                EmptyState(
+                                    title = stringResource(R.string.source_filter_empty),
+                                    icon = Icons.Filled.FilterList,
+                                    modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl),
+                                )
+                            }
+                        } else if (groups.isEmpty()) {
+                            item(key = "empty") {
+                                EmptyState(
+                                    title = stringResource(R.string.sources_empty),
+                                    message = stringResource(R.string.sources_empty_hint),
+                                    icon = Icons.Outlined.Public,
+                                    actionLabel = stringResource(R.string.ext_title),
+                                    onAction = { onDismiss(); onOpenExtensions() },
+                                )
+                            }
+                        }
+
+                        fun LazyListScope.groupEntries(sectionKey: String, list: List<GroupedSource>) {
+                            if (!grid) {
+                                itemsIndexed(list, key = { _, g -> "$sectionKey-${g.groupKey}" }) { index, group ->
+                                    val shape = sectionCardShape(index, list.lastIndex)
+                                    val rowSelected = group.active.id in selectedVisible
+                                    val containerColor = if (rowSelected) {
+                                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainer
+                                    }
+                                    YomuCard(
+                                        shape = shape,
+                                        color = containerColor,
+                                        border = if (list.size == 1) yomuCardBorder() else null,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
                                     ) {
-                                        chunk.forEach { group ->
-                                            GroupedSourceTile(
+                                        Column {
+                                            if (index > 0) SheetRowDivider()
+                                            GroupedSourceRow(
                                                 group = group,
                                                 health = health[group.active.id],
                                                 checking = group.active.id in checkingSources,
                                                 editing = editing,
-                                                selected = group.active.id in selectedVisible,
+                                                selected = rowSelected,
                                                 onOpen = {
                                                     if (editing) toggleSelect(group.active.id) else onSelectGroup(group)
                                                 },
-                                                onMenu = { openSourceWheel(group) },
-                                                modifier = Modifier.weight(1f),
+                                                onSwitchLanguage = { variant ->
+                                                    viewModel.switchGroupLanguage(group.groupKey, variant)
+                                                },
+                                                onPin = { viewModel.setPinned(group.active.id, !group.pinned) },
+                                                onCheckAvailability = { viewModel.checkSourceAvailability(group.active) },
+                                                onOpenBrowser = { url -> onDismiss(); onOpenWebView(url) },
+                                                onOpenSettings = { onDismiss(); onOpenSourceSettings(group.active.id) },
+                                                onToggleEnabled = { viewModel.setEnabled(group.active.id, !group.active.enabled) },
+                                                onToggleHidden = { viewModel.setHidden(group.active.id, !group.active.individuallyHidden) },
+                                                onToggleExtHidden = { pkg ->
+                                                    viewModel.setExtensionHidden(pkg, !group.active.extensionHidden)
+                                                },
+                                                onPickFolder = onPickFolder,
+                                                onRemoveOpds = { removeFor = group.active },
+                                                onLongClick = { openSourceWheel(group) },
                                             )
                                         }
-                                        repeat(columns - chunk.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            } else {
+                                val chunks = list.chunked(columns)
+                                chunks.forEachIndexed { idx, chunk ->
+                                    item(key = "g-$sectionKey-$idx") {
+                                        YomuCard(
+                                            shape = sectionCardShape(idx, chunks.lastIndex),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            border = if (chunks.size == 1) yomuCardBorder() else null,
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.xs),
+                                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                            ) {
+                                                chunk.forEach { group ->
+                                                    GroupedSourceTile(
+                                                        group = group,
+                                                        health = health[group.active.id],
+                                                        checking = group.active.id in checkingSources,
+                                                        editing = editing,
+                                                        selected = group.active.id in selectedVisible,
+                                                        onOpen = {
+                                                            if (editing) toggleSelect(group.active.id) else onSelectGroup(group)
+                                                        },
+                                                        onMenu = { openSourceWheel(group) },
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                                repeat(columns - chunk.size) { Spacer(Modifier.weight(1f)) }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (pinned.isNotEmpty()) {
-                        item(key = "h-pinned") {
-                            SheetSectionHeader(stringResource(R.string.catalog_section_pinned))
-                        }
-                        groupEntries("pinned", pinned)
-                    }
-                    if (others.isNotEmpty()) {
                         if (pinned.isNotEmpty()) {
-                            item(key = "h-other") {
-                                SheetSectionHeader(stringResource(R.string.catalog_section_other))
+                            item(key = "h-pinned") {
+                                YomuSectionHeader(
+                                    title = stringResource(R.string.catalog_section_pinned),
+                                    count = pinned.size,
+                                    accentBadge = true,
+                                    modifier = Modifier.padding(top = Dimens.s),
+                                )
                             }
+                            groupEntries("pinned", pinned)
                         }
-                        groupEntries("other", others)
+                        if (activeOthers.isNotEmpty()) {
+                            item(key = "h-active") {
+                                YomuSectionHeader(
+                                    title = stringResource(R.string.sources_section_active),
+                                    count = activeOthers.size,
+                                    modifier = Modifier.padding(top = Dimens.s),
+                                )
+                            }
+                            groupEntries("active", activeOthers)
+                        }
+                        if (disabledOrHidden.isNotEmpty()) {
+                            item(key = "h-more") {
+                                YomuSectionHeader(
+                                    title = stringResource(R.string.sources_section_more),
+                                    count = disabledOrHidden.size,
+                                    modifier = Modifier.padding(top = Dimens.s),
+                                )
+                            }
+                            groupEntries("more", disabledOrHidden)
+                        }
                     }
                 }
             }
-        }
-        sheetWheel.state?.let { w ->
-            RadialMenu(state = w, dragSelect = sheetWheel.dragSelect, onDismiss = sheetWheel::dismiss)
-        }
+            sheetWheel.state?.let { w ->
+                RadialMenu(state = w, dragSelect = sheetWheel.dragSelect, onDismiss = sheetWheel::dismiss)
+            }
         }
     }
 
@@ -552,22 +645,6 @@ internal fun SourcesManagerSheet(
             onDismiss = { showLanguages = false },
         )
     }
-    menuFor?.let { s ->
-        SourceContextMenuSheet(
-            s = s,
-            checking = s.id in checkingSources,
-            onCheck = { menuFor = null; viewModel.checkSourceAvailability(s) },
-            onWebView = { url -> menuFor = null; onDismiss(); onOpenWebView(url) },
-            onSettings = { menuFor = null; onDismiss(); onOpenSourceSettings(s.id) },
-            onTogglePin = { viewModel.setPinned(s.id, !s.pinned); menuFor = null },
-            onToggleEnabled = { viewModel.setEnabled(s.id, !s.enabled); menuFor = null },
-            onToggleHidden = { viewModel.setHidden(s.id, !s.individuallyHidden); menuFor = null },
-            onToggleExtHidden = { pkg -> viewModel.setExtensionHidden(pkg, !s.extensionHidden); menuFor = null },
-            onPickFolder = { menuFor = null; onPickFolder() },
-            onRemoveOpds = { removeFor = s; menuFor = null },
-            onDismiss = { menuFor = null },
-        )
-    }
     removeFor?.let { s ->
         ConfirmDialog(
             title = stringResource(R.string.source_remove),
@@ -591,6 +668,170 @@ internal fun SourcesManagerSheet(
     }
 }
 
+@Composable
+private fun QuickAddActionsStrip(
+    extensionUpdates: Int,
+    onAddLink: () -> Unit,
+    onOpenExtensions: () -> Unit,
+    onPickFolder: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QuickActionStripPill(
+            icon = Icons.Filled.Add,
+            label = stringResource(R.string.sources_quick_add_link),
+            onClick = onAddLink,
+        )
+        GlassPill(onClick = onOpenExtensions) {
+            Row(
+                modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (extensionUpdates > 0) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            ) {
+                                Text(extensionUpdates.coerceAtMost(99).toString())
+                            }
+                        }
+                    },
+                ) {
+                    Icon(Icons.Filled.Extension, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Text(stringResource(R.string.sources_quick_add_extensions), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            }
+        }
+        QuickActionStripPill(
+            icon = Icons.Filled.Folder,
+            label = stringResource(R.string.sources_quick_add_folder),
+            onClick = onPickFolder,
+        )
+    }
+}
+
+@Composable
+private fun QuickActionStripPill(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    GlassPill(onClick = onClick) {
+        Row(
+            modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun InlineSourceFiltersStrip(
+    filter: SourceListFilter,
+    langs: Set<String>,
+    onUpdate: ((SourceListFilter) -> SourceListFilter) -> Unit,
+    onOpenLanguages: () -> Unit,
+    onOpenFilters: () -> Unit,
+) {
+    val context = LocalContext.current
+    val allLanguages = SourceManager.ALL_LANGUAGES in langs || langs.isEmpty()
+    val extraFilterCount = listOf(
+        filter.kinds.isNotEmpty(),
+        filter.nsfw != NsfwFilter.ALL,
+        filter.pinnedOnly,
+        filter.hideDisabled,
+        filter.hideUnstable,
+        filter.showHidden,
+    ).count { it }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.l, end = Dimens.m, top = Dimens.xxs, bottom = Dimens.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val allSelected = filter.content.isEmpty()
+            YomuFilterChip(
+                selected = allSelected,
+                onClick = { onUpdate { it.copy(content = emptySet()) } },
+                label = { Text(stringResource(R.string.content_all)) },
+            )
+            SourceContent.entries.forEach { content ->
+                val label = if (content == SourceContent.AUDIO) {
+                    stringResource(R.string.catalog_type_audio)
+                } else {
+                    contentLabel(context, content)
+                }
+                YomuFilterChip(
+                    selected = content.name in filter.content,
+                    onClick = { onUpdate { it.copy(content = it.content.toggled(content.name)) } },
+                    label = { Text(label) },
+                )
+            }
+            GlassPill(
+                onClick = onOpenLanguages,
+                selected = !allLanguages,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = if (allLanguages) stringResource(R.string.sources_languages_chip) else languagesSummary(langs),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 140.dp),
+                    )
+                }
+            }
+        }
+        GlassIconButton(onClick = onOpenFilters) {
+            BadgedBox(
+                badge = {
+                    if (extraFilterCount > 0) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ) {
+                            Text(extraFilterCount.toString())
+                        }
+                    }
+                },
+            ) {
+                Icon(Icons.Filled.FilterList, contentDescription = stringResource(R.string.source_filters))
+            }
+        }
+    }
+}
+
+private fun sectionCardShape(index: Int, lastIndex: Int): Shape {
+    val top = if (index == 0) 24.dp else 0.dp
+    val bottom = if (index == lastIndex) 24.dp else 0.dp
+    return RoundedCornerShape(topStart = top, topEnd = top, bottomStart = bottom, bottomEnd = bottom)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun GroupedSourceRow(
@@ -602,8 +843,15 @@ private fun GroupedSourceRow(
     onOpen: () -> Unit,
     onSwitchLanguage: (SourceInfo) -> Unit,
     onPin: () -> Unit,
-    onMenu: () -> Unit,
-    onLongClick: () -> Unit = onMenu,
+    onCheckAvailability: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleEnabled: () -> Unit,
+    onToggleHidden: () -> Unit,
+    onToggleExtHidden: (String) -> Unit,
+    onPickFolder: () -> Unit,
+    onRemoveOpds: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val s = group.active
     val details = listOfNotNull(
@@ -630,15 +878,27 @@ private fun GroupedSourceRow(
     }
     val subtitle = (details + listOfNotNull(availability)).joinToString(" · ")
     val errorColor = MaterialTheme.colorScheme.error
+    val slowColor = MaterialTheme.colorScheme.tertiary
     var langMenuOpen by remember { mutableStateOf(false) }
+    var rowMenuOpen by remember(s.id) { mutableStateOf(false) }
 
     ListItem(
-        colors = ListItemDefaults.colors(
-            containerColor = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-            else MaterialTheme.colorScheme.surfaceContainer,
-        ),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = {
-            Text(group.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Text(
+                    text = group.title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                when {
+                    checking -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                    lastError != null -> Box(Modifier.size(8.dp).clip(CircleShape).background(errorColor))
+                    health?.slow == true -> Box(Modifier.size(8.dp).clip(CircleShape).background(slowColor))
+                }
+            }
         },
         supportingContent = {
             Column(Modifier.padding(top = Dimens.xs), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
@@ -647,6 +907,13 @@ private fun GroupedSourceRow(
                     verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
                     SourceContentBadge(s)
+                    if (s.kind != SourceInfo.Kind.LOCAL && s.lang.isNotBlank() && group.variants.size <= 1) {
+                        SourceBadge(
+                            shortLanguageCode(s.lang),
+                            MaterialTheme.colorScheme.secondaryContainer,
+                            MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                     SourceKindBadge(s.kind)
                     if (group.isNsfw) {
                         SourceBadge(
@@ -691,7 +958,8 @@ private fun GroupedSourceRow(
                                     val isSelected = variant.id == s.id
                                     YomuMenuItem(
                                         text = langLabel(variant.lang, single = true),
-                                        icon = Icons.Filled.Translate, selected = isSelected,
+                                        icon = Icons.Filled.Translate,
+                                        selected = isSelected,
                                         onClick = {
                                             langMenuOpen = false
                                             if (!isSelected) onSwitchLanguage(variant)
@@ -708,15 +976,88 @@ private fun GroupedSourceRow(
                             tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    GlassIconButton(onClick = onMenu) {
-                        Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                    Box {
+                        GlassIconButton(onClick = { rowMenuOpen = true }) {
+                            Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                        }
+                        YomuDropdownMenu(expanded = rowMenuOpen, onDismissRequest = { rowMenuOpen = false }) {
+                            YomuMenuItem(
+                                text = stringResource(R.string.ext_open_source),
+                                icon = Icons.Outlined.Public,
+                                onClick = { rowMenuOpen = false; onOpen() },
+                            )
+                            YomuMenuItem(
+                                text = stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                                icon = if (group.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
+                                onClick = { rowMenuOpen = false; onPin() },
+                            )
+                            if (s.hasSettings) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.source_settings),
+                                    icon = Icons.Outlined.Tune,
+                                    onClick = { rowMenuOpen = false; onOpenSettings() },
+                                )
+                            }
+                            s.webUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                YomuMenuItem(
+                                    text = stringResource(R.string.source_open_browser),
+                                    icon = Icons.Filled.OpenInBrowser,
+                                    onClick = { rowMenuOpen = false; onOpenBrowser(url) },
+                                )
+                            }
+                            if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && !checking) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.source_check_availability),
+                                    icon = Icons.Filled.Refresh,
+                                    onClick = { rowMenuOpen = false; onCheckAvailability() },
+                                )
+                            }
+                            YomuMenuItem(
+                                text = stringResource(if (s.enabled) R.string.source_disable else R.string.source_enable),
+                                icon = if (s.enabled) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
+                                onClick = { rowMenuOpen = false; onToggleEnabled() },
+                            )
+                            if (!s.extensionHidden || s.individuallyHidden) {
+                                YomuMenuItem(
+                                    text = stringResource(if (s.individuallyHidden) R.string.source_unhide else R.string.source_hide),
+                                    icon = if (s.individuallyHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    onClick = { rowMenuOpen = false; onToggleHidden() },
+                                )
+                            }
+                            s.extensionPkg?.let { pkg ->
+                                YomuMenuItem(
+                                    text = stringResource(
+                                        if (s.extensionHidden) R.string.source_unhide_extension else R.string.source_hide_extension,
+                                        s.extensionName ?: pkg,
+                                    ),
+                                    icon = if (s.extensionHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                    onClick = { rowMenuOpen = false; onToggleExtHidden(pkg) },
+                                )
+                            }
+                            if (s.kind == SourceInfo.Kind.LOCAL) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.catalog_local_folder),
+                                    icon = Icons.Filled.Folder,
+                                    onClick = { rowMenuOpen = false; onPickFolder() },
+                                )
+                            }
+                            if (s.kind == SourceInfo.Kind.OPDS) {
+                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                                YomuMenuItem(
+                                    text = stringResource(R.string.source_remove),
+                                    icon = Icons.Filled.Delete,
+                                    destructive = true,
+                                    onClick = { rowMenuOpen = false; onRemoveOpds() },
+                                )
+                            }
+                        }
                     }
                 }
             }
         },
         modifier = Modifier
-            .padding(horizontal = Dimens.m, vertical = Dimens.xxs)
-            .clip(MaterialTheme.shapes.large)
+            .fillMaxWidth()
+            .heightIn(min = Dimens.touch)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
             .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick),
     )
@@ -762,6 +1103,12 @@ private fun GroupedSourceTile(
                     SourceIcon(s, size = 56.dp)
                     when {
                         checking -> CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp), strokeWidth = 2.dp)
+                        health?.lastError != null -> Box(
+                            Modifier.align(Alignment.BottomEnd)
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.error),
+                        )
                         health?.slow == true -> Icon(
                             Icons.Outlined.HourglassEmpty,
                             stringResource(R.string.source_slow),
@@ -824,88 +1171,6 @@ private fun GroupedSourceTile(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun SourceContextMenuSheet(
-    s: SourceInfo,
-    checking: Boolean,
-    onCheck: () -> Unit,
-    onWebView: (String) -> Unit,
-    onSettings: () -> Unit,
-    onTogglePin: () -> Unit,
-    onToggleEnabled: () -> Unit,
-    onToggleHidden: () -> Unit,
-    onToggleExtHidden: (String) -> Unit,
-    onPickFolder: () -> Unit,
-    onRemoveOpds: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(s.name)
-        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-            val actions = buildList<@Composable () -> Unit> {
-                if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && !checking) {
-                    add { SheetAction(Icons.Filled.Refresh, stringResource(R.string.source_check_availability), onClick = onCheck) }
-                }
-                s.webUrl?.let { url ->
-                    add { SheetAction(Icons.Filled.OpenInBrowser, stringResource(R.string.source_open_browser)) { onWebView(url) } }
-                }
-                if (s.hasSettings) {
-                    add { SheetAction(Icons.Outlined.Tune, stringResource(R.string.source_settings), onClick = onSettings) }
-                }
-                add {
-                    SheetAction(
-                        if (s.pinned) Icons.Outlined.PushPin else Icons.Filled.PushPin,
-                        stringResource(if (s.pinned) R.string.source_unpin else R.string.source_pin),
-                        onClick = onTogglePin,
-                    )
-                }
-                add {
-                    SheetAction(
-                        if (s.enabled) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
-                        stringResource(if (s.enabled) R.string.source_disable else R.string.source_enable),
-                        onClick = onToggleEnabled,
-                    )
-                }
-                if (!s.extensionHidden || s.individuallyHidden) {
-                    add {
-                        SheetAction(
-                            if (s.individuallyHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                            stringResource(if (s.individuallyHidden) R.string.source_unhide else R.string.source_hide),
-                            onClick = onToggleHidden,
-                        )
-                    }
-                }
-                s.extensionPkg?.let { pkg ->
-                    add {
-                        SheetAction(
-                            if (s.extensionHidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
-                            stringResource(
-                                if (s.extensionHidden) R.string.source_unhide_extension else R.string.source_hide_extension,
-                                s.extensionName ?: pkg,
-                            ),
-                            onClick = { onToggleExtHidden(pkg) },
-                        )
-                    }
-                }
-                if (s.kind == SourceInfo.Kind.LOCAL) {
-                    add { SheetAction(Icons.Filled.Folder, stringResource(R.string.catalog_local_folder), onClick = onPickFolder) }
-                }
-            }
-            SettingsGroup {
-                actions.forEachIndexed { idx, row ->
-                    if (idx > 0) SheetRowDivider()
-                    row()
-                }
-            }
-            if (s.kind == SourceInfo.Kind.OPDS) {
-                SettingsGroup {
-                    SheetAction(Icons.Filled.Delete, stringResource(R.string.source_remove), destructive = true, onClick = onRemoveOpds)
-                }
-            }
         }
     }
 }
@@ -979,11 +1244,6 @@ private fun SourceBulkActionsSheet(
             }
         }
     }
-}
-
-@Composable
-private fun SheetSectionHeader(text: String) {
-    SharedSheetSectionHeader(text, Modifier.padding(top = Dimens.s))
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1243,145 +1503,6 @@ internal fun UpdatesSheet(
                 onRemoveSelected = null,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun QuickPreviewSheet(
-    preview: CatalogSheet.QuickPreview,
-    inLibrary: Boolean,
-    onToggleLibrary: () -> Unit,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val cached = preview.cached
-    val title = cached?.title?.takeIf { it.isNotBlank() } ?: preview.item.title
-    val cover = cached?.coverUrl ?: preview.item.thumbnailUrl
-    val author = cached?.author?.takeIf { it.isNotBlank() }
-        ?: preview.item.author?.takeIf { it.isNotBlank() }
-    val description = cached?.description?.takeIf { it.isNotBlank() }
-        ?: preview.item.description?.takeIf { it.isNotBlank() }
-    val genres = cached?.genres?.takeIf { it.isNotEmpty() } ?: preview.item.genres
-    val statusText = statusLabel(context, cached?.status ?: preview.item.status)
-    val meta = listOfNotNull(
-        preview.sourceName.takeIf { it.isNotBlank() },
-        author,
-        statusText,
-    ).joinToString(" · ")
-
-    YomuSheet(onDismiss = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.s),
-            verticalArrangement = Arrangement.spacedBy(Dimens.m),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                verticalAlignment = Alignment.Top,
-            ) {
-                CoverImage(
-                    cover,
-                    title,
-                    Modifier.size(width = 88.dp, height = 128.dp).clip(RoundedCornerShape(14.dp)),
-                    contentScale = ContentScale.Crop,
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = CircleShape,
-                    ) {
-                        Text(
-                            text = contentLabel(context, preview.item.type),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-
-            if (genres.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    genres.take(8).forEach { genre ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            Text(
-                                text = genre,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!description.isNullOrBlank()) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-            ) {
-                YomuSecondaryButton(
-                    onClick = onToggleLibrary,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(
-                        if (inLibrary) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(if (inLibrary) R.string.in_library else R.string.title_add_to_library),
-                        modifier = Modifier.padding(start = Dimens.xs),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                GlassButton(
-                    accent = true,
-                    onClick = onOpen,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(stringResource(R.string.catalog_quick_preview_open))
-                }
-            }
         }
     }
 }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -108,6 +107,7 @@ internal fun SourceHubFeed(
     onOpenHeroSlide: (HeroSlide) -> Unit,
     onLongClickHeroSlide: (HeroSlide) -> Unit = {},
     onToggleLibraryHeroSlide: ((HeroSlide) -> Unit)? = null,
+    onGenreClick: ((String) -> Unit)? = null,
     onOpenSource: (SourceFeedSection) -> Unit,
     onOpenItem: (Long, SItem) -> Unit,
     onLongClickItem: (SourceInfo, SItem) -> Unit,
@@ -191,6 +191,7 @@ internal fun SourceHubFeed(
                         favoriteUrlsBySource = favoriteUrlsBySource,
                         onLongClickSlide = onLongClickHeroSlide,
                         onToggleLibrary = onToggleLibraryHeroSlide,
+                        onGenreClick = onGenreClick,
                         onShuffle = onShuffleHero,
                     )
                 } else if (sections.any { it.loading }) {

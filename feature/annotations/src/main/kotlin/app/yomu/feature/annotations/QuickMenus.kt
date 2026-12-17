@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.QuickActionMenu
 import app.yomu.core.ui.components.QuickMenuItem
 import app.yomu.domain.model.CustomAction
@@ -74,12 +75,18 @@ fun SelectionMenu(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
+    val incognito = LocalIncognito.current
+    val visibleActions = if (incognito) {
+        actions.filter { it.action != SelectionAction.SHARE && it.action != SelectionAction.SHARE_IMAGE }
+    } else {
+        actions
+    }
     if (style == QuickMenuStyle.BAR || style == QuickMenuStyle.OFF) {
-        SelectionToolbar(anchor, actions, customActions, currentColor, onHighlight, onAction, onCustom, onDelete, onDismiss)
+        SelectionToolbar(anchor, visibleActions, customActions, currentColor, onHighlight, onAction, onCustom, onDelete, onDismiss)
         return
     }
     val items = buildList {
-        actions.filter { it.enabled && it.action != SelectionAction.CUSTOM }.forEach { cfg ->
+        visibleActions.filter { it.enabled && it.action != SelectionAction.CUSTOM }.forEach { cfg ->
             val a = cfg.action
             val tint = when (a) {
                 SelectionAction.HIGHLIGHT -> Color((currentColor ?: HighlightColor.YELLOW).argb)
@@ -102,7 +109,7 @@ fun SelectionMenu(
                 },
             )
         }
-        if (actions.any { it.enabled && it.action == SelectionAction.CUSTOM }) {
+        if (visibleActions.any { it.enabled && it.action == SelectionAction.CUSTOM }) {
             customActions.forEach { ca -> add(QuickMenuItem("custom:${ca.id}", Icons.AutoMirrored.Filled.OpenInNew, ca.label) { onCustom(ca) }) }
         }
         if (onDelete != null) {

@@ -13,6 +13,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
+import app.yomu.core.network.DataSaver
 import app.yomu.core.network.NetworkMonitor
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.catalog.CatalogRepository.BrowseMode
@@ -28,6 +29,7 @@ import app.yomu.data.source.SourceManager
 import app.yomu.data.work.UpdateWorker
 import app.yomu.domain.catalog.CatalogSearchScope
 import app.yomu.domain.catalog.ContentPreference
+import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.NaturalOrder
 import app.yomu.domain.catalog.SourceGroupInput
 import app.yomu.domain.catalog.SourceGrouping
@@ -44,6 +46,7 @@ import app.yomu.source.ProbeResult
 import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
 import app.yomu.source.SourceContent
+import app.yomu.source.Status
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -114,12 +117,6 @@ sealed interface CatalogSheet {
     data object SourceFilters : CatalogSheet
     data object RecentHistory : CatalogSheet
     data object Updates : CatalogSheet
-    data class QuickPreview(
-        val item: SItem,
-        val sourceId: Long,
-        val sourceName: String,
-        val cached: CatalogEntry? = null,
-    ) : CatalogSheet
 }
 
 /** One-shot UI side effects specific to Smart Feed navigation/pickers. */
@@ -176,9 +173,16 @@ private data class HubCacheEntry(
     val fromCache: Boolean = false,
 )
 
+private data class SubmittedGlobalSearch(
+    val query: String = "",
+    val genres: Set<String> = emptySet(),
+    val nonce: Int = 0,
+)
+
 private data class SearchExecutionSpec(
     val enabled: Boolean,
     val query: String,
+    val genres: List<String>,
     val languages: Set<String>,
     val onlyContent: SourceContent?,
     val pinnedOnly: Boolean,
@@ -192,6 +196,7 @@ data class CatalogSmartFeedUiState(
     val searchQuery: String = "",
     val searchScope: CatalogSearchScope = CatalogSearchScope.GLOBAL,
     val searchActive: Boolean = false,
+    val searchGenres: Set<String> = emptySet(),
     val recentQueries: List<String> = emptyList(),
     val railSources: List<GroupedSource> = emptyList(),
     val allGroups: List<GroupedSource> = emptyList(),
@@ -236,7 +241,7 @@ class CatalogSmartFeedViewModel(
     private val settings: AppSettings,
     private val downloads: DownloadRepository,
     extensions: ExtensionManager,
-    network: NetworkMonitor,
+    private val network: NetworkMonitor,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
 
@@ -250,6 +255,7 @@ class CatalogSmartFeedViewModel(
     private val _searchQuery = MutableStateFlow("")
     private val _searchScope = MutableStateFlow(CatalogSearchScope.GLOBAL)
     private val _searchActive = MutableStateFlow(false)
+    private val _searchGenres = MutableStateFlow<Set<String>>(emptySet())
     private val _activeSheet = MutableStateFlow<CatalogSheet>(CatalogSheet.None)
     private val _isCheckingUpdates = MutableStateFlow(false)
 
@@ -342,6 +348,15 @@ class CatalogSmartFeedViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val favorites: StateFlow<List<CatalogEntry>> = catalog.observeFavorites()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val knownEntriesById: StateFlow<Map<Long, CatalogEntry>> = combine(
+        favorites,
+        catalog.observeRecentItems(HISTORY_ENTRY_LOOKUP_LIMIT).onStart { emit(emptyList()) },
+    ) { favs, recent ->
+        buildMap {
+            recent.forEach { put(it.id, it) }
+            favs.forEach { put(it.id, it) }
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     private val extensionUpdatesFlow: StateFlow<Int> = extensions.updates
@@ -530,10 +545,11 @@ class CatalogSmartFeedViewModel(
         val query: String = "",
         val scope: CatalogSearchScope = CatalogSearchScope.GLOBAL,
         val active: Boolean = false,
+        val genres: Set<String> = emptySet(),
     )
 
-    private val searchUiSlice = combine(_searchQuery, _searchScope, _searchActive) { q, scope, active ->
-        SearchUiSlice(q, scope, active)
+    private val searchUiSlice = combine(_searchQuery, _searchScope, _searchActive, _searchGenres) { q, scope, active, genres ->
+        SearchUiSlice(q, scope, active, genres)
     }
 
     private data class ScopeUiSlice(
@@ -615,7 +631,8 @@ class CatalogSmartFeedViewModel(
             searchQuery = search.query,
             searchScope = search.scope,
             searchActive = search.active,
-            recentQueries = prefs.recentQueries,
+            searchGenres = search.genres,
+            recentQueries = if (prefs.isIncognito) emptyList() else prefs.recentQueries,
             railSources = header.rail,
             allGroups = header.listing.groups,
             excludedGroupsCount = header.listing.excludedCount,
@@ -646,7 +663,7 @@ class CatalogSmartFeedViewModel(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogSmartFeedUiState())
 
-    /** Favorite item URLs in the currently active source (for badge & QuickPreview toggle state). */
+    /** Favorite item URLs in the currently active source (for badge toggle state). */
     val inLibraryForActiveSource: StateFlow<Set<String>> = combine(favorites, _mode) { favs, mode ->
         val sourceId = (mode as? CatalogMode.SourceScope)?.sourceId ?: return@combine emptySet()
         favs.filter { it.sourceId == sourceId }.map { it.url }.toSet()
@@ -663,7 +680,7 @@ class CatalogSmartFeedViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Favorite entry ids per source URL for QuickPreview when triggered from Global Search or SourceScope. */
+    /** Favorite entry URLs grouped by source ID for cards and radial menu actions. */
     val favoriteUrlsBySource: StateFlow<Map<Long, Set<String>>> = favorites
         .map { favs -> favs.groupBy({ it.sourceId }, { it.url }).mapValues { (_, urls) -> urls.toSet() } }
         .flowOn(Dispatchers.Default)
@@ -792,13 +809,20 @@ class CatalogSmartFeedViewModel(
         .debounce { if (it.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
         .distinctUntilChanged()
 
-    private val _submittedGlobalSpec = MutableStateFlow("" to 0)
+    private val _submittedGlobalSpec = MutableStateFlow(SubmittedGlobalSearch())
     private val _submittedGlobalQuery = MutableStateFlow("")
     val submittedGlobalQuery: StateFlow<String> = _submittedGlobalQuery.asStateFlow()
+    private val _submittedGlobalGenres = MutableStateFlow<Set<String>>(emptySet())
+    val submittedGlobalGenres: StateFlow<Set<String>> = _submittedGlobalGenres.asStateFlow()
     private val _searchContentFilter = MutableStateFlow<SourceContent?>(null)
     val searchContentFilter: StateFlow<SourceContent?> = _searchContentFilter.asStateFlow()
     private val _searchPinnedOnly = MutableStateFlow(false)
     val searchPinnedOnly: StateFlow<Boolean> = _searchPinnedOnly.asStateFlow()
+
+    private val _enrichedItems = MutableStateFlow<Map<String, SItem>>(emptyMap())
+    val enrichedItems: StateFlow<Map<String, SItem>> = _enrichedItems.asStateFlow()
+    private val detailEnrichSemaphore = Semaphore(2)
+    private val detailEnrichAttempted = Collections.synchronizedSet(HashSet<String>())
 
     private val globalRetries = MutableStateFlow<Map<Long, GlobalSearchResult>>(emptyMap())
     private val globalRetryJobs = mutableListOf<Job>()
@@ -828,13 +852,17 @@ class CatalogSmartFeedViewModel(
         _searchQuery,
         favorites,
         _searchContentFilter,
-    ) { q, favs, contentFilter ->
+        _searchGenres,
+    ) { q, favs, contentFilter, genres ->
         val needle = q.trim()
-        if (needle.isEmpty()) return@combine emptyList()
+        val genreList = genres.toList()
+        if (needle.isEmpty() && genreList.isEmpty()) return@combine emptyList()
         favs.filter { entry ->
             (contentFilter == null || entry.type.matches(contentFilter)) &&
-                (entry.title.contains(needle, ignoreCase = true) ||
-                    entry.author?.contains(needle, ignoreCase = true) == true)
+                (needle.isEmpty() ||
+                    entry.title.contains(needle, ignoreCase = true) ||
+                    entry.author?.contains(needle, ignoreCase = true) == true) &&
+                (genreList.isEmpty() || GenreMatcher.matchesItem(entry.genres, genreList))
         }.take(INSTANT_TITLE_LIMIT)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -846,27 +874,43 @@ class CatalogSmartFeedViewModel(
         combine(_searchContentFilter, _searchPinnedOnly) { c, p -> c to p },
     ) { mode, submitted, scope, langs, opts ->
         SearchExecutionSpec(
-            enabled = mode is CatalogMode.Discover && scope == CatalogSearchScope.GLOBAL && submitted.first.isNotBlank(),
-            query = submitted.first,
+            enabled = mode is CatalogMode.Discover &&
+                scope == CatalogSearchScope.GLOBAL &&
+                (submitted.query.isNotBlank() || submitted.genres.isNotEmpty()),
+            query = submitted.query,
+            genres = submitted.genres.toList(),
             languages = langs,
             onlyContent = opts.first,
             pinnedOnly = opts.second,
-            nonce = submitted.second,
+            nonce = submitted.nonce,
         )
     }.distinctUntilChanged().flatMapLatest { spec ->
         if (!spec.enabled) {
             flowOf(emptyList())
         } else {
             clearGlobalRetries()
-            catalog.globalSearch(
-                query = spec.query,
-                onlyContent = spec.onlyContent,
-                languages = spec.languages,
-                pinnedOnly = spec.pinnedOnly,
-                concurrency = GLOBAL_SEARCH_CONCURRENCY,
-                fast = true,
-                timeoutMs = FAST_SEARCH_TIMEOUT_MS,
-            )
+            if (spec.genres.isEmpty()) {
+                catalog.globalSearch(
+                    query = spec.query,
+                    onlyContent = spec.onlyContent,
+                    languages = spec.languages,
+                    pinnedOnly = spec.pinnedOnly,
+                    concurrency = GLOBAL_SEARCH_CONCURRENCY,
+                    fast = true,
+                    timeoutMs = FAST_SEARCH_TIMEOUT_MS,
+                )
+            } else {
+                catalog.globalSearch(
+                    query = spec.query,
+                    onlyContent = spec.onlyContent,
+                    languages = spec.languages,
+                    pinnedOnly = spec.pinnedOnly,
+                    concurrency = GLOBAL_SEARCH_CONCURRENCY,
+                    fast = true,
+                    timeoutMs = FAST_SEARCH_TIMEOUT_MS,
+                    genres = spec.genres,
+                )
+            }
         }
     }.let { base ->
         combine(base, globalRetries) { list, overrides ->
@@ -879,17 +923,22 @@ class CatalogSmartFeedViewModel(
         _searchQuery,
         _searchScope,
         history,
-    ) { mode, q, scope, hist ->
+        combine(_searchGenres, knownEntriesById) { g, e -> g to e },
+    ) { mode, q, scope, hist, (genres, entriesById) ->
         if (mode !is CatalogMode.Discover || scope != CatalogSearchScope.HISTORY_LIBRARY) return@combine emptyList()
         val needle = q.trim()
-        if (needle.isEmpty()) {
-            hist.take(HISTORY_SEARCH_LIMIT)
-        } else {
-            hist.filter {
-                it.entryTitle.contains(needle, ignoreCase = true) ||
-                    it.chapter.name.contains(needle, ignoreCase = true)
-            }.take(HISTORY_SEARCH_LIMIT)
-        }
+        val genreList = genres.toList()
+        hist.filter { item ->
+            val entry = entriesById[item.chapter.entryId]
+            val textOk = needle.isEmpty() ||
+                item.entryTitle.contains(needle, ignoreCase = true) ||
+                item.chapter.name.contains(needle, ignoreCase = true) ||
+                entry?.author?.contains(needle, ignoreCase = true) == true ||
+                entry?.description?.contains(needle, ignoreCase = true) == true ||
+                entry?.genres?.any { g -> g.contains(needle, ignoreCase = true) } == true
+            val genreOk = genreList.isEmpty() || (entry != null && GenreMatcher.matchesItem(entry.genres, genreList))
+            textOk && genreOk
+        }.take(HISTORY_SEARCH_LIMIT)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val localLibrarySearchResults: StateFlow<List<CatalogEntry>> = combine(
@@ -897,17 +946,20 @@ class CatalogSmartFeedViewModel(
         _searchQuery,
         _searchScope,
         favorites,
-    ) { mode, q, scope, favs ->
+        _searchGenres,
+    ) { mode, q, scope, favs, genres ->
         if (mode !is CatalogMode.Discover || scope != CatalogSearchScope.HISTORY_LIBRARY) return@combine emptyList()
         val needle = q.trim()
-        if (needle.isEmpty()) {
-            favs.take(HISTORY_SEARCH_LIMIT)
-        } else {
-            favs.filter {
-                it.title.contains(needle, ignoreCase = true) ||
-                    it.author?.contains(needle, ignoreCase = true) == true
-            }.take(HISTORY_SEARCH_LIMIT)
-        }
+        val genreList = genres.toList()
+        favs.filter { entry ->
+            val textOk = needle.isEmpty() ||
+                entry.title.contains(needle, ignoreCase = true) ||
+                entry.author?.contains(needle, ignoreCase = true) == true ||
+                entry.description?.contains(needle, ignoreCase = true) == true ||
+                entry.genres.any { g -> g.contains(needle, ignoreCase = true) }
+            val genreOk = genreList.isEmpty() || GenreMatcher.matchesItem(entry.genres, genreList)
+            textOk && genreOk
+        }.take(HISTORY_SEARCH_LIMIT)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
@@ -1258,9 +1310,10 @@ class CatalogSmartFeedViewModel(
 
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
-        if (query.isBlank() && _mode.value is CatalogMode.Discover) {
+        if (query.isBlank() && _searchGenres.value.isEmpty() && _mode.value is CatalogMode.Discover) {
             _submittedGlobalQuery.value = ""
-            _submittedGlobalSpec.update { "" to it.second }
+            _submittedGlobalGenres.value = emptySet()
+            _submittedGlobalSpec.update { SubmittedGlobalSearch("", emptySet(), it.nonce) }
         }
     }
 
@@ -1270,6 +1323,42 @@ class CatalogSmartFeedViewModel(
 
     fun setSearchActive(active: Boolean) {
         _searchActive.value = active
+    }
+
+    fun toggleSearchGenre(genreKey: String) {
+        val resolved = GenreMatcher.findGenre(genreKey)?.key ?: genreKey.trim()
+        if (resolved.isEmpty()) return
+        var next: Set<String> = emptySet()
+        _searchGenres.update { current ->
+            (if (resolved in current) current - resolved else current + resolved).also { next = it }
+        }
+        if (next.isEmpty() && _searchQuery.value.isBlank() && _mode.value is CatalogMode.Discover) {
+            _submittedGlobalQuery.value = ""
+            _submittedGlobalGenres.value = emptySet()
+            _submittedGlobalSpec.update { SubmittedGlobalSearch("", emptySet(), it.nonce) }
+            clearGlobalRetries()
+        }
+    }
+
+    fun clearSearchGenres() {
+        _searchGenres.value = emptySet()
+        if (_searchQuery.value.isBlank() && _mode.value is CatalogMode.Discover) {
+            _submittedGlobalQuery.value = ""
+            _submittedGlobalGenres.value = emptySet()
+            _submittedGlobalSpec.update { SubmittedGlobalSearch("", emptySet(), it.nonce) }
+            clearGlobalRetries()
+        }
+    }
+
+    fun searchByGenre(genreKey: String) {
+        val resolved = GenreMatcher.findGenre(genreKey)?.key ?: genreKey.trim()
+        if (resolved.isEmpty()) return
+        if (_mode.value !is CatalogMode.Discover) returnToDiscover()
+        _searchQuery.value = ""
+        _searchScope.value = CatalogSearchScope.GLOBAL
+        _searchGenres.value = setOf(resolved)
+        _searchActive.value = true
+        submitGlobalSearch("")
     }
 
     fun setSearchContentFilter(content: SourceContent?) {
@@ -1282,8 +1371,10 @@ class CatalogSmartFeedViewModel(
 
     fun clearSearch() {
         _searchQuery.value = ""
+        _searchGenres.value = emptySet()
         _submittedGlobalQuery.value = ""
-        _submittedGlobalSpec.update { "" to it.second }
+        _submittedGlobalGenres.value = emptySet()
+        _submittedGlobalSpec.update { SubmittedGlobalSearch("", emptySet(), it.nonce) }
         _searchActive.value = false
         clearGlobalRetries()
         val scopeMode = _mode.value as? CatalogMode.SourceScope ?: return
@@ -1304,10 +1395,12 @@ class CatalogSmartFeedViewModel(
             }
         } else {
             _searchActive.value = true
-            if (trimmed.isNotEmpty()) {
-                rememberSearch(trimmed)
+            val genres = _searchGenres.value
+            if (trimmed.isNotEmpty() || genres.isNotEmpty()) {
+                if (trimmed.isNotEmpty()) rememberSearch(trimmed)
                 _submittedGlobalQuery.value = trimmed
-                _submittedGlobalSpec.update { trimmed to (it.second + 1) }
+                _submittedGlobalGenres.value = genres
+                _submittedGlobalSpec.update { SubmittedGlobalSearch(trimmed, genres, it.nonce + 1) }
             }
         }
     }
@@ -1318,16 +1411,19 @@ class CatalogSmartFeedViewModel(
         _searchScope.value = CatalogSearchScope.GLOBAL
         _searchQuery.value = targetQuery
         _searchActive.value = true
-        if (targetQuery.isNotEmpty()) {
-            rememberSearch(targetQuery)
+        val genres = _searchGenres.value
+        if (targetQuery.isNotEmpty() || genres.isNotEmpty()) {
+            if (targetQuery.isNotEmpty()) rememberSearch(targetQuery)
             _submittedGlobalQuery.value = targetQuery
-            _submittedGlobalSpec.update { targetQuery to (it.second + 1) }
+            _submittedGlobalGenres.value = genres
+            _submittedGlobalSpec.update { SubmittedGlobalSearch(targetQuery, genres, it.nonce + 1) }
         }
     }
 
     fun cancelGlobalSearch() {
         _submittedGlobalQuery.value = ""
-        _submittedGlobalSpec.update { "" to it.second }
+        _submittedGlobalGenres.value = emptySet()
+        _submittedGlobalSpec.update { SubmittedGlobalSearch("", emptySet(), it.nonce) }
         clearGlobalRetries()
     }
 
@@ -1343,7 +1439,7 @@ class CatalogSmartFeedViewModel(
     fun retryGlobalSearchSource(sourceId: Long) {
         val q = submittedGlobalQuery.value.ifBlank { _searchQuery.value.trim() }
         val row = globalSearchResults.value.firstOrNull { it.sourceId == sourceId } ?: return
-        if (q.isBlank() || row.loading) return
+        if ((q.isBlank() && _submittedGlobalGenres.value.isEmpty()) || row.loading) return
         globalRetryJobs += viewModelScope.launch(ScreenErrors) {
             globalRetries.update { it + (sourceId to row.copy(items = emptyList(), error = null, loading = true)) }
             val result = try {
@@ -1395,34 +1491,83 @@ class CatalogSmartFeedViewModel(
         _activeSheet.value = CatalogSheet.None
     }
 
-    fun openQuickPreview(item: SItem, overrideSourceId: Long? = null, overrideSourceName: String? = null) {
-        val scopeMode = _mode.value as? CatalogMode.SourceScope
-        val sourceId = overrideSourceId ?: scopeMode?.sourceId ?: return
-        val sourceName = overrideSourceName
-            ?: uiState.value.activeSource?.name
-            ?: sources.get(sourceId)?.name.orEmpty()
-        _activeSheet.value = CatalogSheet.QuickPreview(item, sourceId, sourceName, cached = null)
-        viewModelScope.launch(ScreenErrors) {
-            val cached = runCatching { catalog.findCachedItem(sourceId, item.url) }.getOrNull() ?: return@launch
-            _activeSheet.update { current ->
-                if (current is CatalogSheet.QuickPreview && current.sourceId == sourceId && current.item.url == item.url) {
-                    current.copy(cached = cached)
-                } else {
-                    current
-                }
-            }
-        }
-    }
-
     fun openItem(item: SItem, overrideSourceId: Long? = null) {
         val sourceId = overrideSourceId ?: (_mode.value as? CatalogMode.SourceScope)?.sourceId ?: return
         viewModelScope.launch(ScreenErrors) {
             runCatchingApp { catalog.upsert(sourceId, item) }
                 .onSuccess {
-                    if (_activeSheet.value is CatalogSheet.QuickPreview) _activeSheet.value = CatalogSheet.None
                     _events.send(CatalogEvent.OpenTitle(it))
                 }
                 .onFailure { _events.send(CatalogEvent.Failure(it)) }
+        }
+    }
+
+    /** Lazily fetches full item details (synopsis & genres) for rich list views with bounded concurrency. */
+    fun requestDetailPreview(sourceId: Long, item: SItem) {
+        if (item.isNavigation) return
+        if (item.initialized && !item.description.isNullOrBlank() && item.genres.isNotEmpty()) return
+        if (DataSaver.enabled || uiState.value.isIncognito) return
+        val key = detailPreviewKey(sourceId, item.url)
+        if (key in _enrichedItems.value) return
+        val added = synchronized(detailEnrichAttempted) {
+            if (detailEnrichAttempted.size >= MAX_DETAIL_ENRICH_CACHE) {
+                detailEnrichAttempted.clear()
+            }
+            detailEnrichAttempted.add(key)
+        }
+        if (!added) return
+        viewModelScope.launch(Dispatchers.IO) {
+            if ((_mode.value as? CatalogMode.SourceScope)?.sourceId != sourceId) {
+                detailEnrichAttempted.remove(key)
+                return@launch
+            }
+            val cached = runCatching { catalog.findCachedItem(sourceId, item.url) }.getOrNull()
+            if (cached != null && !cached.description.isNullOrBlank() && cached.genres.isNotEmpty()) {
+                return@launch
+            }
+            if (!network.online.value || DataSaver.enabled || settings.incognito.get()) {
+                detailEnrichAttempted.remove(key)
+                return@launch
+            }
+            val src = sources.get(sourceId) ?: return@launch
+            val details = detailEnrichSemaphore.withPermit {
+                if ((_mode.value as? CatalogMode.SourceScope)?.sourceId != sourceId ||
+                    DataSaver.enabled ||
+                    settings.incognito.get()
+                ) {
+                    detailEnrichAttempted.remove(key)
+                    return@withPermit null
+                }
+                try {
+                    catalog.sourceCall(sourceId, timeoutMs = FAST_SEARCH_TIMEOUT_MS, attempts = 1) {
+                        src.getDetails(item)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+            }
+            if (details != null) {
+                val merged = item.copy(
+                    title = details.title.ifBlank { item.title },
+                    author = details.author?.takeIf { it.isNotBlank() } ?: item.author,
+                    artist = details.artist?.takeIf { it.isNotBlank() } ?: item.artist,
+                    description = details.description?.takeIf { it.isNotBlank() } ?: item.description,
+                    genres = details.genres.ifEmpty { item.genres },
+                    status = if (details.status != Status.UNKNOWN) details.status else item.status,
+                    thumbnailUrl = details.thumbnailUrl?.takeIf { it.isNotBlank() } ?: item.thumbnailUrl,
+                    initialized = true,
+                )
+                _enrichedItems.update { current ->
+                    val base = if (current.size >= MAX_DETAIL_ENRICH_CACHE) {
+                        current.entries.drop(current.size - MAX_DETAIL_ENRICH_CACHE + 1).associate { it.key to it.value }
+                    } else {
+                        current
+                    }
+                    base + (key to merged)
+                }
+            }
         }
     }
 
@@ -2041,8 +2186,12 @@ class CatalogSmartFeedViewModel(
         private const val SEARCH_HISTORY_MAX = 10
         private const val MAX_TEMPLATE_NAME = 40
         private const val HISTORY_SEARCH_LIMIT = 30
+        private const val HISTORY_ENTRY_LOOKUP_LIMIT = 300
+        private const val MAX_DETAIL_ENRICH_CACHE = 256
         private const val CHECK_INDICATOR_MS = 1_500L
         private const val MAX_CACHED_SOURCE_ITEMS = 30
         private val RELOAD_DELAYS_MS = longArrayOf(1_500, 3_000, 5_000, 8_000, 12_000)
     }
 }
+
+internal fun detailPreviewKey(sourceId: Long, url: String): String = "$sourceId:$url"

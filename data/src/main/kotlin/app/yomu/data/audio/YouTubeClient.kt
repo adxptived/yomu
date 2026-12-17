@@ -42,9 +42,12 @@ data class YouTubeStream(
     val isHls: Boolean,
     val headers: Map<String, String>,
     val contentLength: Long? = null,
+    val videoUrl: String? = null,
+    val hasVideo: Boolean = mimeType?.startsWith("audio/") != true,
+    val videoHeight: Int? = null,
 ) {
     /** Audio alone: an audiobook never needs the pictures, and they are most of the bytes. */
-    val audioOnly: Boolean get() = mimeType?.startsWith("audio/") == true
+    val audioOnly: Boolean get() = !hasVideo && videoUrl == null && mimeType?.startsWith("audio/") == true
 }
 
 /** A search result: a video or a playlist. */
@@ -196,7 +199,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         YouTubeSearchPage(parseSearch(page), continuation(page))
     }
 
-    private val streams = ConcurrentHashMap<Pair<String, Boolean>, YouTubeStream>()
+    private val streams = ConcurrentHashMap<Triple<String, Boolean, Boolean>, YouTubeStream>()
 
     /**
      * The shared client without its cookie jar: the metadata fallback when YouTube refuses the account session, and
@@ -218,17 +221,29 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
      * An address that still has a while to live is reused, so reopening a book does not ask YouTube again; [fresh]
      * skips it (an address the server refused).
      */
-    suspend fun stream(videoId: String, progressive: Boolean = false, fresh: Boolean = false): YouTubeStream = withContext(Dispatchers.IO) {
+    suspend fun stream(
+        videoId: String,
+        progressive: Boolean = false,
+        fresh: Boolean = false,
+        preferVideo: Boolean = false,
+    ): YouTubeStream = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val key = videoId to progressive
-        if (!fresh) streams[key]?.takeIf { expiresAt(it.url) > now + CACHE_MARGIN_MS }?.let { return@withContext it }
-        streams.entries.removeIf { expiresAt(it.value.url) <= now }
+        val key = Triple(videoId, progressive, preferVideo)
+        if (!fresh) {
+            streams[key]?.takeIf {
+                expiresAt(it.url) > now + CACHE_MARGIN_MS &&
+                    (it.videoUrl == null || expiresAt(it.videoUrl) > now + CACHE_MARGIN_MS)
+            }?.let { return@withContext it }
+        }
+        streams.entries.removeIf {
+            expiresAt(it.value.url) <= now ||
+                (it.value.videoUrl != null && expiresAt(it.value.videoUrl!!) <= now)
+        }
         var lastError: YouTubeException? = null
         var networkError: IOException? = null
         var answered = false
         val failures = mutableListOf<String>()
-        // Everything every client offered, so the second pass can fall back to sound-with-video only when no client
-        // has a working audio-only stream at all.
+        // Everything every client offered, so the second pass can fall back only when no client has a primary stream.
         val offered = mutableListOf<YouTubeStream>()
         for (c in clients()) {
             val response = try {
@@ -261,23 +276,40 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                 "Referer" to "https://www.youtube.com/",
                 "Origin" to "https://www.youtube.com",
             )
-            val formats = candidates(response, headers).filter { !progressive || !it.isHls }
+            val formats = candidates(response, headers, preferVideo).filter {
+                !progressive || (!it.isHls && it.videoUrl == null)
+            }
             if (formats.isEmpty()) {
                 // Every format needs a signature that this client does not hand out (the iOS one often does).
                 failures += "${c.name}: no direct stream"
                 continue
             }
             offered += formats
-            // The audio of every client is tried before any client's picture: the second pass below only runs when
-            // no audio-only stream answered, and then a video with sound is better than a book that will not open.
-            formats.filter { it.audioOnly }.firstOrNull { reachable(it) }?.let { audio ->
-                return@withContext audio.also { streams[key] = it }
+            val primary = if (preferVideo) {
+                formats.filter { it.hasVideo }.firstOrNull { reachable(it) }
+            } else {
+                formats.filter { it.audioOnly }.firstOrNull { reachable(it) }
             }
-            if (formats.any { it.audioOnly }) failures += "${c.name}: audio not reachable"
+            if (primary != null) {
+                return@withContext primary.also { streams[key] = it }
+            }
+            val hadPrimary = if (preferVideo) formats.any { it.hasVideo } else formats.any { it.audioOnly }
+            if (hadPrimary) {
+                failures += if (preferVideo) "${c.name}: video not reachable" else "${c.name}: audio not reachable"
+            }
         }
-        offered.filterNot { it.audioOnly }.firstOrNull { reachable(it) }?.let { video ->
-            Timber.d("No audio-only YouTube stream for %s: using %s", videoId, video.mimeType)
-            return@withContext video.also { streams[key] = it }
+        val fallback = if (preferVideo) {
+            offered.filterNot { it.hasVideo }.firstOrNull { reachable(it) }
+        } else {
+            offered.filterNot { it.audioOnly }.firstOrNull { reachable(it) }
+        }
+        if (fallback != null) {
+            Timber.d(
+                if (preferVideo) "No video YouTube stream for %s: using %s" else "No audio-only YouTube stream for %s: using %s",
+                videoId,
+                fallback.mimeType,
+            )
+            return@withContext fallback.also { streams[key] = it }
         }
         // Without any answer the network is the problem, not YouTube: callers retry those later.
         if (!answered && networkError != null) throw networkError
@@ -387,14 +419,20 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         YouTubeAuth.rememberVisitor(context.str("visitorData"))
     }
 
-    private fun reachable(s: YouTubeStream): Boolean = runCatching {
-        val request = Request.Builder().url(s.url).apply {
-            s.headers.forEach { (k, v) -> header(k, v) }
-            if (!s.isHls) header("Range", "bytes=0-1")
+    private fun isUrlReachable(url: String, headers: Map<String, String>, range: Boolean): Boolean = runCatching {
+        val request = Request.Builder().url(url).apply {
+            headers.forEach { (k, v) -> header(k, v) }
+            if (range) header("Range", "bytes=0-1")
         }.build()
         // Anonymous on purpose: a media address needs no account, and the cookie jar must not be sent there.
         anonymous.newCall(request).execute().use { it.isSuccessful }
     }.getOrDefault(false)
+
+    private fun reachable(s: YouTubeStream): Boolean {
+        if (!isUrlReachable(s.url, s.headers, range = !s.isHls)) return false
+        val video = s.videoUrl ?: return true
+        return isUrlReachable(video, s.headers, range = true)
+    }
 
     private fun oembed(videoId: String): Pair<String, String?>? = runCatching {
         val url = "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=$videoId"
@@ -497,20 +535,111 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
 
         private val ID = Regex("[A-Za-z0-9_-]{6,64}")
 
-        /** Playable streams of a player response, best first: audio-only (AAC, then Opus), the 360p mp4 with sound, HLS. */
-        internal fun candidates(response: JsonObject, headers: Map<String, String>): List<YouTubeStream> {
+        /**
+         * Playable streams of a player response, best first:
+         * - audio-only mode ([preferVideo] == false): audio-only (AAC, then Opus), 360p mp4 with sound, HLS.
+         * - video mode ([preferVideo] == true): HLS, paired adaptive video/mp4 + audio/mp4, muxed (720p/360p), audio-only.
+         */
+        internal fun candidates(
+            response: JsonObject,
+            headers: Map<String, String>,
+            preferVideo: Boolean = false,
+        ): List<YouTubeStream> {
             val streaming = response.obj("streamingData") ?: return emptyList()
             fun formats(key: String) = (streaming[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { it.str("url") != null }
-            val audio = originalLanguage(formats("adaptiveFormats").filter { it.str("mimeType")?.startsWith("audio/") == true })
+            val adaptive = formats("adaptiveFormats")
+            val audio = originalLanguage(adaptive.filter { it.str("mimeType")?.startsWith("audio/") == true })
                 // DRC tracks are quieter copies; ExoPlayer plays mp4 everywhere, webm/opus since Android 5.
                 .filter { it.str("xtags")?.contains("drc") != true }
                 .sortedWith(compareByDescending<JsonObject> { it.str("mimeType")!!.startsWith("audio/mp4") }.thenByDescending { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 })
-                .map { YouTubeStream(it.str("url")!!, it.str("mimeType")?.substringBefore(';'), false, headers, it.str("contentLength")?.toLongOrNull()) }
-            val muxed = formats("formats").filter { it["itag"]?.jsonPrimitive?.intOrNull == 18 }
-                .map { YouTubeStream(it.str("url")!!, "video/mp4", false, headers) }
-            val hls =
-                listOfNotNull(streaming.str("hlsManifestUrl")?.let { YouTubeStream(it, "application/x-mpegURL", true, headers) })
-            return audio + muxed + hls
+                .map {
+                    YouTubeStream(
+                        url = it.str("url")!!,
+                        mimeType = it.str("mimeType")?.substringBefore(';'),
+                        isHls = false,
+                        headers = headers,
+                        contentLength = it.str("contentLength")?.toLongOrNull(),
+                        hasVideo = false,
+                    )
+                }
+            val hls = listOfNotNull(
+                streaming.str("hlsManifestUrl")?.let {
+                    YouTubeStream(it, "application/x-mpegURL", true, headers, hasVideo = true)
+                },
+            )
+            if (!preferVideo) {
+                val muxed = formats("formats").filter { it["itag"]?.jsonPrimitive?.intOrNull == 18 }
+                    .map { YouTubeStream(it.str("url")!!, "video/mp4", false, headers, hasVideo = true, videoHeight = 360) }
+                return audio + muxed + hls
+            }
+            val bestAudioMp4 = audio.firstOrNull { it.mimeType?.startsWith("audio/mp4") == true }
+            val paired = if (bestAudioMp4 != null) {
+                val rawVideo = adaptive.filter {
+                    val mime = it.str("mimeType").orEmpty()
+                    val height = it["height"]?.jsonPrimitive?.intOrNull
+                    mime.startsWith("video/mp4") && (height == null || height <= 1080)
+                }
+                val hasAvc1 = rawVideo.any { it.str("mimeType")?.contains("avc1", ignoreCase = true) == true }
+                val filteredVideo = if (hasAvc1) {
+                    rawVideo.filter {
+                        val mime = it.str("mimeType").orEmpty()
+                        !mime.contains("av01", ignoreCase = true) &&
+                            !mime.contains("dvh", ignoreCase = true) &&
+                            !mime.contains("dvhe", ignoreCase = true) &&
+                            !mime.contains("dolby", ignoreCase = true)
+                    }
+                } else {
+                    rawVideo
+                }
+                filteredVideo
+                    .sortedWith(
+                        compareBy<JsonObject> { if (hasAvc1 && it.str("mimeType")?.contains("avc1", ignoreCase = true) != true) 1 else 0 }
+                            .thenBy { videoHeightRank(it["height"]?.jsonPrimitive?.intOrNull) }
+                            .thenByDescending { it["height"]?.jsonPrimitive?.intOrNull ?: 0 }
+                            .thenByDescending { it["bitrate"]?.jsonPrimitive?.intOrNull ?: 0 },
+                    )
+                    .map { video ->
+                        val height = video["height"]?.jsonPrimitive?.intOrNull
+                        YouTubeStream(
+                            url = bestAudioMp4.url,
+                            mimeType = bestAudioMp4.mimeType,
+                            isHls = false,
+                            headers = headers,
+                            contentLength = bestAudioMp4.contentLength,
+                            videoUrl = video.str("url")!!,
+                            hasVideo = true,
+                            videoHeight = height,
+                        )
+                    }
+            } else {
+                emptyList()
+            }
+            val muxedVideo = formats("formats")
+                .filter { it["itag"]?.jsonPrimitive?.intOrNull in setOf(22, 18) }
+                .sortedBy { if (it["itag"]?.jsonPrimitive?.intOrNull == 22) 0 else 1 }
+                .map {
+                    val itag = it["itag"]?.jsonPrimitive?.intOrNull
+                    val height = it["height"]?.jsonPrimitive?.intOrNull ?: if (itag == 22) 720 else 360
+                    YouTubeStream(
+                        url = it.str("url")!!,
+                        mimeType = "video/mp4",
+                        isHls = false,
+                        headers = headers,
+                        contentLength = it.str("contentLength")?.toLongOrNull(),
+                        hasVideo = true,
+                        videoHeight = height,
+                    )
+                }
+            return hls + paired + muxedVideo + audio
+        }
+
+        private fun videoHeightRank(height: Int?): Int = when (height) {
+            720 -> 0
+            1080 -> 1
+            480 -> 2
+            360 -> 3
+            null -> 5
+            else -> 4
         }
 
         /**

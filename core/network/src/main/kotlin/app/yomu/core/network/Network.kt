@@ -14,6 +14,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
@@ -24,7 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 const val DEFAULT_USER_AGENT =
-    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
 
 /** Shares cookies between OkHttp and WebView so that a solved Cloudflare challenge is reused by HTTP requests. */
 class WebViewCookieJar(private val ledger: CookieLedger = CookieLedger()) : CookieJar {
@@ -159,19 +160,37 @@ class RateLimitInterceptor(
 object HostHeaders {
     private val byHost = ConcurrentHashMap<String, Map<String, String>>()
 
+    @Volatile
+    var onUpdated: (() -> Unit)? = null
+
     fun register(host: String, headers: Map<String, String>) {
-        if (host.isBlank() || headers.isEmpty()) return
-        val clean = headers.filterKeys { it.isNotBlank() && !it.equals("Host", true) && !it.equals("Content-Length", true) && !it.equals("Accept-Encoding", true) }
-        if (clean.isNotEmpty() && byHost[host] != clean) byHost[host] = clean
+        val normalized = host.trim().lowercase()
+        if (normalized.isBlank() || headers.isEmpty()) return
+        val clean = headers.filterKeys {
+            it.isNotBlank() && !it.equals("Host", true) && !it.equals("Content-Length", true) && !it.equals("Accept-Encoding", true)
+        }
+        if (clean.isNotEmpty() && byHost.put(normalized, clean) != clean) {
+            onUpdated?.invoke()
+        }
     }
 
     /** Registers the host of [url] (a cover or page address). */
     fun registerUrl(url: String?, headers: Map<String, String>) {
-        val host = url?.substringAfter("://", "")?.substringBefore('/')?.substringBefore(':')?.lowercase().orEmpty()
-        register(host, headers)
+        register(hostOf(url), headers)
     }
 
-    operator fun get(host: String): Map<String, String>? = byHost[host]
+    fun forUrl(url: String?): Map<String, String>? {
+        val host = hostOf(url)
+        return if (host.isEmpty()) null else byHost[host]
+    }
+
+    operator fun get(host: String): Map<String, String>? = byHost[host.trim().lowercase()]
+
+    private fun hostOf(url: String?): String {
+        val raw = url?.trim()?.takeIf { it.isNotEmpty() } ?: return ""
+        return raw.toHttpUrlOrNull()?.host?.lowercase()
+            ?: raw.substringAfter("://", "").substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':').trim().lowercase()
+    }
 }
 
 private class HostHeadersInterceptor : Interceptor {

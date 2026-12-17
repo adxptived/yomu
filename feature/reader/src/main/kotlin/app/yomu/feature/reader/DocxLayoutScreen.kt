@@ -62,6 +62,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.RequireWebView
+import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.data.book.Containers
@@ -445,6 +446,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                                         web = view
                                         val query = "?dark=${if (dark) 1 else 0}&top=${documentInset.value}"
                                         view.loadUrl("https://${DocxLayoutViewModel.HOST}/${DocxLayoutViewModel.INDEX}$query#p=${viewModel.startPage()}")
+                                        WebViewLocaleFix.restoreIfReset(ctx)
                                     }
                                 },
                                 onRelease = { view ->
@@ -518,7 +520,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
 
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 private fun layoutWebView(context: Context, dir: File, viewModel: DocxLayoutViewModel, background: Int, onExternal: (String) -> Unit): WebView =
-    WebView(context).apply {
+    WebViewLocaleFix.guardLocale(context) { WebView(context) }.apply {
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = false

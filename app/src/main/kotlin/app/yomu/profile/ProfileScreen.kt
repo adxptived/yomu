@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,14 +53,16 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
+import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.HeaderMotion
@@ -69,6 +71,8 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuAlertDialog
 import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
@@ -88,14 +92,12 @@ import app.yomu.feature.reader.ReadingStatsViewModel
 import app.yomu.feature.settings.SettingsSection
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import org.koin.compose.koinInject
-import org.koin.compose.viewmodel.koinViewModel
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
-import app.yomu.core.ui.R as CoreR
+import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
 
 /**
  * Sections opened from the Activity overview.
@@ -222,10 +224,17 @@ fun ProfileScreen(
                         if (titleMotion != null) {
                             Box(
                                 Modifier.fillMaxWidth().statusBarsPadding()
-                                    .height(56.dp).padding(horizontal = Dimens.l),
+                                    .heightIn(min = 52.dp).padding(horizontal = Dimens.l),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(stringResource(activePage.title), modifier = titleMotion.title(translate = false), style = MaterialTheme.typography.headlineSmall)
+                                Text(
+                                    stringResource(activePage.title),
+                                    modifier = titleMotion.title(translate = false),
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         } else TopAppBar(
                             colors = glassTopBarColors(),
@@ -346,7 +355,7 @@ fun ProfileScreen(
             historyViewModel.query.value = ""
             searching = false
         }
-        SnackbarHost(
+        YomuSnackbarHost(
             hostState = snackbar,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
         )
@@ -501,8 +510,8 @@ private fun LevelBadge(level: Int, done: Boolean) {
 private fun number(value: Int): String = NumberFormat.getIntegerInstance().format(value)
 private fun number(value: Long): String = NumberFormat.getIntegerInstance().format(value)
 
-private fun formatDate(day: LocalDate): String =
-    DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(Locale.getDefault()).format(day)
+private fun formatDate(context: Context, day: LocalDate): String =
+    DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(TimeFormat.localeOf(context)).format(day)
 
 internal fun duration(context: Context, ms: Long): String {
     val minutes = (ms / 60_000).toInt()
@@ -542,7 +551,7 @@ internal fun cardContent(context: Context, s: ProfileUi): ProfileCard.Content = 
     brand = context.getString(R.string.app_name),
     avatar = s.avatar.ifBlank { initial(s.name) },
     name = displayName(context, s),
-    subtitle = s.since?.let { context.getString(R.string.profile_since, formatDate(it)) } ?: context.getString(R.string.profile_card_title),
+    subtitle = s.since?.let { context.getString(R.string.profile_since, formatDate(context, it)) } ?: context.getString(R.string.profile_card_title),
     total = duration(context, s.totalMs),
     totalLabel = context.getString(R.string.profile_card_total),
     tiles = listOf(
@@ -554,7 +563,7 @@ internal fun cardContent(context: Context, s: ProfileUi): ProfileCard.Content = 
     ),
     topLabel = context.getString(R.string.profile_top),
     top = s.topTitles.map { it.title },
-    footer = context.getString(R.string.profile_card_footer, formatDate(LocalDate.now())),
+    footer = context.getString(R.string.profile_card_footer, formatDate(context, LocalDate.now())),
 )
 
 @Composable

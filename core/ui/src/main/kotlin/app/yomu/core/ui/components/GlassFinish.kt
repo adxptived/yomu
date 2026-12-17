@@ -51,7 +51,7 @@ enum class GlassFinishRole(
 ) {
     Search(18.dp, 0.82f, 0.82f, 0.84f, upperRim = 0.11f, lowerRim = 0.07f, lift = 0.035f),
     Tool(18.dp, 0.80f, 0.80f, 0.84f, upperRim = 0.13f, lowerRim = 0.16f, lift = 0.025f),
-    TopBar(17.dp, 0.74f, 0.71f, 0.84f, upperRim = 0f, lowerRim = 0f, lift = 0f),
+    TopBar(17.dp, 0.82f, 0.80f, 0.88f, upperRim = 0f, lowerRim = 0f, lift = 0f),
     Dock(28.dp, 0.74f, 0.72f, 0.77f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
     Menu(22.dp, 0.86f, 0.86f, 0.92f, upperRim = 0.17f, lowerRim = 0.24f, lift = 0.022f);
 
@@ -106,9 +106,8 @@ fun Modifier.glassFinish(
             // Keep the title and actions protected, then soften the transition into the scrolling content.
             Brush.verticalGradient(
                 0f to Color.Black,
-                0.52f to Color.Black,
-                0.76f to Color.Black.copy(alpha = 0.74f),
-                0.91f to Color.Black.copy(alpha = 0.18f),
+                0.82f to Color.Black,
+                0.93f to Color.Black.copy(alpha = 0.65f),
                 1f to Color.Transparent,
             )
         }

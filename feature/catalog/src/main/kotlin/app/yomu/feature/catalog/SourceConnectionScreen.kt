@@ -1,21 +1,20 @@
 package app.yomu.feature.catalog
 
-import androidx.activity.compose.BackHandler
-import app.yomu.core.ui.components.GlassTextField
-
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -31,10 +30,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
@@ -42,10 +43,10 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -63,6 +64,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -70,35 +72,41 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import app.yomu.data.audio.YouTubeClient
+import app.yomu.source.ConnectionKind
 import app.yomu.source.LinkCandidate
 import app.yomu.source.ProbeResult
-import app.yomu.core.ui.R as CoreR
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /**
- * Adding a connection by hand: what is being added, how, the address, a real check of it, and one save.
- *
- * The wizard exists because the addresses people need are not guessable — an OPDS catalogue, a podcast feed, a folder
- * of files. It explains the difference between a connection and a one-time import at the step where it matters, and it
- * never saves an address that was not checked.
+ * Link-first smart add hub for adding OPDS catalogs, YouTube/audio/podcast links, extension & novel plugin
+ * repositories, or local folders.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceConnectionScreen(
     viewModel: SourceConnectionViewModel,
     onBack: () -> Unit,
     onOpenExtensions: () -> Unit,
-    /** A link shared to Yomu: the wizard opens with the field filled and the check already running. */
+    /** A link shared to Yomu: the hub opens with the field filled and auto-detection running. */
     initialLink: String? = null,
     /** The saved result: a catalogue or the book that was just added. The default simply closes the wizard. */
     onSaved: (SourceConnectionEvent.Saved) -> Unit = { onBack() },
+    /** Optional deep hand-off when a pasted link points to an extension or LNReader plugin repository. */
+    onOpenExtensionsRepo: (String) -> Unit = { _ -> onOpenExtensions() },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -114,12 +122,23 @@ fun SourceConnectionScreen(
     val saving = state.step is ConnectionStep.Saving || state.step is ConnectionStep.Importing
     BackHandler(enabled = state.step !is ConnectionStep.Content) { if (!saving) back() }
 
-    // The same document pickers the library's import sheet uses; the files go to the same import service.
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> viewModel.importFiles(uris) }
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(viewModel::importFolder) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        viewModel.importFiles(uris)
+    }
+    val libraryFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::importFolder)
+    }
+    val localCatalogPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(viewModel::configureLocalCatalog)
+    }
 
     LaunchedEffect(Unit) {
-        viewModel.events.collect { if (it is SourceConnectionEvent.Saved) onSaved(it) }
+        viewModel.events.collect { event ->
+            when (event) {
+                is SourceConnectionEvent.Saved -> onSaved(event)
+                is SourceConnectionEvent.OpenExtensionRepo -> onOpenExtensionsRepo(event.url)
+            }
+        }
     }
     LaunchedEffect(initialLink) {
         val link = initialLink?.trim().orEmpty()
@@ -133,15 +152,17 @@ fun SourceConnectionScreen(
     Scaffold(
         contentWindowInsets = topLevelContentInsets(),
         topBar = {
-            GlassTopBarBackground(topBarBackdrop) { TopAppBar(
-                colors = glassTopBarColors(),
-                title = { Text(stringResource(R.string.connection_title)) },
-                navigationIcon = {
-                    GlassIconButton(onClick = back, enabled = !saving) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
-                    }
-                },
-            ) }
+            GlassTopBarBackground(topBarBackdrop) {
+                TopAppBar(
+                    colors = glassTopBarColors(),
+                    title = { Text(stringResource(R.string.connection_title)) },
+                    navigationIcon = {
+                        GlassIconButton(onClick = back, enabled = !saving) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         Column(
@@ -150,48 +171,23 @@ fun SourceConnectionScreen(
             verticalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             when (val step = state.step) {
-                ConnectionStep.Content -> {
-                    // The quickest path needs no type choice at all: paste the address and let the document say what
-                    // it is. The questions below stay for people who do not have a link yet.
-                    Text(stringResource(R.string.connection_paste_title), style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(R.string.connection_paste_hint), style = MaterialTheme.typography.bodyMedium)
-                    GlassTextField(
-                        pasted,
-                        { pasted = it },
-                        label = { Text(stringResource(R.string.connection_paste_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                        keyboardActions = KeyboardActions(onDone = { if (pasted.isNotBlank()) viewModel.checkLink(pasted) }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    GlassButton(
-                        accent = true,
-                        onClick = { viewModel.checkLink(pasted) },
-                        enabled = pasted.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
-                    ) {
-                        Icon(Icons.Default.Link, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.connection_paste_button), Modifier.padding(start = Dimens.s))
-                    }
-                    Text(
-                        stringResource(R.string.connection_paste_or),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Dimens.s),
-                    )
-                    Text(stringResource(R.string.connection_what), style = MaterialTheme.typography.titleLarge)
-                    ChoiceCard(stringResource(R.string.connection_content_books), stringResource(R.string.connection_content_books_hint), Icons.AutoMirrored.Filled.MenuBook) {
-                        viewModel.chooseContent(ConnectionContent.BOOKS)
-                    }
-                    ChoiceCard(stringResource(R.string.connection_content_comics), stringResource(R.string.connection_content_comics_hint), Icons.Default.Image) {
-                        viewModel.chooseContent(ConnectionContent.COMICS)
-                    }
-                    ChoiceCard(stringResource(R.string.connection_content_audio), stringResource(R.string.connection_content_audio_hint), Icons.Default.Headphones) {
-                        viewModel.chooseContent(ConnectionContent.AUDIO)
-                    }
-                    ChoiceCard(stringResource(R.string.connection_content_files), stringResource(R.string.connection_content_files_hint), Icons.Default.FolderOpen) {
-                        viewModel.chooseContent(ConnectionContent.FILES)
-                    }
-                }
+                ConnectionStep.Content -> LinkFirstLanding(
+                    link = pasted,
+                    onLinkChange = { pasted = it },
+                    onPasteClipboard = {
+                        readClipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { clip ->
+                            pasted = clip
+                        }
+                    },
+                    onSubmitLink = {
+                        focusManager.clearFocus()
+                        viewModel.checkLink(pasted)
+                    },
+                    onOpenExtensions = onOpenExtensions,
+                    onOpenOpds = { viewModel.chooseMethod(ConnectionMethod.OPDS) },
+                    onOpenAudio = { viewModel.chooseMethod(ConnectionMethod.AUDIO_LINK) },
+                    onOpenLocalFolder = { viewModel.chooseMethod(ConnectionMethod.FOLDER) },
+                )
 
                 ConnectionStep.Method -> {
                     Text(stringResource(R.string.connection_how), style = MaterialTheme.typography.titleLarge)
@@ -204,9 +200,17 @@ fun SourceConnectionScreen(
                     state = state,
                     signedIn = signedIn || state.username.isNotBlank(),
                     showPassword = showPassword,
-                    onToggleSignIn = { signedIn = !signedIn; if (!signedIn) viewModel.editAddress(username = "", password = "") },
+                    onToggleSignIn = {
+                        signedIn = !signedIn
+                        if (!signedIn) viewModel.editAddress(username = "", password = "")
+                    },
                     onTogglePassword = { showPassword = !showPassword },
                     onAddress = viewModel::editAddress,
+                    onPasteClipboard = {
+                        readClipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { clip ->
+                            viewModel.editAddress(address = clip)
+                        }
+                    },
                     onCheck = {
                         focusManager.clearFocus()
                         viewModel.check()
@@ -215,63 +219,109 @@ fun SourceConnectionScreen(
 
                 is ConnectionStep.Probing -> {
                     Busy(stringResource(R.string.connection_checking), step.address)
-                    // Back stops waiting: the late answer is ignored because the step is no longer Probing.
                     TextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(CoreR.string.cancel))
                     }
                 }
 
-                is ConnectionStep.Preview -> {
-                    val isCatalog = step.result.kind == app.yomu.source.ConnectionKind.OPDS
-                    val isFeed = step.result.kind == app.yomu.source.ConnectionKind.RSS
-                    Text(stringResource(R.string.connection_preview_title), style = MaterialTheme.typography.titleLarge)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(Dimens.s))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                state.checkedTitle?.takeIf { it.isNotBlank() } ?: SourceConnectionFlow.suggestedName(state),
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                when (step.result.kind) {
-                                    app.yomu.source.ConnectionKind.OPDS -> stringResource(R.string.connection_kind_opds)
-                                    app.yomu.source.ConnectionKind.RSS -> stringResource(R.string.connection_kind_rss)
-                                    app.yomu.source.ConnectionKind.AUDIO -> stringResource(R.string.connection_kind_audio)
-                                    else -> stringResource(R.string.connection_kind_page)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (step.result.sampleItems > 0) {
-                                Text(
-                                    pluralStringResource(
-                                        if (isFeed) R.plurals.connection_audio_samples else R.plurals.connection_samples,
-                                        step.result.sampleItems,
-                                        step.result.sampleItems,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                is ConnectionStep.ExtensionRepo -> ExtensionRepoDetectedStep(
+                    url = step.url,
+                    isNovelPlugins = step.isNovelPlugins,
+                    onOpenExtensions = {
+                        ExtensionRepoHandoff.set(step.url, step.isNovelPlugins)
+                        onOpenExtensionsRepo(step.url)
+                    },
+                    onBack = viewModel::back,
+                )
+
+                is ConnectionStep.LocalConfigured -> {
+                    YomuCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                                Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(step.folderName, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        stringResource(R.string.connection_local_catalog_done),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                            Text(state.checkedAddress, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            GlassButton(
+                                accent = true,
+                                onClick = onBack,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                            ) {
+                                Text(stringResource(CoreR.string.done))
+                            }
                         }
                     }
-                    if (step.result.kind == app.yomu.source.ConnectionKind.WEB_PAGE) {
-                        // A site is not a connection: only the feed or catalogue it advertises can be added. An empty
-                        // answer says what to look for instead of offering a button that cannot work.
+                }
+
+                is ConnectionStep.Preview -> {
+                    val isCatalog = step.result.kind == ConnectionKind.OPDS
+                    val isFeed = step.result.kind == ConnectionKind.RSS
+                    val isYouTube = step.result.kind == ConnectionKind.AUDIO &&
+                        YouTubeClient.parseUrl(state.checkedAddress) != null
+                    Text(stringResource(R.string.connection_preview_title), style = MaterialTheme.typography.titleLarge)
+                    YomuCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(Dimens.s))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        state.checkedTitle?.takeIf { it.isNotBlank() } ?: SourceConnectionFlow.suggestedName(state),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        when {
+                                            isYouTube -> stringResource(R.string.connection_kind_youtube)
+                                            step.result.kind == ConnectionKind.OPDS -> stringResource(R.string.connection_kind_opds)
+                                            step.result.kind == ConnectionKind.RSS -> stringResource(R.string.connection_kind_rss)
+                                            step.result.kind == ConnectionKind.AUDIO -> stringResource(R.string.connection_kind_audio)
+                                            else -> stringResource(R.string.connection_kind_page)
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (step.result.sampleItems > 0) {
+                                        Text(
+                                            pluralStringResource(
+                                                if (isFeed) R.plurals.connection_audio_samples else R.plurals.connection_samples,
+                                                step.result.sampleItems,
+                                                step.result.sampleItems,
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        state.checkedAddress,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (step.result.kind == ConnectionKind.WEB_PAGE) {
                         val links = step.result.candidates
                         if (links.isEmpty()) {
                             Text(stringResource(R.string.connection_page_none), style = MaterialTheme.typography.bodyMedium)
                         } else {
                             Text(stringResource(R.string.connection_page_links), style = MaterialTheme.typography.titleSmall)
                             links.forEach { candidate -> CandidateCard(candidate) { viewModel.checkLink(candidate.url) } }
-                            Text(stringResource(R.string.connection_page_choose), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                stringResource(R.string.connection_page_choose),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        // A YouTube video or other supported page is not a catalogue, but the audio importer can still
-                        // add it; the action is explicit so an ordinary site is never saved silently.
                         TextButton(onClick = viewModel::useAsAudioLink, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.connection_use_audio))
                         }
@@ -292,7 +342,11 @@ fun SourceConnectionScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        GlassButton(onClick = { viewModel.save(catalogName) }, accent = true, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
+                        GlassButton(
+                            onClick = { viewModel.save(catalogName) },
+                            accent = true,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                        ) {
                             Text(stringResource(if (isFeed) R.string.connection_subscribe else R.string.connection_add))
                         }
                     }
@@ -307,9 +361,11 @@ fun SourceConnectionScreen(
                         is ProbeResult.NeedsAuth -> FailureAction.LOGIN
                         is ProbeResult.NetworkError -> FailureAction.RETRY
                         is ProbeResult.HttpFailure -> if (cause.status in setOf(403, 404, 410)) FailureAction.ADDRESS else FailureAction.RETRY
-                        is ProbeResult.TransportFailure -> if (cause.issue == ProbeResult.TransportIssue.REDIRECT) FailureAction.ADDRESS else FailureAction.RETRY
+                        is ProbeResult.TransportFailure -> {
+                            if (cause.issue == ProbeResult.TransportIssue.REDIRECT) FailureAction.ADDRESS else FailureAction.RETRY
+                        }
                         is ProbeResult.NeedsBrowser -> FailureAction.BROWSER
-                        is ProbeResult.Unsupported -> if (cause.detected == app.yomu.source.ConnectionKind.WEB_PAGE) FailureAction.CATALOG else FailureAction.RETRY
+                        is ProbeResult.Unsupported -> if (cause.detected == ConnectionKind.WEB_PAGE) FailureAction.CATALOG else FailureAction.RETRY
                         is ProbeResult.InvalidUrl -> FailureAction.ADDRESS
                         else -> FailureAction.RETRY
                     }
@@ -319,7 +375,6 @@ fun SourceConnectionScreen(
                         accent = true,
                         onClick = {
                             when (action) {
-                                // The address step is where "The server needs a login" is unfolded.
                                 FailureAction.LOGIN -> { signedIn = true; viewModel.back() }
                                 FailureAction.ADDRESS, FailureAction.CATALOG -> viewModel.back()
                                 FailureAction.RETRY -> viewModel.retry()
@@ -355,7 +410,8 @@ fun SourceConnectionScreen(
                     method = step.method,
                     onOpenExtensions = onOpenExtensions,
                     onImportFiles = { filePicker.launch(arrayOf("*/*")) },
-                    onImportFolder = { folderPicker.launch(null) },
+                    onConfigureCatalogFolder = { localCatalogPicker.launch(null) },
+                    onImportFolder = { libraryFolderPicker.launch(null) },
                     onUseAudioLink = { viewModel.chooseMethod(ConnectionMethod.AUDIO_LINK) },
                     onBack = viewModel::back,
                 )
@@ -381,6 +437,156 @@ fun SourceConnectionScreen(
 }
 
 @Composable
+private fun LinkFirstLanding(
+    link: String,
+    onLinkChange: (String) -> Unit,
+    onPasteClipboard: () -> Unit,
+    onSubmitLink: () -> Unit,
+    onOpenExtensions: () -> Unit,
+    onOpenOpds: () -> Unit,
+    onOpenAudio: () -> Unit,
+    onOpenLocalFolder: () -> Unit,
+) {
+    YomuCard(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Text(
+                    text = stringResource(R.string.connection_hero_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.connection_hero_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            GlassTextField(
+                value = link,
+                onValueChange = onLinkChange,
+                label = { Text(stringResource(R.string.connection_paste_label)) },
+                placeholder = { Text(stringResource(R.string.connection_hero_placeholder)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank()) onSubmitLink() }),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (link.isNotEmpty()) {
+                            GlassIconButton(onClick = { onLinkChange("") }) {
+                                Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                            }
+                        }
+                        GlassIconButton(onClick = onPasteClipboard) {
+                            Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            GlassButton(
+                accent = true,
+                onClick = onSubmitLink,
+                enabled = link.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+            ) {
+                Icon(Icons.Default.Link, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.connection_connect), Modifier.padding(start = Dimens.s))
+            }
+        }
+    }
+
+    YomuSectionHeader(
+        title = stringResource(R.string.connection_quick_choices),
+        modifier = Modifier.padding(top = Dimens.xs),
+    )
+
+    ChoiceCard(
+        title = stringResource(R.string.connection_card_extensions_title),
+        hint = stringResource(R.string.connection_card_extensions_hint),
+        icon = Icons.Default.Extension,
+        onClick = onOpenExtensions,
+    )
+    ChoiceCard(
+        title = stringResource(R.string.connection_card_opds_title),
+        hint = stringResource(R.string.connection_card_opds_hint),
+        icon = Icons.AutoMirrored.Filled.MenuBook,
+        onClick = onOpenOpds,
+    )
+    ChoiceCard(
+        title = stringResource(R.string.connection_card_audio_title),
+        hint = stringResource(R.string.connection_card_audio_hint),
+        icon = Icons.Default.Headphones,
+        onClick = onOpenAudio,
+    )
+    ChoiceCard(
+        title = stringResource(R.string.connection_card_local_title),
+        hint = stringResource(R.string.connection_card_local_hint),
+        icon = Icons.Default.FolderOpen,
+        onClick = onOpenLocalFolder,
+    )
+}
+
+@Composable
+private fun ExtensionRepoDetectedStep(
+    url: String,
+    isNovelPlugins: Boolean,
+    onOpenExtensions: () -> Unit,
+    onBack: () -> Unit,
+) {
+    YomuCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                Icon(
+                    imageVector = if (isNovelPlugins) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.Extension,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                    Text(
+                        text = stringResource(
+                            if (isNovelPlugins) R.string.connection_repo_detected_ln else R.string.connection_repo_detected_tachi,
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(R.string.connection_repo_detected_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GlassButton(
+                accent = true,
+                onClick = onOpenExtensions,
+                modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+            ) {
+                Text(stringResource(R.string.connection_repo_open_extensions))
+            }
+            TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.connection_choose_another))
+            }
+        }
+    }
+}
+
+@Composable
 private fun AddressStep(
     state: SourceConnectionState,
     signedIn: Boolean,
@@ -388,6 +594,7 @@ private fun AddressStep(
     onToggleSignIn: () -> Unit,
     onTogglePassword: () -> Unit,
     onAddress: (String?, String?, String?) -> Unit,
+    onPasteClipboard: () -> Unit,
     onCheck: () -> Unit,
 ) {
     val method = state.method
@@ -411,10 +618,11 @@ private fun AddressStep(
                 auto -> R.string.connection_paste_hint
                 booking -> R.string.connection_help_opds
                 feed -> R.string.connection_help_feed
-                else -> R.string.connection_help_audio
+                else -> R.string.connection_audio_guide
             },
         ),
         style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     GlassTextField(
         state.address,
@@ -442,6 +650,18 @@ private fun AddressStep(
                 ),
             )
         },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state.address.isNotEmpty()) {
+                    GlassIconButton(onClick = { onAddress("", null, null) }) {
+                        Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                    }
+                }
+                GlassIconButton(onClick = onPasteClipboard) {
+                    Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
+                }
+            }
+        },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
         modifier = Modifier.fillMaxWidth(),
@@ -450,12 +670,15 @@ private fun AddressStep(
         TextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
         if (signedIn) {
             GlassTextField(
-                state.username, { onAddress(null, it, null) },
-                label = { Text(stringResource(R.string.opds_user)) }, keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                state.username,
+                { onAddress(null, it, null) },
+                label = { Text(stringResource(R.string.opds_user)) },
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
             GlassTextField(
-                state.password, { onAddress(null, null, it) },
+                state.password,
+                { onAddress(null, null, it) },
                 label = { Text(stringResource(R.string.opds_password)) },
                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
@@ -473,6 +696,7 @@ private fun AddressStep(
         }
     }
     GlassButton(
+        accent = true,
         onClick = onCheck,
         enabled = state.address.isNotBlank(),
         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
@@ -487,10 +711,58 @@ private fun HandOffStep(
     method: ConnectionMethod,
     onOpenExtensions: () -> Unit,
     onImportFiles: () -> Unit,
+    onConfigureCatalogFolder: () -> Unit,
     onImportFolder: () -> Unit,
     onUseAudioLink: () -> Unit,
     onBack: () -> Unit,
 ) {
+    if (method == ConnectionMethod.FOLDER) {
+        Text(stringResource(R.string.connection_card_local_title), style = MaterialTheme.typography.titleLarge)
+        YomuCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                Text(stringResource(R.string.connection_local_catalog_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.connection_local_catalog_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GlassButton(
+                    accent = true,
+                    onClick = onConfigureCatalogFolder,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                ) {
+                    Text(stringResource(R.string.connection_local_catalog_action))
+                }
+            }
+        }
+        YomuCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                Text(stringResource(R.string.connection_local_library_title), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.connection_local_library_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    YomuSecondaryButton(
+                        onClick = onImportFolder,
+                        modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+                    ) {
+                        Text(stringResource(R.string.connection_pick_folder))
+                    }
+                    YomuSecondaryButton(
+                        onClick = onImportFiles,
+                        modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
+                    ) {
+                        Text(stringResource(R.string.connection_pick_files))
+                    }
+                }
+            }
+        }
+        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connection_choose_another)) }
+        return
+    }
+
     Text(method.title(), style = MaterialTheme.typography.titleLarge)
     Text(method.handOffText(), style = MaterialTheme.typography.bodyMedium)
     when (method) {
@@ -499,9 +771,6 @@ private fun HandOffStep(
         }
         ConnectionMethod.FILES -> GlassButton(onClick = onImportFiles, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
             Text(stringResource(R.string.connection_pick_files))
-        }
-        ConnectionMethod.FOLDER -> GlassButton(onClick = onImportFolder, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
-            Text(stringResource(R.string.connection_pick_folder))
         }
         // A feed cannot be picked as a file: the one-time audio link is the working path until subscriptions exist.
         ConnectionMethod.RSS -> GlassButton(onClick = onUseAudioLink, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
@@ -516,8 +785,8 @@ private fun HandOffStep(
 @Composable
 private fun CandidateCard(candidate: LinkCandidate, onClick: () -> Unit) {
     val kind = when (candidate.kind) {
-        app.yomu.source.ConnectionKind.OPDS -> stringResource(R.string.connection_kind_opds)
-        app.yomu.source.ConnectionKind.RSS -> stringResource(R.string.connection_kind_rss)
+        ConnectionKind.OPDS -> stringResource(R.string.connection_kind_opds)
+        ConnectionKind.RSS -> stringResource(R.string.connection_kind_rss)
         else -> stringResource(R.string.connection_kind_page)
     }
     val name = candidate.title?.takeIf { it.isNotBlank() }
@@ -536,17 +805,19 @@ private enum class FailureAction(val label: Int) {
 
 @Composable
 private fun ChoiceCard(title: String, hint: String, icon: ImageVector, onClick: () -> Unit) {
-    Surface(
+    YomuCard(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(Modifier.padding(Dimens.l).heightIn(min = Dimens.touch - Dimens.l), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.padding(Dimens.l).heightIn(min = Dimens.touch - Dimens.l),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
             Spacer(Modifier.width(Dimens.l))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -560,13 +831,19 @@ private fun Busy(text: String, detail: String) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             CircularProgressIndicator()
             Text(text, style = MaterialTheme.typography.titleMedium)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
-private fun failureText(step: ConnectionStep.Failed, context: android.content.Context): String = when (val reason = step.reason) {
+private fun failureText(step: ConnectionStep.Failed, context: Context): String = when (val reason = step.reason) {
     is ConnectionFailure.Check -> when (val result = reason.result) {
         is ProbeResult.HttpFailure -> stringResource(result.message(), result.status.toString())
         else -> stringResource(result.message())
@@ -617,3 +894,8 @@ private fun ConnectionMethod.handOffText(): String = stringResource(
         else -> R.string.connection_handoff_generic
     },
 )
+
+private fun readClipboardText(context: Context): String? = runCatching {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+}.getOrNull()

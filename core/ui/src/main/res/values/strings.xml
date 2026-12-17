@@ -82,7 +82,8 @@
     <string name="nav_badge">new</string>
     <string name="incognito_mode">Incognito mode</string>
     <string name="incognito_mode_sum">Reading history, progress, statistics and searches are not saved</string>
-    <string name="incognito_banner">Incognito: history and progress are not saved</string>
+    <string name="incognito_badge">Incognito</string>
+    <string name="incognito_banner">History and progress are not saved</string>
     <string name="incognito_turn_off">Turn off</string>
     <string name="reader_transparent_bars">Transparent reader bars</string>
     <string name="reader_transparent_bars_summary">Blend controls into the page and blur PDF and comic pages behind them</string>

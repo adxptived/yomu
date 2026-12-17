@@ -2026,8 +2026,12 @@ class ReaderViewModel(
                 if (text.isEmpty()) {
                     events.send(ReaderEvent.Message(R.string.reader_ocr_nothing))
                 } else {
-                    val cm = this@ReaderViewModel.context.getSystemService(android.content.ClipboardManager::class.java)
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("yomu", text))
+                    app.yomu.core.common.Share.copyToClipboard(
+                        this@ReaderViewModel.context,
+                        "yomu",
+                        text,
+                        sensitive = settings.incognito.get(),
+                    )
                     events.send(ReaderEvent.Message(R.string.reader_page_text_copied))
                 }
             }.onFailure { events.send(ReaderEvent.Error(it)) }

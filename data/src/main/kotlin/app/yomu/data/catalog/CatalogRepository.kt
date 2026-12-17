@@ -18,11 +18,13 @@ import app.yomu.data.source.SourceCalls
 import app.yomu.data.source.SourceConnectionProbe
 import app.yomu.data.source.SourceHealth
 import app.yomu.data.source.SourceHealthTracker
+import app.yomu.data.source.SourceImageRegistry
 import app.yomu.data.source.SourceManager
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.ChapterDisplay
 import app.yomu.domain.catalog.ChapterNavigation
 import app.yomu.domain.catalog.ChapterOrder
+import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.PublicationStatus
 import app.yomu.domain.catalog.UpdatePolicy
 import app.yomu.domain.catalog.UpdateRestriction
@@ -34,6 +36,8 @@ import app.yomu.domain.model.ContentType
 import app.yomu.domain.reader.ImageSize
 import app.yomu.source.CatalogSource
 import app.yomu.source.ConnectionKind
+import app.yomu.source.Filter
+import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
 import app.yomu.source.Page
@@ -57,6 +61,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -109,14 +114,20 @@ class CatalogRepository(
 
     fun observeFavorites(): Flow<List<CatalogEntry>> = dao.observeFavorites().map { l ->
         l.map { it.item.toDomain(it.unread, it.downloadedCount, it.lastReadAt ?: 0, it.chapterCount) }
+    }.onEach { entries ->
+        entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogEntry>> = dao.observeBySource(sourceId, limit).map { l ->
         l.map { it.toDomain() }
+    }.onEach { entries ->
+        entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     fun observeRecentItems(limit: Int = 20): Flow<List<CatalogEntry>> = dao.observeRecent(limit).map { l ->
         l.map { it.toDomain() }
+    }.onEach { entries ->
+        entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     private val connectionProbe by lazy { SourceConnectionProbe(client) }
@@ -214,10 +225,14 @@ class CatalogRepository(
 
     fun observeHistory(): Flow<List<HistoryEntry>> = dao.observeHistory().map { l ->
         l.map { HistoryEntry(it.chapter.toDomain(), it.itemTitle, it.coverUrl, it.sourceId, it.chapter.lastReadAt ?: 0) }
+    }.onEach { entries ->
+        entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     fun observeUpdates(): Flow<List<HistoryEntry>> = dao.observeUpdates().map { l ->
         l.map { HistoryEntry(it.chapter.toDomain(), it.itemTitle, it.coverUrl, it.sourceId, it.chapter.fetchedAt) }
+    }.onEach { entries ->
+        entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }
 
     suspend fun removeHistory(chapterId: Long) = dao.removeHistory(chapterId)
@@ -280,11 +295,21 @@ class CatalogRepository(
         memo = e.memo,
     )
 
-    /** Covers of extension sources often need the source's Referer/User-Agent; the shared client adds them per host. */
+    /** Covers of extension sources often need the source's Referer/User-Agent and HTTP client; register both per host. */
     fun rememberCoverHeaders(sourceId: Long, url: String?) {
         if (url.isNullOrBlank() || !url.startsWith("http")) return
-        val headers = runCatching { sources.get(sourceId)?.imageHeaders() }.getOrNull().orEmpty()
-        if (headers.isNotEmpty()) app.yomu.core.network.HostHeaders.registerUrl(url, headers)
+        val src = sources.get(sourceId) ?: return
+        SourceImageRegistry.registerUrl(url, src)
+    }
+
+    private fun rememberItemsCovers(sourceId: Long, items: Iterable<SItem>) {
+        val src = sources.get(sourceId) ?: return
+        items.forEach { item ->
+            val url = item.thumbnailUrl
+            if (!url.isNullOrBlank() && url.startsWith("http")) {
+                SourceImageRegistry.registerUrl(url, src)
+            }
+        }
     }
 
     private fun ChapterEntity.toSChapter() = SChapter(url, name, number, uploadDate, scanlator, memo = memo)
@@ -571,6 +596,7 @@ class CatalogRepository(
     suspend fun searchSource(sourceId: Long, query: String): List<SItem> {
         val s = source(sourceId)
         val page = sourceCall(sourceId, SourceCalls.SEARCH_TIMEOUT_MS) { s.search(query, s.getFilterList(), 1) }
+        rememberItemsCovers(sourceId, page.items)
         return SearchRanking.rank(page.items.distinctBy { it.url }, query)
     }
 
@@ -578,7 +604,32 @@ class CatalogRepository(
     suspend fun searchSourceFast(sourceId: Long, query: String, timeoutMs: Long = FAST_TIMEOUT_MS): List<SItem> {
         val s = source(sourceId)
         val page = sourceCall(sourceId, timeoutMs, attempts = 1) { s.search(query, s.getFilterList(), 1) }
+        rememberItemsCovers(sourceId, page.items)
         return SearchRanking.rank(page.items.distinctBy { it.url }, query)
+    }
+
+    private suspend fun searchSourceWithGenres(
+        sourceId: Long,
+        query: String,
+        filters: FilterList?,
+        matchedCount: Int,
+        genres: List<String>,
+        fast: Boolean,
+        timeoutMs: Long,
+    ): List<SItem> {
+        val s = source(sourceId)
+        val effectiveFilters = if (matchedCount > 0 && filters != null) filters else s.getFilterList()
+        val callTimeout = if (fast) timeoutMs else SourceCalls.SEARCH_TIMEOUT_MS
+        val attempts = if (fast) 1 else 2
+        val page = sourceCall(sourceId, callTimeout, attempts = attempts) { s.search(query, effectiveFilters, 1) }
+        rememberItemsCovers(sourceId, page.items)
+        val distinct = page.items.distinctBy { it.url }
+        val filtered = if (matchedCount == 0 || matchedCount < genres.size) {
+            distinct.filter { item -> item.genres.isEmpty() || GenreMatcher.matchesItem(item.genres, genres) }
+        } else {
+            distinct
+        }
+        return SearchRanking.rank(filtered, query)
     }
 
     /**
@@ -593,27 +644,57 @@ class CatalogRepository(
         concurrency: Int = 5,
         fast: Boolean = false,
         timeoutMs: Long = SourceCalls.SEARCH_TIMEOUT_MS,
+        genres: List<String> = emptyList(),
     ): Flow<List<GlobalSearchResult>> = channelFlow {
         sources.ready.first { it }
         val targets = searchTargets(onlyContent, languages ?: sources.languages.value, pinnedOnly)
+        val normalizedGenres = genres.map { it.trim() }.filter { it.isNotEmpty() }
+        val plans = withContext(Dispatchers.IO) {
+            targets.mapNotNull { info ->
+                if (normalizedGenres.isEmpty()) {
+                    Triple(info, null as FilterList?, 0)
+                } else {
+                    val src = runCatching { source(info.id) }.getOrNull() ?: return@mapNotNull null
+                    val applied = runCatching { GenreMatcher.applyGenres(src.getFilterList(), normalizedGenres) }
+                        .getOrElse { GenreApplyResult(FilterList(), 0) }
+                    if (applied.matchedCount == 0 && query.isBlank()) {
+                        null
+                    } else {
+                        Triple(info, applied.filters, applied.matchedCount)
+                    }
+                }
+            }
+        }
         val results = LinkedHashMap<Long, GlobalSearchResult>()
-        targets.forEach { info ->
+        plans.forEach { (info, _, _) ->
             val name = info.lang.takeIf { it.isNotBlank() && it != "all" && it != "multi" }
                 ?.let { "${info.name} ($it)" } ?: info.name
             results[info.id] = GlobalSearchResult(info.id, name, emptyList(), loading = true)
         }
         send(results.values.toList())
         val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-        targets.forEach { s ->
+        plans.forEach { (info, appliedFilters, matchedCount) ->
             launch(Dispatchers.IO) {
                 val r = semaphore.withPermit {
                     runCatching {
-                        if (fast) searchSourceFast(s.id, query, timeoutMs) else searchSource(s.id, query)
+                        if (normalizedGenres.isEmpty()) {
+                            if (fast) searchSourceFast(info.id, query, timeoutMs) else searchSource(info.id, query)
+                        } else {
+                            searchSourceWithGenres(
+                                sourceId = info.id,
+                                query = query,
+                                filters = appliedFilters,
+                                matchedCount = matchedCount,
+                                genres = normalizedGenres,
+                                fast = fast,
+                                timeoutMs = timeoutMs,
+                            )
+                        }
                     }
                 }
                 ensureActive() // the search was cancelled (new query, screen closed); otherwise any error belongs to this row
                 synchronized(results) {
-                    results[s.id] = results.getValue(s.id).copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)
+                    results[info.id] = results.getValue(info.id).copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)
                     trySend(results.values.toList())
                 }
             }
@@ -630,7 +711,7 @@ class CatalogRepository(
                 BrowseMode.SEARCH -> s.search("", s.getFilterList(), 1)
                 BrowseMode.NAVIGATE -> s.browse("", 1)
             }
-        }
+        }.also { rememberItemsCovers(sourceId, it.items) }
     }
 
     suspend fun browse(sourceId: Long, mode: BrowseMode, page: Int, query: String = "", filters: app.yomu.source.FilterList? = null, url: String? = null): ItemsPage {
@@ -643,7 +724,7 @@ class CatalogRepository(
                 BrowseMode.SEARCH -> s.search(query, filters ?: s.getFilterList(), page)
                 BrowseMode.NAVIGATE -> s.browse(url.orEmpty(), page)
             }
-        }
+        }.also { rememberItemsCovers(sourceId, it.items) }
     }
 
     /** Checks the first real catalog page without recording a visit or fetching another page. */
@@ -958,4 +1039,76 @@ class OnlinePageSource(
     }
 
     override fun close() = Unit
+}
+
+data class GenreApplyResult(
+    val filters: FilterList,
+    val matchedCount: Int,
+)
+
+private val TAG_FIELD_KEYWORDS = listOf("tag", "genre", "тег", "жанр", "category", "категор")
+
+fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): GenreApplyResult {
+    val keys = selectedKeys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    if (keys.isEmpty()) return GenreApplyResult(filters.deepCopy(), 0)
+    val copy = filters.deepCopy()
+    val matchedKeys = HashSet<String>()
+
+    fun applyToList(list: List<Filter<*>>) {
+        for (f in list) {
+            when (f) {
+                is Filter.Group -> applyToList(f.filters)
+                is Filter.TriState -> {
+                    val matched = keys.firstOrNull { k ->
+                        matchesToken(f.name, k) || matchesToken(f.key.substringAfterLast(':'), k)
+                    }
+                    if (matched != null) {
+                        f.state = Filter.TriState.INCLUDE
+                        matchedKeys += matched
+                    }
+                }
+                is Filter.CheckBox -> {
+                    val matched = keys.firstOrNull { k ->
+                        matchesToken(f.name, k) || matchesToken(f.key.substringAfterLast(':'), k)
+                    }
+                    if (matched != null) {
+                        f.state = true
+                        matchedKeys += matched
+                    }
+                }
+                is Filter.Select -> {
+                    for (k in keys) {
+                        val idx = f.values.indices.firstOrNull { i ->
+                            matchesToken(f.values[i], k) || matchesToken(f.keys.getOrNull(i).orEmpty(), k)
+                        }
+                        if (idx != null) {
+                            f.state = idx
+                            matchedKeys += k
+                            break
+                        }
+                    }
+                }
+                is Filter.Text -> {
+                    val nameNorm = normalize(f.name)
+                    if (TAG_FIELD_KEYWORDS.any { it in nameNorm }) {
+                        val existing = f.state.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+                        val existingNorm = existing.map { normalize(it) }.toHashSet()
+                        for (k in keys) {
+                            val label = displayName(k, russian = false)
+                            if (normalize(label) !in existingNorm) {
+                                existing += label
+                                existingNorm += normalize(label)
+                            }
+                            matchedKeys += k
+                        }
+                        f.state = existing.joinToString(", ")
+                    }
+                }
+                is Filter.Header, is Filter.Separator, is Filter.Sort -> Unit
+            }
+        }
+    }
+
+    applyToList(copy.list)
+    return GenreApplyResult(copy, matchedKeys.size)
 }

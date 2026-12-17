@@ -44,6 +44,7 @@ import app.yomu.core.ui.components.LocalCoverAccentEnabled
 import app.yomu.core.ui.components.LocalHapticsEnabled
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalHintStore
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalRadialDrag
 import app.yomu.core.ui.components.LocalRadialLabelMode
@@ -64,6 +65,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     val whatsNew by viewModel.whatsNew.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val hideCovers by viewModel.hideCovers.collectAsStateWithLifecycle()
+    val incognito by viewModel.settings.incognito.flow.collectAsStateWithLifecycle(initialValue = false)
     val paperPress by viewModel.settings.paperPressIndicationEnabled.flow.collectAsStateWithLifecycle(initialValue = true)
     val coverAccent by viewModel.settings.coverAccentColors.flow.collectAsStateWithLifecycle(initialValue = false)
     val radialDrag by viewModel.settings.radialDrag.flow.collectAsStateWithLifecycle(initialValue = true)
@@ -90,6 +92,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
         CompositionLocalProvider(
             LocalHapticsEnabled provides s.haptics,
             LocalHideCovers provides hideCovers,
+            LocalIncognito provides incognito,
             LocalHintStore provides hints,
             LocalLauncherIcons provides launcherIcons,
             LocalReduceMotion provides reduceMotion,

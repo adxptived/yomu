@@ -47,15 +47,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -66,12 +65,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -81,6 +79,7 @@ import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassIconButton
@@ -93,13 +92,12 @@ import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.audio.AudiobookDownloader
 import app.yomu.data.download.AudioDownload
@@ -107,12 +105,14 @@ import app.yomu.data.download.ChapterCbzExport
 import app.yomu.data.download.DownloadOverview
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.download.DownloadSummary
-import app.yomu.data.download.TaskProgress
 import app.yomu.data.download.NetworkWait
 import app.yomu.data.download.StorageUsage
+import app.yomu.data.download.TaskProgress
 import app.yomu.domain.model.DownloadItem
 import app.yomu.domain.model.DownloadKind
 import app.yomu.domain.model.DownloadStatus
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -129,7 +129,6 @@ import kotlinx.coroutines.withContext
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
-import app.yomu.core.ui.R as CoreR
 
 /** Waiting downloads of one title (or a single book download), in queue order. */
 data class QueueGroup(val entryId: Long?, val items: List<DownloadItem>)
@@ -318,7 +317,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize(), drawBehindTopBar = true) {
             DownloadsContent(
@@ -579,86 +578,96 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
             SwipeAction.destructive(stringResource(R.string.downloads_cancel)) { vm.cancel(listOf(item)) }
         },
     ) {
-        ListItem(
-            modifier = item.entryId?.takeIf { onOpenTitle != null }?.let { id ->
-                Modifier.clickable(onClickLabel = stringResource(R.string.downloads_open_title)) { onOpenTitle?.invoke(id) }
-            } ?: Modifier,
-            headlineContent = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supportingContent = {
-                Column {
-                    StateLine(state)
-                    if (item.status == DownloadStatus.RUNNING && !retrying) {
-                        if (item.progress > 0f) {
-                            LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
-                        } else {
-                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+        YomuCard(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
+        ) {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = item.entryId?.takeIf { onOpenTitle != null }?.let { id ->
+                    Modifier.clickable(onClickLabel = stringResource(R.string.downloads_open_title)) { onOpenTitle?.invoke(id) }
+                } ?: Modifier,
+                headlineContent = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                supportingContent = {
+                    Column {
+                        StateLine(state)
+                        if (item.status == DownloadStatus.RUNNING && !retrying) {
+                            if (item.progress > 0f) {
+                                LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                            } else {
+                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                            }
+                        }
+                        if (detail != null) {
+                            val isErr = item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError
+                            Text(
+                                detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                color = if (isErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = Dimens.xs),
+                            )
                         }
                     }
-                    if (detail != null) {
-                        Text(
-                            detail,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = Dimens.xs),
-                        )
-                    }
-                }
-            },
-            leadingContent = {
-                Icon(
-                    when (item.kind) {
-                        DownloadKind.BOOK -> Icons.AutoMirrored.Filled.MenuBook
-                        DownloadKind.CHAPTER -> Icons.Outlined.Collections
-                        DownloadKind.EXTENSION -> Icons.Filled.Extension
-                    },
-                    null,
-                )
-            },
-            trailingContent = {
-                Row {
-                    when (item.status) {
-                        DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                            GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
-                        DownloadStatus.PAUSED ->
-                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume)) }
-                        DownloadStatus.FAILED ->
-                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
-                        else -> Unit
-                    }
-                    when (item.status) {
-                        DownloadStatus.DONE -> {
-                            if (item.kind == DownloadKind.CHAPTER) {
-                                GlassIconButton(onClick = { exportCbz.launch(ChapterCbzExport.suggestedName(item.title)) }) {
-                                    Icon(Icons.Outlined.Save, stringResource(R.string.downloads_save_cbz))
+                },
+                leadingContent = {
+                    Icon(
+                        when (item.kind) {
+                            DownloadKind.BOOK -> Icons.AutoMirrored.Filled.MenuBook
+                            DownloadKind.CHAPTER -> Icons.Outlined.Collections
+                            DownloadKind.EXTENSION -> Icons.Filled.Extension
+                        },
+                        null,
+                    )
+                },
+                trailingContent = {
+                    Row {
+                        when (item.status) {
+                            DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
+                                GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
+                            DownloadStatus.PAUSED ->
+                                GlassIconButton(onClick = { vm.resume(listOf(item)) }) {
+                                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume))
+                                }
+                            DownloadStatus.FAILED ->
+                                GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                            else -> Unit
+                        }
+                        when (item.status) {
+                            DownloadStatus.DONE -> {
+                                if (item.kind == DownloadKind.CHAPTER) {
+                                    GlassIconButton(onClick = { exportCbz.launch(ChapterCbzExport.suggestedName(item.title)) }) {
+                                        Icon(Icons.Outlined.Save, stringResource(R.string.downloads_save_cbz))
+                                    }
+                                }
+                                GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
+                            }
+                            DownloadStatus.CANCELLED ->
+                                GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
+                            DownloadStatus.QUEUED, DownloadStatus.PAUSED -> Box {
+                                GlassIconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                                YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.downloads_move_to_top),
+                                        icon = Icons.Filled.VerticalAlignTop,
+                                        onClick = { menu = false; vm.moveToTop(listOf(item)) },
+                                    )
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.downloads_cancel),
+                                        icon = Icons.Filled.Close,
+                                        destructive = true,
+                                        onClick = { menu = false; vm.cancel(listOf(item)) },
+                                    )
                                 }
                             }
-                            GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
-                        }
-                        DownloadStatus.CANCELLED ->
-                            GlassIconButton(onClick = { vm.remove(item) }) { Icon(Icons.Filled.Delete, stringResource(R.string.downloads_remove)) }
-                        DownloadStatus.QUEUED, DownloadStatus.PAUSED -> Box {
-                            GlassIconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
-                            YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.downloads_move_to_top),
-                                    icon = Icons.Filled.VerticalAlignTop,
-                                    onClick = { menu = false; vm.moveToTop(listOf(item)) },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(R.string.downloads_cancel),
-                                    icon = Icons.Filled.Close,
-                                    destructive = true,
-                                    onClick = { menu = false; vm.cancel(listOf(item)) },
-                                )
+                            else -> GlassIconButton(onClick = { vm.cancel(listOf(item)) }) {
+                                Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel))
                             }
                         }
-                        else -> GlassIconButton(onClick = { vm.cancel(listOf(item)) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 
@@ -696,7 +705,7 @@ private fun StateLine(state: RowState) {
 private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsViewModel) {
     val problem = !s.active && s.failed > 0
     YomuCard(
-        modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.l),
+        modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.l, bottom = Dimens.s),
         color = if (problem) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
         contentColor = if (problem) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
     ) {
@@ -768,39 +777,49 @@ private fun AudioRow(d: AudioDownload, vm: DownloadsViewModel, modifier: Modifie
             accent = true,
         )
     }
-    ListItem(
-        modifier = modifier,
-        headlineContent = { Text(d.title.ifBlank { stringResource(R.string.downloads_audiobook_untitled) }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Column {
-                StateLine(state)
-                if (!failed && !p.waiting) {
-                    if (p.fraction > 0f) {
-                        LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+    YomuCard(
+        modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
+    ) {
+        ListItem(
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            headlineContent = {
+                Text(d.title.ifBlank { stringResource(R.string.downloads_audiobook_untitled) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            },
+            supportingContent = {
+                Column {
+                    StateLine(state)
+                    if (!failed && !p.waiting) {
+                        if (p.fraction > 0f) {
+                            LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                        }
+                    }
+                    val detail = when {
+                        failed -> p.error?.takeIf { it.isNotBlank() }
+                        p.total > 0 -> stringResource(R.string.downloads_tracks_of, p.track + 1, p.total)
+                        else -> null
+                    }
+                    if (detail != null) {
+                        Text(
+                            detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = Dimens.xs),
+                        )
                     }
                 }
-                val detail = if (failed) p.error?.takeIf { it.isNotBlank() } else if (p.total > 0) stringResource(R.string.downloads_tracks_of, p.track + 1, p.total) else null
-                if (detail != null) {
-                    Text(
-                        detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = Dimens.xs),
-                    )
+            },
+            leadingContent = { Icon(Icons.Outlined.Headphones, null) },
+            trailingContent = {
+                if (failed) {
+                    GlassIconButton(onClick = { vm.retryAudio(d.entry.bookId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                } else {
+                    GlassIconButton(onClick = { vm.cancelAudio(d.entry.bookId) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
                 }
-            }
-        },
-        leadingContent = { Icon(Icons.Outlined.Headphones, null) },
-        trailingContent = {
-            if (failed) {
-                GlassIconButton(onClick = { vm.retryAudio(d.entry.bookId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
-            } else {
-                GlassIconButton(onClick = { vm.cancelAudio(d.entry.bookId) }) { Icon(Icons.Filled.Close, stringResource(R.string.downloads_cancel)) }
-            }
-        },
-    )
+            },
+        )
+    }
 }

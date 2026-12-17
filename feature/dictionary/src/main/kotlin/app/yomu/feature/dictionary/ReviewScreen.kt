@@ -27,13 +27,9 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.EmojiEvents
-import app.yomu.core.ui.components.GlassButton
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -55,12 +51,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.aboveNavBar
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.rememberHaptic
@@ -69,11 +69,10 @@ import app.yomu.domain.model.ReviewMode
 import app.yomu.feature.translator.Speaker
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import app.yomu.core.ui.R as UiR
+import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 
 @Composable
 fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
@@ -208,9 +207,9 @@ private fun SwipeCard(
             .clickable(onClick = onFlip),
         contentAlignment = Alignment.Center,
     ) {
-        Card(
+        YomuCard(
             Modifier.fillMaxSize().graphicsLayer { rotationY = if (!reduceMotion && rotation > 90f) 180f else 0f },
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Box(Modifier.fillMaxSize().background(verdictTint).padding(Dimens.xl), contentAlignment = Alignment.Center) {
                 content(faceFlipped)

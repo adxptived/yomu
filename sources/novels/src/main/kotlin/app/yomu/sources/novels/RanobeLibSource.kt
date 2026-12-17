@@ -1,5 +1,6 @@
 package app.yomu.sources.novels
 
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
@@ -34,6 +35,8 @@ class RanobeLibSource(
     override val content = SourceContent.NOVEL
     override val supportsLatest = true
 
+    private var genreCache: Map<String, Int>? = null
+
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
         .add("Site-Id", SITE_ID)
         .add("Referer", "$baseUrl/")
@@ -45,8 +48,56 @@ class RanobeLibSource(
 
     override suspend fun getLatest(page: Int): ItemsPage = list(page) { addQueryParameter("sort_by", "last_chapter_at") }
 
-    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = list(page) {
-        if (query.isNotBlank()) addQueryParameter("q", query.trim())
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+        val activeTri = filters.leaves().filterIsInstance<Filter.TriState>().filter { it.state != Filter.TriState.IGNORE }
+        val genreIds = if (activeTri.isNotEmpty()) runCatching { genres() }.getOrDefault(emptyMap()) else emptyMap()
+        return list(page) {
+            if (query.isNotBlank()) addQueryParameter("q", query.trim())
+            for (f in filters.leaves()) when {
+                f is Filter.Sort && f.name == SORT -> f.selectedKey?.let { addQueryParameter("sort_by", it) }
+                f is Filter.CheckBox && f.key.startsWith("status:") && f.state ->
+                    addQueryParameter("status[]", f.key.removePrefix("status:"))
+                f is Filter.TriState && f.state != Filter.TriState.IGNORE -> {
+                    val id = genreIds[f.name.lowercase()]
+                        ?: genreIds[f.name.lowercase().replace('ё', 'е')]
+                    if (id != null) {
+                        val param = if (f.state == Filter.TriState.INCLUDE) "genres[]" else "genres_exclude[]"
+                        addQueryParameter(param, id.toString())
+                    }
+                }
+            }
+        }
+    }
+
+    override fun getFilterList() = FilterList(
+        Filter.Sort(
+            SORT,
+            listOf("По просмотрам", "По дате обновления"),
+            Filter.Sort.Selection(0, false),
+            keys = listOf("views", "last_chapter_at"),
+        ),
+        Filter.Group(
+            "Статус",
+            listOf("Онгоинг" to "1", "Завершён" to "2", "Заморожен" to "3", "Брошен" to "4")
+                .map { Filter.CheckBox(it.first, key = "status:${it.second}") },
+        ),
+        Filter.Group("Жанры", GENRE_NAMES.map { Filter.TriState(it) }),
+    )
+
+    private suspend fun genres(): Map<String, Int> = genreCache ?: run {
+        val root = json.parseToJsonElement(getJsonText("$apiUrl/api/constants?fields[]=genres")).jsonObject
+        val list = (root["data"] as? JsonObject)?.get("genres").arrayOrEmpty()
+        buildMap {
+            for (el in list) {
+                val o = el as? JsonObject ?: continue
+                val id = o["id"]?.jsonPrimitive?.intOrNull ?: continue
+                o.str("name")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let {
+                    put(it, id)
+                    put(it.replace('ё', 'е'), id)
+                }
+                o.str("slug")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { put(it, id) }
+            }
+        }.also { genreCache = it }
     }
 
     private suspend fun list(page: Int, query: okhttp3.HttpUrl.Builder.() -> Unit): ItemsPage {
@@ -175,6 +226,14 @@ class RanobeLibSource(
     companion object {
         const val SITE_ID = "3"
         private const val SEPARATOR = "|"
+        private const val SORT = "Сортировка"
+        private val GENRE_NAMES = listOf(
+            "Экшен", "Приключения", "Комедия", "Драма", "Фэнтези", "Ужасы", "Исекай",
+            "Мистика", "Психология", "Романтика", "Фантастика", "Повседневность", "Спорт",
+            "Сверхъестественное", "Триллер", "Трагедия", "История", "Боевые искусства",
+            "Школа", "Сёнен", "Сэйнэн", "Сёдзё", "Дзёсэй", "Меха", "Магия", "Детектив",
+            "Яой", "Юри",
+        )
         private val DETAIL_FIELDS =
             listOf("summary", "genres", "tags", "authors", "artists", "status_id", "chap_count", "eng_name")
     }

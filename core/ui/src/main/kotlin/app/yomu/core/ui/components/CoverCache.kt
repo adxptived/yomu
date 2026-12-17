@@ -1,6 +1,8 @@
 package app.yomu.core.ui.components
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -18,6 +20,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Covers seen once stay in Coil's disk cache, so the library and the catalog open from the device instead of the
@@ -32,7 +35,30 @@ object CoverCache {
     var revision by mutableIntStateOf(0)
         private set
 
+    /** Increases in [notifyHeadersChanged]; failed remote covers in composition retry immediately. */
+    var headersRevision by mutableIntStateOf(0)
+        private set
+
+    private val headersNotifyPending = AtomicBoolean(false)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** Notifies composed [CoverImage]s that source request headers changed; safe from any thread and coalesces bursts. */
+    fun notifyHeadersChanged() {
+        val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+        if (mainLooper == null || Looper.myLooper() == mainLooper) {
+            headersNotifyPending.set(false)
+            headersRevision++
+        } else if (headersNotifyPending.compareAndSet(false, true)) {
+            val posted = runCatching {
+                Handler(mainLooper).post {
+                    headersNotifyPending.set(false)
+                    headersRevision++
+                }
+            }.getOrDefault(false)
+            if (!posted) headersNotifyPending.set(false)
+        }
+    }
 
     // A whole shelf at once would be a burst of requests: a few are fetched at a time.
     private val permits = Semaphore(4)
@@ -104,4 +130,73 @@ object CoverCache {
     private val THUMBNAIL = Size(300, 450)
 
     private const val MAX_WARMED = 80
+}
+
+/**
+ * Bounded thread-safe cache of measured cover aspect ratios (`width / height`), used to preserve aspect across
+ * recomposition and detect sources whose covers are predominantly landscape.
+ */
+object CoverAspectCache {
+    private const val MAX_URLS = 512
+    private const val MAX_SOURCES = 128
+    private const val MAX_SOURCE_SAMPLES = 32
+    private const val MIN_WIDE_SAMPLES = 3
+    private const val WIDE_RATIO_THRESHOLD = 1.15f
+
+    private class SourceAspectStats {
+        private val samples = object : LinkedHashMap<String, Float>(16, 0.75f, false) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
+                size > MAX_SOURCE_SAMPLES
+        }
+
+        fun record(key: String, ratio: Float) {
+            samples[key] = ratio
+        }
+
+        fun isPredominantlyWide(): Boolean {
+            if (samples.size < MIN_WIDE_SAMPLES) return false
+            val wideCount = samples.values.count { it > WIDE_RATIO_THRESHOLD }
+            return wideCount * 5 >= samples.size * 3
+        }
+    }
+
+    private val lock = Any()
+
+    private val urlRatios = object : LinkedHashMap<String, Float>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Float>?): Boolean =
+            size > MAX_URLS
+    }
+
+    private val sourceStats = object : LinkedHashMap<Long, SourceAspectStats>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, SourceAspectStats>?): Boolean =
+            size > MAX_SOURCES
+    }
+
+    fun record(url: String?, ratio: Float, sourceId: Long? = null) {
+        if (!ratio.isFinite() || ratio <= 0f) return
+        val key = url?.takeIf { it.isNotBlank() } ?: return
+        synchronized(lock) {
+            urlRatios[key] = ratio
+            if (sourceId != null) {
+                sourceStats.getOrPut(sourceId) { SourceAspectStats() }.record(key, ratio)
+            }
+        }
+    }
+
+    fun ratioOf(url: String?): Float? {
+        val key = url?.takeIf { it.isNotBlank() } ?: return null
+        return synchronized(lock) { urlRatios[key] }
+    }
+
+    fun isPredominantlyWide(sourceId: Long?): Boolean {
+        if (sourceId == null) return false
+        return synchronized(lock) { sourceStats[sourceId]?.isPredominantlyWide() == true }
+    }
+
+    internal fun clear() {
+        synchronized(lock) {
+            urlRatios.clear()
+            sourceStats.clear()
+        }
+    }
 }

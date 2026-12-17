@@ -131,4 +131,19 @@
     <string name="audio_timer_short">Timer</string>
     <string name="audio_history_short">Jumps</string>
     <string name="audio_sound_short">Sound</string>
+    <string name="audio_time_left">%1$s left</string>
+    <string name="audio_details_section_media">Details &amp; downloads</string>
+    <string name="audio_metadata_media">Details</string>
+    <string name="audio_offline_plan_all_tracks">All tracks</string>
+    <string name="audio_offline_plan_video">Entire video</string>
+    <string name="audio_single_track">Single track</string>
+    <string name="audio_mode_video">Video</string>
+    <string name="audio_mode_audio">Audio</string>
+    <string name="audio_quality">Video quality</string>
+    <string name="audio_quality_auto">Auto</string>
+    <string name="audio_quality_p">%1$dp</string>
+    <string name="audio_fullscreen">Fullscreen</string>
+    <string name="audio_fullscreen_exit">Exit fullscreen</string>
+    <string name="audio_seek_back_10s">−10 s</string>
+    <string name="audio_seek_forward_10s">+10 s</string>
 </resources>

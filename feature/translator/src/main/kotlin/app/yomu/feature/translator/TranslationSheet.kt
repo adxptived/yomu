@@ -47,8 +47,10 @@ import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.translation.TranslationException
@@ -72,6 +74,7 @@ fun TranslationSheet(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val incognito = LocalIncognito.current
     LaunchedEffect(text, bookId, retainHonorifics) {
         if (text != state.source || bookId != state.bookId || retainHonorifics != state.retainHonorifics) {
             viewModel.start(text, sourceLang, bookId, retainHonorifics)
@@ -162,11 +165,16 @@ fun TranslationSheet(
                 GlassIconButton(enabled = translated != null, onClick = { translated?.let { viewModel.speaker.speak(it.translated, it.to) } }) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.tr_speak_translation))
                 }
-                GlassIconButton(enabled = translated != null, onClick = { translated?.let { copy(context, it.translated) } }) {
+                GlassIconButton(enabled = translated != null, onClick = { translated?.let { copyText(context, it.translated, sensitive = incognito) } }) {
                     Icon(Icons.Default.ContentCopy, stringResource(UiR.string.copy))
                 }
-                GlassIconButton(enabled = translated != null, onClick = { translated?.let { Share.shareText(context, it.source + "\n\n" + it.translated) } }) {
-                    Icon(Icons.Default.Share, stringResource(UiR.string.share))
+                if (!incognito) {
+                    GlassIconButton(
+                        enabled = translated != null,
+                        onClick = { translated?.let { Share.shareText(context, it.source + "\n\n" + it.translated) } },
+                    ) {
+                        Icon(Icons.Default.Share, stringResource(UiR.string.share))
+                    }
                 }
                 if (onSaveWord != null) {
                     GlassIconButton(enabled = translated != null, onClick = { translated?.let { onSaveWord(it.source, it.translated, it.from) } }) {
@@ -201,9 +209,4 @@ private fun LanguageButton(current: String?, label: String, options: List<String
             }
         }
     }
-}
-
-private fun copy(context: android.content.Context, text: String) {
-    val cm = context.getSystemService(android.content.ClipboardManager::class.java)
-    cm.setPrimaryClip(android.content.ClipData.newPlainText("yomu", text))
 }

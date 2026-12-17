@@ -10,6 +10,7 @@ import app.yomu.data.work.SyncWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Syncs when the app comes to the screen and when it is left (Settings → Sync), in the background through WorkManager. */
@@ -27,6 +28,7 @@ class AutoSync(private val context: Context, private val settings: AppSettings) 
     private fun trigger(onStart: Boolean) {
         scope.launch {
             runCatching {
+                if (settings.incognito.flow.first()) return@launch
                 if (!settings.syncEnabled.get()) return@launch
                 if (onStart && !settings.syncOnStart.get()) return@launch
                 if (!onStart && !settings.syncOnExit.get()) return@launch

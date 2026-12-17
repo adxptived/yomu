@@ -21,8 +21,11 @@ object SourceNetwork {
     @Volatile
     var appVersion: String = "1.1"
 
+    const val DEFAULT_USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36"
+
     @Volatile
-    var userAgent: String = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"
+    var userAgent: String = DEFAULT_USER_AGENT
 
     val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false; coerceInputValues = true }
 }

@@ -20,9 +20,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
@@ -94,11 +96,18 @@ fun OneTimeHint(key: String, text: String, modifier: Modifier = Modifier, after:
     val scope = rememberCoroutineScope()
     LaunchedEffect(key, after) { visible = !store.isShown(key) && (after == null || store.isShown(after)) }
     if (!visible) return
-    Surface(color = MaterialTheme.colorScheme.inverseSurface, shape = MaterialTheme.shapes.medium, modifier = modifier.padding(Dimens.l)) {
-        Column(Modifier.padding(Dimens.l)) {
-            Text(text, color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
+    val shape = MaterialTheme.shapes.large
+    Surface(
+        color = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 8.dp,
+        shape = shape,
+        modifier = modifier.padding(Dimens.l),
+    ) {
+        Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(Dimens.l)) {
+            Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { visible = false; scope.launch(ScreenErrors) { store.markShown(key) } }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.got_it), color = MaterialTheme.colorScheme.inversePrimary)
+                Text(stringResource(R.string.got_it), color = MaterialTheme.colorScheme.primary)
             }
         }
     }

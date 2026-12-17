@@ -64,7 +64,6 @@ import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import app.yomu.core.ui.components.YomuSwitch
@@ -103,6 +102,7 @@ import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.motionItem
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -231,7 +231,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Adaptive(104.dp),

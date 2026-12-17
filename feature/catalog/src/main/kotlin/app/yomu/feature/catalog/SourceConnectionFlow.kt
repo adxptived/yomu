@@ -2,6 +2,7 @@ package app.yomu.feature.catalog
 
 import app.yomu.source.ConnectionKind
 import app.yomu.source.ProbeResult
+import java.net.URLDecoder
 
 /** What the user wants to read. The first question of the wizard. */
 enum class ConnectionContent { BOOKS, COMICS, AUDIO, FILES }
@@ -20,6 +21,34 @@ enum class ConnectionMethod(val implemented: Boolean) {
     EXTENSION(false),
     FILES(false),
     FOLDER(false),
+}
+
+/** Detected repository flavor when the user pastes an extension or novel plugin repository link. */
+enum class RepoLinkKind { TACHIYOMI, LNREADER }
+
+/** Normalized repository link detected by [SourceConnectionFlow.detectRepoLink]. */
+data class DetectedRepoLink(
+    val kind: RepoLinkKind,
+    val url: String,
+)
+
+/** Cross-screen handoff used when navigating to ExtensionsScreen from SourceConnectionScreen. */
+internal object ExtensionRepoHandoff {
+    @Volatile
+    private var pending: DetectedRepoLink? = null
+
+    fun set(url: String, isNovelPlugins: Boolean) {
+        pending = DetectedRepoLink(
+            kind = if (isNovelPlugins) RepoLinkKind.LNREADER else RepoLinkKind.TACHIYOMI,
+            url = url,
+        )
+    }
+
+    fun consume(): DetectedRepoLink? {
+        val current = pending
+        pending = null
+        return current
+    }
 }
 
 /** Why the wizard could not finish. A failed check and a failed save are different causes with different advice. */
@@ -47,6 +76,12 @@ sealed interface ConnectionStep {
 
     /** The chosen method is a hand-off: the screen offers the existing flow instead of a form. */
     data class HandOff(val method: ConnectionMethod) : ConnectionStep
+
+    /** A pasted link points to a Tachiyomi extension store or an LNReader novel plugin repository. */
+    data class ExtensionRepo(val url: String, val isNovelPlugins: Boolean) : ConnectionStep
+
+    /** A local folder was connected as the browsable Local catalog source. */
+    data class LocalConfigured(val folderName: String) : ConnectionStep
 }
 
 /**
@@ -99,7 +134,12 @@ object SourceConnectionFlow {
      */
     fun startCheck(state: SourceConnectionState): SourceConnectionState {
         val address = state.address.trim()
-        if (address.isEmpty()) return state.copy(step = ConnectionStep.Failed(ConnectionFailure.Check(ProbeResult.InvalidUrl("empty"))), checkedAddress = "")
+        if (address.isEmpty()) {
+            return state.copy(
+                step = ConnectionStep.Failed(ConnectionFailure.Check(ProbeResult.InvalidUrl("empty"))),
+                checkedAddress = "",
+            )
+        }
         return state.copy(step = ConnectionStep.Probing(address), checkedAddress = address)
     }
 
@@ -115,7 +155,13 @@ object SourceConnectionFlow {
         checkedAddress = address.trim(),
         checked = null,
         saveError = null,
-    ).let { if (it.checkedAddress.isEmpty()) it.copy(step = ConnectionStep.Failed(ConnectionFailure.Check(ProbeResult.InvalidUrl("empty")))) else it }
+    ).let {
+        if (it.checkedAddress.isEmpty()) {
+            it.copy(step = ConnectionStep.Failed(ConnectionFailure.Check(ProbeResult.InvalidUrl("empty"))))
+        } else {
+            it
+        }
+    }
 
     /**
      * The result of a check started without a chosen method: the recognised document selects the method, so the save
@@ -140,6 +186,24 @@ object SourceConnectionFlow {
         )
         else -> state.copy(step = ConnectionStep.Failed(ConnectionFailure.Check(result)), checked = null)
     }
+
+    fun extensionRepoDetected(
+        state: SourceConnectionState,
+        url: String,
+        isNovelPlugins: Boolean,
+    ): SourceConnectionState = state.copy(
+        step = ConnectionStep.ExtensionRepo(url = url, isNovelPlugins = isNovelPlugins),
+        checkedAddress = url,
+        saveError = null,
+    )
+
+    fun localConfigured(
+        state: SourceConnectionState,
+        folderName: String,
+    ): SourceConnectionState = state.copy(
+        step = ConnectionStep.LocalConfigured(folderName),
+        saveError = null,
+    )
 
     fun startSave(state: SourceConnectionState): SourceConnectionState? = when {
         state.step !is ConnectionStep.Preview -> null
@@ -185,12 +249,21 @@ object SourceConnectionFlow {
         } else {
             state.copy(step = ConnectionStep.Method, method = null)
         }
-        is ConnectionStep.HandOff -> state.copy(step = ConnectionStep.Method, method = null)
+        is ConnectionStep.HandOff -> if (state.content == null) {
+            state.copy(step = ConnectionStep.Content, method = null)
+        } else {
+            state.copy(step = ConnectionStep.Method, method = null)
+        }
+        is ConnectionStep.ExtensionRepo -> state.copy(step = ConnectionStep.Content, method = null)
+        is ConnectionStep.LocalConfigured -> state.copy(step = ConnectionStep.HandOff(ConnectionMethod.FOLDER))
         is ConnectionStep.Probing, is ConnectionStep.Preview, is ConnectionStep.Failed ->
             state.copy(step = ConnectionStep.Address(state.method))
         ConnectionStep.Saving -> state.checked?.let { state.copy(step = ConnectionStep.Preview(it)) } ?: state
-        ConnectionStep.Importing -> state.copy(step = ConnectionStep.HandOff(state.method ?: ConnectionMethod.FILES))
-        is ConnectionStep.Imported -> state.copy(step = ConnectionStep.HandOff(state.method ?: ConnectionMethod.FILES))
+        ConnectionStep.Importing, is ConnectionStep.Imported -> if (state.content == null && state.method == null) {
+            state.copy(step = ConnectionStep.Content)
+        } else {
+            state.copy(step = ConnectionStep.HandOff(state.method ?: ConnectionMethod.FILES))
+        }
         ConnectionStep.Done -> state
     }
 
@@ -216,6 +289,41 @@ object SourceConnectionFlow {
         ConnectionMethod.RSS -> ConnectionKind.RSS
         else -> null
     }
+
+    /** Detects whether [raw] is a Tachiyomi/Mihon extension repo link or an LNReader plugin repository URL. */
+    fun detectRepoLink(raw: String): DetectedRepoLink? {
+        val compact = raw.trim().replace(Regex("""\s+"""), "")
+        if (compact.isEmpty()) return null
+        REPO_DEEP_LINK.find(compact)?.let { match ->
+            val decoded = runCatching { URLDecoder.decode(match.groupValues[1], "UTF-8") }.getOrDefault(match.groupValues[1])
+            val kind = if (decoded.lowercase().contains("plugins.min.json")) RepoLinkKind.LNREADER else RepoLinkKind.TACHIYOMI
+            return DetectedRepoLink(kind, decoded)
+        }
+        val normalized = normalizeHttpUrl(compact) ?: return null
+        val path = normalized.substringBefore('?').substringBefore('#').removeSuffix("/").lowercase()
+        val host = normalized.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        if (!host.contains('.') && !host.equals("localhost", ignoreCase = true)) return null
+        return when {
+            path.endsWith("/plugins.min.json") || path.endsWith("/plugins.json") ->
+                DetectedRepoLink(RepoLinkKind.LNREADER, normalized)
+            path.endsWith("/index.min.json") || path.endsWith("/index.json") || path.endsWith("/repo.json") ->
+                DetectedRepoLink(RepoLinkKind.TACHIYOMI, normalized)
+            (host == "raw.githubusercontent.com" || host == "github.com") && path.endsWith("/repo") ->
+                DetectedRepoLink(RepoLinkKind.TACHIYOMI, normalized)
+            else -> null
+        }
+    }
+
+    private fun normalizeHttpUrl(raw: String): String? {
+        val scheme = raw.substringBefore("://", "")
+        if (scheme.isNotEmpty() && raw.contains("://")) {
+            val lower = scheme.lowercase()
+            return if (lower == "http" || lower == "https") lower + raw.substring(scheme.length) else null
+        }
+        return "https://" + raw.removePrefix("//")
+    }
+
+    private val REPO_DEEP_LINK = Regex("""^(?:tachiyomi|mihon)://[^?]*\?(?:.*&)?url=([^&#]+)""", RegexOption.IGNORE_CASE)
 }
 
 /** The wizard method a recognised document is saved with; a web page has no method until a candidate is checked. */

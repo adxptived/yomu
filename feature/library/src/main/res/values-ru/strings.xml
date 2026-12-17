@@ -200,6 +200,7 @@
     <string name="library_no_books_text">Импортируйте EPUB, PDF, FB2, CBZ и другие файлы — они появятся здесь рядом с онлайн-тайтлами.</string>
     <string name="library_tab_empty_title">Во вкладке пока пусто</string>
     <string name="library_tab_empty_text">Выделите книги долгим нажатием и нажмите «Во вкладки». Онлайн-тайтл: долгое нажатие → «Вкладки…».</string>
+    <string name="library_tab_add_books">Добавить книги</string>
     <string name="library_section_online">Из каталога</string>
     <string name="library_section_books">Книги</string>
     <string name="library_select_mode">Выбрать книги</string>

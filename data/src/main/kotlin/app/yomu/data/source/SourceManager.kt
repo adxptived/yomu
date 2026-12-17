@@ -164,12 +164,13 @@ class SourceManager(
             fromExtensions.forEach { (id, entry) -> putIfAbsent(id, entry) }
             fromLnPlugins.forEach { (id, entry) -> putIfAbsent(id, entry) }
         }
+        SourceImageRegistry.registerBaseUrls(entries.values.map(RegisteredSource::source))
         Registry(entries, ready)
     }.stateIn(scope, SharingStarted.Eagerly, Registry(builtIn.associate { it.id to RegisteredSource(it) }, false))
 
     private fun createLnSource(plugin: LnPlugin, manager: LnPluginManager, host: LnJsHost): LnCatalogSource {
         val pluginId = plugin.manifest.id
-        val runtime = LnPluginRuntime { fn, args ->
+        val runtime = LnPluginRuntime(baseUrl = plugin.manifest.site) { fn, args ->
             host.call(manager.code(pluginId), fn, args, manager.settings(pluginId))
         }
         return LnCatalogSource(plugin.manifest, runtime)

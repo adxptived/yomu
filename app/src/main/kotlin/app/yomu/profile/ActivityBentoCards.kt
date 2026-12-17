@@ -2,7 +2,6 @@ package app.yomu.profile
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.CircularProgressIndicator
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -96,11 +94,13 @@ import app.yomu.core.common.Files
 import app.yomu.core.common.Share
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.radialHost
@@ -112,15 +112,15 @@ import app.yomu.data.repository.ReadingHistoryItem
 import app.yomu.domain.model.EngineType
 import app.yomu.domain.model.Locator
 import app.yomu.domain.repository.BookRepository
+import app.yomu.feature.catalog.R as CatalogR
 import app.yomu.feature.library.HistoryViewModel
+import app.yomu.feature.library.R as LibraryR
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.compose.koinInject
-import java.io.File
-import app.yomu.feature.catalog.R as CatalogR
-import app.yomu.feature.library.R as LibraryR
 
 /**
  * Default Bento overview of the Activity hub: Continue + recent strip, Today & 7-day sparkline,
@@ -156,6 +156,7 @@ internal fun ActivityOverviewPane(
 ) {
     val hub by viewModel.hubSummary.collectAsStateWithLifecycle()
     val syncBusy by viewModel.syncBusy.collectAsStateWithLifecycle()
+    val incognito = LocalIncognito.current
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
 
     val context = LocalContext.current
@@ -351,7 +352,7 @@ internal fun ActivityOverviewPane(
                 QuickActionsDockCard(
                     state = state,
                     busy = busy,
-                    showShare = showShare,
+                    showShare = showShare && !incognito,
                     onEdit = onEdit,
                     onOpenBackup = onOpenBackup,
                     onShareCard = {
@@ -887,18 +888,25 @@ private fun TrackingBentoCard(
                 Text(
                     stringResource(R.string.profile_tab_tracking),
                     style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 if (pendingCount > 0) {
                     YomuSecondaryButton(
                         onClick = onSyncNow,
                         enabled = !syncBusy,
-                        contentPadding = PaddingValues(horizontal = Dimens.m, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = Dimens.s, vertical = 4.dp),
                     ) {
                         if (syncBusy) {
                             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                         } else {
-                            Text(stringResource(R.string.activity_tracking_sync_now), style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                stringResource(R.string.activity_tracking_sync_now),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -967,6 +975,7 @@ private fun QuickActionsDockCard(
     onShareBackup: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val allowShare = showShare && !LocalIncognito.current
     YomuCard(color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
@@ -974,13 +983,13 @@ private fun QuickActionsDockCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Icon(
-                    if (showShare) Icons.Outlined.Share else Icons.Outlined.Edit,
+                    if (allowShare) Icons.Outlined.Share else Icons.Outlined.Edit,
                     null,
                     Modifier.size(18.dp),
                     tint = colors.primary,
                 )
                 Text(
-                    stringResource(if (showShare) R.string.profile_share_section else R.string.profile_title),
+                    stringResource(if (allowShare) R.string.profile_share_section else R.string.profile_title),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
@@ -1000,7 +1009,7 @@ private fun QuickActionsDockCard(
                 verticalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
                 ActionDockPill(Icons.Outlined.Backup, stringResource(R.string.activity_action_backup), enabled = true, onClick = onOpenBackup)
-                if (showShare) {
+                if (allowShare) {
                     ActionDockPill(Icons.Outlined.Image, stringResource(R.string.activity_action_card), enabled = !busy, onClick = onShareCard)
                     ActionDockPill(Icons.AutoMirrored.Outlined.ShortText, stringResource(R.string.activity_action_text), enabled = true, onClick = onShareText)
                     ActionDockPill(Icons.Outlined.Description, stringResource(R.string.activity_action_csv), enabled = !busy, onClick = onShareHistory)

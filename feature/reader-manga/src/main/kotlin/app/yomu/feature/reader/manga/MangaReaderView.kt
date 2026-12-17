@@ -4,6 +4,10 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -14,7 +18,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,7 +33,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -48,11 +50,11 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,10 +69,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -87,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.domain.model.MangaBackground
 import app.yomu.domain.model.MangaDirection
 import app.yomu.domain.model.MangaSettings
@@ -106,6 +115,7 @@ import coil3.request.ImageRequest
 import coil3.request.transformations
 import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -113,6 +123,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import me.saket.telephoto.ExperimentalTelephotoApi
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomFocalPoint
 import me.saket.telephoto.zoomable.ZoomLimit
 import me.saket.telephoto.zoomable.ZoomSpec
@@ -120,6 +131,7 @@ import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
 import java.io.File
+import kotlin.math.roundToInt
 
 interface MangaListener {
     fun onMenu() {}
@@ -642,6 +654,7 @@ private fun PageImage(
                     },
                     onClick = { pos -> onTap(pos, size) },
                     onLongClick = { pos -> listener.onLongPressAt(index, coords?.takeIf { it.isAttached }?.localToWindow(pos) ?: pos) },
+                    onDoubleClick = DoubleClickToZoomListener.cycle(maxZoomFactor = 1.75f),
                 )
                 val blocks = controller.overlays[index]
                 if (controller.overlayVisible && !blocks.isNullOrEmpty()) {
@@ -771,6 +784,10 @@ private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu
     }
 }
 
+private fun maxOffsetX(s: Float, w: Float): Float = (w * (s - 1f) / 2f).coerceAtLeast(0f)
+
+private fun maxOffsetY(s: Float, h: Float): Float = (h * (s - 1f) / 2f).coerceAtLeast(0f)
+
 @Composable
 private fun Webtoon(controller: MangaController, listener: MangaListener, hasPrev: Boolean, hasNext: Boolean, animationSpeed: Float) {
     val s = controller.settings
@@ -784,18 +801,56 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
     )
     val layoutNow by rememberUpdatedState(layout)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = layout.slotOf(controller.page))
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var scale by rememberSaveable { mutableFloatStateOf(1f) }
+    var offsetX by rememberSaveable { mutableFloatStateOf(0f) }
+    var offsetY by rememberSaveable { mutableFloatStateOf(0f) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     var finishedReported by remember { mutableStateOf(false) }
-    val hScroll = rememberScrollState()
-    // "Fit the page" in the webtoon returns the strip to its normal width and the left edge.
-    LaunchedEffect(controller.zoomReset) {
-        zoom = 1f
-        hScroll.scrollTo(0)
-    }
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+    var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    // "Fit the page" in the webtoon returns the strip to its normal scale and origin.
+    LaunchedEffect(controller.zoomReset) {
+        flingJob?.cancel()
+        zoomAnimJob?.cancel()
+        scale = 1f
+        offsetX = 0f
+        offsetY = 0f
+    }
+    LaunchedEffect(viewportSize) {
+        if (viewportSize.width > 0 && viewportSize.height > 0) {
+            val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+            val maxY = maxOffsetY(scale, viewportSize.height.toFloat())
+            offsetX = offsetX.coerceIn(-maxX, maxX)
+            offsetY = offsetY.coerceIn(-maxY, maxY)
+        }
+    }
     val reduceMotion = LocalReduceMotion.current
     val animate by rememberUpdatedState(s.pageAnimation && !reduceMotion)
     val speed by rememberUpdatedState(animationSpeed.coerceIn(0.25f, 3f))
+    val settingsNow by rememberUpdatedState(s)
+    val reduceMotionNow by rememberUpdatedState(reduceMotion)
+    fun applyVerticalShift(screenDy: Float) {
+        val h = viewportSize.height.toFloat()
+        val maxY = maxOffsetY(scale, h)
+        var remaining = screenDy
+        if (remaining < 0f && offsetY > 0f) {
+            val newY = (offsetY + remaining).coerceAtLeast(0f)
+            remaining -= (newY - offsetY)
+            offsetY = newY
+        } else if (remaining > 0f && offsetY < 0f) {
+            val newY = (offsetY + remaining).coerceAtMost(0f)
+            remaining -= (newY - offsetY)
+            offsetY = newY
+        }
+        var unconsumedScreen = remaining
+        if (kotlin.math.abs(remaining) > 0.01f) {
+            val requestedScroll = -remaining / scale
+            val consumedScroll = state.dispatchRawDelta(requestedScroll)
+            unconsumedScreen = -(requestedScroll - consumedScroll) * scale
+        }
+        offsetY = (offsetY + unconsumedScreen).coerceIn(-maxY, maxY)
+    }
     suspend fun scrollBy(px: Float) {
         if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200), easing = GlassEase)) else state.scrollBy(px)
     }
@@ -838,47 +893,221 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
         Modifier.fillMaxSize()
             .onGloballyPositioned { stripCoords = it }
             .pointerInput(Unit) {
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    var previous = 0f
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    flingJob?.cancel()
+                    var prevCount = 1
+                    var prevSpan = 0f
+                    var prevCentroid = down.position
+                    var draggingZoomed = false
+                    var longPressPassed = false
+                    var downPos = down.position
+                    var downTime = down.uptimeMillis
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
                         val pressed = event.changes.filter { it.pressed }
                         if (pressed.isEmpty()) break
+                        val locked = settingsNow.zoomLock
+                        if (pressed.size != prevCount) {
+                            prevSpan = 0f
+                            prevCentroid = if (pressed.size == 1) pressed[0].position else Offset.Unspecified
+                            downPos = pressed[0].position
+                            downTime = pressed[0].uptimeMillis
+                            draggingZoomed = false
+                            longPressPassed = false
+                            prevCount = pressed.size
+                            if (pressed.size == 1) {
+                                velocityTracker.resetTracking()
+                                velocityTracker.addPosition(pressed[0].uptimeMillis, pressed[0].position)
+                            }
+                        }
                         if (pressed.size >= 2) {
-                            val d = (pressed[0].position - pressed[1].position).getDistance()
-                            // Locked, the strip keeps the scale the user chose: no pinch changes it.
-                            if (!s.zoomLock && previous > 0f) zoom = (zoom * d / previous).coerceIn(1f, 3f)
-                            previous = d
+                            zoomAnimJob?.cancel()
+                            val centroid = (pressed[0].position + pressed[1].position) / 2f
+                            val span = (pressed[0].position - pressed[1].position).getDistance()
+                            if (!locked && prevSpan > 1f && span > 1f && prevCentroid.isSpecified) {
+                                val oldScale = scale
+                                val newScale = (oldScale * (span / prevSpan)).coerceIn(1f, 3.5f)
+                                val ratio = newScale / oldScale
+                                val w = viewportSize.width.toFloat()
+                                val h = viewportSize.height.toFloat()
+                                val fx = centroid.x - w / 2f
+                                val fy = centroid.y - h / 2f
+                                val pan = centroid - prevCentroid
+                                scale = newScale
+                                val maxX = maxOffsetX(newScale, w)
+                                offsetX = (fx - (fx - offsetX) * ratio + pan.x).coerceIn(-maxX, maxX)
+                                val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY + pan.y
+                                applyVerticalShift(dyTotal)
+                                if (newScale <= 1.01f) {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                            prevSpan = span
+                            prevCentroid = centroid
                             event.changes.forEach { it.consume() }
+                        } else if (pressed.size == 1 && scale > 1.01f && !locked) {
+                            val change = pressed[0]
+                            val delta = if (prevCentroid.isSpecified) change.position - prevCentroid else Offset.Zero
+                            if (!draggingZoomed && !longPressPassed) {
+                                if (change.uptimeMillis - downTime >= longPressTimeout) {
+                                    longPressPassed = true
+                                } else if ((change.position - downPos).getDistance() > touchSlop) {
+                                    draggingZoomed = true
+                                    zoomAnimJob?.cancel()
+                                }
+                            }
+                            if (draggingZoomed) {
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+                                offsetX = (offsetX + delta.x).coerceIn(-maxX, maxX)
+                                applyVerticalShift(delta.y)
+                                change.consume()
+                            }
+                            prevCentroid = change.position
+                        }
+                    }
+                    if (draggingZoomed && scale > 1.01f && !settingsNow.zoomLock) {
+                        val vel = velocityTracker.calculateVelocity()
+                        val maxVel = viewConfiguration.maximumFlingVelocity
+                        val vx = vel.x.coerceIn(-maxVel, maxVel)
+                        val vy = vel.y.coerceIn(-maxVel, maxVel)
+                        if (kotlin.math.abs(vx) > 50f || kotlin.math.abs(vy) > 50f) {
+                            val decay = exponentialDecay<Float>()
+                            flingJob?.cancel()
+                            flingJob = scope.launch {
+                                launch {
+                                    if (kotlin.math.abs(vx) > 50f) {
+                                        var prev = 0f
+                                        AnimationState(0f, vx).animateDecay(decay) {
+                                            val dx = value - prev
+                                            prev = value
+                                            val maxX = maxOffsetX(scale, viewportSize.width.toFloat())
+                                            val nextX = (offsetX + dx).coerceIn(-maxX, maxX)
+                                            offsetX = nextX
+                                            if (nextX <= -maxX || nextX >= maxX) cancelAnimation()
+                                        }
+                                    }
+                                }
+                                launch {
+                                    if (kotlin.math.abs(vy) > 50f) {
+                                        var prev = 0f
+                                        AnimationState(0f, vy).animateDecay(decay) {
+                                            val dy = value - prev
+                                            prev = value
+                                            applyVerticalShift(dy)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-            .pointerInput(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, s.webtoonDoubleTapZoom, zoom > 1.01f, s.zoomLock) {
+            .pointerInput(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, s.webtoonDoubleTapZoom || scale > 1.01f, s.zoomLock) {
                 detectTapGestures(
                     onTap = { pos ->
                         val point = ReaderPoint(pos.x / size.width, pos.y / size.height)
-                        val action = ReaderInput.action(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, false, point)
+                        val currentSettings = settingsNow
+                        val action = ReaderInput.action(
+                            currentSettings.tapZones, currentSettings.zonesInvertedX, currentSettings.zonesInvertedY, false, point,
+                        )
                         // Locked, the strip only scrolls: a tap opens the menu instead of jumping a screen.
-                        when (if (s.zoomLock) ReaderTapAction.MENU else action) {
+                        when (if (currentSettings.zoomLock) ReaderTapAction.MENU else action) {
                             ReaderTapAction.MENU -> listener.onMenu()
                             ReaderTapAction.NEXT -> scope.launch { scrollBy(size.height * 0.8f) }
                             ReaderTapAction.PREV -> scope.launch { scrollBy(-size.height * 0.8f) }
                         }
                     },
                     // Without a double-tap handler single taps fire at once; zoomed in, a double tap always zooms back out.
-                    onDoubleTap = if (!s.zoomLock && (s.webtoonDoubleTapZoom || zoom > 1.01f)) { _ -> zoom = if (zoom > 1.01f) 1f else 2f } else null,
+                    onDoubleTap = if (!s.zoomLock && (s.webtoonDoubleTapZoom || scale > 1.01f)) {
+                        { pos ->
+                            flingJob?.cancel()
+                            zoomAnimJob?.cancel()
+                            val targetScale = if (scale > 1.05f) 1f else 1.7f
+                            val w = viewportSize.width.toFloat()
+                            val h = viewportSize.height.toFloat()
+                            if (reduceMotionNow) {
+                                if (targetScale > 1f) {
+                                    val oldScale = scale
+                                    val ratio = targetScale / oldScale
+                                    val fx = pos.x - w / 2f
+                                    val fy = pos.y - h / 2f
+                                    scale = targetScale
+                                    val maxX = maxOffsetX(targetScale, w)
+                                    offsetX = (fx - (fx - offsetX) * ratio).coerceIn(-maxX, maxX)
+                                    val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY
+                                    applyVerticalShift(dyTotal)
+                                } else {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            } else {
+                                val startScale = scale
+                                val startX = offsetX
+                                val startY = offsetY
+                                zoomAnimJob = scope.launch {
+                                    if (targetScale > 1f) {
+                                        val fx = pos.x - w / 2f
+                                        val fy = pos.y - h / 2f
+                                        val anim = Animatable(startScale)
+                                        anim.animateTo(targetScale, tween(220, easing = GlassEase)) {
+                                            val oldScale = scale
+                                            val newScale = value
+                                            if (oldScale > 0f && newScale != oldScale) {
+                                                val ratio = newScale / oldScale
+                                                scale = newScale
+                                                val maxX = maxOffsetX(newScale, w)
+                                                offsetX = (fx - (fx - offsetX) * ratio).coerceIn(-maxX, maxX)
+                                                val dyTotal = (fy - (fy - offsetY) * ratio) - offsetY
+                                                applyVerticalShift(dyTotal)
+                                            }
+                                        }
+                                    } else {
+                                        val anim = Animatable(0f)
+                                        anim.animateTo(1f, tween(220, easing = GlassEase)) {
+                                            scale = startScale + (1f - startScale) * value
+                                            offsetX = startX * (1f - value)
+                                            offsetY = startY * (1f - value)
+                                        }
+                                        scale = 1f
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     onLongPress = { pos -> listener.onLongPressAt(controller.page, stripCoords?.takeIf { it.isAttached }?.localToWindow(pos) ?: pos) },
                 )
             },
     ) {
+        val boxSize = IntSize(constraints.maxWidth, constraints.maxHeight)
+        SideEffect {
+            if (viewportSize != boxSize) viewportSize = boxSize
+        }
         val sidePadding = maxWidth * (s.webtoonSidePadding.coerceIn(0, 30) / 100f)
         LazyColumn(
             state = state,
-            // Locked, the strip only moves up and down at the scale already chosen: no sideways panning.
-            modifier = Modifier.fillMaxHeight().horizontalScroll(hScroll, enabled = zoom > 1.01f && !s.zoomLock).width(maxWidth * zoom),
-            contentPadding = PaddingValues(horizontal = sidePadding * zoom),
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offsetX
+                    translationY = offsetY
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                },
+            contentPadding = PaddingValues(horizontal = sidePadding),
             verticalArrangement = Arrangement.spacedBy(if (s.webtoonGaps) 10.dp else 0.dp),
         ) {
             items(layout.total, key = { it }) { slot ->
@@ -929,8 +1158,9 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                             }
                         } else {
                             val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                            val decodeWidth = (widthPx * 1.5f).roundToInt().coerceAtMost(2400)
                             val target = pageSize?.let {
-                                MangaFit.decodeSize(it.width, it.height, widthPx, 0, ScaleType.FIT_WIDTH)
+                                MangaFit.decodeSize(it.width, it.height, decodeWidth, 0, ScaleType.FIT_WIDTH)
                             }
                             AsyncImage(
                                 model = request(context, f, s.cropBorders, target = target),

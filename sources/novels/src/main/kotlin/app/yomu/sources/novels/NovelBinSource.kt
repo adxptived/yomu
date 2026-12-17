@@ -1,5 +1,6 @@
 package app.yomu.sources.novels
 
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
@@ -28,9 +29,25 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
         list("$baseUrl/sort/top-view-novel".toHttpUrl().newBuilder().addQueryParameter("sort", "LASTEST").page(page).build().toString())
 
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
-        if (query.isBlank()) return getPopular(page)
-        return list("$baseUrl/search".toHttpUrl().newBuilder().addQueryParameter("keyword", query.trim()).page(page).build().toString())
+        if (query.isNotBlank()) {
+            return list("$baseUrl/search".toHttpUrl().newBuilder().addQueryParameter("keyword", query.trim()).page(page).build().toString())
+        }
+        val genre = filters.leaves().filterIsInstance<Filter.Select>().firstOrNull { it.name == GENRE }?.selectedKey.orEmpty()
+        if (genre.isNotEmpty()) {
+            return list("$baseUrl/genre/$genre".toHttpUrl().newBuilder().page(page).build().toString())
+        }
+        val sort = filters.leaves().filterIsInstance<Filter.Select>().firstOrNull { it.name == SORT }?.selectedKey
+        return if (sort == "latest") getLatest(page) else getPopular(page)
     }
+
+    override fun getFilterList() = FilterList(
+        Filter.Select(SORT, listOf("Popular", "Latest"), keys = listOf("popular", "latest")),
+        Filter.Select(
+            GENRE,
+            GENRE_OPTIONS.map { it.first },
+            keys = GENRE_OPTIONS.map { it.second },
+        ),
+    )
 
     private fun okhttp3.HttpUrl.Builder.page(page: Int) = apply { if (page > 1) addQueryParameter("page", page.toString()) }
 
@@ -109,6 +126,35 @@ class NovelBinSource(override val baseUrl: String = "https://novelbin.com") : Ht
     }
 
     companion object {
+        private const val SORT = "Sort"
+        private const val GENRE = "Genre"
+        private val GENRE_OPTIONS = listOf(
+            "Any" to "",
+            "Action" to "action",
+            "Adventure" to "adventure",
+            "Comedy" to "comedy",
+            "Drama" to "drama",
+            "Fantasy" to "fantasy",
+            "Historical" to "historical",
+            "Horror" to "horror",
+            "Isekai" to "isekai",
+            "Martial Arts" to "martial-arts",
+            "Mecha" to "mecha",
+            "Mystery" to "mystery",
+            "Psychological" to "psychological",
+            "Romance" to "romance",
+            "School Life" to "school-life",
+            "Sci-Fi" to "sci-fi",
+            "Seinen" to "seinen",
+            "Shoujo" to "shoujo",
+            "Shounen" to "shounen",
+            "Slice of Life" to "slice-of-life",
+            "Sports" to "sports",
+            "Supernatural" to "supernatural",
+            "Tragedy" to "tragedy",
+            "Yaoi" to "yaoi",
+            "Yuri" to "yuri",
+        )
         private val NUMBER = Regex("""(?i)chapter\s*(\d+(?:\.\d+)?)""")
 
         fun chapterNumber(title: String): Float = NUMBER.find(title)?.groupValues?.get(1)?.toFloatOrNull() ?: -1f

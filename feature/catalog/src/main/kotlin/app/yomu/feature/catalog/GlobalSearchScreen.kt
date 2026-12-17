@@ -39,7 +39,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -80,6 +79,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.glassTopBarColors
@@ -115,11 +115,13 @@ fun GlobalSearchScreen(
 ) {
     val query by viewModel.query.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
+    val selectedGenres by viewModel.selectedGenres.collectAsStateWithLifecycle()
     val activeQuery by viewModel.activeQuery.collectAsStateWithLifecycle()
     val mode by viewModel.mode.collectAsStateWithLifecycle()
     val languages by viewModel.searchLanguages.collectAsStateWithLifecycle()
     val languageCounts by viewModel.languageCounts.collectAsStateWithLifecycle()
     var showLanguages by remember { mutableStateOf(false) }
+    var showAllGenres by remember { mutableStateOf(false) }
     val results by viewModel.results.collectAsStateWithLifecycle()
     val discoverResults by viewModel.discoverResults.collectAsStateWithLifecycle()
     val migrating by viewModel.migrating.collectAsStateWithLifecycle()
@@ -179,6 +181,13 @@ fun GlobalSearchScreen(
                         onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
                     )
                 }
+                if (viewModel.migrateFrom == null) {
+                    GenreFilterRow(
+                        selectedGenres = selectedGenres,
+                        onToggleGenre = viewModel::toggleGenre,
+                        onOpenAllGenres = { showAllGenres = true },
+                    )
+                }
                 ExpandVisibility(visible = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
                     Column {
                         ActiveSearchFilters(content, stringResource(R.string.global_search_only_results), onlyWithResults) {
@@ -201,7 +210,7 @@ fun GlobalSearchScreen(
                 }
             } }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val sides = Modifier.padding(
@@ -431,6 +440,15 @@ fun GlobalSearchScreen(
             onAll = { viewModel.setSearchLanguages(setOf(SourceManager.ALL_LANGUAGES)) },
             onDefault = { viewModel.setSearchLanguages(emptySet()) },
             onDismiss = { showLanguages = false },
+        )
+    }
+
+    if (showAllGenres) {
+        AllGenresSheet(
+            selected = selectedGenres,
+            onToggle = viewModel::toggleGenre,
+            onClear = viewModel::clearGenres,
+            onDismiss = { showAllGenres = false },
         )
     }
 

@@ -51,13 +51,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.style.TextAlign
-import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,6 +65,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.common.TimeFormat
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ConfirmDialog
@@ -88,6 +89,7 @@ import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
+import kotlin.math.roundToInt
 import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -260,6 +262,7 @@ private fun StatsContent(
     topInset: Dp,
 ) {
     val s = ui.summary
+    val locale = TimeFormat.localeOf(LocalContext.current)
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.l)),
@@ -335,7 +338,7 @@ private fun StatsContent(
                 s.bestDay?.let { d ->
                     StatCard(
                         stringResource(R.string.stats_best_day),
-                        stringResource(R.string.stats_best_day_value, duration(s.bestDayMs), shortDate(d)),
+                        stringResource(R.string.stats_best_day_value, duration(s.bestDayMs), shortDate(d, locale)),
                         cell,
                     )
                 }
@@ -412,7 +415,7 @@ private fun StatsContent(
                         Spacer(Modifier.height(16.dp))
                         Text(stringResource(R.string.stats_by_weekday), style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(8.dp))
-                        SimpleBars(s.byWeekday, labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, Locale.getDefault()) }, height = 96)
+                        SimpleBars(s.byWeekday, labels = DayOfWeek.entries.map { it.getDisplayName(TextStyle.SHORT, locale) }, height = 96)
                     }
                 }
             }
@@ -516,11 +519,11 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     val daily = buckets.none { it.isMonth }
     val goalMs = goalMinutes * 60_000L
     val max = maxOf(buckets.maxOf { it.ms }, if (daily) goalMs else 0L).coerceAtLeast(60_000L)
-    val locale = Locale.getDefault()
+    val locale = TimeFormat.localeOf(LocalContext.current)
     val shown = selected?.let { buckets.getOrNull(it) } ?: buckets.lastOrNull()
     shown?.let { b ->
         val label = if (b.isMonth) b.start.month.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { it.titlecase(locale) } + " " + b.start.year
-        else shortDate(b.start)
+        else shortDate(b.start, locale)
         Text("$label: ${duration(b.ms)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Spacer(Modifier.height(8.dp))
@@ -684,7 +687,7 @@ private fun partOfDay(hour: Int): String = stringResource(
     },
 )
 
-private fun shortDate(d: LocalDate): String = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()).format(d)
+private fun shortDate(d: LocalDate, locale: Locale): String = DateTimeFormatter.ofPattern("d MMM", locale).format(d)
 
 @Composable
 private fun duration(ms: Long): String {

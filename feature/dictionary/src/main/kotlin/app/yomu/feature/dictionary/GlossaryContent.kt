@@ -1,19 +1,12 @@
 package app.yomu.feature.dictionary
 
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.FlowRow
-import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,24 +14,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.MoreVert
-import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.Card
-import app.yomu.core.ui.components.YomuMenuItem
-import app.yomu.core.ui.components.YomuSecondaryButton
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,18 +45,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.FilterChipsRow
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
@@ -74,12 +78,15 @@ import app.yomu.domain.index.IndexPlans
 import app.yomu.domain.index.IndexState
 import app.yomu.domain.index.TextSearchKind
 import app.yomu.domain.model.Locator
-
 import kotlinx.coroutines.launch
 
 /** Glossary notes and the opt-in index panel, hosted by the Dictionary destination. */
 @Composable
-fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, String) -> Unit) {
+fun GlossaryContent(
+    viewModel: GlossaryViewModel,
+    onOpenBook: (Long, Locator?, String) -> Unit,
+    topInset: Dp = 0.dp,
+) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val bookFilter by viewModel.bookFilter.collectAsStateWithLifecycle()
@@ -96,6 +103,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val incognito = LocalIncognito.current
     val exportedText = stringResource(R.string.gloss_exported)
     val importEmptyText = stringResource(R.string.gloss_import_empty)
 
@@ -128,7 +136,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
     var moreMenu by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(88.dp))) {
+        LazyColumn(contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(88.dp))) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Dimens.xs)) {
                     SearchField(
@@ -138,15 +146,21 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         modifier = Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s),
                     )
                     Box {
-                        GlassIconButton(onClick = { bookMenu = true }) { Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book)) }
+                        GlassIconButton(onClick = { bookMenu = true }) {
+                            Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book))
+                        }
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             YomuMenuItem(
-                                text = stringResource(R.string.gloss_all_books), icon = Icons.Default.LibraryBooks, selected = bookFilter == null,
+                                text = stringResource(R.string.gloss_all_books),
+                                icon = Icons.Default.LibraryBooks,
+                                selected = bookFilter == null,
                                 onClick = { bookMenu = false; viewModel.bookFilter.value = null },
                             )
                             booksWithEntries.forEach { (id, title) ->
                                 YomuMenuItem(
-                                    text = title, icon = Icons.Default.Book, selected = bookFilter == id,
+                                    text = title,
+                                    icon = Icons.Default.Book,
+                                    selected = bookFilter == id,
                                     onClick = { bookMenu = false; viewModel.bookFilter.value = id },
                                 )
                             }
@@ -158,28 +172,30 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                             Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
                         }
                         YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_export_json), icon = Icons.Default.FileDownload,
-                                onClick = {
-                                    moreMenu = false
-                                    exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
-                                },
-                            )
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_export_csv), icon = Icons.Default.FileDownload,
-                                onClick = {
-                                    moreMenu = false
-                                    exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
-                                },
-                            )
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_export_tsv), icon = Icons.Default.FileDownload,
-                                onClick = {
-                                    moreMenu = false
-                                    exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
-                                },
-                            )
-                            HorizontalDivider()
+                            if (!incognito) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.gloss_export_json), icon = Icons.Default.FileDownload,
+                                    onClick = {
+                                        moreMenu = false
+                                        exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
+                                    },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.gloss_export_csv), icon = Icons.Default.FileDownload,
+                                    onClick = {
+                                        moreMenu = false
+                                        exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
+                                    },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.gloss_export_tsv), icon = Icons.Default.FileDownload,
+                                    onClick = {
+                                        moreMenu = false
+                                        exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
+                                    },
+                                )
+                                HorizontalDivider()
+                            }
                             YomuMenuItem(
                                 text = stringResource(R.string.gloss_import_merge), icon = Icons.Default.FileUpload,
                                 onClick = {
@@ -218,6 +234,7 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                         trailingContent = {
                             YomuSwitch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { viewModel.setRetainHonorifics(!retainHonorifics) },
                     )
                 }
@@ -274,11 +291,12 @@ fun GlossaryContent(viewModel: GlossaryViewModel, onOpenBook: (Long, Locator?, S
                             GlassIconButton(onClick = { deleting = entry }) { Icon(Icons.Default.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
                         }
                     },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { editing = entry },
                 )
             }
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.m)))
+        YomuSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.m)))
     }
 
     if (adding || editing != null) {
@@ -320,7 +338,7 @@ private fun IndexPanel(
     hits: List<app.yomu.domain.index.IndexedHit>,
     onOpenBook: (Long, Locator?, String) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+    YomuCard(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
         Column(Modifier.padding(Dimens.m), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs)) {
             Text(stringResource(R.string.gloss_index_title), style = MaterialTheme.typography.titleMedium)
             Text(indexStateLabel(plan), style = MaterialTheme.typography.bodyMedium)
@@ -370,6 +388,7 @@ private fun IndexPanel(
                                 style = MaterialTheme.typography.labelSmall,
                             )
                         },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
                     )
                 }
