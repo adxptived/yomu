@@ -280,12 +280,14 @@ internal fun SourceHubFeed(
                             actionLabel = stringResource(R.string.catalog_all),
                             onAction = { openStatus = status },
                         )
+                        val shelf = rememberLazyListState()
                         LazyRow(
+                            state = shelf,
                             contentPadding = PaddingValues(horizontal = Dimens.l),
                             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                         ) {
                             items(entries.take(8), key = { (source, item) -> "${source.id}:${item.url}" }) { (source, item) ->
-                                Box(Modifier.width(112.dp)) {
+                                Box(Modifier.width(112.dp).catalogCardSwipe(shelf, plainCover = true)) {
                                     val inLib = item.url in favoriteUrlsBySource[source.id].orEmpty()
                                     BookGridItem(
                                         title = item.title,
@@ -336,7 +338,7 @@ private fun QuickResumeStrip(
                         role = Role.Button,
                         onClick = { onReadContinue(continueItem) },
                         onLongClick = { onLongClickContinue(continueItem) },
-                    ),
+                    ).catalogCardSwipe(),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.m, vertical = Dimens.s),
@@ -444,13 +446,15 @@ private fun FreshReleasesShelf(
             count = slides.size,
             accentBadge = true,
         )
+        val shelf = rememberLazyListState()
         LazyRow(
+            state = shelf,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Dimens.l),
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             items(slides, key = { "fresh-${it.source.id}:${it.item.url}" }) { slide ->
-                Box(Modifier.width(118.dp)) {
+                Box(Modifier.width(118.dp).catalogCardSwipe(shelf, plainCover = true)) {
                     val inLib = slide.item.url in favoriteUrlsBySource[slide.source.id].orEmpty()
                     BookGridItem(
                         title = slide.item.title,
@@ -584,13 +588,15 @@ private fun SourceFeedSectionBlock(
                 )
             }
             else -> {
+                val shelf = rememberLazyListState()
                 LazyRow(
+                    state = shelf,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = Dimens.l),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
                     items(shownItems, key = { "${section.source.id}:${it.url}" }) { item ->
-                        Box(Modifier.width(112.dp)) {
+                        Box(Modifier.width(112.dp).catalogCardSwipe(shelf, plainCover = true)) {
                             BookGridItem(
                                 title = item.title,
                                 subtitle = item.author,

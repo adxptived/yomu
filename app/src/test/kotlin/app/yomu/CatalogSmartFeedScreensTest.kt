@@ -333,6 +333,19 @@ class CatalogSmartFeedScreensTest {
         compose.onNodeWithText("Repositories").performClick()
         compose.onNodeWithText("Link / OPDS").performClick()
         assertTrue(repositoriesOpened && linkOpened)
+        compose.onNodeWithText("Fixture Books").performTouchInput {
+            swipe(Offset(left + 40.dp.toPx(), centerY), Offset(left + 144.dp.toPx(), centerY))
+        }
+        compose.awaitNode(hasTestTag("catalog-discover"))
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNode(hasTestTag("catalog-discover")).performScrollToKey("src-900001-POPULAR")
+        awaitText("Fixture Horizon")
+        val covers = compose.onAllNodesWithText("Fixture Horizon")
+        covers[covers.fetchSemanticsNodes().lastIndex].performTouchInput {
+            swipe(Offset(width * 0.9f, centerY), Offset(width * 0.9f - 80.dp.toPx(), centerY))
+        }
+        compose.awaitNode(hasText("Repositories"), timeoutMillis = 8_000)
+        compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Discover").performTouchInput {
             swipe(center, center + Offset(140.dp.toPx(), 0f))
         }

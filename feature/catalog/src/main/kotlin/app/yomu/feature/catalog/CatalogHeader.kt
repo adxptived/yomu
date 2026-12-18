@@ -12,7 +12,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,43 +79,78 @@ internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState {
     return remember(key, threshold) { CatalogHeaderState(threshold) }
 }
 
+private class TabSwipe(val managing: Boolean, val switch: () -> Unit)
+private val LocalTabSwipe = compositionLocalOf<TabSwipe?> { null }
+
 @Composable
-internal fun Modifier.catalogGestures(
+internal fun CatalogGestureBox(
+    modifier: Modifier,
     header: CatalogHeaderState,
     managing: Boolean,
     enabled: Boolean,
     onSwitch: () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val currentSwitch by rememberUpdatedState(onSwitch)
+    val swipe = remember(managing) { TabSwipe(managing) { currentSwitch() } }
+    CompositionLocalProvider(LocalTabSwipe provides swipe.takeIf { enabled }) {
+        Box(
+            if (enabled) modifier.nestedScroll(header).catalogTabSwipe(managing, swipe.switch) else modifier,
+            content = content,
+        )
+    }
+}
+
+// Place inside the card's clickable so nested buttons get the down event first.
+// A plain cover with no child controls can also opt in outside its own clickable.
+@Composable
+internal fun Modifier.catalogCardSwipe(
+    shelf: ScrollableState? = null,
+    plainCover: Boolean = false,
 ): Modifier {
-    if (!enabled) return this
-    return nestedScroll(header).catalogTabSwipe(managing, onSwitch)
+    val swipe = LocalTabSwipe.current ?: return this
+    return catalogTabSwipe(swipe.managing, swipe.switch, allowConsumed = plainCover, card = true, shelf = shelf)
 }
 
 @Composable
 private fun Modifier.catalogTabSwipe(
     managing: Boolean,
     onSwitch: () -> Unit,
-    onTabs: Boolean = false,
+    allowConsumed: Boolean = false,
+    card: Boolean = false,
+    shelf: ScrollableState? = null,
 ): Modifier {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val switch by rememberUpdatedState(onSwitch)
-    return pointerInput(managing, rtl, onTabs) {
+    val direction = if (managing != rtl) 1f else -1f
+    return pointerInput(direction, allowConsumed, card, shelf) {
         awaitEachGesture {
-            // Main pass visits children first. A button owns its initial press
-            // even when the finger later leaves its bounds. Tabs opt in locally.
             val down = awaitFirstDown(requireUnconsumed = false)
-            val canSwitch = onTabs || !down.isConsumed
-            // Still consume a drag past touch slop so releasing inside a wide
-            // button cannot be mistaken for a tap. Child scrollers get it first.
-            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+            val canSwitch = allowConsumed || !down.isConsumed
+            if (card && !canSwitch) return@awaitEachGesture
+            // A shelf owns the entire gesture when it can still scroll at touch-down.
+            if (shelf != null && (if (managing) shelf.canScrollBackward else shelf.canScrollForward)) {
+                return@awaitEachGesture
+            }
+            var end: Offset
+            while (true) {
+                val change = awaitPointerEvent().changes.singleOrNull() ?: return@awaitEachGesture
+                if (change.id != down.id || !change.pressed || change.isConsumed) return@awaitEachGesture
+                val delta = change.position - down.position
+                if (delta.getDistance() < viewConfiguration.touchSlop) continue
+                if (abs(delta.x) <= abs(delta.y)) return@awaitEachGesture
+                if (shelf != null && delta.x * direction <= 0f) return@awaitEachGesture
+                // Cancel the pending click even on a button, without switching tabs.
                 change.consume()
-            } ?: return@awaitEachGesture
-            var end = start.position
-            val completed = horizontalDrag(start.id) { change ->
+                end = change.position
+                break
+            }
+            val completed = horizontalDrag(down.id) { change ->
                 end = change.position
                 change.consume()
             }
             val travel = end - down.position
-            val directed = if (managing != rtl) travel.x else -travel.x
+            val directed = travel.x * direction
             if (canSwitch && completed && directed > 60.dp.toPx() && directed > abs(travel.y) * 1.4f) switch()
         }
     }
@@ -140,7 +178,7 @@ internal fun CatalogHeaderRows(
     val buttons = if (managing) 156.dp else 102.dp
     Box(Modifier.fillMaxWidth()) {
         if (showTabs) {
-            val tabGestures = if (swipeEnabled) Modifier.catalogTabSwipe(managing, onSwitch, onTabs = true) else Modifier
+            val tabGestures = if (swipeEnabled) Modifier.catalogTabSwipe(managing, onSwitch, allowConsumed = true) else Modifier
             Box(tabGestures.layout { measurable, constraints ->
                 val space = (buttons.toPx() * smoothStep(progress.value / 0.7f)).roundToInt()
                 val width = (constraints.maxWidth - space).coerceAtLeast(0)

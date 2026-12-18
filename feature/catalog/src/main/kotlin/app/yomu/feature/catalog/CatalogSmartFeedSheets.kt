@@ -337,12 +337,12 @@ internal fun SourcesManagerContent(
     var headerHeight by remember(density) { mutableStateOf(0.dp) }
     var showMenu by remember { mutableStateOf(false) }
     val canSwipe = !editing && !searching && !showMenu && !showFilters && !showLanguages
-    Box(
-        Modifier.fillMaxSize().radialHost(sheetWheel).catalogGestures(
-            header, managing = true,
-            enabled = canSwipe,
-            onSwitch = onDismiss,
-        ),
+    CatalogGestureBox(
+        modifier = Modifier.fillMaxSize().radialHost(sheetWheel),
+        header = header,
+        managing = true,
+        enabled = canSwipe,
+        onSwitch = onDismiss,
     ) {
         Column(Modifier.fillMaxSize().hazeSource(backdrop)) {
             if (!state.ready) {

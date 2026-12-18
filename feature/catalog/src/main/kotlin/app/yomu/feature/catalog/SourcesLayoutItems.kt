@@ -456,7 +456,8 @@ internal fun GroupedSourceRow(
             .fillMaxWidth()
             .heightIn(min = Dimens.touch)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
-            .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick),
+            .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick)
+            .catalogCardSwipe(),
     )
 }
 
@@ -508,6 +509,7 @@ internal fun GroupedSourceCompactRow(
             .heightIn(min = 52.dp)
             .alpha(if (s.enabled && !s.hidden) 1f else 0.55f)
             .combinedClickable(onClick = onOpen, onLongClick = if (editing) onOpen else onLongClick)
+            .catalogCardSwipe()
             .padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
@@ -660,7 +662,7 @@ internal fun GroupedSourceCard(
             modifier = Modifier.fillMaxSize(),
         ) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(Dimens.m),
+                modifier = Modifier.catalogCardSwipe().fillMaxSize().padding(Dimens.m),
                 verticalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
                 Row(
@@ -884,7 +886,7 @@ internal fun GroupedSourceTile(
             },
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.s, horizontal = Dimens.xxs),
+            modifier = Modifier.catalogCardSwipe().fillMaxWidth().padding(vertical = Dimens.s, horizontal = Dimens.xxs),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {

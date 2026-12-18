@@ -536,12 +536,13 @@ fun CatalogSmartFeedScreen(
             }
         }
     }) {
-        Box(
-            Modifier.fillMaxSize().radialHost(wheel).catalogGestures(
-            header, managing = false,
+        CatalogGestureBox(
+            modifier = Modifier.fillMaxSize().radialHost(wheel),
+            header = header,
+            managing = false,
             enabled = canSwipe,
-        ) { viewModel.openSheet(CatalogSheet.SourcesManager) },
-    ) {
+            onSwitch = { viewModel.openSheet(CatalogSheet.SourcesManager) },
+        ) {
     AnimatedContent(
         targetState = discoverSearch,
         modifier = Modifier.fillMaxSize(),

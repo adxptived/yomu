@@ -749,7 +749,7 @@ private fun SourceScopeFeedList(
                                         { Text(d, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                     },
                                     leadingContent = { Icon(Icons.Filled.Folder, null) },
-                                    modifier = motionItem().clickable { onClick(item) },
+                                    modifier = motionItem().clickable { onClick(item) }.catalogCardSwipe(),
                                 )
                             } else {
                                 val merged = mergeCatalogItemMetadata(
@@ -785,7 +785,7 @@ private fun SourceScopeFeedList(
                                         ).joinToString(" · "),
                                         onClick = { onClick(item) },
                                         onLongClick = { onLongClick(item) },
-                                        modifier = motionItem(),
+                                        modifier = motionItem().catalogCardSwipe(plainCover = true),
                                     )
                                 }
                             }
@@ -929,7 +929,7 @@ internal fun CatalogGridItem(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick,
-            )
+            ).catalogCardSwipe()
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(
                     item.title,
@@ -1026,7 +1026,7 @@ internal fun CatalogDetailedListCard(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick,
-            ),
+            ).catalogCardSwipe(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(Dimens.m),

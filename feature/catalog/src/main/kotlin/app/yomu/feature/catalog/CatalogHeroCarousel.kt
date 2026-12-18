@@ -169,6 +169,7 @@ internal fun CatalogHeroCarousel(
             val slide = slides[page]
             val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
             HeroSlideCard(
+                pagerState = pagerState,
                 slide = slide,
                 inLibrary = slide.item.url in favoriteUrlsBySource[slide.source.id].orEmpty(),
                 onClick = { onOpenSlide(slide) },
@@ -261,6 +262,7 @@ internal fun CatalogHeroSkeleton(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HeroSlideCard(
+    pagerState: androidx.compose.foundation.pager.PagerState,
     slide: HeroSlide,
     inLibrary: Boolean,
     onClick: () -> Unit,
@@ -300,7 +302,7 @@ private fun HeroSlideCard(
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = onLongClick,
-            ),
+            ).catalogCardSwipe(pagerState),
     ) {
         Box(Modifier.fillMaxSize()) {
             Box(
