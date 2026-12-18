@@ -290,6 +290,7 @@ fun RadialMenu(
     dragSelect: Boolean,
     onDismiss: () -> Unit,
     onActionChosen: () -> Unit = onDismiss,
+    focusable: Boolean = true,
 ) {
     val haptic = rememberHaptic()
     val density = LocalDensity.current
@@ -386,7 +387,7 @@ fun RadialMenu(
         // While the finger that opened the wheel is down, the wheel must not take the touch stream away from it.
         // The window must be the whole screen: with the platform's default width the anchor (window coordinates)
         // lands outside the popup, and the ring shows up somewhere far from the finger.
-        properties = PopupProperties(focusable = tappable, clippingEnabled = false, usePlatformDefaultWidth = false),
+        properties = PopupProperties(focusable = tappable && focusable, clippingEnabled = false, usePlatformDefaultWidth = false),
     ) {
         val p = progress.value.coerceIn(0f, 1f)
         Box(

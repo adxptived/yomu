@@ -77,6 +77,7 @@ fun QuickActionMenu(
     onActionChosen: () -> Unit = onDismiss,
     dragSelect: Boolean = false,
     state: RadialState? = null,
+    focusable: Boolean = true,
 ) {
     if (items.isEmpty()) return
     if (radial) {
@@ -88,7 +89,7 @@ fun QuickActionMenu(
                 }
             }, title)
         }
-        RadialMenu(state = resolvedState, dragSelect = dragSelect, onDismiss = onDismiss, onActionChosen = onActionChosen)
+        RadialMenu(state = resolvedState, dragSelect = dragSelect, onDismiss = onDismiss, onActionChosen = onActionChosen, focusable = focusable)
         return
     }
     val reduce = LocalReduceMotion.current

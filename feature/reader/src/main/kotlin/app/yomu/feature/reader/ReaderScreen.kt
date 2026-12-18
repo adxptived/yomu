@@ -1344,7 +1344,7 @@ fun ReaderScreen(
 
         // ---------------------------------------------------------------- overlays
         val sel = selection
-        var radialSelectionOverride by remember(sel) { mutableStateOf(false) }
+        var radialSelectionOverride by remember(sel?.text) { mutableStateOf(false) }
         if (sel != null && noteFor == null) {
             val currentColor = sel.highlightId?.let { id -> highlights.firstOrNull { it.id == id }?.color }
             ReaderControlsTheme(onPaper = true, light = readingLight) {

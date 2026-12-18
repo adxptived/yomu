@@ -691,7 +691,10 @@ private fun PageImage(
                     },
                     onClick = { pos -> onTap(pos, size) },
                     onLongClick = { pos -> listener.onLongPressAt(index, coords?.takeIf { it.isAttached }?.localToWindow(pos) ?: pos) },
-                    onDoubleClick = DoubleClickToZoomListener.cycle(maxZoomFactor = 1.35f),
+                    onDoubleClick = { state, centroid ->
+                        if ((state.zoomFraction ?: 0f) > 0.02f) state.resetZoom()
+                        else state.zoomBy(zoomFactor = 1.6f, centroid = centroid)
+                    },
                 )
                 val blocks = controller.overlays[index]
                 if (controller.overlayVisible && !blocks.isNullOrEmpty()) {
@@ -1096,7 +1099,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                         { pos ->
                             flingJob?.cancel()
                             zoomAnimJob?.cancel()
-                            val targetScale = if (scale > 1.05f) 1f else 1.35f
+                            val targetScale = if (scale > 1.05f) 1f else 1.6f
                             val w = viewportSize.width.toFloat()
                             val h = viewportSize.height.toFloat()
                             if (reduceMotionNow) {
