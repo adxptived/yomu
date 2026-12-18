@@ -33,3 +33,49 @@ tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
         txt.required.set(true)
     }
 }
+
+subprojects {
+    configurations.configureEach {
+        if (name.contains("RuntimeClasspath") || name.contains("CompileClasspath")) {
+            resolutionStrategy.eachDependency {
+                if (requested.group == "com.google.guava" && requested.name == "guava" && requested.version?.endsWith("-android") == true) {
+                    useVersion("33.7.2-android")
+                    because("GHSA-xxph-c9ww-hj94: fix uncontrolled memory allocation during deserialization")
+                }
+            }
+        }
+    }
+}
+
+allprojects {
+    buildscript.configurations.configureEach {
+        resolutionStrategy.eachDependency {
+            when {
+                requested.group == "io.netty" && requested.version?.startsWith("4.1.") == true -> {
+                    useVersion("4.1.137.Final")
+                    because("Fix Netty 4.1.x CVEs reported by Dependabot")
+                }
+                requested.group == "org.bouncycastle" && requested.name in setOf("bcprov-jdk18on", "bcpkix-jdk18on") -> {
+                    useVersion("1.85")
+                    because("Fix Bouncy Castle CVEs (GHSA-9pwp-9qqc-pr26, GHSA-qp49-qgx5-5m26, etc.)")
+                }
+                requested.group == "com.google.protobuf" && requested.name in setOf("protobuf-java", "protobuf-kotlin") && requested.version?.startsWith("3.") == true -> {
+                    useVersion("3.25.5")
+                    because("GHSA-735f-pc8j-v9w8: fix protobuf DoS")
+                }
+                requested.group == "org.apache.commons" && requested.name == "commons-compress" -> {
+                    useVersion("1.28.0")
+                    because("Fix Commons Compress CVEs (GHSA-4g9r-vxhx-9pgx, GHSA-4265-ccf5-phj5)")
+                }
+                requested.group == "org.bitbucket.b_c" && requested.name == "jose4j" -> {
+                    useVersion("0.9.6")
+                    because("GHSA-3677-xxcr-wjqv: fix jose4j compressed JWE DoS")
+                }
+                requested.group == "org.jdom" && requested.name == "jdom2" -> {
+                    useVersion("2.0.6.1")
+                    because("GHSA-2363-cqg2-863c: fix JDOM XXE")
+                }
+            }
+        }
+    }
+}

@@ -205,8 +205,8 @@ class EpubController(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             javaScriptCanOpenWindowsAutomatically = false
             setGeolocationEnabled(false)
-            setSupportZoom(false)
-            builtInZoomControls = false
+            setSupportZoom(true)
+            builtInZoomControls = true
             displayZoomControls = false
             textZoom = 100
             loadWithOverviewMode = false
@@ -542,7 +542,7 @@ class EpubController(
         head.prependElement("meta")
             .attr("http-equiv", "Content-Security-Policy")
             .attr("content", CSP.replace(NONCE, nonce))
-        head.prependElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no")
+        head.prependElement("meta").attr("name", "viewport").attr("content", "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes")
         head.appendElement("link").attr("rel", "stylesheet").attr("href", "/__yomu/reader.css")
         head.appendElement("style").attr("id", "yomu-user").appendChild(org.jsoup.nodes.DataNode(css()))
         head.appendElement("script").attr("nonce", nonce).appendChild(
@@ -558,7 +558,7 @@ class EpubController(
         val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
         val head = buildString {
             append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(CSP.replace(NONCE, nonce)).append("\">")
-            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no\">")
+            append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=5, user-scalable=yes\">")
             append("<link rel=\"stylesheet\" href=\"/__yomu/reader.css\">")
             append("<style id=\"yomu-user\">").append(css()).append("</style>")
             append("<script nonce=\"").append(nonce).append("\">window.__yomuConfig=")

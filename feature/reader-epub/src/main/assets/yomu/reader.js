@@ -303,7 +303,7 @@
       if (pageScroller) {
         // RTL: the scroller and the columns are elements; see ensurePageStructure.
         css = 'html,body{height:' + pageH + 'px!important;overflow:hidden!important;margin:0!important;padding:0!important;}' +
-          '#yomu-scroller{position:relative;width:' + pageW + 'px;height:' + pageH + 'px;overflow-x:auto;overflow-y:hidden;direction:rtl;touch-action:none;}' +
+          '#yomu-scroller{position:relative;width:' + pageW + 'px;height:' + pageH + 'px;overflow-x:auto;overflow-y:hidden;direction:rtl;touch-action:pan-x pinch-zoom;}' +
           '#yomu-columns{position:relative;height:' + pageH + 'px!important;box-sizing:border-box!important;padding:' + mv + 'px ' + mh + 'px ' + mb + 'px ' + mh + 'px!important;' +
           columnCss + 'direction:rtl;}' + pageCss;
       } else {
@@ -1161,7 +1161,8 @@
     pullState = null;
   }
   function onTouchMove(e) {
-    if (!touch || e.touches.length !== 1) return;
+    if (e.touches.length !== 1) { touch = null; clearPull(); return; }
+    if (!touch) return;
     if (!cfg.overscrollPull || cfg.book || cfg.strip || cfg.vertical) return;
     var sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
@@ -1205,6 +1206,7 @@
     }
     if (cfg.paged && !cfg.vertical && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.3 && dt < 800) {
       if (activePull) return;
+      if (window.visualViewport && window.visualViewport.scale > 1.05) return;
       dropPendingTap();
       var forward = dx < 0;
       if (cfg.rtl) forward = !forward;
