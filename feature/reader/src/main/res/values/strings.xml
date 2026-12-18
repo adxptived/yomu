@@ -283,6 +283,8 @@
     <string name="rs_pdf_contrast">Contrast</string>
     <string name="rs_pdf_grayscale">Grayscale</string>
     <string name="rs_pdf_zoom_lock">Lock view</string>
+    <string name="rs_pdf_double_tap_zoom">Double-tap zoom</string>
+    <string name="rs_pdf_double_tap_zoom_sum">How closely a double tap zooms in on PDF pages</string>
     <string name="rs_zoom_lock_summary">Keep this zoom and stop page turns; only scrolling moves the page</string>
     <string name="rs_auto_night_mode">Switch to night</string>
     <string name="rs_auto_night_system">With the app theme</string>

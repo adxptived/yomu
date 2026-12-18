@@ -137,6 +137,8 @@ data class MangaSettings(
     val webtoonGaps: Boolean = false,
     /** Double tap zooms the webtoon strip. */
     val webtoonDoubleTapZoom: Boolean = true,
+    /** Zoom factor used by double-tap in both paged and strip modes (default 1.5x). */
+    val doubleTapZoom: Float = 1.5f,
     /**
      * Shows where to tap for a few seconds when a manga opens. Off by default since 1.8.0: the overlay covered the
      * first page every time. A new name on purpose, so the "on" stored by earlier versions is not carried over (the
@@ -170,6 +172,8 @@ data class PdfSettings(
     val grayscale: Boolean = false,
     val zoomLock: Boolean = false,
     val fitWidth: Boolean = false,
+    /** Zoom factor used by double-tap in both paged and scroll PDF modes (default 1.5x). */
+    val doubleTapZoom: Float = 1.5f,
 )
 
 enum class ScreenTimeout(val minutes: Int) { SYSTEM(0), MIN_2(2), MIN_5(5), MIN_10(10), MIN_30(30), ALWAYS(-1) }

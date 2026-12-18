@@ -46,6 +46,8 @@
     <string name="mr_smart_fit_sum">Высокая страница открывается с увеличением по ширине, а не по экрану</string>
     <string name="mr_start_zoom">Начальное увеличение</string>
     <string name="mr_start_zoom_sum">Каждая страница открывается с этим увеличением; щипок по-прежнему его меняет</string>
+    <string name="mr_double_tap_zoom">Приближение двойным тапом</string>
+    <string name="mr_double_tap_zoom_sum">Насколько сильно приближает двойное нажатие (постранично и вебтун)</string>
     <string name="mr_zoom_anchor">Начальная часть страницы</string>
     <string name="mr_zoom_anchor_center">Центр</string>
     <string name="mr_zoom_anchor_start">Начало чтения</string>

@@ -279,6 +279,8 @@
     <string name="rs_pdf_contrast">Контраст</string>
     <string name="rs_pdf_grayscale">Оттенки серого</string>
     <string name="rs_pdf_zoom_lock">Зафиксировать просмотр</string>
+    <string name="rs_pdf_double_tap_zoom">Приближение двойным тапом</string>
+    <string name="rs_pdf_double_tap_zoom_sum">Насколько сильно приближает двойное нажатие на страницах PDF</string>
     <string name="rs_zoom_lock_summary">Оставить это увеличение и отключить листание: страница только прокручивается</string>
     <string name="rs_auto_night_mode">Ночная тема</string>
     <string name="rs_auto_night_system">Как в приложении</string>

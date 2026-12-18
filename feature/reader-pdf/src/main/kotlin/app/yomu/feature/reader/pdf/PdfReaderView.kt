@@ -198,7 +198,7 @@ private fun ScrollView(controller: PdfController, listener: PdfListener, onTap: 
     val triggerDoubleTap: (Offset) -> Unit = { pos ->
         flingJob?.cancel()
         zoomAnimJob?.cancel()
-        val targetScale = if (scale > 1.05f) 1f else 1.6f
+        val targetScale = if (scale > 1.05f) 1f else settingsNow.doubleTapZoom.coerceIn(1.1f, 3f)
         val w = viewportSize.width.toFloat()
         val h = viewportSize.height.toFloat()
         if (reduceMotionNow) {
@@ -449,10 +449,11 @@ private fun PagedView(controller: PdfController, listener: PdfListener, onTap: (
         }
     }
     val scope = rememberCoroutineScope()
-    val doubleClick = remember {
+    val doubleClick = remember(controller.settings.doubleTapZoom) {
+        val factor = controller.settings.doubleTapZoom.coerceIn(1.1f, 3f)
         DoubleClickToZoomListener { state, centroid ->
             if ((state.zoomFraction ?: 0f) > 0.02f) state.resetZoom()
-            else state.zoomBy(zoomFactor = 1.6f, centroid = centroid)
+            else state.zoomBy(zoomFactor = factor, centroid = centroid)
         }
     }
     // A locked page keeps its position: swiping must not turn the page while the zoom stays as the user set it.

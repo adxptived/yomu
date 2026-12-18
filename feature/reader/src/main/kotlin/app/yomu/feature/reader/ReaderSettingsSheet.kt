@@ -1015,6 +1015,15 @@ private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: Strin
             )
         }
         PreferenceSwitch(stringResource(R.string.rs_pdf_night), s.night, { v -> vm.updatePdf { it.copy(night = v) } }, summary = stringResource(R.string.rs_pdf_night_summary))
+        PreferenceSlider(
+            stringResource(R.string.rs_pdf_double_tap_zoom),
+            s.doubleTapZoom,
+            1.1f..2.5f,
+            { v -> vm.updatePdf { it.copy(doubleTapZoom = (v * 10).roundToInt() / 10f) } },
+            { "%.1f×".format(it) },
+            steps = 13,
+            summary = stringResource(R.string.rs_pdf_double_tap_zoom_sum),
+        )
         PreferenceSwitch(stringResource(R.string.rs_pdf_zoom_lock), s.zoomLock, { v -> vm.updatePdf { it.copy(zoomLock = v) } }, summary = stringResource(R.string.rs_zoom_lock_summary))
     }
     CollapsibleSection(

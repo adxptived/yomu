@@ -219,6 +219,15 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
                 { v -> update { it.copy(startZoomAnchor = v) } },
             )
         }
+        PreferenceSlider(
+            stringResource(R.string.mr_double_tap_zoom),
+            s.doubleTapZoom,
+            1.1f..2.5f,
+            { v -> update { it.copy(doubleTapZoom = (v * 10).roundToInt() / 10f) } },
+            { "%.1f×".format(it) },
+            steps = 13,
+            summary = stringResource(R.string.mr_double_tap_zoom_sum),
+        )
         PreferenceSwitch(stringResource(R.string.mr_page_number), s.showPageNumber, { v -> update { it.copy(showPageNumber = v) } }, summary = stringResource(R.string.mr_page_number_sum))
         PreferenceSwitch(stringResource(R.string.mr_zoom_lock), s.zoomLock, { v -> update { it.copy(zoomLock = v) } }, summary = stringResource(R.string.mr_zoom_lock_summary))
         PreferenceSlider(

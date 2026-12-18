@@ -47,6 +47,8 @@
     <string name="mr_smart_fit_sum">A tall page opens at the width-filling zoom instead of the fitted one</string>
     <string name="mr_start_zoom">Start zoom</string>
     <string name="mr_start_zoom_sum">Every page opens at this zoom; a pinch still overrides it</string>
+    <string name="mr_double_tap_zoom">Double-tap zoom</string>
+    <string name="mr_double_tap_zoom_sum">How closely a double tap zooms in (paged and webtoon modes)</string>
     <string name="mr_zoom_anchor">Start position of the zoom</string>
     <string name="mr_zoom_anchor_center">Centre</string>
     <string name="mr_zoom_anchor_start">Reading start</string>
