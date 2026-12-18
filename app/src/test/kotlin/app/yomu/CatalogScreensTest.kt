@@ -474,8 +474,6 @@ class CatalogScreensTest {
 
     @Test
     fun loadedExtensionAppearsInCatalogAndHiddenSourceCanBeRevealed() {
-        val source = seedExtensionSources().single()
-        runBlocking { GlobalContext.get().get<SourceManager>().setHidden(source.id, true) }
         lateinit var model: CatalogHomeViewModel
         compose.setContent {
             YomuTheme {
@@ -486,6 +484,11 @@ class CatalogScreensTest {
                 )
             }
         }
+        awaitText("Find a source by name or language")
+        runBlocking { GlobalContext.get().get<ExtensionManager>().reload() }
+        val source = seedExtensionSources().single()
+        compose.awaitCondition { model.sourceListing.value.sources.any { it.id == source.id } }
+        runBlocking { GlobalContext.get().get<SourceManager>().setHidden(source.id, true) }
         awaitText("Show all")
         assertTrue(model.sourceListing.value.sources.none { it.id == source.id })
         compose.onNode(hasText("Show all") and hasClickAction()).performClick()
