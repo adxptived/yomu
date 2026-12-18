@@ -109,7 +109,7 @@ jobs:
           YOMU_SHIKIMORI_CLIENT_ID: ${{ secrets.YOMU_SHIKIMORI_CLIENT_ID }}
           YOMU_SHIKIMORI_CLIENT_SECRET: ${{ secrets.YOMU_SHIKIMORI_CLIENT_SECRET }}
           SUFFIX: ${{ steps.version.outputs.suffix }}
-        run: ./gradlew assembleRelease ${SUFFIX:+"-Pyomu.versionSuffix=$SUFFIX"}
+        run: ./gradlew assembleRelease --no-configuration-cache --refresh-dependencies ${SUFFIX:+"-Pyomu.versionSuffix=$SUFFIX"}
 
       - name: Collect APKs
         id: dist
