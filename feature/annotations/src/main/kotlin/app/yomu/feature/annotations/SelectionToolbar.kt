@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ShortText
 import androidx.compose.material.icons.automirrored.filled.Subject
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.ContentCopy
@@ -157,37 +160,67 @@ fun SelectionToolbar(
     onCustom: (CustomAction) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onOpenRadial: (() -> Unit)? = null,
 ) {
     val provider = remember(anchor) { AboveAnchor(anchor, 12) }
+    val shape = MaterialTheme.shapes.extraLarge
     Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
         Surface(
-            shape = MaterialTheme.shapes.large,
+            shape = shape,
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 8.dp,
-            modifier = Modifier.widthIn(max = 420.dp),
+            shadowElevation = 10.dp,
+            modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 8.dp),
         ) {
-            Column(Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large).padding(vertical = 4.dp)) {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(vertical = 6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     HighlightColor.entries.forEach { c ->
                         val name = stringResource(c.label())
                         Box(
-                            Modifier.size(48.dp).clickable { onHighlight(c, HighlightStyle.HIGHLIGHT) }
+                            Modifier.size(42.dp).clickable { onHighlight(c, HighlightStyle.HIGHLIGHT) }
                                 .semantics { contentDescription = name },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                Modifier.size(30.dp).background(Color(c.argb), CircleShape)
-                                    .then(if (c == currentColor) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier),
+                                Modifier.size(28.dp).background(Color(c.argb), CircleShape)
+                                    .then(
+                                        if (c == currentColor) {
+                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else {
+                                            Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), CircleShape)
+                                        },
+                                    ),
                             )
                         }
                     }
+                    if (onDelete != null || onOpenRadial != null) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (onOpenRadial != null) {
+                        GlassIconButton(onClick = onOpenRadial) {
+                            Icon(Icons.Default.Apps, stringResource(R.string.action_radial), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (onDelete != null) {
-                        GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight)) }
+                        GlassIconButton(onClick = onDelete) {
+                            Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight))
+                        }
                     }
                 }
+                androidx.compose.material3.HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
                 val incognito = LocalIncognito.current
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     actions.filter {
                         it.enabled &&
                             it.action != SelectionAction.CUSTOM &&

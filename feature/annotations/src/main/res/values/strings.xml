@@ -31,6 +31,7 @@
     <string name="action_custom_short">Custom</string>
     <string name="action_delete_highlight">Delete highlight</string>
     <string name="action_delete_highlight_short">Delete</string>
+    <string name="action_radial">Circle menu</string>
     <string name="color_yellow">Yellow</string>
     <string name="color_green">Green</string>
     <string name="color_blue">Blue</string>

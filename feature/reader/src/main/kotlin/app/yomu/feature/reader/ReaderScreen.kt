@@ -788,7 +788,7 @@ fun ReaderScreen(
             .fillMaxSize()
             .radialHost(
                 controller = radialWheel,
-                enabled = pageMenuStyle == QuickMenuStyle.RADIAL,
+                enabled = pageMenuStyle == QuickMenuStyle.RADIAL || selectionMenuStyle == QuickMenuStyle.RADIAL,
                 activeState = { pageMenuWheel },
             )
             .onGloballyPositioned { viewportBounds = it.boundsInRoot() }
@@ -1344,31 +1344,37 @@ fun ReaderScreen(
 
         // ---------------------------------------------------------------- overlays
         val sel = selection
+        var radialSelectionOverride by remember(sel) { mutableStateOf(false) }
         if (sel != null && noteFor == null) {
             val currentColor = sel.highlightId?.let { id -> highlights.firstOrNull { it.id == id }?.color }
-            SelectionMenu(
-                style = selectionMenuStyle,
-                anchor = sel.anchor,
-                actions = actions,
-                customActions = selectionCustomActions,
-                currentColor = currentColor,
-                onHighlight = { color, style -> haptic.perform(); viewModel.highlight(color, style) },
-                onAction = { onAction(it, sel) },
-                onCustom = { runCustom(it, sel.text) },
-                onDelete = sel.highlightId?.let { { viewModel.deleteHighlight() } },
-                onDismiss = viewModel::clearSelection,
-            )
+            ReaderControlsTheme(onPaper = true, light = readingLight) {
+                SelectionMenu(
+                    style = if (radialSelectionOverride) QuickMenuStyle.RADIAL else selectionMenuStyle,
+                    anchor = sel.anchor,
+                    actions = actions,
+                    customActions = selectionCustomActions,
+                    currentColor = currentColor,
+                    onHighlight = { color, style -> haptic.perform(); viewModel.highlight(color, style) },
+                    onAction = { onAction(it, sel) },
+                    onCustom = { runCustom(it, sel.text) },
+                    onDelete = sel.highlightId?.let { { viewModel.deleteHighlight() } },
+                    onDismiss = { radialSelectionOverride = false; viewModel.clearSelection() },
+                    onOpenRadial = { radialSelectionOverride = true },
+                )
+            }
         }
         pageMenu?.let { req ->
-            QuickActionMenu(
-                radial = pageMenuStyle == QuickMenuStyle.RADIAL,
-                anchor = req.anchor,
-                items = pageMenuEntries,
-                onDismiss = { viewModel.pageMenu.value = null },
-                title = stringResource(R.string.reader_page_n, req.page + 1),
-                dragSelect = radialWheel.dragSelect,
-                state = pageMenuWheel,
-            )
+            ReaderControlsTheme(onPaper = true, light = readingLight) {
+                QuickActionMenu(
+                    radial = pageMenuStyle == QuickMenuStyle.RADIAL,
+                    anchor = req.anchor,
+                    items = pageMenuEntries,
+                    onDismiss = { viewModel.pageMenu.value = null },
+                    title = stringResource(R.string.reader_page_n, req.page + 1),
+                    dragSelect = radialWheel.dragSelect,
+                    state = pageMenuWheel,
+                )
+            }
         }
     }
 

@@ -66,47 +66,17 @@ class ReadmeScreensTest {
         nodes[nodes.fetchSemanticsNodes().size - 1].performClick()
     }
 
-    private fun writeDemoManga(file: File, title: String, subtitle: String, topColor: Int, bottomColor: Int, accent: Int) {
+    private fun writeDemoManga(file: File, coverResource: String) {
+        val coverBytes = checkNotNull(javaClass.classLoader?.getResourceAsStream("readme_covers/$coverResource")) {
+            "Missing demo cover resource: $coverResource"
+        }.use { it.readBytes() }
         ZipOutputStream(file.outputStream()).use { zip ->
-            repeat(3) { i ->
-                val bmp = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = LinearGradient(0f, 0f, 600f, 900f, topColor, bottomColor, Shader.TileMode.CLAMP)
-                }
-                canvas.drawRect(0f, 0f, 600f, 900f, bg)
-                val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent }
-                canvas.drawRect(0f, 0f, 600f, 22f, band)
-                canvas.drawRect(0f, 878f, 600f, 900f, band)
-                val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = accent
-                    textSize = 28f
-                    letterSpacing = 0.14f
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText("MANGA", 300f, 120f, label)
-                val main = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFF5F5F7.toInt()
-                    textSize = if (title.length > 10) 64f else 82f
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                val lines = title.split(" ")
-                val startY = 430f - (lines.size - 1) * 44f
-                lines.forEachIndexed { idx, line ->
-                    canvas.drawText(line.uppercase(), 300f, startY + idx * 88f, main)
-                }
-                val sub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xCCFFFFFF.toInt()
-                    textSize = 30f
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(if (i == 0) subtitle else "Page ${i + 1}", 300f, 760f, sub)
-                zip.putNextEntry(ZipEntry("page%03d.png".format(i + 1)))
-                bmp.compress(Bitmap.CompressFormat.PNG, 95, zip)
-                zip.closeEntry()
-            }
+            zip.putNextEntry(ZipEntry("page001.jpg"))
+            zip.write(coverBytes)
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("page002.jpg"))
+            zip.write(coverBytes)
+            zip.closeEntry()
         }
     }
 
@@ -138,13 +108,13 @@ class ReadmeScreensTest {
         }
 
         val manga = listOf(
-            Triple("One Piece", "Vol. 1 · Romance Dawn", Triple(0xFF1A3A5C.toInt(), 0xFF0E1D2F.toInt(), 0xFFF4B942.toInt())),
-            Triple("Berserk", "Vol. 1 · The Black Swordsman", Triple(0xFF3E1C22.toInt(), 0xFF180B0D.toInt(), 0xFFD9534F.toInt())),
-            Triple("Vagabond", "Vol. 1 · Shinmen Takezo", Triple(0xFF2E3B33.toInt(), 0xFF121814.toInt(), 0xFFC2B280.toInt())),
+            "One Piece" to "one_piece.jpg",
+            "Berserk" to "berserk.jpg",
+            "Vagabond" to "vagabond.jpg",
         )
-        manga.forEach { (title, subtitle, palette) ->
+        manga.forEach { (title, cover) ->
             val file = File(compose.activity.cacheDir, "$title.cbz")
-            writeDemoManga(file, title, subtitle, palette.first, palette.second, palette.third)
+            writeDemoManga(file, cover)
             val outcome = runBlocking { importer.importLocalFile(file, file.name) }
             check(outcome is ImportOutcome.Added) { "manga import failed: $outcome" }
         }

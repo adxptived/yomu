@@ -74,6 +74,7 @@ fun SelectionMenu(
     onCustom: (CustomAction) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onOpenRadial: (() -> Unit)? = null,
 ) {
     val incognito = LocalIncognito.current
     val visibleActions = if (incognito) {
@@ -82,7 +83,11 @@ fun SelectionMenu(
         actions
     }
     if (style == QuickMenuStyle.BAR || style == QuickMenuStyle.OFF) {
-        SelectionToolbar(anchor, visibleActions, customActions, currentColor, onHighlight, onAction, onCustom, onDelete, onDismiss)
+        SelectionToolbar(
+            anchor, visibleActions, customActions, currentColor,
+            onHighlight, onAction, onCustom, onDelete, onDismiss,
+            onOpenRadial = onOpenRadial,
+        )
         return
     }
     val items = buildList {

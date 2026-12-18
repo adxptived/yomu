@@ -31,6 +31,7 @@
     <string name="action_custom_short">Своё</string>
     <string name="action_delete_highlight">Удалить выделение</string>
     <string name="action_delete_highlight_short">Удалить</string>
+    <string name="action_radial">Круговое меню</string>
     <string name="color_yellow">Жёлтый</string>
     <string name="color_green">Зелёный</string>
     <string name="color_blue">Синий</string>
