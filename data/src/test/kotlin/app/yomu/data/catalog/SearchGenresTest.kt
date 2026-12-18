@@ -10,6 +10,21 @@ import app.yomu.source.FilterList
 
 class SearchGenresTest {
     @Test
+    fun exclusionsUseNativeTristateAndNeverBecomePositiveFilters() {
+        val schema = FilterList(Filter.TriState("Horror"), Filter.CheckBox("Drama"), Filter.Text("Tags"))
+        val keys = listOf("horror", "drama").map { GenreMatcher.EXCLUDE + it }
+        val plan = GenreMatcher.applyGenres(schema, keys)
+        assertEquals(1, plan.matchedCount)
+        assertEquals(Filter.TriState.EXCLUDE, (plan.filters.list[0] as Filter.TriState).state)
+        assertFalse((plan.filters.list[1] as Filter.CheckBox).state)
+        assertEquals("", (plan.filters.list[2] as Filter.Text).state)
+        assertFalse(matchesSearchGenres(emptyList(), keys, plan.matchedCount))
+        assertTrue(matchesSearchGenres(emptyList(), keys.take(1), plan.matchedCount))
+        assertTrue(matchesSearchGenres(listOf("Экшен"), keys + "action", 1))
+        assertFalse(matchesSearchGenres(listOf("Action / Ужасы"), keys + "action", 1))
+    }
+
+    @Test
     fun sourceTagsIncludeNestedChoicesWithoutUnrelatedSettings() {
         val schema = FilterList(
             Filter.Group("Теги", listOf(Filter.TriState("Space opera"), Filter.CheckBox("Cozy"))),

@@ -98,6 +98,7 @@ fun YomuSegmentedTabs(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
+    transparent: Boolean = false,
 ) {
     if (tabs.isEmpty()) return
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
@@ -106,7 +107,7 @@ fun YomuSegmentedTabs(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val trackColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
     val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val indicatorPos = remember(tabs.size) { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
     var draggingPos by remember(tabs.size) { mutableStateOf<Float?>(null) }

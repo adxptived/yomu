@@ -1,8 +1,19 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,11 +27,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.datastore.CatalogSearchPreset
@@ -46,6 +60,10 @@ import app.yomu.data.catalog.SearchTagItem
 import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.SearchTagsLayout
 import app.yomu.source.SourceContent
+
+// Source-specific labels have no reliable rating outside a loaded tag snapshot.
+internal fun Set<String>.visibleSearchTags(conceal: Boolean): Set<String> =
+    if (!conceal) this else filterTo(linkedSetOf()) { GenreMatcher.findGenre(GenreMatcher.tagName(it)) != null }
 
 internal fun matchingGenres(query: String): List<String> {
     val needle = query.trim()
@@ -71,21 +89,21 @@ internal fun extraTagItems(
         for (rawPart in entry.label.split(',', '/', '|')) {
             val clean = rawPart.trim()
             if (clean.isEmpty() || !clean.any(Char::isLetter) || tagSlug.matches(clean) || clean.equals("and", true)) continue
-            if (hideAdult && adultTag.containsMatchIn(clean)) continue
+            val adult = entry.adult || adultTag.containsMatchIn(clean) || adultTag.containsMatchIn(entry.group.orEmpty())
+            if (hideAdult && adult) continue
             if (GenreMatcher.findGenre(clean) != null) continue
             val norm = GenreMatcher.normalize(clean)
             if (norm.isEmpty()) continue
             val group = entry.group?.trim()?.takeIf { it.isNotEmpty() }
             val existing = byNorm[norm]
-            if (existing == null) {
-                byNorm[norm] = SearchTagItem(label = clean, group = group, sourceCount = entry.sourceCount)
-            } else if (existing.group == null && group != null) {
-                byNorm[norm] = existing.copy(
-                    group = group,
+            byNorm[norm] = if (existing == null) {
+                entry.copy(label = clean, group = group, adult = adult)
+            } else {
+                existing.copy(
+                    group = if (existing.adult == adult) existing.group ?: group else if (adult) existing.group else group,
                     sourceCount = maxOf(existing.sourceCount, entry.sourceCount),
+                    adult = existing.adult && adult,
                 )
-            } else if (entry.sourceCount > existing.sourceCount) {
-                byNorm[norm] = existing.copy(sourceCount = entry.sourceCount)
             }
         }
     }
@@ -99,6 +117,7 @@ internal fun CatalogFiltersSheet(
     presets: List<CatalogSearchPreset> = emptyList(),
     allowPresets: Boolean = false,
     hideAdult: Boolean = false,
+    concealAdult: Boolean = false,
     onSave: (String, Set<String>) -> Unit = { _, _ -> },
     onLoad: (CatalogSearchPreset) -> Unit = {},
     onDelete: (String) -> Unit = {},
@@ -114,26 +133,40 @@ internal fun CatalogFiltersSheet(
     onDismiss: () -> Unit,
     onApply: (Set<String>) -> Unit,
 ) {
-    var draft by remember { mutableStateOf(selected) }
+    var draft by rememberSaveable { mutableStateOf(selected) }
     var query by rememberSaveable { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(if (showGenres) "genres" else "options") }
     var saveDialog by remember { mutableStateOf(false) }
     var collapsedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val russian = isRussianLocale()
-    val toggle: (String) -> Unit = { key -> draft = toggleNormalizedTag(key, draft) }
+    var exclude by rememberSaveable { mutableStateOf(false) }
+    var adultSection by remember(hideAdult, concealAdult) { mutableStateOf(false) }
+    val toggle: (String) -> Unit = { key -> draft = toggleNormalizedTag(key, draft, exclude) }
     val toggleGroup: (String) -> Unit = { groupKey ->
         collapsedGroups = if (groupKey in collapsedGroups) collapsedGroups - groupKey else collapsedGroups + groupKey
     }
-    val allTags = remember(tagItems, tags, selected, hideAdult) {
-        extraTagItems(tagItems, tags + selected, hideAdult)
+    val allTags = remember(tagItems, tags, hideAdult) {
+        extraTagItems(tagItems, tags, hideAdult)
     }
-    val filteredTags = remember(query, allTags) {
+    val adultCount = remember(allTags) { allTags.count { it.adult } }
+    val generalNames = remember(allTags) {
+        allTags.filterNot { it.adult }.mapTo(hashSetOf()) { GenreMatcher.normalize(it.label) }
+    }
+    val visibleDraft = remember(draft, concealAdult, hideAdult, adultSection, generalNames) {
+        if (hideAdult || (concealAdult && !adultSection)) {
+            draft.filterTo(linkedSetOf()) {
+                val name = GenreMatcher.tagName(it)
+                GenreMatcher.findGenre(name) != null || GenreMatcher.normalize(name) in generalNames
+            }
+        } else draft
+    }
+    val filteredTags = remember(query, allTags, adultSection) {
         val needle = GenreMatcher.normalize(query)
-        if (needle.isEmpty()) allTags else allTags.filter { GenreMatcher.normalize(it.label).contains(needle) }
+        allTags.filter { it.adult == adultSection && (needle.isEmpty() || GenreMatcher.normalize(it.label).contains(needle)) }
     }
-    val filtered = remember(query) { matchingGenres(query) }
+    val filtered = remember(query, adultSection) { if (adultSection) emptyList() else matchingGenres(query) }
     val tagList = rememberLazyListState()
-    LaunchedEffect(query, tagsLayout) { tagList.scrollToItem(0) }
+    LaunchedEffect(query, tagsLayout, adultSection) { tagList.scrollToItem(0) }
     val otherGroupLabel = stringResource(R.string.catalog_tag_group_other)
 
     YomuSheet(onDismiss = onDismiss) {
@@ -148,6 +181,7 @@ internal fun CatalogFiltersSheet(
                     },
                     selectedKey = tab,
                     onSelect = { focus.clearFocus(); tab = it },
+                    transparent = true,
                     contentPadding = PaddingValues(0.dp),
                 )
             } else {
@@ -180,7 +214,9 @@ internal fun CatalogFiltersSheet(
                                 }.padding(vertical = Dimens.m),
                             ) {
                                 Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                                val labels = preset.tags.map { GenreMatcher.displayName(it, russian) }.toMutableList()
+                                val labels = if ((hideAdult || concealAdult) && preset.tags.isNotEmpty()) {
+                                    mutableListOf(stringResource(R.string.tags_summary, preset.tags.size))
+                                } else preset.tags.map { GenreMatcher.displayName(it, russian) }.toMutableList()
                                 SourceContent.entries.firstOrNull { it.name == preset.format }?.let {
                                     labels.add(stringResource(it.hubLabelRes()))
                                 }
@@ -217,23 +253,54 @@ internal fun CatalogFiltersSheet(
                     onSelect = { next -> focus.clearFocus(); onSelectTagsLayout(next) },
                     modifier = Modifier.padding(top = Dimens.s),
                 )
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (draft.isEmpty()) {
-                        Text(
-                            stringResource(R.string.catalog_find_genre_match_all),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else {
-                        GenreFilterRow(draft, toggle)
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    for (negative in listOf(false, true)) {
+                        val active = exclude == negative
+                        TagModeButton(
+                            active = active,
+                            modifier = Modifier.weight(1f).selectable(
+                                selected = active,
+                                role = Role.RadioButton,
+                                onClick = { exclude = negative },
+                            ),
+                        ) {
+                            Icon(
+                                if (negative) Icons.Filled.Remove else Icons.Filled.Add,
+                                stringResource(if (negative) R.string.tags_exclude else R.string.tags_include),
+                                Modifier.size(22.dp),
+                            )
+                        }
                     }
+                    if (adultCount > 0 || adultSection || (!hideAdult && visibleDraft.size < draft.size)) {
+                        val action = stringResource(if (adultSection) R.string.tags_general else R.string.tags_reveal)
+                        TagModeButton(
+                            active = adultSection,
+                            modifier = Modifier.weight(1f)
+                                .toggleable(adultSection, role = Role.Switch) { adultSection = it }
+                                .semantics { contentDescription = action },
+                        ) {
+                            Text(
+                                if (concealAdult || adultCount == 0) "18+" else "18+ · $adultCount",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (draft.isNotEmpty()) {
+                    GenreFilterRow(visibleDraft, { draft = draft - it })
                 }
                 LazyColumn(Modifier.weight(1f), state = tagList, contentPadding = PaddingValues(vertical = Dimens.xs)) {
                     val custom = query.trim()
-                    val canAddCustom = custom.isNotEmpty() && GenreMatcher.findGenre(custom) == null &&
+                    val canAddCustom = custom.isNotEmpty() && !GenreMatcher.isExcluded(custom) &&
+                        GenreMatcher.findGenre(custom) == null &&
                         !(hideAdult && adultTag.containsMatchIn(custom)) &&
-                        filteredTags.none { GenreMatcher.normalize(it.label) == GenreMatcher.normalize(custom) } &&
-                        draft.none { GenreMatcher.normalize(it) == GenreMatcher.normalize(custom) }
+                        allTags.none { GenreMatcher.normalize(it.label) == GenreMatcher.normalize(custom) } &&
+                        !isTagSelected(custom, draft)
                     if (canAddCustom) {
                         item("custom") {
                             YomuCard(
@@ -251,7 +318,7 @@ internal fun CatalogFiltersSheet(
                             }
                         }
                     }
-                    if (filtered.isEmpty() && filteredTags.isEmpty() && !tagsLoading && query.isNotBlank()) {
+                    if (!canAddCustom && filtered.isEmpty() && filteredTags.isEmpty() && !tagsLoading && query.isNotBlank()) {
                         item("empty-tag-search") {
                             Text(
                                 text = stringResource(R.string.catalog_search_genres_empty),
@@ -286,7 +353,7 @@ internal fun CatalogFiltersSheet(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { query = ""; draft = emptySet(); onClear() }) {
+                GlassButton(onClick = { query = ""; draft = emptySet(); exclude = false; adultSection = false; onClear() }) {
                     Text(stringResource(R.string.filters_reset))
                 }
                 GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.weight(1f), accent = true) {
@@ -296,5 +363,23 @@ internal fun CatalogFiltersSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TagModeButton(active: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val tint by animateColorAsState(
+        if (active) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent,
+        label = "tag-mode",
+    )
+    Box(
+        modifier.padding(vertical = 7.dp).heightIn(min = 34.dp)
+            .clip(CircleShape).background(tint),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides if (active) scheme.onSurface else scheme.onSurfaceVariant,
+        ) { content() }
     }
 }

@@ -92,6 +92,7 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.MigrationCategory
 import app.yomu.data.catalog.MigrationPlan
 import app.yomu.data.catalog.SearchRanking
+import app.yomu.data.catalog.SearchTagItem
 import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.source.SourceManager
 import app.yomu.domain.model.ExternalMetadata
@@ -130,6 +131,7 @@ fun GlobalSearchScreen(
     val infos by viewModel.sourceInfos.collectAsStateWithLifecycle()
     val onlyWithResults by viewModel.onlyWithResults.collectAsStateWithLifecycle()
     val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
+    val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
     val hideAdult by viewModel.hideAdult.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -181,7 +183,7 @@ fun GlobalSearchScreen(
                 }
                 if (viewModel.migrateFrom == null) {
                     GenreFilterRow(
-                        selectedGenres = selectedGenres,
+                        selectedGenres = selectedGenres.visibleSearchTags(hideAdult || conceal),
                         onToggleGenre = viewModel::toggleGenre,
                     )
                 }
@@ -454,8 +456,13 @@ fun GlobalSearchScreen(
             optionCount = listOf(type != null, onlyMatches).count { it },
             showOptions = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES,
             hideAdult = hideAdult,
-            tags = remember(results) { results.orEmpty().flatMap { row -> row.items.flatMap { it.genres } } },
-            tagItems = tagSnapshot.tags,
+            concealAdult = conceal,
+            tagItems = tagSnapshot.tags + remember(results, infos) {
+                results.orEmpty().flatMap { row ->
+                    val adult = infos[row.sourceId]?.isNsfw != false
+                    row.items.flatMap { item -> item.genres.map { SearchTagItem(it, adult = adult) } }
+                }
+            },
             tagsLoading = tagSnapshot.loading,
             tagsLayout = searchTagsLayout,
             onSelectTagsLayout = viewModel::setSearchTagsLayout,

@@ -975,4 +975,10 @@
         <item quantity="many">%d источников</item>
         <item quantity="other">%d источника</item>
     </plurals>
+    <string name="conceal_adult_search_tags">Скрывать теги 18+ в поиске</string>
+    <string name="tags_include">Включить</string>
+    <string name="tags_exclude">Исключить</string>
+    <string name="tags_general">Обычные</string>
+    <string name="tags_reveal">Показать 18+</string>
+    <string name="tags_summary">Тегов · %1$d</string>
 </resources>

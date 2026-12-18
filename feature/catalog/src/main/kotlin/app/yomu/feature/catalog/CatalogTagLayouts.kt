@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -45,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -82,16 +84,23 @@ internal fun CanonicalGenreGroup.labelRes(): Int = when (this) {
 }
 
 @Composable
+internal fun compactTagControls(): Boolean {
+    val config = LocalConfiguration.current
+    return config.screenWidthDp < 380 * config.fontScale
+}
+
+@Composable
 internal fun SearchTagsLayoutSwitcher(
     layout: SearchTagsLayout,
     onSelect: (SearchTagsLayout) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val compact = compactTagControls()
     val tabs = SearchTagsLayout.entries.map { mode ->
         YomuSegmentedTab(
             key = mode.name,
             label = stringResource(mode.labelRes()),
-            icon = mode.icon(),
+            icon = if (compact) null else mode.icon(),
         )
     }
     YomuSegmentedTabs(
@@ -161,29 +170,30 @@ internal fun groupSourceTagItems(
         .map { (name, groupItems) -> name to groupItems.sortedBy { it.label.lowercase() } }
 }
 
-internal fun isTagSelected(keyOrLabel: String, selected: Set<String>): Boolean {
-    if (keyOrLabel in selected) return true
-    if (GenreMatcher.findGenre(keyOrLabel) != null) return false
-    val norm = GenreMatcher.normalize(keyOrLabel)
-    return selected.any { existing ->
-        GenreMatcher.findGenre(existing) == null && GenreMatcher.normalize(existing) == norm
-    }
+private fun selectedTag(key: String, selected: Set<String>): String? {
+    if (selected.isEmpty()) return null
+    if (key in selected) return key
+    if (GenreMatcher.EXCLUDE + key in selected) return GenreMatcher.EXCLUDE + key
+    return selected.firstOrNull { GenreMatcher.matchesToken(GenreMatcher.tagName(it), key) }
 }
+
+internal fun isTagSelected(keyOrLabel: String, selected: Set<String>) =
+    selectedTag(keyOrLabel, selected) != null
 
 internal fun toggleNormalizedTag(
     keyOrLabel: String,
     selected: Set<String>,
+    exclude: Boolean = false,
 ): Set<String> {
-    if (keyOrLabel in selected) return selected - keyOrLabel
-    if (GenreMatcher.findGenre(keyOrLabel) == null) {
-        val norm = GenreMatcher.normalize(keyOrLabel)
-        val existingMatch = selected.firstOrNull { existing ->
-            GenreMatcher.findGenre(existing) == null && GenreMatcher.normalize(existing) == norm
-        }
-        if (existingMatch != null) return selected - existingMatch
-    }
-    return selected + keyOrLabel
+    val key = GenreMatcher.tagName(keyOrLabel)
+    val old = selectedTag(key, selected)
+    val rest = if (old == null) selected else selected - old
+    if (old != null && GenreMatcher.isExcluded(old) == exclude) return rest
+    return rest + if (exclude) GenreMatcher.EXCLUDE + key else key
 }
+
+private fun selectionLabel(key: String, label: String, selected: Set<String>): String =
+    if (selectedTag(key, selected)?.let(GenreMatcher::isExcluded) == true) GenreMatcher.EXCLUDE + label else label
 
 internal fun LazyListScope.catalogTagPickerItems(
     layout: SearchTagsLayout,
@@ -357,7 +367,7 @@ private fun LazyListScope.gridTagPickerItems(
             ) {
                 pair.forEach { key ->
                     TagGridTile(
-                        label = GenreMatcher.displayName(key, russianLocale),
+                        label = selectionLabel(key, GenreMatcher.displayName(key, russianLocale), selected),
                         subtitle = null,
                         selected = isTagSelected(key, selected),
                         onClick = { onToggleTag(key) },
@@ -389,7 +399,7 @@ private fun LazyListScope.gridTagPickerItems(
                 ) {
                     pair.forEach { tag ->
                         TagGridTile(
-                            label = tag.label,
+                            label = selectionLabel(tag.label, tag.label, selected),
                             subtitle = tagSubtitle(tag),
                             selected = isTagSelected(tag.label, selected),
                             onClick = { onToggleTag(tag.label) },
@@ -479,7 +489,7 @@ private fun LazyListScope.listTagPickerItems(
         }
         itemsIndexed(canonicalGenres, key = { _, key -> "list-g-$key" }) { idx, key ->
             TagChecklistRow(
-                label = GenreMatcher.displayName(key, russianLocale),
+                label = selectionLabel(key, GenreMatcher.displayName(key, russianLocale), selected),
                 subtitle = null,
                 selected = isTagSelected(key, selected),
                 shape = sectionCardShape(idx, canonicalGenres.lastIndex),
@@ -503,7 +513,7 @@ private fun LazyListScope.listTagPickerItems(
         } else {
             itemsIndexed(sourceTags, key = { _, item -> "list-s-${item.label}" }) { idx, item ->
                 TagChecklistRow(
-                    label = item.label,
+                    label = selectionLabel(item.label, item.label, selected),
                     subtitle = tagSubtitle(item),
                     selected = isTagSelected(item.label, selected),
                     shape = sectionCardShape(idx, sourceTags.lastIndex),
@@ -650,16 +660,26 @@ private fun TagChipCardChunk(
                 .padding(
                     start = Dimens.m,
                     end = Dimens.m,
-                    top = if (isFirst) Dimens.s else 0.dp,
+                    top = if (isFirst) Dimens.s else Dimens.xs,
                     bottom = if (isLast) Dimens.s else 0.dp,
                 ),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             items.forEach { (key, label) ->
                 YomuFilterChip(
                     selected = isTagSelected(key, selected),
                     onClick = { onToggle(key) },
-                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    label = {
+                        val text = selectionLabel(key, label, selected)
+                        Text(
+                            text,
+                            color = if (GenreMatcher.isExcluded(text)) MaterialTheme.colorScheme.error else Color.Unspecified,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                 )
             }
         }
@@ -708,11 +728,11 @@ private fun TagGridTile(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = label,
+                    text = GenreMatcher.tagName(label),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -731,9 +751,9 @@ private fun TagGridTile(
             }
             if (selected) {
                 Icon(
-                    imageVector = Icons.Filled.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    imageVector = if (GenreMatcher.isExcluded(label)) Icons.Filled.Remove else Icons.Filled.Check,
+                    contentDescription = stringResource(if (GenreMatcher.isExcluded(label)) R.string.tags_exclude else R.string.tags_include),
+                    tint = contentColor,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -769,18 +789,26 @@ private fun TagChecklistRow(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 Icon(
-                    imageVector = if (selected) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    imageVector = when {
+                        GenreMatcher.isExcluded(label) -> Icons.Filled.Remove
+                        selected -> Icons.Filled.CheckCircle
+                        else -> Icons.Outlined.RadioButtonUnchecked
+                    },
+                    contentDescription = if (GenreMatcher.isExcluded(label)) stringResource(R.string.tags_exclude) else null,
+                    tint = when {
+                        GenreMatcher.isExcluded(label) -> MaterialTheme.colorScheme.error
+                        selected -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.outline
+                    },
                     modifier = Modifier.size(20.dp),
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = label,
+                        text = GenreMatcher.tagName(label),
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                         ),
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!subtitle.isNullOrBlank()) {

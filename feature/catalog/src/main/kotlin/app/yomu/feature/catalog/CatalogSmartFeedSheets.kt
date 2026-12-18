@@ -384,7 +384,7 @@ internal fun SourcesManagerContent(
                                 onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
                             )
 
-                            if (!editing && state.canToggleNsfwInFeed) {
+                            if (!editing && state.allowAdultSearch) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -403,6 +403,18 @@ internal fun SourcesManagerContent(
                                         checked = state.hideNsfwInFeed,
                                         onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
                                     )
+                                }
+                                if (state.hideNsfwInFeed) {
+                                    val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
+                                    Row(
+                                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                                            .clickable { viewModel.setConcealAdultTags(!conceal) }
+                                            .padding(start = Dimens.l * 2, end = Dimens.l),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f))
+                                        YomuSwitch(checked = conceal, onCheckedChange = { viewModel.setConcealAdultTags(it) })
+                                    }
                                 }
                             }
 

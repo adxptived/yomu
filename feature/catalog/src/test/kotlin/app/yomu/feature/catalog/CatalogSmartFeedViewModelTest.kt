@@ -112,6 +112,7 @@ class CatalogSmartFeedViewModelTest {
         every { network.online } returns onlineFlow
 
         every { settings.contentPreference } returns mockPref(contentPrefFlow)
+        every { settings.concealAdultSearchTags } returns mockPref(MutableStateFlow(false))
         every { settings.hideNsfwInCatalogFeed } returns mockPref(hideNsfwFeedFlow)
         every { settings.incognito } returns mockPref(incognitoFlow)
         every { settings.sourceSearchHistory } returns mockPref(searchHistoryFlow)
@@ -195,6 +196,7 @@ class CatalogSmartFeedViewModelTest {
         val state = vm.uiState.first { it.ready && it.railSources.isNotEmpty() }
         assertEquals(CatalogMode.Discover, state.mode)
         assertTrue(state.hideNsfwInFeed)
+        assertTrue(state.allowAdultSearch)
         assertEquals(listOf("Safe Alpha"), state.railSources.map { it.title })
 
         hideNsfwFeedFlow.value = false

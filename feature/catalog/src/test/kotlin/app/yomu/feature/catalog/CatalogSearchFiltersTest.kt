@@ -9,6 +9,28 @@ import org.junit.jupiter.api.Test
 
 class CatalogSearchFiltersTest {
     @Test
+    fun sourceOnlyTagsStaySeparateAndSharedTagsRemainGeneral() {
+        val tags = listOf(
+            SearchTagItem("Moonlight", adult = true),
+            SearchTagItem("Time loop", adult = true),
+            SearchTagItem("time_loop"),
+            SearchTagItem("Erotica"),
+        )
+        assertEquals(listOf("Erotica", "Moonlight"), extraTagItems(tags).filter { it.adult }.map { it.label })
+        assertEquals(listOf("time_loop"), extraTagItems(tags, hideAdult = true).map { it.label })
+        assertEquals(1, extraTagItems(tags.reversed()).count { !it.adult })
+    }
+
+    @Test
+    fun changingPolarityReplacesTheNormalizedSelection() {
+        val negative = toggleNormalizedTag("Time loop", setOf("time_loop"), exclude = true)
+        assertEquals(setOf(GenreMatcher.EXCLUDE + "Time loop"), negative)
+        assertTrue(isTagSelected("time-loop", negative))
+        assertTrue(toggleNormalizedTag("time_loop", negative, exclude = true).isEmpty())
+        assertEquals(setOf("Time loop"), toggleNormalizedTag("Time loop", negative))
+    }
+
+    @Test
     fun ignoresSourceSlugsAndRespectsHiddenAdultTags() {
         val tags = listOf("1", "action-drama-fantasy-themes", "Adult (18+)", "4-Koma", "Time loop", "time_loop")
         assertEquals(listOf("4-Koma", "Time loop"), extraTags(tags, hideAdult = true))

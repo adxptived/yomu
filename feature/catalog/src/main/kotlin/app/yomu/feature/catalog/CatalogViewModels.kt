@@ -1050,9 +1050,10 @@ class GlobalSearchViewModel(
     /** Hide sources that found nothing or failed. */
     val onlyWithResults: StateFlow<Boolean> = settings.globalSearchOnlyResults.stateIn(viewModelScope)
     val searchTagsLayout: StateFlow<SearchTagsLayout> = settings.catalogSearchTagsLayout.stateIn(viewModelScope)
+    val concealAdultTags = combine(settings.hideNsfwInCatalogFeed.flow, settings.concealAdultSearchTags.flow) { feed, tags -> feed && tags }
     val hideAdult: StateFlow<Boolean> = settings.contentPreference.flow
         .map { it == ContentPreference.SAFE }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
 
     /** Rows searched again with "Retry", replacing the rows of the running search. */
@@ -1086,7 +1087,7 @@ class GlobalSearchViewModel(
                     emit(UiState.Loading)
                     val result = try {
                         val searchQuery = request.query.ifBlank {
-                            request.genres.firstOrNull()?.let { GenreMatcher.displayName(it, russian = false) }.orEmpty()
+                            request.genres.firstOrNull { !GenreMatcher.isExcluded(it) }?.let { GenreMatcher.displayName(it, russian = false) }.orEmpty()
                         }
                         val hits = metadata.search(searchQuery, MetadataProvider.ANILIST, limit = 25)
                         val allowAdult = contentPref != ContentPreference.SAFE

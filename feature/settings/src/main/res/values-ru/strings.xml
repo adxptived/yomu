@@ -992,4 +992,6 @@
     <string name="set_kotatsu_export_done_text">Избранное: %1$d · история: %2$d · закладки: %3$d · категорий: %4$d</string>
     <string name="set_kotatsu_export_skipped">Пропущено локальных записей: %1$d (локальные книги и аудиокниги остаются в копиях Yomu)</string>
     <string name="set_kotatsu_export_empty">Пока нет онлайн-тайтлов, истории или закладок для экспорта.</string>
+    <string name="conceal_adult_search_tags">Скрывать теги 18+ в поиске</string>
+    <string name="conceal_adult_search_tags_sum">Показывать их только после открытия раздела 18+. Скрывать названия тегов в сохранённых фильтрах.</string>
 </resources>

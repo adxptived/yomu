@@ -18,6 +18,11 @@ data class CanonicalGenre(
  * "Научная фантастика", "Фантастика") through normalized canonical aliases.
  */
 object GenreMatcher {
+    // Keep saved tag sets backwards compatible. Only negative selections carry a prefix.
+    const val EXCLUDE = "− "
+    fun isExcluded(key: String) = key.startsWith(EXCLUDE)
+    fun tagName(key: String) = key.removePrefix(EXCLUDE)
+
     private val WHITESPACE = Regex("\\s+")
 
     val CANONICAL_GENRES: List<CanonicalGenre> = listOf(
@@ -154,6 +159,7 @@ object GenreMatcher {
     }
 
     fun displayName(key: String, russian: Boolean): String {
+        if (isExcluded(key)) return EXCLUDE + displayName(tagName(key), russian)
         val genre = findGenre(key) ?: return key
         return if (russian) genre.ru else genre.en
     }
@@ -183,8 +189,8 @@ object GenreMatcher {
             .toSet()
         if (tokens.isEmpty()) return false
         return selectedKeys.all { key ->
-            val aliases = aliasesFor(key)
-            tokens.any { it in aliases }
+            val aliases = aliasesFor(tagName(key))
+            tokens.any { it in aliases } != isExcluded(key)
         }
     }
 

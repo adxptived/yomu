@@ -984,4 +984,6 @@
     <string name="set_kotatsu_export_done_text">Favorites: %1$d · history: %2$d · bookmarks: %3$d · categories: %4$d</string>
     <string name="set_kotatsu_export_skipped">Skipped local entries: %1$d (local books and audiobooks stay in Yomu backups)</string>
     <string name="set_kotatsu_export_empty">There are no online titles, history or bookmarks to export yet.</string>
+    <string name="conceal_adult_search_tags">Conceal 18+ tags in search</string>
+    <string name="conceal_adult_search_tags_sum">Only show them after opening the 18+ section. Hide tag names in saved filters.</string>
 </resources>

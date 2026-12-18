@@ -170,6 +170,7 @@ import app.yomu.core.ui.components.yomuPushExit
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
+import app.yomu.data.catalog.SearchTagItem
 import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.domain.catalog.CatalogSearchScope
 import app.yomu.domain.catalog.GenreMatcher
@@ -240,6 +241,7 @@ fun CatalogSmartFeedScreen(
     val instantLocalTitles by viewModel.instantLocalTitleMatches.collectAsStateWithLifecycle()
     val localHistoryResults by viewModel.localHistorySearchResults.collectAsStateWithLifecycle()
     val localLibraryResults by viewModel.localLibrarySearchResults.collectAsStateWithLifecycle()
+    val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
     val localKnownGenres by viewModel.localKnownGenres.collectAsStateWithLifecycle()
     val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
 
@@ -630,7 +632,7 @@ fun CatalogSmartFeedScreen(
                         }
                         if (state.searchScope != CatalogSearchScope.SOURCES && state.searchGenres.isNotEmpty()) {
                             GenreFilterRow(
-                                selectedGenres = state.searchGenres,
+                                selectedGenres = state.searchGenres.visibleSearchTags(!state.allowAdultSearch || (state.hideNsfwInFeed && conceal)),
                                 onToggleGenre = {
                                     keyboard?.hide()
                                     viewModel.toggleSearchGenre(it)
@@ -1069,12 +1071,14 @@ fun CatalogSmartFeedScreen(
         var covers by remember { mutableStateOf(coversOnly) }
         var sort by remember { mutableStateOf(alphabetical) }
         val presets by viewModel.searchPresets.collectAsStateWithLifecycle(initialValue = emptyList())
-        var tagSnapshot by remember(type, pinned, searchLanguages, global, state.hideNsfwInFeed) {
+        val hideAdult = !state.allowAdultSearch
+        val infos by viewModel.searchSources.collectAsStateWithLifecycle()
+        var tagSnapshot by remember(type, pinned, searchLanguages, global, hideAdult) {
             mutableStateOf(SearchTagSnapshot())
         }
-        LaunchedEffect(type, pinned, searchLanguages, global, state.hideNsfwInFeed) {
+        LaunchedEffect(type, pinned, searchLanguages, global, hideAdult) {
             if (global) {
-                viewModel.observeSuggestedTags(type, searchLanguages, pinned, state.hideNsfwInFeed)
+                viewModel.observeSuggestedTags(type, searchLanguages, pinned, hideAdult)
                     .collect { tagSnapshot = it }
             } else {
                 tagSnapshot = SearchTagSnapshot()
@@ -1083,44 +1087,49 @@ fun CatalogSmartFeedScreen(
         val extraLabels = remember(
             global,
             globalResults,
+            infos,
             sourceHubSections,
             heroSlides,
             freshReleases,
             localKnownGenres,
             type,
             pinned,
-            state.hideNsfwInFeed,
+            hideAdult,
         ) {
             if (global) {
                 buildList {
-                    globalResults.forEach { row -> row.items.forEach { addAll(it.genres) } }
+                    val generalIds = infos.filterNot { it.isNsfw }.mapTo(hashSetOf()) { it.id }
+                    fun addTags(labels: List<String>, adult: Boolean) {
+                        labels.forEach { add(SearchTagItem(it, adult = adult)) }
+                    }
+                    globalResults.forEach { row -> row.items.forEach { addTags(it.genres, row.sourceId !in generalIds) } }
                     sourceHubSections.forEach { sec ->
                         val info = sec.source
-                        if ((!state.hideNsfwInFeed || !info.isNsfw) &&
+                        if ((!hideAdult || !info.isNsfw) &&
                             (type == null || info.content == type) &&
                             (!pinned || info.pinned)
                         ) {
-                            sec.items.forEach { addAll(it.genres) }
+                            sec.items.forEach { addTags(it.genres, info.isNsfw) }
                         }
                     }
                     heroSlides.forEach { slide ->
                         val info = slide.source
-                        if ((!state.hideNsfwInFeed || !info.isNsfw) &&
+                        if ((!hideAdult || !info.isNsfw) &&
                             (type == null || info.content == type) &&
                             (!pinned || info.pinned)
                         ) {
-                            addAll(slide.item.genres)
-                            slide.enrichment?.genres?.let(::addAll)
+                            addTags(slide.item.genres, info.isNsfw)
+                            slide.enrichment?.genres?.let { addTags(it, info.isNsfw) }
                         }
                     }
                     freshReleases.forEach { slide ->
                         val info = slide.source
-                        if ((!state.hideNsfwInFeed || !info.isNsfw) &&
+                        if ((!hideAdult || !info.isNsfw) &&
                             (type == null || info.content == type) &&
                             (!pinned || info.pinned)
                         ) {
-                            addAll(slide.item.genres)
-                            slide.enrichment?.genres?.let(::addAll)
+                            addTags(slide.item.genres, info.isNsfw)
+                            slide.enrichment?.genres?.let { addTags(it, info.isNsfw) }
                         }
                     }
                 }
@@ -1130,9 +1139,9 @@ fun CatalogSmartFeedScreen(
         }
         CatalogFiltersSheet(
             selected = state.searchGenres,
-            hideAdult = state.hideNsfwInFeed,
-            tags = extraLabels,
-            tagItems = if (global) tagSnapshot.tags else emptyList(),
+            hideAdult = hideAdult,
+            concealAdult = state.hideNsfwInFeed && conceal,
+            tagItems = tagSnapshot.tags + extraLabels,
             tagsLoading = global && tagSnapshot.loading,
             tagsLayout = searchTagsLayout,
             onSelectTagsLayout = viewModel::setSearchTagsLayout,

@@ -84,6 +84,7 @@ data class SearchTagItem(
     val label: String,
     val group: String? = null,
     val sourceCount: Int = 1,
+    val adult: Boolean = false,
 )
 
 data class SearchTagSnapshot(
@@ -634,10 +635,11 @@ class CatalogRepository(
             return@channelFlow
         }
 
-        val targetIds = targets.map { it.id }
-        val cachedDbTags = targetIds.chunked(500)
-            .flatMap { chunk -> dao.distinctGenresForSources(chunk) }
-            .flatMap { raw -> raw.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+        val cachedDbTags = targets.groupBy { it.isNsfw }.flatMap { (adult, group) ->
+            group.map { it.id }.chunked(500)
+                .flatMap { chunk -> dao.distinctGenresForSources(chunk) }
+                .flatMap { raw -> raw.split(',').map { SearchTagItem(it.trim(), sourceCount = 0, adult = adult) } }
+        }
 
         fun emitSnapshot(loading: Boolean) {
             trySend(aggregateTagSnapshot(targets, cachedDbTags, loading))
@@ -792,13 +794,14 @@ class CatalogRepository(
 
     private fun aggregateTagSnapshot(
         targets: List<SourceInfo>,
-        cachedDbTags: List<String>,
+        cachedDbTags: List<SearchTagItem>,
         loading: Boolean,
     ): SearchTagSnapshot {
         data class Acc(
             val label: String,
             val group: String?,
             val sourceIds: MutableSet<Long>,
+            var adult: Boolean,
         )
         val merged = LinkedHashMap<String, Acc>()
         for (info in targets) {
@@ -811,9 +814,10 @@ class CatalogRepository(
                 val cleanGroup = groupName?.trim()?.takeIf { it.isNotEmpty() }
                 val prev = merged[norm]
                 if (prev == null) {
-                    merged[norm] = Acc(clean, cleanGroup, linkedSetOf(info.id))
+                    merged[norm] = Acc(clean, cleanGroup, linkedSetOf(info.id), info.isNsfw)
                 } else {
                     prev.sourceIds += info.id
+                    prev.adult = prev.adult && info.isNsfw
                     if (prev.group == null && cleanGroup != null) {
                         merged[norm] = prev.copy(group = cleanGroup)
                     }
@@ -821,16 +825,15 @@ class CatalogRepository(
             }
         }
         for (rawDb in cachedDbTags) {
-            val clean = rawDb.trim()
+            val clean = rawDb.label.trim()
             if (clean.isEmpty()) continue
             val norm = GenreMatcher.normalize(clean)
             if (norm.isEmpty()) continue
-            if (norm !in merged) {
-                merged[norm] = Acc(clean, null, linkedSetOf())
-            }
+            val acc = merged.getOrPut(norm) { Acc(clean, null, linkedSetOf(), rawDb.adult) }
+            if (!rawDb.adult) acc.adult = false
         }
         val items = merged.values
-            .map { SearchTagItem(label = it.label, group = it.group, sourceCount = it.sourceIds.size) }
+            .map { SearchTagItem(label = it.label, group = it.group, sourceCount = it.sourceIds.size, adult = it.adult) }
             .sortedBy { it.label.lowercase() }
         return SearchTagSnapshot(tags = items, loading = loading)
     }
@@ -881,7 +884,7 @@ class CatalogRepository(
     private fun genrePlan(src: CatalogSource, query: String, keys: List<String>): GenreApplyResult? {
         val applied = runCatching { GenreMatcher.applyGenres(src.getFilterList(), keys) }
             .getOrElse { GenreApplyResult(FilterList(), 0) }
-        return applied.takeUnless { it.matchedCount == 0 && query.isBlank() }
+        return applied.takeUnless { it.matchedCount == 0 && query.isBlank() && keys.none(GenreMatcher::isExcluded) }
     }
 
     private suspend fun searchSourceWithGenres(
@@ -1336,24 +1339,25 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
                 is Filter.Group -> applyStructured(f.filters)
                 is Filter.TriState -> {
                     val matched = keys.firstOrNull { k ->
-                        matchesToken(f.name, k) || matchesToken(f.key.substringAfterLast(':'), k)
+                        matchesToken(f.name, tagName(k)) || matchesToken(f.key.substringAfterLast(':'), tagName(k))
                     }
                     if (matched != null) {
-                        f.state = Filter.TriState.INCLUDE
+                        f.state = if (isExcluded(matched)) Filter.TriState.EXCLUDE else Filter.TriState.INCLUDE
                         matchedKeys += matched
                     }
                 }
                 is Filter.CheckBox -> {
                     val matched = keys.firstOrNull { k ->
-                        matchesToken(f.name, k) || matchesToken(f.key.substringAfterLast(':'), k)
+                        matchesToken(f.name, tagName(k)) || matchesToken(f.key.substringAfterLast(':'), tagName(k))
                     }
-                    if (matched != null) {
+                    if (matched != null && !isExcluded(matched)) {
                         f.state = true
                         matchedKeys += matched
                     }
                 }
                 is Filter.Select -> {
                     for (k in keys) {
+                        if (isExcluded(k)) continue
                         val idx = f.values.indices.firstOrNull { i ->
                             matchesToken(f.values[i], k) || matchesToken(f.keys.getOrNull(i).orEmpty(), k)
                         }
@@ -1395,7 +1399,7 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
     }
 
     applyStructured(copy.list)
-    val remaining = keys.filterNot { it in matchedKeys }
+    val remaining = keys.filterNot { it in matchedKeys || isExcluded(it) }
     if (remaining.isNotEmpty()) {
         applyText(copy.list, remaining)
     }

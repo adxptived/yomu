@@ -21,6 +21,7 @@ import app.yomu.data.catalog.CatalogRepository.BrowseMode
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.catalog.MetadataRepository
+import app.yomu.data.catalog.SearchTagItem
 import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.source.ExtensionManager
@@ -207,7 +208,7 @@ data class CatalogSmartFeedUiState(
     val excludedGroupsCount: Int = 0,
     val showingExcludedGroups: Boolean = false,
     val hideNsfwInFeed: Boolean = false,
-    val canToggleNsfwInFeed: Boolean = true,
+    val allowAdultSearch: Boolean = false,
     val continueItem: HistoryEntry? = null,
     val unreadUpdatesCount: Int = 0,
     val isCheckingUpdates: Boolean = false,
@@ -378,8 +379,18 @@ class CatalogSmartFeedViewModel(
             favs.forEach { put(it.id, it) }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-    val localKnownGenres: StateFlow<List<String>> = knownEntriesById
-        .map { map -> map.values.flatMap { it.genres }.distinct() }
+    val searchSources = sources.infos
+    val concealAdultTags = settings.concealAdultSearchTags.flow
+    fun setConcealAdultTags(value: Boolean) = viewModelScope.launch(ScreenErrors) {
+        settings.concealAdultSearchTags.set(value)
+    }
+
+    val localKnownGenres = combine(knownEntriesById, sources.infos) { entries, infos ->
+        val generalIds = infos.filterNot { it.isNsfw }.mapTo(hashSetOf()) { it.id }
+        entries.values.flatMap { entry ->
+            entry.genres.map { SearchTagItem(it, adult = entry.sourceId !in generalIds) }
+        }.distinct()
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
@@ -664,7 +675,7 @@ class CatalogSmartFeedViewModel(
             excludedGroupsCount = header.listing.excludedCount,
             showingExcludedGroups = header.listing.showingExcluded,
             hideNsfwInFeed = hideNsfwEffective,
-            canToggleNsfwInFeed = prefs.contentPreference != ContentPreference.SAFE,
+            allowAdultSearch = prefs.contentPreference != ContentPreference.SAFE,
             continueItem = if (prefs.isIncognito) null else header.continueItem,
             unreadUpdatesCount = header.unreadUpdates,
             isCheckingUpdates = header.checkingUpdates,

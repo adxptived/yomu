@@ -343,6 +343,7 @@ class AppSettings(
     val catalogSmartFeedEnabled = bool("catalog_smart_feed_enabled", true)
 
     /** Hides 18+ sources from Pinned Sources Rail and adult entries from Global Discover even under MIXED. */
+    val concealAdultSearchTags = bool("conceal_adult_search_tags", false)
     val hideNsfwInCatalogFeed = bool("hide_nsfw_in_catalog_feed", false)
 
     /** Selected language variant per deduplicated [SourceGroup.groupKey]. */

@@ -1382,6 +1382,13 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
         ),
     )
     SwitchPref(vm, s.hideNsfwInCatalogFeed, R.string.set_catalog_hide_nsfw_feed, R.string.set_catalog_hide_nsfw_feed_sum)
+    val hideFeed by s.hideNsfwInCatalogFeed.state()
+    val contentMode by s.contentPreference.state()
+    if (hideFeed && contentMode != app.yomu.domain.catalog.ContentPreference.SAFE) {
+        Column(Modifier.padding(start = Dimens.l)) {
+            SwitchPref(vm, s.concealAdultSearchTags, R.string.conceal_adult_search_tags, R.string.conceal_adult_search_tags_sum)
+        }
+    }
     SwitchPref(vm, s.incognito, R.string.set_incognito, R.string.set_incognito_sum)
     PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
     val hiddenSources by s.hiddenSources.state()

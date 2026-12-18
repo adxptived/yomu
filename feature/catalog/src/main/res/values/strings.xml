@@ -943,4 +943,10 @@
         <item quantity="one">%d source</item>
         <item quantity="other">%d sources</item>
     </plurals>
+    <string name="conceal_adult_search_tags">Conceal 18+ tags in search</string>
+    <string name="tags_include">Include</string>
+    <string name="tags_exclude">Exclude</string>
+    <string name="tags_general">General</string>
+    <string name="tags_reveal">Show 18+</string>
+    <string name="tags_summary">Tags · %1$d</string>
 </resources>
