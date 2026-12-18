@@ -320,9 +320,11 @@ class MainViewModel(
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { data ->
                 val store = storeLink(data)
+                val source = sourceLink(data)
                 when {
                     store != null -> _events.trySend(MainEvent.AddExtensionStore(store))
-                    data.scheme == "tachiyomi" || data.scheme == "mihon" -> Unit
+                    source != null -> _events.trySend(MainEvent.AddSource(source))
+                    data.scheme == "tachiyomi" || data.scheme == "mihon" || data.scheme == "yomu" || data.scheme == "lnreader" -> Unit
                     else -> importAndOpen(listOf(data))
                 }
             }
@@ -333,7 +335,7 @@ class MainViewModel(
                     stream != null -> importAndOpen(listOf(stream))
                     // A shared link opens the connection wizard: it recognises a catalogue, a feed, an audio file or
                     // a web page that advertises one, and only saves after the reader confirms what was found.
-                    text.contains("http://") || text.contains("https://") -> {
+                    URL_IN_TEXT.containsMatchIn(text) -> {
                         // A browser shares "Title\nhttps://…": only the address itself belongs in the wizard field.
                         val url = URL_IN_TEXT.find(text)?.value?.trimEnd('.', ',', ')', ']', '>', ';') ?: text
                         _events.trySend(MainEvent.AddSource(url))
@@ -398,13 +400,33 @@ class MainViewModel(
     companion object {
         private const val MAX_LOOKUP = 200
         private const val UPDATE_CHECK_DELAY_MS = 5_000L
-        private val URL_IN_TEXT = Regex("https?://\\S+")
+        private val URL_IN_TEXT = Regex("""(?:https?|opds(?:\+https?)?|tachiyomi|mihon|lnreader|yomu)://\S+""", RegexOption.IGNORE_CASE)
 
         /** The repository address of an extension-store deep link, or null. */
         fun storeLink(data: Uri): String? {
-            val isStore = (data.scheme == "tachiyomi" && data.host == "add-repo") || (data.scheme == "mihon" && data.host == "extension-store")
+            val scheme = data.scheme?.lowercase()
+            val host = data.host?.lowercase()
+            val isStore = (scheme == "tachiyomi" && host == "add-repo") ||
+                (scheme == "mihon" && (host == "extension-store" || host == "add-repo")) ||
+                (scheme == "yomu" && host == "add-repo")
             if (!isStore) return null
             return data.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        }
+
+        /** The normalized source URL of an `opds://`, `opds+http(s)://`, `lnreader://`, or `yomu://add-source` deep link. */
+        fun sourceLink(data: Uri): String? {
+            val scheme = data.scheme?.lowercase() ?: return null
+            return when (scheme) {
+                "opds" -> data.toString().replaceFirst(Regex("^opds://", RegexOption.IGNORE_CASE), "https://")
+                "opds+http" -> data.toString().replaceFirst(Regex("^opds\\+http://", RegexOption.IGNORE_CASE), "http://")
+                "opds+https" -> data.toString().replaceFirst(Regex("^opds\\+https://", RegexOption.IGNORE_CASE), "https://")
+                "lnreader" -> data.getQueryParameter("url")?.trim()?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    ?: data.toString().replaceFirst(Regex("^lnreader://", RegexOption.IGNORE_CASE), "https://")
+                "yomu" -> if (data.host?.equals("add-source", ignoreCase = true) == true) {
+                    data.getQueryParameter("url")?.trim().orEmpty()
+                } else null
+                else -> null
+            }
         }
     }
 }

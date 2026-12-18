@@ -1,17 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Cleartext is off by default: tokens, WebDAV passwords and sync contents must not be readable on a hostile network.
-  Only names that cannot leave the local machine/home network are exempt, for user-added OPDS servers (Calibre,
-  Kavita, Komga) that commonly run over plain HTTP there. Built-in sources, WebDAV and extension stores use HTTPS.
+  Cleartext is allowed at the OS level so user-added home/LAN OPDS servers (192.168.*, 10.*, 172.16.*, *.lan,
+  127.0.0.1) work; Android network_security_config cannot match RFC1918 CIDR ranges. Public hosts, sync, WebDAV and
+  extension stores are enforced strictly HTTPS in OkHttp interceptors. User CAs are trusted for self-hosted setups.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
+            <certificates src="user" />
         </trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">local</domain>
-    </domain-config>
 </network-security-config>

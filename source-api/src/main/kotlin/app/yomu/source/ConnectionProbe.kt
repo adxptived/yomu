@@ -1,7 +1,7 @@
 package app.yomu.source
 
 /** What kind of document a connection address points at. */
-enum class ConnectionKind { OPDS, RSS, AUDIO, WEB_PAGE, UNKNOWN }
+enum class ConnectionKind { OPDS, RSS, AUDIO, WEB_PAGE, MIHON_REPO, LN_REPO, YOMU_RULE_SOURCE, UNKNOWN }
 
 /**
  * The result of checking a connection address before it is saved.
@@ -81,10 +81,13 @@ object ConnectionProbe {
             type == "application/rss+xml" || type == "application/rdf+xml" || type == "text/rss+xml" -> ConnectionKind.RSS
             type.startsWith("audio/") || type == "application/ogg" -> ConnectionKind.AUDIO
             type == "text/html" -> if (looksHtml) ConnectionKind.WEB_PAGE else ConnectionKind.UNKNOWN
-            // A declared generic XML/JSON document is told apart by its root element.
-            type == "application/xml" || type == "text/xml" || type == "application/json" || looksXml -> when {
+            // A declared generic XML/JSON document is told apart by its root element or JSON keys.
+            type == "application/xml" || type == "text/xml" || type == "application/json" || looksXml || head.startsWith("[") || head.startsWith("{") -> when {
+                head.contains("\"yomu-source-v1\"", ignoreCase = true) -> ConnectionKind.YOMU_RULE_SOURCE
+                head.contains("\"pkg\"", ignoreCase = true) && head.contains("\"apk\"", ignoreCase = true) -> ConnectionKind.MIHON_REPO
+                head.contains("\"id\"", ignoreCase = true) && (head.contains("\"site\"", ignoreCase = true) || head.contains("\"plugins\"", ignoreCase = true)) -> ConnectionKind.LN_REPO
                 head.contains("<opds", ignoreCase = true) || head.contains("http://opds-spec.org", ignoreCase = true) ||
-                    head.contains("\"metadata\"", ignoreCase = true) -> ConnectionKind.OPDS
+                    (head.contains("\"metadata\"", ignoreCase = true) && head.contains("\"publications\"", ignoreCase = true)) -> ConnectionKind.OPDS
                 head.contains("<rss", ignoreCase = true) || head.contains("<feed", ignoreCase = true) ||
                     head.contains("<rdf:RDF", ignoreCase = true) -> ConnectionKind.RSS
                 else -> ConnectionKind.UNKNOWN

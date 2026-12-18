@@ -12,6 +12,9 @@ import app.yomu.source.SourceContent
 import app.yomu.source.SourceFactory
 import app.yomu.source.SourceNetwork
 import app.yomu.source.Status
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -29,6 +32,7 @@ class MangaDexSource(
     override val lang: String,
     private val apiUrl: String = "https://api.mangadex.org",
     private val coversUrl: String = "https://uploads.mangadex.org",
+    private val preferDataSaver: () -> Boolean = { false },
 ) : HttpSource() {
     override val name = "MangaDex"
     override val baseUrl = "https://mangadex.org"
@@ -176,48 +180,78 @@ class MangaDexSource(
         return toItem(res.data).copy(initialized = true)
     }
 
+    override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = coroutineScope {
+        val details = async { getDetails(item) }
+        val chapters = async { getChapters(item) }
+        details.await() to chapters.await()
+    }
+
     override suspend fun getChapters(item: SItem): List<SChapter> {
         val id = item.url.substringAfterLast('/')
-        val out = mutableListOf<SChapter>()
-        var offset = 0
-        do {
-            val url = "$apiUrl/manga/$id/feed".toHttpUrl().newBuilder()
-                .addQueryParameter("translatedLanguage[]", lang)
-                .addQueryParameter("limit", "500")
-                .addQueryParameter("offset", offset.toString())
-                .addQueryParameter("includes[]", "scanlation_group")
-                .addQueryParameter("order[volume]", "desc")
-                .addQueryParameter("order[chapter]", "desc")
-                .ratings(listOf("safe", "suggestive", "erotica", "pornographic"))
-                .build().toString()
-            val res = json.decodeFromString(MdList.serializer(), getJsonText(url))
-            res.data.forEach { c ->
-                val a = c.attributes ?: return@forEach
-                if (a.externalUrl != null) return@forEach
-                val title = buildString {
-                    a.volume?.let { append("Vol.$it ") }
-                    a.chapter?.let { append("Ch.$it") }
-                    localized(a.title).takeIf { it.isNotBlank() }?.let { append(if (isEmpty()) it else " - $it") }
-                    if (isEmpty()) append("Oneshot")
-                }
-                out += SChapter(
-                    url = "/chapter/${c.id}",
-                    name = title,
-                    number = a.chapter?.toFloatOrNull() ?: -1f,
-                    dateUpload = parseDate(a.publishAt ?: a.readableAt),
-                    scanlator = c.relationships.firstOrNull { it.type == "scanlation_group" }?.attributes?.name?.let { localized(it) },
-                )
+        fun feedUrl(offset: Int) = "$apiUrl/manga/$id/feed".toHttpUrl().newBuilder()
+            .addQueryParameter("translatedLanguage[]", lang)
+            .addQueryParameter("limit", "500")
+            .addQueryParameter("offset", offset.toString())
+            .addQueryParameter("includes[]", "scanlation_group")
+            .addQueryParameter("order[volume]", "desc")
+            .addQueryParameter("order[chapter]", "desc")
+            .ratings(listOf("safe", "suggestive", "erotica", "pornographic"))
+            .build().toString()
+
+        fun mapFeed(res: MdList): List<SChapter> = res.data.mapNotNull { c ->
+            val a = c.attributes ?: return@mapNotNull null
+            if (a.externalUrl != null) return@mapNotNull null
+            val title = buildString {
+                a.volume?.let { append("Vol.$it ") }
+                a.chapter?.let { append("Ch.$it") }
+                localized(a.title).takeIf { it.isNotBlank() }?.let { append(if (isEmpty()) it else " - $it") }
+                if (isEmpty()) append("Oneshot")
             }
-            if (res.data.isEmpty() || res.limit <= 0) break
-            offset += res.limit
-        } while (offset < res.total && offset < 5000)
+            SChapter(
+                url = "/chapter/${c.id}",
+                name = title,
+                number = a.chapter?.toFloatOrNull() ?: -1f,
+                dateUpload = parseDate(a.publishAt ?: a.readableAt),
+                scanlator = c.relationships.firstOrNull { it.type == "scanlation_group" }?.attributes?.name?.let { localized(it) },
+            )
+        }
+
+        val first = json.decodeFromString(MdList.serializer(), getJsonText(feedUrl(0)))
+        val out = mapFeed(first).toMutableList()
+        val limit = first.limit
+        if (first.data.isNotEmpty() && limit > 0 && first.total > limit) {
+            val offsets = generateSequence(limit) { it + limit }
+                .takeWhile { it < first.total && it < 5000 }
+                .toList()
+            val semaphore = Semaphore(3)
+            val rest = coroutineScope {
+                offsets.map { off ->
+                    async {
+                        semaphore.acquire()
+                        try {
+                            mapFeed(json.decodeFromString(MdList.serializer(), getJsonText(feedUrl(off))))
+                        } finally {
+                            semaphore.release()
+                        }
+                    }
+                }.map { it.await() }
+            }
+            rest.forEach { out.addAll(it) }
+        }
         return out
     }
 
     override suspend fun getPages(chapter: SChapter): List<Page> {
         val id = chapter.url.substringAfterLast('/')
         val home = json.decodeFromString(MdAtHome.serializer(), getJsonText("$apiUrl/at-home/server/$id"))
-        return home.chapter.data.mapIndexed { i, file -> Page(i, imageUrl = "${home.baseUrl}/data/${home.chapter.hash}/$file") }
+        val useDataSaver = preferDataSaver() && home.chapter.dataSaver.isNotEmpty()
+        val files = when {
+            useDataSaver -> home.chapter.dataSaver
+            home.chapter.data.isNotEmpty() -> home.chapter.data
+            else -> home.chapter.dataSaver
+        }
+        val quality = if (files === home.chapter.dataSaver) "data-saver" else "data"
+        return files.mapIndexed { i, file -> Page(i, imageUrl = "${home.baseUrl}/$quality/${home.chapter.hash}/$file") }
     }
 
     private fun toItem(e: MdEntity): SItem {

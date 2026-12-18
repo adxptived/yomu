@@ -53,6 +53,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.ImageResult
 import coil3.request.crossfade
+import coil3.request.transitionFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -240,7 +241,16 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
             // A cover seen once is there on the next start and offline: the folder is the app's own, not a cache the
             // system may empty.
             .diskCache { DiskCache.Builder().directory(ImageCache.dir(context)).maxSizeBytes(256L * 1024 * 1024).build() }
-            .crossfade(true)
+            // Only fade images that just arrived from the network; cached disk/memory covers render immediately without flashing.
+            .transitionFactory(
+                coil3.transition.Transition.Factory { target, result ->
+                    if (result is coil3.request.SuccessResult && result.dataSource == coil3.decode.DataSource.NETWORK) {
+                        coil3.transition.CrossfadeTransition.Factory(180).create(target, result)
+                    } else {
+                        coil3.transition.Transition.Factory.NONE.create(target, result)
+                    }
+                },
+            )
             .build()
     }
 

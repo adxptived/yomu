@@ -1019,21 +1019,23 @@ class GlobalSearchViewModel(
     sources: SourceManager,
     private val settings: AppSettings,
     private val metadata: MetadataRepository? = null,
+    initialTags: List<String> = emptyList(),
 ) : ViewModel() {
+    internal val tagFavorites = TagFavorites(settings, viewModelScope)
     /** Source metadata by id, for the logos next to each result row. */
     val sourceInfos: StateFlow<Map<Long, SourceInfo>> = sources.infos.map { list -> list.associateBy { it.id } }.state(this, emptyMap())
     val query = MutableStateFlow(initialQuery.orEmpty())
-    val content = MutableStateFlow<SourceContent?>(null)
-    val selectedGenres = MutableStateFlow<Set<String>>(emptySet())
+    internal val content = MutableStateFlow(SearchFormats())
+    val selectedGenres = MutableStateFlow(initialTags.toSet())
     val mode = MutableStateFlow(GlobalSearchMode.SOURCES)
     private val discoverRetry = MutableStateFlow(0)
     private data class SearchRequest(
         val query: String,
-        val content: SourceContent?,
+        val content: SearchFormats,
         val genres: Set<String> = emptySet(),
         val revision: Long = 0,
     )
-    private val submitted = MutableStateFlow(SearchRequest(initialQuery.orEmpty().trim(), null))
+    private val submitted = MutableStateFlow(SearchRequest(initialQuery.orEmpty().trim(), content.value, selectedGenres.value))
     val activeQuery = submitted.map { it.query }.state(this, submitted.value.query)
     val searchLanguages = sources.languages
     val languageCounts = sources.infos.map { list -> list.groupingBy { it.lang }.eachCount() }.state(this, emptyMap())
@@ -1065,10 +1067,10 @@ class GlobalSearchViewModel(
     }.flatMapLatest { (request, languages, currentMode) ->
         if ((request.query.isBlank() && request.genres.isEmpty()) || (migrateFrom == null && currentMode != GlobalSearchMode.SOURCES)) {
             flowOf(null)
-        } else if (request.genres.isEmpty()) {
-            catalog.globalSearch(request.query, request.content, languages)
         } else {
-            catalog.globalSearch(request.query, request.content, languages, genres = request.genres.toList())
+            catalog.globalSearch(
+                request.query, languages = languages, formats = request.content.allowed, genres = request.genres.toList(),
+            )
         }
     }.let { base -> combine(base, retried) { list, overrides -> list?.map { overrides[it.sourceId] ?: it } } }
         .state(this, null)
@@ -1092,9 +1094,10 @@ class GlobalSearchViewModel(
                         val hits = metadata.search(searchQuery, MetadataProvider.ANILIST, limit = 25)
                         val allowAdult = contentPref != ContentPreference.SAFE
                         val genreList = request.genres.toList()
+                        val selection = GenreMatcher.Selection(genreList)
                         val filtered = hits.distinctBy { it.provider to it.id }.filter { item ->
                             (allowAdult || DiscoverFilters(hideAdult = true).accepts(item.tags.toSet())) &&
-                                (genreList.isEmpty() || GenreMatcher.matchesItem(item.tags, genreList))
+                                (genreList.isEmpty() || selection.matches(item.tags))
                         }
                         if (filtered.isEmpty()) UiState.Empty else UiState.Data(filtered)
                     } catch (e: CancellationException) {
@@ -1186,8 +1189,8 @@ class GlobalSearchViewModel(
         settings.catalogSearchTagsLayout.set(layout)
     }
 
-    fun observeSuggestedTags(type: SourceContent?, langs: Set<String>, hideAdult: Boolean): Flow<SearchTagSnapshot> =
-        catalog.observeSearchTagSuggestions(type, langs, pinnedOnly = false, hideAdult = hideAdult)
+    internal fun observeSuggestedTags(type: SearchFormats, langs: Set<String>, hideAdult: Boolean): Flow<SearchTagSnapshot> =
+        catalog.observeSearchTagSuggestions(null, langs, pinnedOnly = false, hideAdult = hideAdult, formats = type.allowed)
 
     /** Searches one source again (after an error or a timeout). */
     fun retry(sourceId: Long) {
@@ -1209,9 +1212,9 @@ class GlobalSearchViewModel(
         }
     }
 
-    fun setContent(c: SourceContent?) {
+    internal fun setContent(c: SearchFormats, genres: Set<String> = selectedGenres.value) {
         content.value = c
-        submit()
+        applyGenres(genres)
     }
 
     fun open(sourceId: Long, item: SItem) = viewModelScope.launch(ScreenErrors) {
@@ -1328,6 +1331,7 @@ class TitleViewModel(
     private val metadata: MetadataRepository,
     private val network: NetworkMonitor,
 ) : ViewModel(), TrackingViewModel {
+    internal val tagFavorites = TagFavorites(settings, viewModelScope)
     val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, null)
     val sourceHealth = catalog.health
 

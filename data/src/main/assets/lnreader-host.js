@@ -43,7 +43,13 @@
           const children = domCall({ op: 'select', html: fragment, selector: String(subSelector) });
           for (let j = 0; j < children.length; j++) found.push(children[j]);
         }
-        return wrapElements(found, state);
+        const sub = wrapElements(found, state);
+        const parentSel = collection.__removeSelector || (state && state.lastSelector) || '';
+        const childSel = String(subSelector);
+        sub.__removeSelector = parentSel
+          ? childSel.split(',').map(s => parentSel + ' ' + s.trim()).join(', ')
+          : childSel;
+        return sub;
       },
       first: function () {
         return wrapElements(list.length > 0 ? [list[0]] : [], state);
@@ -81,8 +87,9 @@
         return index === undefined ? list.slice() : list[index];
       },
       remove: function () {
-        if (state && state.lastSelector) {
-          const res = domCall({ op: 'remove', html: state.html, selector: state.lastSelector });
+        const selector = collection.__removeSelector || (state && state.lastSelector);
+        if (state && selector) {
+          const res = domCall({ op: 'remove', html: state.html, selector: selector });
           if (res && typeof res.html === 'string') state.html = res.html;
         }
         return wrapElements([], state);
@@ -99,7 +106,9 @@
       if (typeof selector === 'string') {
         state.lastSelector = selector;
         const items = domCall({ op: 'select', html: state.html, selector: selector });
-        return wrapElements(items, state);
+        const wrapped = wrapElements(items, state);
+        wrapped.__removeSelector = selector;
+        return wrapped;
       }
       if (typeof selector === 'object') {
         if (typeof selector.length === 'number' && typeof selector.each === 'function') return selector;

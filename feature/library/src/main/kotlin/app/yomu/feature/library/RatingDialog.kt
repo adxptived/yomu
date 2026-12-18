@@ -1,5 +1,7 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.YomuStarOutline
+import app.yomu.core.ui.components.YomuStar
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -9,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -108,7 +108,7 @@ fun RatingDialog(title: String, current: Int, onRate: (Int) -> Unit, onDismiss: 
                         )
                         GlassIconButton(onClick = { onRate(star) }, modifier = Modifier.scale(scale)) {
                             Icon(
-                                if (active) Icons.Filled.Star else Icons.Filled.StarOutline,
+                                if (active) YomuStar else YomuStarOutline,
                                 stringResource(R.string.library_rate_n, star),
                                 Modifier.size(32.dp),
                                 tint = if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,

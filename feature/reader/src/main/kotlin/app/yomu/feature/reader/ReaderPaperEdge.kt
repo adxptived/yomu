@@ -4,25 +4,37 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import app.yomu.domain.model.TextReaderSettings
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
+
+internal data class PaperPreview(val bitmap: ImageBitmap, val bounds: Rect)
 
 /** A small, in-memory sample keeps the WebView out of the glass capture layer. Disposed with the bars. */
 @Composable
@@ -32,11 +44,12 @@ internal fun rememberPaperPreview(
     chapter: Int,
     settings: TextReaderSettings,
     bounds: Rect,
-): ImageBitmap? {
+): PaperPreview? {
     val preview by produceState<ImageBitmap?>(null, view, page, chapter, settings, bounds) {
+        value = null
         if (view == null || !view.isLaidOut || view.width == 0 || view.height == 0) return@produceState
         // Draw on the UI thread once per page, never while the slider thumb moves.
-        val scale = 192f / maxOf(view.width, view.height)
+        val scale = 384f / maxOf(view.width, view.height)
         val sample = createBitmap(
             (view.width * scale).roundToInt().coerceAtLeast(1),
             (view.height * scale).roundToInt().coerceAtLeast(1),
@@ -53,31 +66,45 @@ internal fun rememberPaperPreview(
                 value = null
                 return@produceState
             }
-            value = withContext(Dispatchers.Default) { ReaderBackgroundStorage.blurBitmap(sample, 4).asImageBitmap() }
+            value = withContext(Dispatchers.Default) { ReaderBackgroundStorage.blurBitmap(sample, 3).asImageBitmap() }
         } finally {
             sample.recycle()
         }
     }
-    return preview
+    return preview?.let { PaperPreview(it, bounds) }
 }
 
-/** Paint only the strip occupied by this bar. Fade towards the page without affecting the controls. */
-internal fun Modifier.paperEdge(preview: ImageBitmap?, paper: Color, top: Boolean): Modifier =
+/** Only the floating controls sample the page. The spaces between them stay clear. */
+@Composable
+internal fun Modifier.paperPanel(preview: PaperPreview?, shape: Shape): Modifier {
+    if (preview == null || preview.bounds.isEmpty) return this
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val bounds = preview.bounds
+    return clip(shape).onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
+        drawImage(
+            preview.bitmap,
+            alpha = 0.78f,
+            dstOffset = IntOffset((bounds.left - origin.x).roundToInt(), (bounds.top - origin.y).roundToInt()),
+            dstSize = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt()),
+        )
+    }
+}
+
+/** Match the manga header tint while keeping the live WebView outside the capture layer. */
+internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boolean): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-        val mask = if (top) {
-            Brush.verticalGradient(0.86f to Color.Black, 1f to Color.Transparent)
-        } else {
-            Brush.verticalGradient(0f to Color.Transparent, 0.10f to Color.Black)
+        val mask = Brush.verticalGradient(0.85f to Color.Black, 1f to Color.Transparent)
+        val tint = when {
+            preview == null -> paper.copy(alpha = 0.68f)
+            !dim -> Color.Transparent
+            paper.luminance() > 0.18f -> paper.copy(alpha = 0.34f)
+            else -> paper.copy(alpha = 0.48f)
         }
-        val tint = if (preview == null) paper else paper.copy(alpha = if (top) 0.55f else 0.22f)
         onDrawWithContent {
             if (preview != null) {
-                val height = (size.width * preview.height / preview.width).roundToInt()
-                drawImage(
-                    preview,
-                    dstOffset = IntOffset(0, if (top) 0 else size.height.roundToInt() - height),
-                    dstSize = IntSize(size.width.roundToInt(), height),
-                )
+                val bitmap = preview.bitmap
+                val height = (size.width * bitmap.height / bitmap.width).roundToInt()
+                drawImage(bitmap, alpha = 0.9f, dstSize = IntSize(size.width.roundToInt(), height))
             }
             drawRect(tint)
             drawRect(mask, blendMode = BlendMode.DstIn)

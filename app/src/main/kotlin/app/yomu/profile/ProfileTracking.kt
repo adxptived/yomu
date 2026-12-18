@@ -1,5 +1,6 @@
 package app.yomu.profile
 
+import app.yomu.core.ui.components.YomuStar
 import android.content.Context
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
@@ -585,7 +585,7 @@ private fun EntryLine(service: String, e: TrackEntity, signedIn: Boolean, onOpen
         )
         if (e.score > 0) {
             Spacer(Modifier.width(Dimens.s))
-            Icon(Icons.Outlined.Star, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(YomuStar, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(formatTrackScore(e.score), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (e.pending) {

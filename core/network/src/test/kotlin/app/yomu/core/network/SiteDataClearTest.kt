@@ -96,6 +96,7 @@ class SiteDataClearTest {
         CookieLedger(file).apply {
             record("example.org", "/", "session")
             recordUrl("https://example.org/a/b")
+            flush()
         }
 
         val restored = CookieLedger(file)

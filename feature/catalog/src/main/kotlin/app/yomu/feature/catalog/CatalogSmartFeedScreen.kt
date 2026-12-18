@@ -1,9 +1,16 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.CountedIcon
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import app.yomu.core.ui.components.ExpandVisibility
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -34,9 +41,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -71,12 +78,9 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -148,7 +152,6 @@ import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -173,12 +176,10 @@ import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.catalog.SearchTagItem
 import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.domain.catalog.CatalogSearchScope
-import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.tracking.TrackService
 import app.yomu.source.SItem
-import app.yomu.source.SourceContent
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
@@ -236,13 +237,12 @@ fun CatalogSmartFeedScreen(
     val submittedGlobalQuery by viewModel.submittedGlobalQuery.collectAsStateWithLifecycle()
     val submittedGlobalGenres by viewModel.submittedGlobalGenres.collectAsStateWithLifecycle()
     val searchContentFilter by viewModel.searchContentFilter.collectAsStateWithLifecycle()
-    val searchPinnedOnly by viewModel.searchPinnedOnly.collectAsStateWithLifecycle()
     val instantSources by viewModel.instantSourceMatches.collectAsStateWithLifecycle()
-    val instantLocalTitles by viewModel.instantLocalTitleMatches.collectAsStateWithLifecycle()
     val localHistoryResults by viewModel.localHistorySearchResults.collectAsStateWithLifecycle()
     val localLibraryResults by viewModel.localLibrarySearchResults.collectAsStateWithLifecycle()
     val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
     val localKnownGenres by viewModel.localKnownGenres.collectAsStateWithLifecycle()
+    val favoriteTags by viewModel.tagFavorites.tags.collectAsStateWithLifecycle()
     val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
 
     val snackbar = remember { SnackbarHostState() }
@@ -250,16 +250,21 @@ fun CatalogSmartFeedScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var showMenu by remember { mutableStateOf(false) }
     var showSearchLanguages by remember { mutableStateOf(false) }
-    var hideLibrary by rememberSaveable { mutableStateOf(false) }
-    var coversOnly by rememberSaveable { mutableStateOf(false) }
-    var alphabetical by rememberSaveable { mutableStateOf(false) }
-    val resultFilters = CatalogResultFilters(hideLibrary, coversOnly, alphabetical)
-    val sourceFilterCount = listOf(searchContentFilter != null, searchPinnedOnly).count { it }
+    var hideLibrary by rememberSaveable { mutableStateOf(SearchRule.OFF) }
+    var coversOnly by rememberSaveable { mutableStateOf(SearchRule.OFF) }
+    var alphabetical by rememberSaveable { mutableStateOf(SearchRule.OFF) }
+    var strictTags by rememberSaveable { mutableStateOf(false) }
+    val resultFilters = CatalogResultFilters(hideLibrary, coversOnly, alphabetical, strictTags)
+    val instantLocalTitles by remember(viewModel, coversOnly, alphabetical) {
+        viewModel.instantLocalTitleMatches(coversOnly, alphabetical)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val sourceFilterCount = searchContentFilter.count
     val filterCount = when (state.searchScope) {
         CatalogSearchScope.GLOBAL -> sourceFilterCount + state.searchGenres.size + resultFilters.count
         CatalogSearchScope.SOURCES -> sourceFilterCount
         CatalogSearchScope.HISTORY_LIBRARY -> state.searchGenres.size
     }
+    var openOptions by remember { mutableStateOf(false) }
     var showAllGenres by remember { mutableStateOf(false) }
     var sourceScrollResetTick by remember { mutableIntStateOf(0) }
     val discoverListState = rememberLazyListState()
@@ -438,9 +443,6 @@ fun CatalogSmartFeedScreen(
     var wasSelected by rememberSaveable { mutableStateOf(tabSelected) }
     LaunchedEffect(tabSelected) {
         if (tabSelected) {
-            if (!wasSelected && state.mode == CatalogMode.Discover) {
-                discoverListState.requestScrollToItem(0)
-            }
             viewModel.onHubVisible()
         }
         wasSelected = tabSelected
@@ -575,78 +577,101 @@ fun CatalogSmartFeedScreen(
         Box(paneModifier) {
             if (inSearch) {
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                val searchBackdrop = rememberHazeState()
+                val searchHeader = rememberCatalogHeader(state.searchScope)
+                LaunchedEffect(state.searchQuery, state.searchGenres, submittedGlobalQuery) {
+                    searchHeader.expand()
+                }
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
                     snackbarHost = { YomuSnackbarHost(snackbar) },
-                ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding)) {
-                        CancelableSearchField(
-                            query = state.searchQuery,
-                            onQueryChange = viewModel::setSearchQuery,
-                            placeholder = stringResource(
-                                if (state.searchScope == CatalogSearchScope.SOURCES) R.string.sources_search_hint
-                                else R.string.catalog_find_title_author,
-                            ),
-                            focusRequester = focus,
-                            onSearch = { keyboard?.hide(); viewModel.submitSearch() },
-                            onCancel = {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                viewModel.clearSearch()
-                            },
-                            modifier = Modifier.padding(horizontal = Dimens.l),
-                        )
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(Modifier.weight(1f).selectableGroup()) {
-                                CatalogSearchScope.entries.forEach { scope ->
-                                    val selected = state.searchScope == scope
-                                    val tint = if (selected) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    Box(
-                                        Modifier.weight(1f).height(48.dp).selectable(selected, role = Role.Tab) {
-                                            viewModel.setSearchScope(scope)
-                                        },
-                                        contentAlignment = Alignment.Center,
+                    topBar = {
+                        GlassTopBarBackground(searchBackdrop) {
+                            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = Dimens.m)) {
+                                CancelableSearchField(
+                                    query = state.searchQuery,
+                                    onQueryChange = viewModel::setSearchQuery,
+                                    placeholder = stringResource(
+                                        if (state.searchScope == CatalogSearchScope.SOURCES) R.string.sources_search_hint
+                                        else R.string.catalog_find_title_author,
+                                    ),
+                                    focusRequester = focus,
+                                    onSearch = { keyboard?.hide(); viewModel.submitSearch() },
+                                    onCancel = {
+                                        focusManager.clearFocus()
+                                        keyboard?.hide()
+                                        viewModel.clearSearch()
+                                    },
+                                    modifier = Modifier.padding(horizontal = Dimens.l),
+                                )
+                                ExpandVisibility(visible = !searchHeader.compact) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            stringResource(scope.labelRes()), color = tint, maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            style = MaterialTheme.typography.titleSmall,
-                                        )
-                                        if (selected) Box(
-                                            Modifier.align(Alignment.BottomCenter).width(24.dp).height(3.dp)
-                                                .background(tint, CircleShape),
-                                        )
+                                        Box(Modifier.weight(1f)) {
+                                            Box(
+                                                Modifier.matchParentSize().padding(vertical = Dimens.xs)
+                                                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred),
+                                            )
+                                            YomuSegmentedTabs(
+                                                tabs = CatalogSearchScope.entries.map { YomuSegmentedTab(it.name, stringResource(it.labelRes())) },
+                                                selectedKey = state.searchScope.name,
+                                                onSelect = { viewModel.setSearchScope(CatalogSearchScope.valueOf(it)) },
+                                                contentPadding = PaddingValues(0.dp),
+                                                transparent = true,
+                                            )
+                                        }
+                                        CatalogFilterButton(filterCount) {
+                                            focusManager.clearFocus()
+                                            keyboard?.hide()
+                                            openOptions = false; showAllGenres = true
+                                        }
                                     }
                                 }
+                                if (filterCount > 0) {
+                                    GenreFilterRow(
+                                        leadingFilter = {
+                                            if (state.searchScope != CatalogSearchScope.HISTORY_LIBRARY) {
+                                                ActiveSearchFilters(
+                                                    searchContentFilter,
+                                                    if (state.searchScope == CatalogSearchScope.GLOBAL) resultFilters else CatalogResultFilters(),
+                                                ) {
+                                                    focusManager.clearFocus()
+                                                    keyboard?.hide()
+                                                    openOptions = true
+                                                    showAllGenres = true
+                                                }
+                                            }
+                                        },
+                                        favorites = favoriteTags,
+                                        onFavorite = viewModel.tagFavorites::toggle,
+                                        selectedGenres = if (state.searchScope == CatalogSearchScope.SOURCES) emptySet() else state.searchGenres.visibleSearchTags(!state.allowAdultSearch || (state.hideNsfwInFeed && conceal)),
+                                        onToggleGenre = {
+                                            keyboard?.hide()
+                                            viewModel.setSearchGenres(state.searchGenres - it)
+                                            if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
+                                        },
+                                        onExclude = {
+                                            viewModel.setSearchGenres(toggleNormalizedTag(it, state.searchGenres, true))
+                                            if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
+                                        },
+                                    )
+                                }
                             }
-                            CatalogFilterButton(filterCount) {
-                                focusManager.clearFocus()
-                                keyboard?.hide()
-                                showAllGenres = true
-                            }
                         }
-                        if (state.searchScope != CatalogSearchScope.SOURCES && state.searchGenres.isNotEmpty()) {
-                            GenreFilterRow(
-                                selectedGenres = state.searchGenres.visibleSearchTags(!state.allowAdultSearch || (state.hideNsfwInFeed && conceal)),
-                                onToggleGenre = {
-                                    keyboard?.hide()
-                                    viewModel.toggleSearchGenre(it)
-                                    if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
-                                },
-                            )
-                        }
-                        val visibleResults = remember(globalResults, resultFilters, favsBySource) {
-                            resultFilters.applyTo(globalResults, favsBySource)
-                        }
-                        val matchingGroups = remember(state.allGroups, searchContentFilter, searchPinnedOnly) {
+                    },
+                ) { padding ->
+                    TopLevelBody(
+                        padding,
+                        Modifier.fillMaxSize().nestedScroll(searchHeader).hazeSource(searchBackdrop),
+                        drawBehindTopBar = true,
+                    ) {
+                        val visibleResults = resultFilters.rememberResults(globalResults, favsBySource, submittedGlobalGenres)
+                        val matchingGroups = remember(state.allGroups, searchContentFilter) {
                             state.allGroups.filter {
-                                (!searchPinnedOnly || it.pinned) &&
-                                    (searchContentFilter == null || it.active.content == searchContentFilter)
+                                searchContentFilter.pins.accepts(it.pinned) && searchContentFilter.accepts(it.active.content)
                             }
                         }
                         DiscoverOmnisearchBody(
@@ -655,12 +680,10 @@ fun CatalogSmartFeedScreen(
                             selectedGenres = state.searchGenres,
                             submittedGlobalGenres = submittedGlobalGenres,
                             scope = state.searchScope,
-                            topInset = 0.dp,
+                            topInset = padding.calculateTopPadding(),
                             recentQueries = state.recentQueries,
-                            instantSources = if (searchPinnedOnly) instantSources.filter { it.pinned } else instantSources,
-                            instantLocalTitles = if (hideLibrary) emptyList() else instantLocalTitles.filter {
-                                !coversOnly || !it.coverUrl.isNullOrBlank()
-                            },
+                            instantSources = instantSources,
+                            instantLocalTitles = if (hideLibrary == SearchRule.ON) emptyList() else instantLocalTitles,
                             globalResults = visibleResults,
                             sourceGroups = matchingGroups,
                             historyResults = localHistoryResults,
@@ -1066,19 +1089,19 @@ fun CatalogSmartFeedScreen(
         val global = state.searchScope == CatalogSearchScope.GLOBAL
         val sources = state.searchScope == CatalogSearchScope.SOURCES
         var type by remember { mutableStateOf(searchContentFilter) }
-        var pinned by remember { mutableStateOf(searchPinnedOnly) }
         var hide by remember { mutableStateOf(hideLibrary) }
         var covers by remember { mutableStateOf(coversOnly) }
         var sort by remember { mutableStateOf(alphabetical) }
+        var strict by remember { mutableStateOf(strictTags) }
         val presets by viewModel.searchPresets.collectAsStateWithLifecycle(initialValue = emptyList())
         val hideAdult = !state.allowAdultSearch
         val infos by viewModel.searchSources.collectAsStateWithLifecycle()
-        var tagSnapshot by remember(type, pinned, searchLanguages, global, hideAdult) {
+        var tagSnapshot by remember(type, searchLanguages, global, hideAdult) {
             mutableStateOf(SearchTagSnapshot())
         }
-        LaunchedEffect(type, pinned, searchLanguages, global, hideAdult) {
+        LaunchedEffect(type, searchLanguages, global, hideAdult) {
             if (global) {
-                viewModel.observeSuggestedTags(type, searchLanguages, pinned, hideAdult)
+                viewModel.observeSuggestedTags(type, searchLanguages, hideAdult)
                     .collect { tagSnapshot = it }
             } else {
                 tagSnapshot = SearchTagSnapshot()
@@ -1093,21 +1116,23 @@ fun CatalogSmartFeedScreen(
             freshReleases,
             localKnownGenres,
             type,
-            pinned,
             hideAdult,
         ) {
             if (global) {
                 buildList {
-                    val generalIds = infos.filterNot { it.isNsfw }.mapTo(hashSetOf()) { it.id }
+                    val eligible = infos.filter { type.accepts(it.content) && type.pins.accepts(it.pinned) }.associateBy { it.id }
                     fun addTags(labels: List<String>, adult: Boolean) {
                         labels.forEach { add(SearchTagItem(it, adult = adult)) }
                     }
-                    globalResults.forEach { row -> row.items.forEach { addTags(it.genres, row.sourceId !in generalIds) } }
+                    globalResults.forEach { row ->
+                        val info = eligible[row.sourceId] ?: return@forEach
+                        row.items.forEach { addTags(it.genres, info.isNsfw) }
+                    }
                     sourceHubSections.forEach { sec ->
                         val info = sec.source
                         if ((!hideAdult || !info.isNsfw) &&
-                            (type == null || info.content == type) &&
-                            (!pinned || info.pinned)
+                            type.accepts(info.content) &&
+                            type.pins.accepts(info.pinned)
                         ) {
                             sec.items.forEach { addTags(it.genres, info.isNsfw) }
                         }
@@ -1115,8 +1140,8 @@ fun CatalogSmartFeedScreen(
                     heroSlides.forEach { slide ->
                         val info = slide.source
                         if ((!hideAdult || !info.isNsfw) &&
-                            (type == null || info.content == type) &&
-                            (!pinned || info.pinned)
+                            type.accepts(info.content) &&
+                            type.pins.accepts(info.pinned)
                         ) {
                             addTags(slide.item.genres, info.isNsfw)
                             slide.enrichment?.genres?.let { addTags(it, info.isNsfw) }
@@ -1125,8 +1150,8 @@ fun CatalogSmartFeedScreen(
                     freshReleases.forEach { slide ->
                         val info = slide.source
                         if ((!hideAdult || !info.isNsfw) &&
-                            (type == null || info.content == type) &&
-                            (!pinned || info.pinned)
+                            type.accepts(info.content) &&
+                            type.pins.accepts(info.pinned)
                         ) {
                             addTags(slide.item.genres, info.isNsfw)
                             slide.enrichment?.genres?.let { addTags(it, info.isNsfw) }
@@ -1138,11 +1163,14 @@ fun CatalogSmartFeedScreen(
             }
         }
         CatalogFiltersSheet(
+            startWithOptions = openOptions,
             selected = state.searchGenres,
             hideAdult = hideAdult,
             concealAdult = state.hideNsfwInFeed && conceal,
             tagItems = tagSnapshot.tags + extraLabels,
             tagsLoading = global && tagSnapshot.loading,
+            favorites = favoriteTags,
+            onFavorite = viewModel.tagFavorites::toggle,
             tagsLayout = searchTagsLayout,
             onSelectTagsLayout = viewModel::setSearchTagsLayout,
             showGenres = !sources,
@@ -1150,24 +1178,32 @@ fun CatalogSmartFeedScreen(
             presets = if (global && !state.isIncognito) presets else emptyList(),
             allowPresets = global && !state.isIncognito,
             onSave = { name, keys ->
-                viewModel.saveSearchPreset(CatalogSearchPreset(name, keys, type?.name, pinned, hide, covers, sort))
+                viewModel.saveSearchPreset(CatalogSearchPreset(
+                    name = name, tags = keys, format = type.included.singleOrNull()?.name,
+                    formats = type.included.mapTo(mutableSetOf()) { it.name },
+                    excludedFormats = type.excluded.mapTo(mutableSetOf()) { it.name },
+                    pinned = type.pins == SearchRule.ON, unpinnedOnly = type.pins == SearchRule.INVERSE,
+                    hideLibrary = hide == SearchRule.ON, libraryOnly = hide == SearchRule.INVERSE,
+                    withCover = covers == SearchRule.ON, withoutCover = covers == SearchRule.INVERSE,
+                    alphabetical = sort == SearchRule.ON, descending = sort == SearchRule.INVERSE, strictTags = strict,
+                ))
             },
             onLoad = { preset ->
-                type = SourceContent.entries.firstOrNull { it.name == preset.format }
-                pinned = preset.pinned
-                hide = preset.hideLibrary
-                covers = preset.withCover
-                sort = preset.alphabetical
+                type = SearchFormats.from(preset)
+                hide = SearchRule.of(preset.hideLibrary, preset.libraryOnly)
+                covers = SearchRule.of(preset.withCover, preset.withoutCover)
+                sort = SearchRule.of(preset.alphabetical, preset.descending)
+                strict = preset.strictTags
             },
             onDelete = viewModel::deleteSearchPreset,
-            optionCount = (if (global || sources) listOf(type != null, pinned).count { it } else 0) +
-                (if (global) CatalogResultFilters(hide, covers, sort).count else 0),
+            optionCount = (if (global || sources) type.count else 0) +
+                (if (global) CatalogResultFilters(hide, covers, sort, strict).count else 0),
             onClear = {
-                type = null
-                pinned = false
-                hide = false
-                covers = false
-                sort = false
+                type = SearchFormats()
+                hide = SearchRule.OFF
+                covers = SearchRule.OFF
+                sort = SearchRule.OFF
+                strict = false
             },
             onDismiss = { showAllGenres = false },
             onApply = { genres ->
@@ -1175,12 +1211,12 @@ fun CatalogSmartFeedScreen(
                 if (!sources) viewModel.setSearchGenres(genres)
                 if (global || sources) {
                     viewModel.setSearchContentFilter(type)
-                    viewModel.setSearchPinnedOnly(pinned)
                 }
                 if (global) {
                     hideLibrary = hide
                     coversOnly = covers
                     alphabetical = sort
+                    strictTags = strict
                     if (genres != submittedGlobalGenres || state.searchQuery.trim() != submittedGlobalQuery) {
                         viewModel.submitGlobalSearch()
                     }
@@ -1188,13 +1224,17 @@ fun CatalogSmartFeedScreen(
             },
             options = {
                 SearchTypeOptions(type) { type = it }
-                SearchCheck(R.string.catalog_search_pinned_only, pinned) { pinned = it }
+                SearchGroup(R.string.search_sources_group) {
+                    SearchRuleTabs(R.string.search_pin_group, R.string.catalog_all, R.string.catalog_search_pinned_only,
+                        R.string.search_unpinned, type.pins) { type = type.copy(pins = it) }
+                    if (global) SearchLanguages(languagesSummary(searchLanguages)) { showSearchLanguages = true }
+                }
                 if (global) {
-                    SearchCheck(R.string.catalog_hide_library, hide) { hide = it }
-                    SearchCheck(R.string.catalog_with_cover, covers) { covers = it }
-                    SearchCheck(R.string.catalog_order_titles, sort) { sort = it }
-                    TextButton(onClick = { showSearchLanguages = true }) {
-                        Text(stringResource(R.string.global_search_languages, languagesSummary(searchLanguages)))
+                    SearchGroup(R.string.search_results_group) {
+                        StrictTagOption(strict) { strict = it }
+                        SearchRuleTabs(R.string.search_library_group, R.string.catalog_all, R.string.search_hide, R.string.search_only, hide) { hide = it }
+                        SearchRuleTabs(R.string.search_cover_group, R.string.catalog_all, R.string.search_with, R.string.search_without, covers) { covers = it }
+                        SearchRuleTabs(R.string.search_sort_group, R.string.search_default, R.string.search_az, R.string.search_za, sort) { sort = it }
                     }
                 }
             },
@@ -1331,12 +1371,40 @@ private fun DiscoverOmnisearchBody(
                     }
                     queryHistory(recentQueries, onPickHistory, onRemoveHistory, onClearHistory)
                 } else {
+                    val loadingCount = globalResults.count { it.loading }
+                    val finishedCount = globalResults.size - loadingCount
+                    if (isSubmittedCurrent && loadingCount > 0) {
+                        item(key = "search-progress") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Dimens.l)
+                                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                    .padding(start = Dimens.l, end = Dimens.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                            ) {
+                                CircularProgressIndicator(
+                                    progress = { finishedCount.toFloat() / globalResults.size.coerceAtLeast(1) },
+                                    modifier = Modifier.size(20.dp), strokeWidth = 2.dp,
+                                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
+                                )
+                                Text(
+                                    stringResource(R.string.catalog_search_progress, finishedCount, globalResults.size),
+                                    Modifier.weight(1f),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                GlassIconButton(onClick = onCancelGlobalSearch) {
+                                    Icon(Icons.Filled.Stop, stringResource(R.string.catalog_search_cancel), Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
                     if (instantSources.isNotEmpty()) {
                         item(key = "instant-sources-hdr") {
                             YomuSectionHeader(title = stringResource(R.string.catalog_tab_sources))
                         }
                         item(key = "instant-sources") {
                             LazyRow(
+                                state = rememberSaveable(instantSources.first().groupKey, saver = LazyListState.Saver) { LazyListState() },
                                 modifier = Modifier.fillMaxWidth(),
                                 contentPadding = PaddingValues(horizontal = Dimens.l),
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
@@ -1361,30 +1429,41 @@ private fun DiscoverOmnisearchBody(
                     }
 
                     if (instantLocalTitles.isNotEmpty()) {
-                        item(key = "instant-lib-hdr") {
-                            YomuSectionHeader(title = stringResource(R.string.catalog_search_library_section))
-                        }
-                        items(instantLocalTitles, key = { "inst-lib-${it.id}" }) { entry ->
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
-                                    CoverImage(
-                                        entry.coverUrl,
-                                        entry.title,
-                                        Modifier.size(width = 36.dp, height = 50.dp).clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                },
-                                headlineContent = { Text(entry.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                supportingContent = entry.author?.let { a -> { Text(a, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-                                modifier = Modifier
-                                    .padding(horizontal = Dimens.xs)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .combinedClickable(
+                        item(key = "instant-lib") {
+                            YomuSectionHeader(
+                                title = stringResource(R.string.catalog_search_library_section),
+                                count = instantLocalTitles.size,
+                            )
+                            LazyRow(
+                                state = rememberSaveable(instantLocalTitles.first().id, saver = LazyListState.Saver) { LazyListState() },
+                                contentPadding = PaddingValues(horizontal = Dimens.l),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                            ) {
+                                items(instantLocalTitles, key = { it.id }) { entry ->
+                                    YomuCompactCard(Modifier.width(244.dp).combinedClickable(
                                         onClick = { onOpenTitle(entry.id) },
                                         onLongClick = { onLongClickLibraryEntry(entry) },
-                                    ),
-                            )
+                                    )) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(Dimens.s),
+                                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            CoverImage(
+                                                entry.coverUrl, entry.title,
+                                                Modifier.size(width = 38.dp, height = 56.dp).clip(RoundedCornerShape(8.dp)),
+                                                contentScale = ContentScale.Crop,
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text(entry.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                entry.author?.let {
+                                                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1428,39 +1507,12 @@ private fun DiscoverOmnisearchBody(
                             onPickHistory, onRemoveHistory, onClearHistory,
                         )
                     } else {
-                        val loadingCount = globalResults.count { it.loading }
-                        val finishedCount = globalResults.size - loadingCount
                         val matchedRows = globalResults.filter { it.items.isNotEmpty() }
                         val emptyOrErrorRows = globalResults.filter { !it.loading && it.items.isEmpty() }
 
                         if (globalResults.isEmpty()) {
                             item(key = "no-sources") {
                                 EmptyState(title = stringResource(R.string.sources_empty), modifier = Modifier.fillParentMaxWidth())
-                            }
-                        } else if (loadingCount > 0) {
-                            item(key = "search-progress") {
-                                YomuCompactCard(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                                ) {
-                                    Column(Modifier.fillMaxWidth().padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                                            Text(
-                                                text = stringResource(R.string.catalog_search_progress, finishedCount, globalResults.size),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            TextButton(onClick = onCancelGlobalSearch) {
-                                                Text(stringResource(R.string.catalog_search_cancel))
-                                            }
-                                        }
-                                        LinearProgressIndicator(
-                                            progress = { finishedCount.toFloat() / globalResults.size.coerceAtLeast(1) },
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
                             }
                         }
 
@@ -1473,6 +1525,7 @@ private fun DiscoverOmnisearchBody(
                                     onAction = { onOpenSourceById(row.sourceId) },
                                 )
                                 LazyRow(
+                                    state = rememberSaveable(row.items.firstOrNull()?.url, saver = LazyListState.Saver) { LazyListState() },
                                     contentPadding = PaddingValues(horizontal = Dimens.l),
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                                 ) {
@@ -1693,51 +1746,10 @@ private fun DiscoverOmnisearchBody(
 
 @Composable
 internal fun CatalogFilterButton(count: Int, onClick: () -> Unit) {
-    GlassIconButton(onClick = onClick) {
-        BadgedBox(
-            badge = {
-                if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(count.toString()) }
-            },
-        ) {
-            Icon(Icons.Filled.FilterList, stringResource(R.string.source_filters), Modifier.padding(3.dp))
+    CountedIcon(count) {
+        GlassIconButton(onClick = onClick) {
+            Icon(Icons.Filled.FilterList, stringResource(R.string.source_filters))
         }
-    }
-}
-
-@Composable
-internal fun SearchTypeOptions(selected: SourceContent?, onSelect: (SourceContent?) -> Unit) {
-    androidx.compose.foundation.layout.FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-    ) {
-        YomuFilterChip(selected == null, { onSelect(null) }, label = { Text(stringResource(R.string.catalog_all)) })
-        SourceContent.entries.forEach { type ->
-            YomuFilterChip(selected == type, { onSelect(type) }, label = { Text(stringResource(type.hubLabelRes())) })
-        }
-    }
-}
-
-@Composable
-internal fun SearchCheck(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).toggleable(checked, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(label), Modifier.weight(1f).padding(end = Dimens.m), style = MaterialTheme.typography.bodyMedium)
-        YomuSwitch(checked = checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-internal fun ActiveSearchFilters(content: SourceContent?, toggleLabel: String, toggled: Boolean, onReset: () -> Unit) {
-    if (content == null && !toggled) return
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val labels = listOfNotNull(content?.let { stringResource(it.hubLabelRes()) }, toggleLabel.takeIf { toggled })
-        Text(labels.joinToString(" · "), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-        TextButton(onClick = onReset) { Text(stringResource(R.string.filters_reset)) }
     }
 }
 
@@ -1914,42 +1926,6 @@ internal fun isRussianLocale(): Boolean {
     val lang = ConfigurationCompat.getLocales(configuration)[0]?.language
         ?: java.util.Locale.getDefault().language
     return lang.equals("ru", ignoreCase = true)
-}
-
-@Composable
-internal fun GenreFilterRow(
-    selectedGenres: Set<String>,
-    onToggleGenre: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (selectedGenres.isEmpty()) return
-    val russian = isRussianLocale()
-    val rail = rememberLazyListState()
-    val keys = remember(selectedGenres) {
-        selectedGenres.toList()
-    }
-    LaunchedEffect(selectedGenres) {
-        if (selectedGenres.isNotEmpty()) rail.scrollToItem(0)
-    }
-    LazyRow(
-        state = rail,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(keys, key = { it }) { key ->
-            YomuFilterChip(
-                selected = true,
-                trailingIcon = { Icon(Icons.Filled.Close, null, Modifier.size(16.dp)) },
-                onClick = { onToggleGenre(key) },
-                label = {
-                    Text(GenreMatcher.displayName(key, russian), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                shape = CircleShape,
-            )
-        }
-    }
 }
 
 @Composable

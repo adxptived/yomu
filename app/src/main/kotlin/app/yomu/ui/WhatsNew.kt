@@ -1,6 +1,12 @@
 package app.yomu.ui
 
 import androidx.annotation.ArrayRes
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Sell
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.YomuCard
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.GlassPill
 import androidx.compose.ui.text.style.TextAlign
@@ -22,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -97,14 +105,42 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
     val uri = LocalUriHandler.current
     YomuSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
-            Text(stringResource(R.string.whats_new_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = Dimens.s),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.whats_new_title),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                releases.singleOrNull()?.let { VersionBadge(it.version) }
+            }
             Column(
-                Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(top = Dimens.m),
-                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+                Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState())
+                    .padding(vertical = Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.l),
             ) {
                 releases.forEach { release ->
-                    Text(release.version, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    stringArrayResource(release.items).forEach { line -> WhatsNewLine(line) }
+                    if (releases.size > 1) VersionBadge(release.version)
+                    val lines = stringArrayResource(release.items)
+                    if (release.items == R.array.whats_new_3_0_1) {
+                        val titles = stringArrayResource(R.array.whats_new_3_0_1_titles)
+                        val icons = listOf(Icons.Outlined.Sell, Icons.Outlined.ViewAgenda, Icons.Outlined.PhotoLibrary)
+                        YomuCard(Modifier.fillMaxWidth()) {
+                            lines.forEachIndexed { index, line ->
+                                if (index > 0) HorizontalDivider(
+                                    Modifier.padding(start = 64.dp, end = Dimens.l),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                                )
+                                WhatsNewLine(line, icons.getOrNull(index), titles.getOrNull(index))
+                            }
+                        }
+                    } else {
+                        lines.forEach { WhatsNewLine(it) }
+                    }
                 }
             }
             Row(
@@ -116,12 +152,15 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
                     onClick = { runCatching { uri.openUri(ProjectLinks.RELEASES_URL) } },
                     modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.whats_new_all),
-                        modifier = Modifier.padding(horizontal = Dimens.s),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.whats_new_all),
+                            modifier = Modifier.weight(1f, fill = false).padding(horizontal = Dimens.s),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, null, Modifier.size(16.dp))
+                    }
                 }
                 val hide = LocalSheetDismiss.current ?: onDismiss
                 GlassButton(accent = true, onClick = hide, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
@@ -133,11 +172,38 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun WhatsNewLine(text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-        Box(Modifier.padding(top = 7.dp).size(6.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-    }
+private fun VersionBadge(version: String) {
+    Text(
+        version,
+        modifier = Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.13f), CircleShape)
+            .padding(horizontal = Dimens.m, vertical = Dimens.xs),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
-
+@Composable
+private fun WhatsNewLine(text: String, icon: ImageVector? = null, title: String? = null) {
+    val accent = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = if (icon == null) Modifier else Modifier.padding(horizontal = Dimens.m, vertical = Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+        verticalAlignment = if (icon == null) Alignment.CenterVertically else Alignment.Top,
+    ) {
+        if (icon != null) {
+            Box(Modifier.size(40.dp).background(accent.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.size(21.dp), tint = accent)
+            }
+        } else {
+            Box(Modifier.size(6.dp).background(accent, CircleShape))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            if (title != null) Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

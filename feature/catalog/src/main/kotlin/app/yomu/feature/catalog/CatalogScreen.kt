@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.CountedIcon
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -548,16 +549,8 @@ private fun SourcesTab(
                             )
                         }
                         // "Manage": the installed extensions and their repositories, with the update count on the icon.
-                        GlassIconButton(onClick = onOpenExtensions) {
-                            BadgedBox(
-                                badge = {
-                                    if (extensionUpdates > 0) {
-                                        Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                                            Text(extensionUpdates.coerceAtMost(99).toString())
-                                        }
-                                    }
-                                },
-                            ) {
+                        CountedIcon(extensionUpdates) {
+                            GlassIconButton(onClick = onOpenExtensions) {
                                 Icon(Icons.Filled.Extension, stringResource(R.string.ext_title))
                             }
                         }

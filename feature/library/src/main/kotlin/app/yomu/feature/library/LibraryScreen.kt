@@ -1,5 +1,6 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.YomuStar
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,7 +84,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.TravelExplore
@@ -371,7 +371,7 @@ fun LibraryScreen(
         if (book.format.isAudio) RadialAction(Icons.Default.Headphones, wheelListen, shortLabel = wheelListen) { onOpenBook(book) }
         else RadialAction(ReadingGlyph, wheelRead, shortLabel = wheelRead) { onOpenBook(book) },
         RadialAction(Icons.Outlined.Info, wheelDetails, shortLabel = wheelDetails) { onOpenDetails(book) },
-        RadialAction(Icons.Default.Star, wheelRate, shortLabel = wheelRate) {
+        RadialAction(YomuStar, wheelRate, shortLabel = wheelRate) {
             ratingTitle = book.title
             ratingCurrent = book.rating
             ratingRequest = setOf(book.id)
@@ -571,7 +571,7 @@ fun LibraryScreen(
                             },
                             actions = {
                                 GlassIconButton(onClick = { ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection }) {
-                                    Icon(Icons.Default.Star, stringResource(R.string.library_action_rate))
+                                    Icon(YomuStar, stringResource(R.string.library_action_rate))
                                 }
                                 GlassIconButton(onClick = { haptic.confirm(); viewModel.requestDelete(selection) }) {
                                     Icon(Icons.Default.Delete, stringResource(R.string.library_remove_book))
@@ -781,7 +781,7 @@ fun LibraryScreen(
                                 YomuDropdownMenu(expanded = bulkMenu, onDismissRequest = { bulkMenu = false }) {
                                     YomuMenuItem(
                                         text = stringResource(R.string.library_add_favorite),
-                                        icon = Icons.Default.Star,
+                                        icon = YomuStar,
                                         onClick = { bulkMenu = false; viewModel.setFavorite(selection, true) },
                                     )
                                     YomuMenuItem(
@@ -796,7 +796,7 @@ fun LibraryScreen(
                                     )
                                     YomuMenuItem(
                                         text = stringResource(R.string.library_action_rate),
-                                        icon = Icons.Default.Star,
+                                        icon = YomuStar,
                                         onClick = { bulkMenu = false; ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection },
                                     )
                                     HorizontalDivider()

@@ -102,18 +102,38 @@ class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs:
             try {
                 val response = chain.proceed(request)
                 val retryable = response.code == 429 || response.code in 502..504
-                if (!retryable || attempt == maxRetries) return response
-                val retryAfter = response.header("Retry-After")?.toLongOrNull()?.times(1000)
+                if (!retryable || attempt == maxRetries || chain.call().isCanceled()) return response
+                val retryAfterMs = response.header("Retry-After")?.trim()?.toLongOrNull()
+                    ?.takeIf { it >= 0L }?.times(1000L)?.coerceAtMost(10_000L)
                 response.close()
-                Thread.sleep(retryAfter?.coerceAtMost(10_000) ?: (baseDelayMs shl attempt))
+                sleepCancellable(chain, retryAfterMs ?: jitteredDelay(baseDelayMs shl attempt))
             } catch (e: IOException) {
                 lastError = e
-                if (attempt == maxRetries || chain.call().isCanceled()) throw e
-                Thread.sleep(baseDelayMs shl attempt)
+                val nonRetryable = e is java.net.UnknownHostException || e is javax.net.ssl.SSLHandshakeException
+                if (nonRetryable || attempt == maxRetries || chain.call().isCanceled()) throw e
+                sleepCancellable(chain, jitteredDelay(baseDelayMs shl attempt))
             }
             attempt++
         }
         throw lastError ?: IOException("Retry failed")
+    }
+
+    private fun jitteredDelay(base: Long): Long =
+        base + kotlin.random.Random.nextLong(0L, (base / 4).coerceAtLeast(1L))
+
+    private fun sleepCancellable(chain: Interceptor.Chain, totalMs: Long) {
+        var remaining = totalMs
+        while (remaining > 0L) {
+            if (chain.call().isCanceled()) throw IOException("Canceled")
+            val slice = remaining.coerceAtMost(100L)
+            try {
+                Thread.sleep(slice)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted", e)
+            }
+            remaining -= slice
+        }
     }
 }
 
@@ -136,8 +156,9 @@ class RateLimitInterceptor(
         if ((hosts.isNotEmpty() && !hosts.matches(host)) || except.matches(host)) return chain.proceed(chain.request())
         val queue = history.getOrPut(host) { ArrayDeque() }
         while (true) {
+            if (chain.call().isCanceled()) throw IOException("Canceled")
             val wait: Long = synchronized(queue) {
-                val now = System.currentTimeMillis()
+                val now = System.nanoTime() / 1_000_000L
                 while (queue.isNotEmpty() && now - queue.first() > periodMs) queue.removeFirst()
                 if (queue.size < permits) {
                     queue.addLast(now)
@@ -147,7 +168,12 @@ class RateLimitInterceptor(
                 }
             }
             if (wait <= 0L) break
-            Thread.sleep(wait.coerceAtLeast(10))
+            try {
+                Thread.sleep(wait.coerceIn(10L, 100L))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted", e)
+            }
         }
         return chain.proceed(chain.request())
     }
@@ -234,8 +260,11 @@ class NetworkClients(context: Context) {
         OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
     }
 
+    val sharedPool = okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES)
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .cache(Cache(File(context.cacheDir, "http"), 64L * 1024 * 1024))
+        .connectionPool(sharedPool)
         .cookieJar(cookieJar)
         .dns(resolvingDns)
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -252,11 +281,15 @@ class NetworkClients(context: Context) {
         .addNetworkInterceptor(TrafficMeter.interceptor)
         .build()
 
-    /** Client without cache for large downloads. */
-    val downloadClient: OkHttpClient = client.newBuilder().cache(null).readTimeout(90, TimeUnit.SECONDS).build()
+    /** Client without cache and without RetryInterceptor for large downloads (which manage their own retries). */
+    val downloadClient: OkHttpClient = client.newBuilder()
+        .apply { interceptors().removeAll { it is RetryInterceptor } }
+        .cache(null)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .build()
 
     private companion object {
-        const val MAX_REQUESTS_PER_HOST = 10
+        const val MAX_REQUESTS_PER_HOST = 12
         const val MANGADEX_UPLOADS = "uploads.mangadex.org"
     }
 }
@@ -264,6 +297,7 @@ class NetworkClients(context: Context) {
 /** Observes connectivity; [isOnline] and [isUnmetered] are kept up to date. */
 class NetworkMonitor(context: Context) {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
+    private val activeNetworks = ConcurrentHashMap.newKeySet<Network>()
     private val _online =
         MutableStateFlow(current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
     val online: StateFlow<Boolean> = _online.asStateFlow()
@@ -273,8 +307,24 @@ class NetworkMonitor(context: Context) {
             cm.registerNetworkCallback(
                 NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) { _online.value = true }
-                    override fun onLost(network: Network) { _online.value = current() != null }
+                    override fun onAvailable(network: Network) {
+                        activeNetworks.add(network)
+                        _online.value = true
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                            activeNetworks.add(network)
+                        } else {
+                            activeNetworks.remove(network)
+                        }
+                        _online.value = activeNetworks.isNotEmpty() || current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    }
+
+                    override fun onLost(network: Network) {
+                        activeNetworks.remove(network)
+                        _online.value = activeNetworks.isNotEmpty() || current()?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    }
                 },
             )
         }.onFailure { Timber.w(it, "Network callback not registered") }

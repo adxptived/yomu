@@ -1,5 +1,7 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -257,5 +259,20 @@ fun GlassButton(
     ) {
         val label = MaterialTheme.typography.labelLarge
         ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) { content() }
+    }
+}
+
+/** Keep counts outside the circular clip and inside the button's layout bounds. */
+@Composable
+fun CountedIcon(count: Int, content: @Composable () -> Unit) {
+    Box {
+        content()
+        if (count > 0) {
+            Badge(
+                modifier = Modifier.align(Alignment.TopEnd),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Text(if (count > 99) "99+" else count.toString()) }
+        }
     }
 }

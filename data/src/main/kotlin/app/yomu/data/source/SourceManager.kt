@@ -117,6 +117,10 @@ class SourceManager(
 
     private val opdsCipher by lazy { SecretCipher("yomu.opds.credentials") }
 
+    /** Installed extension repository URLs and names, for backup export. */
+    fun extensionStoreRepos(): List<Pair<String, String>> =
+        extensions.stores.value.map { it.url to it.name }
+
     val local = LocalSource(context)
     private val builtIn: List<CatalogSource> = buildList {
         add(local)

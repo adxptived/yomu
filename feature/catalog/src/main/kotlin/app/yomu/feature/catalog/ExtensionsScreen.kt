@@ -203,6 +203,7 @@ fun ExtensionsScreen(
     var confirmLnInstall by remember { mutableStateOf<LnPluginManifest?>(null) }
     var lnSettingsFor by remember { mutableStateOf<LnPlugin?>(null) }
     var jumpToNovelsPending by rememberSaveable { mutableStateOf(false) }
+    var jumpToMangaRepoPending by rememberSaveable { mutableStateOf(false) }
     val reposListState = rememberLazyListState()
     val uiScope = rememberCoroutineScope()
     val pickApk =
@@ -223,6 +224,7 @@ fun ExtensionsScreen(
                 viewModel.previewLnRepository(targetUrl)
             } else {
                 addStoreInitial = targetUrl
+                jumpToMangaRepoPending = true
                 viewModel.previewStore(targetUrl)
             }
         }
@@ -426,6 +428,12 @@ fun ExtensionsScreen(
                             LaunchedEffect(reposListState) {
                                 reposListState.animateScrollToItem(1)
                                 jumpToNovelsPending = false
+                            }
+                        }
+                        if (jumpToMangaRepoPending) {
+                            LaunchedEffect(reposListState) {
+                                reposListState.animateScrollToItem(3)
+                                jumpToMangaRepoPending = false
                             }
                         }
                         LazyColumn(

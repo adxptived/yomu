@@ -288,9 +288,10 @@ class AudiobookDownloader(
                 val restart = SourceCalls.retrying(REQUEST_ATTEMPTS, baseDelayMs = RETRY_BASE_MS) {
                     pos = out.length()
                     val end = if (chunk == Long.MAX_VALUE) "" else ((length?.let { minOf(it, pos + chunk) } ?: (pos + chunk)) - 1).toString()
+                    val sentRange = pos > 0 || end.isNotEmpty()
                     val request = Request.Builder().url(url).apply {
                         headers.forEach { (k, v) -> header(k, v) }
-                        if (pos > 0 || end.isNotEmpty()) header("Range", "bytes=$pos-$end")
+                        if (sentRange) header("Range", "bytes=$pos-$end")
                         if (pos > 0) state.validator?.let { header("If-Range", it) }
                     }.build()
                     client().newCall(request).execute().use { r ->
@@ -307,7 +308,7 @@ class AudiobookDownloader(
                         if (r.code == 206) {
                             val start = contentRangeStart(r.header("Content-Range"))
                             val total = totalOf(r)
-                            if (pos == 0L || start == null || start != pos || (total != null && length != null && total != length)) {
+                            if (!sentRange || start == null || start != pos || (total != null && length != null && total != length)) {
                                 // The server did not continue at our position, or the file changed since the first bytes.
                                 out.setLength(0)
                                 state = Partial()

@@ -35,25 +35,43 @@ class ResolvingDns(
 ) : Dns {
     private var built: DnsOverHttps? = null
     private var builtFor: DohProvider? = null
+    @Volatile private var failedProvider: DohProvider? = null
+    @Volatile private var failedUntilMs: Long = 0L
 
     override fun lookup(hostname: String): List<InetAddress> {
         val chosen = provider()
         if (chosen == DohProvider.OFF || !isPublicName(hostname)) return Dns.SYSTEM.lookup(hostname)
+        if (chosen == failedProvider && System.nanoTime() / 1_000_000L < failedUntilMs) {
+            return Dns.SYSTEM.lookup(hostname)
+        }
         return runCatching { dnsFor(chosen).lookup(hostname) }
+            .onFailure {
+                failedProvider = chosen
+                failedUntilMs = System.nanoTime() / 1_000_000L + FAILURE_COOLDOWN_MS
+            }
             .getOrElse { Dns.SYSTEM.lookup(hostname) }
     }
 
     @Synchronized
     private fun dnsFor(chosen: DohProvider): DnsOverHttps {
         built?.takeIf { builtFor == chosen }?.let { return it }
+        val bootstrap = bootstrapAddresses(chosen)
         val dns = DnsOverHttps.Builder()
             .client(client())
             .url(chosen.url.toHttpUrl())
+            .apply { if (bootstrap.isNotEmpty()) bootstrapDnsHosts(bootstrap) }
             .build()
         built = dns
         builtFor = chosen
         return dns
     }
+
+    private fun bootstrapAddresses(chosen: DohProvider): List<InetAddress> = when (chosen) {
+        DohProvider.CLOUDFLARE -> listOf("1.1.1.1", "1.0.0.1")
+        DohProvider.GOOGLE -> listOf("8.8.8.8", "8.8.4.4")
+        DohProvider.ADGUARD -> listOf("94.140.14.14", "94.140.15.15")
+        DohProvider.OFF -> emptyList()
+    }.mapNotNull { runCatching { InetAddress.getByName(it) }.getOrNull() }
 
     /**
      * True only for public DNS names. An address literal, a single-label host name and anything under a private
@@ -62,12 +80,14 @@ class ResolvingDns(
     fun isPublicName(hostname: String): Boolean {
         val name = hostname.trim().trimEnd('.').lowercase()
         if (name.isEmpty() || name.contains(':')) return false
-        if (name.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) return false
+        if (IPV4_REGEX.matches(name)) return false
         if (!name.contains('.')) return false
         return name.split('.').none { it in PRIVATE_SUFFIXES }
     }
 
     private companion object {
+        val IPV4_REGEX = Regex("""\d{1,3}(\.\d{1,3}){3}""")
         val PRIVATE_SUFFIXES = setOf("local", "lan", "home", "internal", "intranet", "corp", "localdomain", "arpa")
+        const val FAILURE_COOLDOWN_MS = 60_000L
     }
 }

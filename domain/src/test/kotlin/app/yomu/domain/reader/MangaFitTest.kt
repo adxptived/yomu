@@ -71,7 +71,7 @@ class MangaFitTest {
         assertTrue(size != null)
         size!!
         assertTrue(size.width.toLong() * size.height <= MangaFit.MAX_DECODE_PIXELS)
-        assertEquals(0.70710677f, size.width / 800f, 0.001f)
+        assertTrue(size.height <= MangaFit.MAX_DECODE_DIMENSION)
     }
 
     @Test

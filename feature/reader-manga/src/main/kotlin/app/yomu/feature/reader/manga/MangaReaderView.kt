@@ -114,6 +114,7 @@ import app.yomu.domain.reader.WidePageRotation
 import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
@@ -475,6 +476,7 @@ internal fun request(
         if (transforms.isNotEmpty()) transformations(transforms)
         // A very tall strip is subsampled to the budget; without a known image size Coil keeps its own sizing.
         if (target != null) size(Size(target.width, target.height))
+        crossfade(false)
     }.build()
 
 @Composable
@@ -760,7 +762,9 @@ private suspend fun loadPage(controller: MangaController, index: Int, onFile: su
 @Composable
 private fun PageError(error: Throwable?, color: Color, onRetry: () -> Unit, onMenu: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onMenu() } }.padding(32.dp),
+        // Keep both sides clear of the floating zoom lock, including in RTL.
+        Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onMenu() } }
+            .padding(horizontal = 72.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

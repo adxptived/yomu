@@ -98,6 +98,8 @@ import app.yomu.feature.reader.pdf.PdfController
 import app.yomu.feature.reader.pdf.PdfListener
 import app.yomu.feature.reader.pdf.PdfSelection
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
@@ -973,21 +975,36 @@ class ReaderViewModel(
         val opened = ArrayList<MangaChapter>()
         var neighbourFailure: Throwable? = null
         try {
-            for (id in window.ids.filter { candidate -> reused.none { it.id == candidate } }) {
-                val info = chapters.firstOrNull { it.id == id }
-                if (info != null) {
-                    val attempt = runCatching {
-                        val pages = openChapterPages(info)
-                        if (pages.count <= 0) {
-                            runCatching { pages.close() }
-                            throw AppError.CorruptedFile("No pages")
-                        }
-                        pages
-                    }.onFailure { if (it is CancellationException) throw it }
-                    val source = attempt.getOrNull()
-                    if (source != null) {
-                        opened += MangaChapter(id, info.name, source)
-                    } else if (id == chapterId) {
+            val toFetch = window.ids.filter { candidate -> reused.none { it.id == candidate } }
+            val currentIdx = window.ids.indexOf(chapterId)
+            val orderedToFetch = toFetch.sortedBy { candidate ->
+                when {
+                    candidate == chapterId -> 0
+                    window.ids.indexOf(candidate) > currentIdx -> 1
+                    else -> 2
+                }
+            }
+            val results = coroutineScope {
+                orderedToFetch.map { id ->
+                    id to async {
+                        val info = chapters.firstOrNull { it.id == id } ?: return@async Result.success(null)
+                        runCatching {
+                            val pages = openChapterPages(info)
+                            if (pages.count <= 0) {
+                                runCatching { pages.close() }
+                                throw AppError.CorruptedFile("No pages")
+                            }
+                            MangaChapter(id, info.name, pages)
+                        }.onFailure { if (it is CancellationException) throw it }
+                    }
+                }.map { (id, deferred) -> id to deferred.await() }
+            }
+            for ((id, attempt) in results) {
+                val chapter = attempt.getOrNull()
+                if (chapter != null) {
+                    opened += chapter
+                } else if (attempt.isFailure) {
+                    if (id == chapterId) {
                         throw attempt.exceptionOrNull() ?: AppError.CorruptedFile("No pages")
                     } else {
                         neighbourFailure = attempt.exceptionOrNull()
@@ -1171,27 +1188,67 @@ class ReaderViewModel(
         val window = openWindow(onlineEntry?.id ?: ch.entryId, order, chapterId) ?: return false
         val loaded = ArrayList<WindowHtmlDocument.Chapter>()
         var neighbourFailure: Throwable? = null
-        for (id in window.ids) {
-            val info = chapters.firstOrNull { it.id == id }
-            if (info != null) {
-                val attempt = runCatching { catalog.novelContent(id) }
-                val html = attempt.getOrNull()
-                if (html != null) {
-                    loaded += WindowHtmlDocument.Chapter(
-                        id = id,
-                        title = info.name,
-                        html = html,
-                        number = ChapterHeaderCleaner.formatChapterNumber(info.number),
-                    )
-                } else if (id == chapterId) {
-                    throw attempt.exceptionOrNull() ?: AppError.CorruptedFile("The chapter has no text")
-                } else {
-                    neighbourFailure = attempt.exceptionOrNull()
-                }
+        val currentIdx = window.ids.indexOf(chapterId)
+        val orderedToFetch = window.ids.sortedBy { candidate ->
+            when {
+                candidate == chapterId -> 0
+                window.ids.indexOf(candidate) > currentIdx -> 1
+                else -> 2
             }
         }
+        val fetched = coroutineScope {
+            orderedToFetch.mapNotNull { id ->
+                val info = chapters.firstOrNull { it.id == id } ?: return@mapNotNull null
+                async {
+                    val attempt = runCatching { catalog.novelContent(id) }
+                        .onFailure { if (it is CancellationException) throw it }
+                    Triple(id, info, attempt)
+                }
+            }.map { it.await() }
+        }
+        for ((id, info, attempt) in fetched) {
+            val html = attempt.getOrNull()
+            if (html != null) {
+                loaded += WindowHtmlDocument.Chapter(
+                    id = id,
+                    title = info.name,
+                    html = html,
+                    number = ChapterHeaderCleaner.formatChapterNumber(info.number),
+                )
+            } else if (id == chapterId) {
+                throw attempt.exceptionOrNull() ?: AppError.CorruptedFile("The chapter has no text")
+            } else {
+                neighbourFailure = attempt.exceptionOrNull()
+            }
+        }
+        loaded.sortBy { window.ids.indexOf(it.id) }
         if (loaded.none { it.id == chapterId }) return false
-        val doc = WindowHtmlDocument(onlineEntry?.title ?: ch.name, loaded, headerRedundancy = textSettings.value.removeHeaderRedundancy)
+        val doc = WindowHtmlDocument(
+            onlineEntry?.title ?: ch.name,
+            loaded,
+            headerRedundancy = textSettings.value.removeHeaderRedundancy,
+            imageLoader = { imgUrl ->
+                runCatching {
+                    val req = okhttp3.Request.Builder().url(imgUrl).build()
+                    app.yomu.source.SourceNetwork.client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) null
+                        else resp.body.byteStream().use { stream ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0
+                            while (true) {
+                                val n = stream.read(buf)
+                                if (n < 0) break
+                                total += n
+                                if (total > 10 * 1024 * 1024) return@use null
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
+                    }
+                }.getOrNull()
+            },
+        )
         val local = doc.indexOfChapterId(chapterId).coerceAtLeast(0)
         val controller = newTextController(doc)
         // The contents of an online title are global: a jump still names the library chapter, not a window section.
@@ -1248,6 +1305,7 @@ class ReaderViewModel(
                 val offset = textAnchor?.takeIf { it.first == chapterId }?.second
                 runCatching { openTextWindow(chapterId, offset) }
                     .onFailure {
+                        if (it is CancellationException) throw it
                         Timber.w(it, "Cannot shift the novel window")
                         events.send(ReaderEvent.Message(R.string.reader_chapter_window_failed))
                     }
@@ -1262,8 +1320,8 @@ class ReaderViewModel(
         textSaveJob?.cancel()
         textSaveJob = viewModelScope.launch(ScreenErrors) {
             delay(800)
-            val (chapterId, _) = textAnchor ?: return@launch
-            saveOnlineProgress(chapterId, 0, finished = false, stamp = stamp)
+            val (chapterId, offset) = textAnchor ?: return@launch
+            saveOnlineProgress(chapterId, offset, finished = false, stamp = stamp)
         }
     }
 

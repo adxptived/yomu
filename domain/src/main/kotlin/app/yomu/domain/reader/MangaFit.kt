@@ -26,6 +26,9 @@ object MangaFit {
     /** Upper bound for one decoded page, in pixels. 12 MP is ~48 MB in ARGB_8888, below a typical phone heap. */
     const val MAX_DECODE_PIXELS: Int = 12_000_000
 
+    /** Upper bound for either side of a decoded bitmap, safely below GL_MAX_TEXTURE_SIZE on modern phones. */
+    const val MAX_DECODE_DIMENSION: Int = 4096
+
     /** A page is treated as a wide scan when it is meaningfully wider than tall. */
     private const val WIDE_ASPECT = 1.15f
 
@@ -96,6 +99,10 @@ object MangaFit {
         factor = min(factor, 1f)
         val pixels = imageWidth.toDouble() * imageHeight.toDouble() * factor * factor
         if (pixels > budget) factor *= sqrt(budget / pixels).toFloat()
+        val maxSide = maxOf(imageWidth, imageHeight) * factor
+        if (maxSide > MAX_DECODE_DIMENSION) {
+            factor *= MAX_DECODE_DIMENSION / maxSide
+        }
         val width = kotlin.math.floor(imageWidth * factor).toInt().coerceAtLeast(1)
         val height = kotlin.math.floor(imageHeight * factor).toInt().coerceAtLeast(1)
         return ImageSize(width, height)

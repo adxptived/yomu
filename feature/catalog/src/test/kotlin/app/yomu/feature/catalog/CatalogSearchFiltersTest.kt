@@ -55,6 +55,7 @@ class CatalogSearchFiltersTest {
     fun searchIncludesTranslatedAliases() {
         assertTrue("action" in matchingGenres("  БОЕВИК "))
         assertTrue("isekai" in matchingGenres("reincarnation"))
+        assertTrue("sci_fi" in matchingGenres("SCI__FI"))
         assertTrue(matchingGenres("xyz123").isEmpty())
     }
 

@@ -209,15 +209,38 @@ class CropBordersTransformation(private val threshold: Int = 28) : Transformatio
         val h = input.height
         if (w < 32 || h < 32) return input
         val step = maxOf(1, minOf(w, h) / 300)
-        val ref = input.getPixel(0, 0)
+        val rowBuf = IntArray(w)
+        val colBuf = IntArray(h)
+        input.getPixels(rowBuf, 0, w, 0, 0, w, 1)
+        val ref = rowBuf[0]
+        val rRef = (ref shr 16) and 0xFF
+        val gRef = (ref shr 8) and 0xFF
+        val bRef = ref and 0xFF
+        val limit = threshold * 3
         fun differs(c: Int): Boolean {
-            val dr = ((c shr 16) and 0xFF) - ((ref shr 16) and 0xFF)
-            val dg = ((c shr 8) and 0xFF) - ((ref shr 8) and 0xFF)
-            val db = (c and 0xFF) - (ref and 0xFF)
-            return kotlin.math.abs(dr) + kotlin.math.abs(dg) + kotlin.math.abs(db) > threshold * 3
+            val dr = ((c shr 16) and 0xFF) - rRef
+            val dg = ((c shr 8) and 0xFF) - gRef
+            val db = (c and 0xFF) - bRef
+            return kotlin.math.abs(dr) + kotlin.math.abs(dg) + kotlin.math.abs(db) > limit
         }
-        fun rowInk(y: Int) = (0 until w step step).any { differs(input.getPixel(it, y)) }
-        fun colInk(x: Int) = (0 until h step step).any { differs(input.getPixel(x, it)) }
+        fun rowInk(y: Int): Boolean {
+            input.getPixels(rowBuf, 0, w, 0, y, w, 1)
+            var x = 0
+            while (x < w) {
+                if (differs(rowBuf[x])) return true
+                x += step
+            }
+            return false
+        }
+        fun colInk(x: Int): Boolean {
+            input.getPixels(colBuf, 0, 1, x, 0, 1, h)
+            var y = 0
+            while (y < h) {
+                if (differs(colBuf[y])) return true
+                y += step
+            }
+            return false
+        }
         val top = (0 until h step step).firstOrNull { rowInk(it) } ?: 0
         val bottom = (h - 1 downTo 0 step step).firstOrNull { rowInk(it) } ?: (h - 1)
         val left = (0 until w step step).firstOrNull { colInk(it) } ?: 0

@@ -189,8 +189,7 @@ private data class SearchExecutionSpec(
     val query: String,
     val genres: List<String>,
     val languages: Set<String>,
-    val onlyContent: SourceContent?,
-    val pinnedOnly: Boolean,
+    val formats: SearchFormats,
     val nonce: Int,
 )
 
@@ -225,7 +224,7 @@ data class CatalogSmartFeedUiState(
     val viewLayout: SourceViewLayout = SourceViewLayout.GRID_3,
     val activeSheet: CatalogSheet = CatalogSheet.None,
     val isIncognito: Boolean = false,
-    val isOnlineLibraryEmpty: Boolean = true,
+    val isOnlineLibraryEmpty: Boolean = false,
     val isOnline: Boolean = true,
     val extensionUpdates: Int = 0,
     val initialScrollIndex: Int = 0,
@@ -316,6 +315,7 @@ class CatalogSmartFeedViewModel(
     val sourceSort: StateFlow<SourceSortMode> = settings.sourceSort.stateIn(viewModelScope)
     val sourceGrid: StateFlow<Boolean> = settings.catalogSourcesGrid.stateIn(viewModelScope)
     val sourcesLayout: StateFlow<SourcesListLayout> = settings.catalogSourcesLayout.stateIn(viewModelScope)
+    internal val tagFavorites = TagFavorites(settings, viewModelScope)
     val searchTagsLayout: StateFlow<SearchTagsLayout> = settings.catalogSearchTagsLayout.stateIn(viewModelScope)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
 
@@ -327,7 +327,7 @@ class CatalogSmartFeedViewModel(
     }
     val languages: StateFlow<Set<String>> = catalogLanguagesFlow
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), setOf(SourceManager.ALL_LANGUAGES))
+        .stateIn(viewModelScope, SharingStarted.Lazily, setOf(SourceManager.ALL_LANGUAGES))
 
     val allLanguages: StateFlow<List<String>> = sources.infos
         .map { infos ->
@@ -350,26 +350,26 @@ class CatalogSmartFeedViewModel(
                 )
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val languageCounts: StateFlow<Map<String, Int>> = sources.infos
         .map { infos -> infos.groupingBy { it.lang }.eachCount() }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     val installedAdultSourcesHidden: StateFlow<Boolean> = combine(
         settings.contentPreference.flow,
         extensions.installed,
     ) { preference, installed ->
         !preference.allows(adult = true) && installed.any { it.status == ExtensionStatus.LOADED && it.isNsfw }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, false)
 
     val updates: StateFlow<List<HistoryEntry>> = catalog.observeUpdates()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val history: StateFlow<List<HistoryEntry>> = catalog.observeHistory()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val favorites: StateFlow<List<CatalogEntry>> = catalog.observeFavorites()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val knownEntriesById: StateFlow<Map<Long, CatalogEntry>> = combine(
         favorites,
         catalog.observeRecentItems(HISTORY_ENTRY_LOOKUP_LIMIT).onStart { emit(emptyList()) },
@@ -378,7 +378,7 @@ class CatalogSmartFeedViewModel(
             recent.forEach { put(it.id, it) }
             favs.forEach { put(it.id, it) }
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
     val searchSources = sources.infos
     val concealAdultTags = settings.concealAdultSearchTags.flow
     fun setConcealAdultTags(value: Boolean) = viewModelScope.launch(ScreenErrors) {
@@ -392,12 +392,12 @@ class CatalogSmartFeedViewModel(
         }.distinct()
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        .stateIn(viewModelScope, SharingStarted.Lazily, 0)
     private val extensionUpdatesFlow: StateFlow<Int> = extensions.updates
         .map { it.size }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        .stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     private val sourceListLoaded = MutableStateFlow(false)
     val localConfigured: Boolean get() = sources.local.isConfigured
@@ -414,7 +414,7 @@ class CatalogSmartFeedViewModel(
     }
         .onEach { sourceListLoaded.value = true }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private data class ManagerQuerySpec(
         val query: String,
@@ -481,7 +481,7 @@ class CatalogSmartFeedViewModel(
             excludedCount = (matchedGroups.size - visibleGroups.size).coerceAtLeast(0),
             showingExcluded = spec.includeExcluded,
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ManagerGroupListing())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, ManagerGroupListing())
 
     private data class PreferencesSnapshot(
         val contentPreference: ContentPreference = ContentPreference.SAFE,
@@ -534,7 +534,7 @@ class CatalogSmartFeedViewModel(
         } else {
             baseRail
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private data class FeedHeaderSnapshot(
         val ready: Boolean = false,
@@ -698,13 +698,13 @@ class CatalogSmartFeedViewModel(
             initialScrollIndex = scope.scroll.first,
             initialScrollOffset = scope.scroll.second,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CatalogSmartFeedUiState())
+    }.stateIn(viewModelScope, SharingStarted.Lazily, CatalogSmartFeedUiState())
 
     /** Favorite item URLs in the currently active source (for badge toggle state). */
     val inLibraryForActiveSource: StateFlow<Set<String>> = combine(favorites, _mode) { favs, mode ->
         val sourceId = (mode as? CatalogMode.SourceScope)?.sourceId ?: return@combine emptySet()
         favs.filter { it.sourceId == sourceId }.map { it.url }.toSet()
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptySet())
 
     /** Cached entries previously saved/visited for the active source (offline/error fallback). */
     val cachedForActiveSource: StateFlow<List<CatalogEntry>> = _mode
@@ -715,13 +715,13 @@ class CatalogSmartFeedViewModel(
                     .onStart { emit(emptyList()) }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Favorite entry URLs grouped by source ID for cards and radial menu actions. */
     val favoriteUrlsBySource: StateFlow<Map<Long, Set<String>>> = favorites
         .map { favs -> favs.groupBy({ it.sourceId }, { it.url }).mapValues { (_, urls) -> urls.toSet() } }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     // region Source Hub + Omnisearch
 
@@ -763,7 +763,7 @@ class CatalogSmartFeedViewModel(
                 .thenByDescending { it.lastUsedAt }
                 .thenBy(NaturalOrder) { it.title },
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val availableHubTypes: StateFlow<List<SourceContent>> = eligibleHubGroups
         .map { groups ->
@@ -771,7 +771,7 @@ class CatalogSmartFeedViewModel(
             SourceContent.entries.filter { it in present }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val hubTargetGroups: StateFlow<List<GroupedSource>> = combine(
         eligibleHubGroups,
@@ -781,7 +781,7 @@ class CatalogSmartFeedViewModel(
         val effectiveFilter = filter?.takeIf { it in available }
         groups.filter { effectiveFilter == null || it.active.content == effectiveFilter }
             .take(HUB_MAX_SECTIONS)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val sourceHubSections: StateFlow<List<SourceFeedSection>> = combine(
         hubTargetGroups,
@@ -804,24 +804,51 @@ class CatalogSmartFeedViewModel(
                 if (section.items.isEmpty()) section.browseTab else section.items.map { it.url }
             }
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private data class HubShowcase(
         val hero: List<HeroSlide> = emptyList(),
         val fresh: List<HeroSlide> = emptyList(),
     )
 
+    private var lastShowcaseSeed: Long = Long.MIN_VALUE
+    private var stableHero: List<HeroSlide> = emptyList()
+    private var stableFresh: List<HeroSlide> = emptyList()
+
     private val hubShowcase: StateFlow<HubShowcase> = combine(
         sourceHubSections,
         favoriteUrlsBySource,
         heroRotationSeed,
     ) { sections, favs, seed ->
-        val hero = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
-        val fresh = buildFreshReleases(sections, hero)
+        val seedChanged = seed != lastShowcaseSeed
+        val hero = if (seedChanged || stableHero.isEmpty()) {
+            val built = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
+            if (built.isNotEmpty()) {
+                stableHero = built
+                lastShowcaseSeed = seed
+            }
+            built
+        } else {
+            stableHero
+        }
+        val fresh = if (seedChanged || stableFresh.isEmpty()) {
+            val built = buildFreshReleases(sections, hero)
+            if (built.isNotEmpty()) stableFresh = built
+            built
+        } else {
+            // Keep existing cards in place and only append genuinely new items at the end (no jumping/reshuffling).
+            val latest = buildFreshReleases(sections, hero)
+            val seen = stableFresh.mapTo(HashSet()) { heroKey(it.source.id, it.item.url) }
+            val appended = latest.filter { heroKey(it.source.id, it.item.url) !in seen }
+            if (appended.isNotEmpty()) {
+                stableFresh = (stableFresh + appended).take(14)
+            }
+            stableFresh
+        }
         HubShowcase(hero, fresh)
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HubShowcase())
+        .stateIn(viewModelScope, SharingStarted.Lazily, HubShowcase())
 
     private val heroSlidesBase: Flow<List<HeroSlide>> = hubShowcase.map { it.hero }.distinctUntilChanged()
 
@@ -833,13 +860,13 @@ class CatalogSmartFeedViewModel(
             val enrichment = heroEnrichmentCache[heroKey(slide.source.id, slide.item.url)]
             slide.copy(enrichment = enrichment)
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Fresh items from LATEST source feeds, excluding items already featured in [heroSlides]. */
     val freshReleases: StateFlow<List<HeroSlide>> = hubShowcase
         .map { it.fresh }
         .distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     private val debouncedQuery = _searchQuery
         .map { it.trim() }
@@ -851,10 +878,8 @@ class CatalogSmartFeedViewModel(
     val submittedGlobalQuery: StateFlow<String> = _submittedGlobalQuery.asStateFlow()
     private val _submittedGlobalGenres = MutableStateFlow<Set<String>>(emptySet())
     val submittedGlobalGenres: StateFlow<Set<String>> = _submittedGlobalGenres.asStateFlow()
-    private val _searchContentFilter = MutableStateFlow<SourceContent?>(null)
-    val searchContentFilter: StateFlow<SourceContent?> = _searchContentFilter.asStateFlow()
-    private val _searchPinnedOnly = MutableStateFlow(false)
-    val searchPinnedOnly: StateFlow<Boolean> = _searchPinnedOnly.asStateFlow()
+    private val _searchContentFilter = MutableStateFlow(SearchFormats())
+    internal val searchContentFilter = _searchContentFilter.asStateFlow()
 
     private val _enrichedItems = MutableStateFlow<Map<String, SItem>>(emptyMap())
     val enrichedItems: StateFlow<Map<String, SItem>> = _enrichedItems.asStateFlow()
@@ -878,36 +903,47 @@ class CatalogSmartFeedViewModel(
             val s = group.active
             s.enabled && !s.hidden &&
                 (!hideNsfw || !group.isNsfw) &&
-                (contentFilter == null || s.content == contentFilter) &&
+                contentFilter.accepts(s.content) && contentFilter.pins.accepts(group.pinned) &&
                 group.matchesSourceQuery(needle)
         }.sortedWith(compareByDescending<GroupedSource> { it.pinned }.thenBy(NaturalOrder) { it.title })
             .take(INSTANT_SOURCE_LIMIT)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    val instantLocalTitleMatches: StateFlow<List<CatalogEntry>> = combine(
+    internal fun instantLocalTitleMatches(covers: SearchRule, order: SearchRule): Flow<List<CatalogEntry>> = combine(
         _searchQuery,
         favorites,
         _searchContentFilter,
         _searchGenres,
-    ) { q, favs, contentFilter, genres ->
+        searchSources,
+    ) { q, favs, contentFilter, genres, infos ->
         val needle = q.trim()
         val genreList = genres.toList()
+        val selection = GenreMatcher.Selection(genreList)
         if (needle.isEmpty() && genreList.isEmpty()) return@combine emptyList()
-        favs.filter { entry ->
-            (contentFilter == null || entry.type.matches(contentFilter)) &&
+        val pinnedIds = if (contentFilter.pins == SearchRule.OFF) emptySet()
+            else infos.filter { it.pinned }.mapTo(hashSetOf()) { it.id }
+        val matches = favs.asSequence().filter { entry ->
+            covers.accepts(!entry.coverUrl.isNullOrBlank()) &&
+                contentFilter.pins.accepts(entry.sourceId in pinnedIds) &&
+                contentFilter.accepts(SourceContent.valueOf(entry.type.name)) &&
                 (needle.isEmpty() ||
                     entry.title.contains(needle, ignoreCase = true) ||
                     entry.author?.contains(needle, ignoreCase = true) == true) &&
-                (genreList.isEmpty() || GenreMatcher.matchesItem(entry.genres, genreList))
-        }.take(INSTANT_TITLE_LIMIT)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+                (genreList.isEmpty() || selection.matches(entry.genres))
+        }
+        when (order) {
+            SearchRule.ON -> matches.sortedBy { it.title.lowercase() }
+            SearchRule.INVERSE -> matches.sortedByDescending { it.title.lowercase() }
+            SearchRule.OFF -> matches
+        }.take(INSTANT_TITLE_LIMIT).toList()
+    }.flowOn(Dispatchers.Default)
 
     val globalSearchResults: StateFlow<List<GlobalSearchResult>> = combine(
         _mode,
         _submittedGlobalSpec,
         _searchScope,
         catalogLanguagesFlow,
-        combine(_searchContentFilter, _searchPinnedOnly) { c, p -> c to p },
+        _searchContentFilter,
     ) { mode, submitted, scope, langs, opts ->
         SearchExecutionSpec(
             enabled = mode is CatalogMode.Discover &&
@@ -916,8 +952,7 @@ class CatalogSmartFeedViewModel(
             query = submitted.query,
             genres = submitted.genres.toList(),
             languages = langs,
-            onlyContent = opts.first,
-            pinnedOnly = opts.second,
+            formats = opts,
             nonce = submitted.nonce,
         )
     }.distinctUntilChanged().flatMapLatest { spec ->
@@ -925,34 +960,23 @@ class CatalogSmartFeedViewModel(
         if (!spec.enabled) {
             flowOf(emptyList())
         } else {
-            if (spec.genres.isEmpty()) {
-                catalog.globalSearch(
-                    query = spec.query,
-                    onlyContent = spec.onlyContent,
-                    languages = spec.languages,
-                    pinnedOnly = spec.pinnedOnly,
-                    concurrency = GLOBAL_SEARCH_CONCURRENCY,
-                    fast = true,
-                    timeoutMs = FAST_SEARCH_TIMEOUT_MS,
-                )
-            } else {
-                catalog.globalSearch(
-                    query = spec.query,
-                    onlyContent = spec.onlyContent,
-                    languages = spec.languages,
-                    pinnedOnly = spec.pinnedOnly,
-                    concurrency = GLOBAL_SEARCH_CONCURRENCY,
-                    fast = true,
-                    timeoutMs = FAST_SEARCH_TIMEOUT_MS,
-                    genres = spec.genres,
-                )
-            }
+            catalog.globalSearch(
+                query = spec.query,
+                formats = spec.formats.allowed,
+                unpinnedOnly = spec.formats.pins == SearchRule.INVERSE,
+                languages = spec.languages,
+                pinnedOnly = spec.formats.pins == SearchRule.ON,
+                concurrency = GLOBAL_SEARCH_CONCURRENCY,
+                fast = true,
+                timeoutMs = FAST_SEARCH_TIMEOUT_MS,
+                genres = spec.genres,
+            )
         }
     }.let { base ->
         combine(base, globalRetries) { list, overrides ->
             list.map { overrides[it.sourceId] ?: it }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val localHistorySearchResults: StateFlow<List<HistoryEntry>> = combine(
         _mode,
@@ -964,6 +988,7 @@ class CatalogSmartFeedViewModel(
         if (mode !is CatalogMode.Discover || scope != CatalogSearchScope.HISTORY_LIBRARY) return@combine emptyList()
         val needle = q.trim()
         val genreList = genres.toList()
+        val selection = GenreMatcher.Selection(genreList)
         hist.filter { item ->
             val entry = entriesById[item.chapter.entryId]
             val textOk = needle.isEmpty() ||
@@ -972,10 +997,10 @@ class CatalogSmartFeedViewModel(
                 entry?.author?.contains(needle, ignoreCase = true) == true ||
                 entry?.description?.contains(needle, ignoreCase = true) == true ||
                 entry?.genres?.any { g -> g.contains(needle, ignoreCase = true) } == true
-            val genreOk = genreList.isEmpty() || (entry != null && GenreMatcher.matchesItem(entry.genres, genreList))
+            val genreOk = genreList.isEmpty() || (entry != null && selection.matches(entry.genres))
             textOk && genreOk
         }.take(HISTORY_SEARCH_LIMIT)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val localLibrarySearchResults: StateFlow<List<CatalogEntry>> = combine(
         _mode,
@@ -987,16 +1012,17 @@ class CatalogSmartFeedViewModel(
         if (mode !is CatalogMode.Discover || scope != CatalogSearchScope.HISTORY_LIBRARY) return@combine emptyList()
         val needle = q.trim()
         val genreList = genres.toList()
+        val selection = GenreMatcher.Selection(genreList)
         favs.filter { entry ->
             val textOk = needle.isEmpty() ||
                 entry.title.contains(needle, ignoreCase = true) ||
                 entry.author?.contains(needle, ignoreCase = true) == true ||
                 entry.description?.contains(needle, ignoreCase = true) == true ||
                 entry.genres.any { g -> g.contains(needle, ignoreCase = true) }
-            val genreOk = genreList.isEmpty() || GenreMatcher.matchesItem(entry.genres, genreList)
+            val genreOk = genreList.isEmpty() || selection.matches(entry.genres)
             textOk && genreOk
         }.take(HISTORY_SEARCH_LIMIT)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     init {
         viewModelScope.launch {
@@ -1008,11 +1034,13 @@ class CatalogSmartFeedViewModel(
                     recentlyShownHeroKeys.updateAndGet { cur ->
                         (stored + cur).distinct().takeLast(HERO_RECENT_LIMIT)
                     }
-                    heroRotationSeed.update { it + 1L }
+                    // Only bump seed before the first hero snapshot is locked, to avoid a visible post-load jump.
+                    if (stableHero.isEmpty()) heroRotationSeed.update { it + 1L }
                 }
             }
         }
         viewModelScope.launch {
+            sources.ready.first { it }
             combine(
                 hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),
                 hubReloadNonce,
@@ -1379,8 +1407,8 @@ class CatalogSmartFeedViewModel(
 
     val searchPresets = settings.catalogSearchPresets.flow
 
-    fun observeSuggestedTags(type: SourceContent?, langs: Set<String>, pinned: Boolean, hideAdult: Boolean): Flow<SearchTagSnapshot> =
-        catalog.observeSearchTagSuggestions(type, langs, pinned, hideAdult)
+    internal fun observeSuggestedTags(type: SearchFormats, langs: Set<String>, hideAdult: Boolean): Flow<SearchTagSnapshot> =
+        catalog.observeSearchTagSuggestions(null, langs, type.pins == SearchRule.ON, hideAdult, type.allowed, type.pins == SearchRule.INVERSE)
 
     suspend fun suggestedTags(type: SourceContent?, langs: Set<String>, pinned: Boolean, hideAdult: Boolean) =
         catalog.searchTagSuggestions(type, langs, pinned, hideAdult)
@@ -1426,12 +1454,8 @@ class CatalogSmartFeedViewModel(
         submitGlobalSearch("")
     }
 
-    fun setSearchContentFilter(content: SourceContent?) {
+    internal fun setSearchContentFilter(content: SearchFormats) {
         _searchContentFilter.value = content
-    }
-
-    fun setSearchPinnedOnly(pinnedOnly: Boolean) {
-        _searchPinnedOnly.value = pinnedOnly
     }
 
     fun clearSearch() {
@@ -2234,13 +2258,6 @@ class CatalogSmartFeedViewModel(
         },
     )
 
-    private fun ContentType.matches(content: SourceContent): Boolean = when (this) {
-        ContentType.MANGA -> content == SourceContent.MANGA
-        ContentType.NOVEL -> content == SourceContent.NOVEL
-        ContentType.BOOK -> content == SourceContent.BOOK
-        ContentType.AUDIO -> content == SourceContent.AUDIO
-    }
-
     internal suspend fun clearAndAwaitForTest() {
         onCleared()
         viewModelScope.coroutineContext[Job]?.cancelAndJoin()
@@ -2258,7 +2275,7 @@ class CatalogSmartFeedViewModel(
     companion object {
         private const val SEARCH_DEBOUNCE_MS = 200L
         private const val FAST_SEARCH_TIMEOUT_MS = 12_000L
-        private const val GLOBAL_SEARCH_CONCURRENCY = 8
+        private const val GLOBAL_SEARCH_CONCURRENCY = 12
         private const val INSTANT_SOURCE_LIMIT = 6
         private const val INSTANT_TITLE_LIMIT = 8
         private const val HUB_MAX_SECTIONS = 8

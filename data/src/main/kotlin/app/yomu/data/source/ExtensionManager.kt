@@ -38,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
@@ -163,7 +164,9 @@ class ExtensionManager(
         private set
 
     private val storeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<StoreInfo, List<AvailableExtension>>>()
+    private val previewCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<StoreInfo, List<AvailableExtension>>>>()
     private val storeErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val installMutex = Mutex()
     private var bundledChecked = false
 
     /** Class loaders of loaded extensions, closed when a package is replaced or removed (they hold open dex files). */
@@ -246,6 +249,8 @@ class ExtensionManager(
                     .onFailure { Timber.e(it, "Extension $pkg") }
                     .getOrNull()
             }.sortedBy { it.name.lowercase() }
+            val loadedPkgs = out.asSequence().filter { it.status == ExtensionStatus.LOADED }.map { it.pkg }.toSet()
+            loaders.keys.filter { it !in loadedPkgs }.forEach { closeLoader(it) }
             _installed.value = out
             computeUpdates()
         }
@@ -424,7 +429,10 @@ class ExtensionManager(
     suspend fun preview(input: String): Pair<StoreInfo, List<AvailableExtension>> = withContext(Dispatchers.IO) {
         val url = storesApi.normalize(input)
         try {
-            storesApi.fetch(url)
+            storesApi.fetch(url).also { result ->
+                previewCache[url] = System.currentTimeMillis() to result
+                previewCache[result.first.url] = System.currentTimeMillis() to result
+            }
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
@@ -433,7 +441,10 @@ class ExtensionManager(
     }
 
     suspend fun addStore(input: String): StoreInfo = withContext(Dispatchers.IO) {
-        val (info, list) = preview(input)
+        val normalized = storesApi.normalize(input)
+        val cached = previewCache.remove(normalized)?.takeIf { System.currentTimeMillis() - it.first < PREVIEW_TTL_MS }?.second
+        val (info, list) = cached ?: preview(normalized)
+        previewCache.remove(info.url)
         val existing = db.sources().repos()
         if (existing.any { it.url == info.url || it.url == info.indexUrl }) throw ExtensionException(ExtensionException.Reason.STORE_EXISTS)
         if (info.signingKey != null && existing.any { it.signingKey.equals(info.signingKey, ignoreCase = true) }) {
@@ -455,31 +466,41 @@ class ExtensionManager(
         reload()
     }
 
-    /** Fetches every store index (in parallel would be nicer; stores are few and small). */
+    /** Fetches every store index in parallel (bounded concurrency). */
     suspend fun refreshStores() = withContext(Dispatchers.IO) {
         _refreshing.value = true
         try {
             val repos = db.sources().repos()
             storeCache.keys.retainAll(repos.map { it.url }.toSet())
-            repos.forEach { repo ->
-                runCatching { storesApi.fetch(repo.url) }
-                    .onSuccess { (info, list) ->
-                        val pinned = repo.signingKey?.lowercase()
-                        if (pinned != null && info.signingKey != null && info.signingKey != pinned) {
-                            storeErrors[repo.url] = "KEY_CHANGED"
-                            storeCache.remove(repo.url)
-                        } else {
-                            storeErrors.remove(repo.url)
-                            storeCache[repo.url] = info to list
-                            if (pinned == null && info.signingKey != null || repo.name != info.name) {
-                                db.sources().upsertRepo(repo.copy(name = info.name, signingKey = pinned ?: info.signingKey, website = info.website, badge = info.badge))
+            val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+            kotlinx.coroutines.coroutineScope {
+                repos.map { repo ->
+                    launch {
+                        semaphore.acquire()
+                        try {
+                            val (info, list) = storesApi.fetch(repo.url)
+                            val pinned = repo.signingKey?.lowercase()
+                            val fresh = info.signingKey?.lowercase()
+                            if (pinned != null && fresh != pinned) {
+                                storeErrors[repo.url] = "KEY_CHANGED"
+                                storeCache.remove(repo.url)
+                            } else {
+                                storeErrors.remove(repo.url)
+                                storeCache[repo.url] = info to list
+                                if (pinned == null && fresh != null || repo.name != info.name) {
+                                    db.sources().upsertRepo(repo.copy(name = info.name, signingKey = pinned ?: fresh, website = info.website, badge = info.badge))
+                                }
                             }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Timber.w(e, "Store ${repo.url}")
+                            storeErrors[repo.url] = e.message ?: e.javaClass.simpleName
+                        } finally {
+                            semaphore.release()
                         }
                     }
-                    .onFailure { e ->
-                        Timber.w(e, "Store ${repo.url}")
-                        storeErrors[repo.url] = e.message ?: e.javaClass.simpleName
-                    }
+                }.forEach { it.join() }
             }
             lastStoreRefreshAt = System.currentTimeMillis()
             publishStores()
@@ -506,11 +527,14 @@ class ExtensionManager(
 
     private fun computeUpdates() {
         val byPkg = _available.value.groupBy { it.pkg }
-        val keys = storeCache.values.associate { it.first.url to it.first.signingKey }
+        val keys = _stores.value.associate { it.url to it.signingKey?.lowercase() }
         _updates.value = _installed.value.mapNotNull { inst ->
             val candidates = byPkg[inst.pkg].orEmpty().filter { it.versionCode > inst.versionCode && it.isSupported }
-            // Only offer versions from a store whose key signed the installed one (or any store when it has no key).
-            val best = candidates.filter { a -> keys[a.storeUrl]?.let { it in inst.signatures } ?: true }.maxByOrNull { it.versionCode }
+            // Only offer versions from a store whose pinned key signed the installed one (or any store when it has no key).
+            val best = candidates.filter { a ->
+                val key = keys[a.storeUrl]
+                if (key != null) key in inst.signatures else true
+            }.maxByOrNull { it.versionCode }
             best?.let { ExtensionUpdate(inst, it) }
         }
     }
@@ -524,14 +548,31 @@ class ExtensionManager(
         if (!ext.isSupported) throw ExtensionException(ExtensionException.Reason.UNSUPPORTED_LIB, ext.libVersion?.toString())
         // The package name comes from a remote index: it must never take part in a file path unvalidated.
         if (!PACKAGE.matches(ext.pkg)) throw ExtensionException(ExtensionException.Reason.STORE_INVALID, ext.pkg)
+        if (!isSafeApkUrl(ext.apkUrl)) throw ExtensionException(ExtensionException.Reason.STORE_INVALID, ext.apkUrl)
+        val pinnedKey = db.sources().repos().firstOrNull { it.url == ext.storeUrl }?.signingKey?.lowercase()
         _installing.update { it + (ext.pkg to null) }
         val tmp = File.createTempFile("ext-", ".tmp", context.cacheDir)
         try {
             download(ext.apkUrl, tmp) { p -> _installing.update { it + (ext.pkg to p) } }
-            installFile(tmp, ext.pkg, trustSigner = true)
+            installFile(tmp, ext.pkg, trustSigner = pinnedKey != null, expectedSigner = pinnedKey)
         } finally {
             tmp.delete()
             _installing.update { it - ext.pkg }
+        }
+    }
+
+    private fun isSafeApkUrl(url: String): Boolean {
+        val parsed = url.toHttpUrlOrNull() ?: return false
+        if (parsed.scheme == "https") return true
+        return parsed.scheme == "http" && (parsed.host == "localhost" || parsed.host == "127.0.0.1" || parsed.host == "::1")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getSystemPackageInfo(pm: PackageManager, pkg: String): PackageInfo {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
+        } else {
+            pm.getPackageInfo(pkg, PACKAGE_FLAGS)
         }
     }
 
@@ -548,7 +589,7 @@ class ExtensionManager(
         }
     }
 
-    private suspend fun installFile(tmp: File, expectedPkg: String?, trustSigner: Boolean): String {
+    private suspend fun installFile(tmp: File, expectedPkg: String?, trustSigner: Boolean, expectedSigner: String? = null): String = installMutex.withLock {
         val pm = context.packageManager
         val info = archiveInfo(pm, tmp) ?: throw ExtensionException(ExtensionException.Reason.NOT_AN_APK)
         if (!PACKAGE.matches(info.packageName)) throw ExtensionException(ExtensionException.Reason.NOT_AN_EXTENSION, info.packageName)
@@ -556,52 +597,66 @@ class ExtensionManager(
         if (expectedPkg != null && info.packageName != expectedPkg) throw ExtensionException(ExtensionException.Reason.PACKAGE_MISMATCH, info.packageName)
         val sigs = signaturesOf(info)
         if (sigs.isEmpty()) throw ExtensionException(ExtensionException.Reason.UNSIGNED)
+        if (expectedSigner != null && expectedSigner !in sigs.map { it.lowercase() }) {
+            throw ExtensionException(ExtensionException.Reason.SIGNATURE_MISMATCH, info.packageName)
+        }
         val dest = File(privateDir, "${info.packageName}.$PRIVATE_EXT")
-        val current = listOf(dest, File(privateDir, "${info.packageName}.apk")).firstOrNull { it.exists() }?.let { archiveInfo(pm, it) }
+        val currentPrivate = listOf(dest, File(privateDir, "${info.packageName}.apk")).firstOrNull { it.exists() }?.let { archiveInfo(pm, it) }
+        val currentSystem = runCatching { getSystemPackageInfo(pm, info.packageName) }.getOrNull()
+        val current = currentPrivate ?: currentSystem
         if (current != null) {
             if (!canUpgrade(current, info)) throw ExtensionException(ExtensionException.Reason.SIGNATURE_MISMATCH, info.packageName)
-            if (versionCodeOf(info) < versionCodeOf(current)) throw ExtensionException(ExtensionException.Reason.DOWNGRADE, info.versionName)
+            if (currentPrivate != null && versionCodeOf(info) < versionCodeOf(currentPrivate)) {
+                throw ExtensionException(ExtensionException.Reason.DOWNGRADE, info.versionName)
+            }
+        }
+        if (currentPrivate != null && currentSystem != null && !canUpgrade(currentSystem, info)) {
+            throw ExtensionException(ExtensionException.Reason.SIGNATURE_MISMATCH, info.packageName)
         }
         writeReadOnly(tmp, dest)
         File(privateDir, "${info.packageName}.apk").takeIf { it.exists() }?.let { it.setWritable(true); it.delete() }
-        // A download from a store is trusted for good, like Mihon: removing the repository later must not turn an
-        // already installed extension into an unusable one.
+        // A download from a store with a verified signing key is trusted for good, like Mihon: removing the repository
+        // later must not turn an already installed extension into an unusable one.
         if (trustSigner) {
             val hash = sigs.sorted().joinToString(",")
             settings.trustedExtensions.update { it + "${info.packageName}:$hash" }
         }
         settings.removedBundledExtensions.update { it - info.packageName }
         reload()
-        return info.packageName
+        info.packageName
     }
 
     /** Android 14+ refuses to load writable dex files, so private extensions are made read-only. */
     private fun writeReadOnly(src: File, dest: File) {
-        val part = File(dest.parentFile, dest.name + ".part")
-        part.delete()
-        src.copyTo(part, overwrite = true)
-        if (dest.exists()) dest.setWritable(true)
-        // An atomic replace: a kill in between leaves the old extension, never none.
+        val part = File.createTempFile(dest.name + ".", ".part", dest.parentFile)
         try {
-            java.nio.file.Files.move(part.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-        } catch (_: Exception) {
-            if (!part.renameTo(dest)) { part.copyTo(dest, overwrite = true); part.delete() }
+            src.copyTo(part, overwrite = true)
+            if (dest.exists()) dest.setWritable(true)
+            // An atomic replace: a kill in between leaves the old extension, never none.
+            try {
+                java.nio.file.Files.move(part.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: Exception) {
+                if (!part.renameTo(dest)) { part.copyTo(dest, overwrite = true); part.delete() }
+            }
+            dest.setReadOnly()
+        } finally {
+            if (part.exists()) part.delete()
         }
-        dest.setReadOnly()
     }
 
     /** Removes a privately kept extension. Returns false for system-installed ones (the caller opens the system uninstaller). */
-    suspend fun uninstall(ext: InstalledExtension): Boolean {
-        if (!ext.isPrivate) return false
+    suspend fun uninstall(ext: InstalledExtension): Boolean = installMutex.withLock {
+        if (!ext.isPrivate) return@withLock false
         withContext(Dispatchers.IO) {
             listOf(File(privateDir, "${ext.pkg}.$PRIVATE_EXT"), File(privateDir, "${ext.pkg}.apk")).forEach { f ->
                 if (f.exists()) { f.setWritable(true); f.delete() }
             }
         }
         if (ext.isBundled) settings.removedBundledExtensions.update { it + ext.pkg }
+        settings.trustedExtensions.update { set -> set.filterNot { it.startsWith("${ext.pkg}:") }.toSet() }
         closeLoader(ext.pkg)
         reload()
-        return true
+        true
     }
 
     private suspend fun download(url: String, dest: File, progress: (Float?) -> Unit) {
@@ -770,5 +825,6 @@ class ExtensionManager(
         }
 
         internal fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        private const val PREVIEW_TTL_MS = 5 * 60_000L
     }
 }

@@ -158,6 +158,23 @@
                 <data android:scheme="mihon" />
                 <data android:host="extension-store" />
             </intent-filter>
+            <intent-filter android:label="@string/add_extension_repo">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mihon" />
+                <data android:host="add-repo" />
+            </intent-filter>
+            <intent-filter android:label="@string/share_listen_label">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="opds" />
+                <data android:scheme="opds+http" />
+                <data android:scheme="opds+https" />
+                <data android:scheme="lnreader" />
+                <data android:scheme="yomu" />
+            </intent-filter>
 
             <!-- "Open with…" for books and comics -->
             <intent-filter tools:ignore="AppLinkUrlError">

@@ -58,19 +58,24 @@ object SourceCalls {
     ): T {
         var attempt = 0
         while (true) {
-            try {
+            val failure: Throwable = try {
                 return block(attempt)
             } catch (e: TimeoutCancellationException) {
                 currentCoroutineContext().ensureActive()
                 // Inner withTimeout of the block: treated like any other timeout below.
                 if (attempt + 1 >= attempts || !retryIf(e)) throw e
+                e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 currentCoroutineContext().ensureActive()
                 if (attempt + 1 >= attempts || !retryIf(e)) throw e
+                e
             }
-            delay(backoff(baseDelayMs, attempt))
+            val retryAfterMs = generateSequence(failure) { it.cause }.take(5)
+                .firstNotNullOfOrNull { (it as? app.yomu.source.HttpStatusException)?.retryAfterMs }
+                ?.takeIf { it > 0L }?.coerceAtMost(30_000L)
+            delay(retryAfterMs ?: backoff(baseDelayMs, attempt))
             attempt++
         }
     }

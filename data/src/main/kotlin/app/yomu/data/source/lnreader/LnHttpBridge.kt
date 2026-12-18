@@ -1,9 +1,11 @@
 package app.yomu.data.source.lnreader
 
 import app.yomu.data.importing.readBounded
+import app.yomu.source.await
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -110,29 +112,37 @@ class LnHttpBridge(
             val options = parseOptions(optionsJson)
             var currentUrl = validateUrl(url)
             var method = options.method
+            var headers = options.headers
             var body = options.body
             var redirects = 0
             while (true) {
-                val request = buildRequest(currentUrl, method, options.headers, body)
+                val request = buildRequest(currentUrl, method, headers, body)
                 var nextRedirect: HttpUrl? = null
                 var finished: HttpResult? = null
-                pluginClient.newCall(request).execute().use { response ->
+                pluginClient.newCall(request).await().use { response ->
                     val location = response.header("Location")
                     if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
                         if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
                         val resolved = currentUrl.resolve(location) ?: throw IOException("Invalid redirect URL")
-                        nextRedirect = validateUrl(resolved.toString())
+                        val validated = validateUrl(resolved.toString())
+                        if (validated.scheme != currentUrl.scheme || validated.host != currentUrl.host || validated.port != currentUrl.port) {
+                            headers = headers.filterKeys { k ->
+                                !k.equals("Authorization", true) && !k.equals("Cookie", true) && !k.equals("Proxy-Authorization", true)
+                            }
+                        }
+                        nextRedirect = validated
                         if (response.code == 303 || ((response.code == 301 || response.code == 302) && method !in SAFE_REDIRECT_METHODS)) {
                             method = "GET"
                             body = null
                         }
                     } else {
                         val responseBytes = if (method == "HEAD") ByteArray(0) else readResponseBytes(response, maxBytes = maxResponseBytes)
+                        val charset = runCatching { response.body.contentType()?.charset(Charsets.UTF_8) }.getOrNull() ?: Charsets.UTF_8
                         finished = HttpResult(
                             ok = response.isSuccessful,
                             status = response.code,
                             finalUrl = response.request.url.toString(),
-                            body = responseBytes.decodeToString(),
+                            body = String(responseBytes, charset),
                         )
                     }
                 }
@@ -162,7 +172,7 @@ class LnHttpBridge(
             if (wait > 0) delay(wait)
             block()
         } finally {
-            inFlight.value = (inFlight.value - 1).coerceAtLeast(0)
+            inFlight.update { (it - 1).coerceAtLeast(0) }
         }
     }
 

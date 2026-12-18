@@ -702,6 +702,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                             onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                                             onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                                             onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                                            onSearchTags = { tags -> nav.navigate(GlobalSearchRoute(tags = tags.toList())) },
                                             onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(pane, fromPane = true)) { launchSingleTop = true } },
                                         )
                                     }
@@ -715,7 +716,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
         screen<GlobalSearchRoute>(reduceState) { entry ->
             val r = entry.toRoute<GlobalSearchRoute>()
             val migrate = r.migrateFrom.takeIf { it >= 0 }
-            val viewModel: app.yomu.feature.catalog.GlobalSearchViewModel = koinViewModel { parametersOf(SearchArgs(r.query, migrate)) }
+            val viewModel: app.yomu.feature.catalog.GlobalSearchViewModel = koinViewModel { parametersOf(SearchArgs(r.query, migrate, r.tags)) }
             LaunchedEffect(viewModel, r.migrateTo) {
                 if (r.migrateTo > 0) viewModel.previewExistingMigrationTarget(r.migrateTo)
             }
@@ -756,6 +757,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                 onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                onSearchTags = { tags -> nav.navigate(GlobalSearchRoute(tags = tags.toList())) },
                 onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(r.entryId)) { launchSingleTop = true } },
             )
         }
@@ -799,6 +801,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 viewModel = koinViewModel(),
                 onBack = back,
                 onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
+                onOpenBrowser = { url -> nav.navigate(WebViewRoute(url)) },
                 initialLink = entry.toRoute<SourceConnectionRoute>().link,
                 onSaved = { saved ->
                     // The wizard's own result is the target: the new catalogue opens, an audio link goes straight to

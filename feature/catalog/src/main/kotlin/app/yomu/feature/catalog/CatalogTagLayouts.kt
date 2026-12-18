@@ -1,6 +1,19 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.selected
+import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.glassSelection
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -8,7 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,7 +36,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -42,20 +57,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.YomuCard
-import app.yomu.core.ui.components.YomuFilterChip
-import app.yomu.core.ui.components.YomuSegmentedTab
-import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.SearchTagItem
@@ -84,34 +94,14 @@ internal fun CanonicalGenreGroup.labelRes(): Int = when (this) {
 }
 
 @Composable
-internal fun compactTagControls(): Boolean {
-    val config = LocalConfiguration.current
-    return config.screenWidthDp < 380 * config.fontScale
-}
-
-@Composable
 internal fun SearchTagsLayoutSwitcher(
     layout: SearchTagsLayout,
     onSelect: (SearchTagsLayout) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val compact = compactTagControls()
-    val tabs = SearchTagsLayout.entries.map { mode ->
-        YomuSegmentedTab(
-            key = mode.name,
-            label = stringResource(mode.labelRes()),
-            icon = if (compact) null else mode.icon(),
-        )
+    val modes = SearchTagsLayout.entries
+    GlassIconButton(onClick = { onSelect(modes[(layout.ordinal + 1) % modes.size]) }) {
+        Icon(layout.icon(), stringResource(layout.labelRes()))
     }
-    YomuSegmentedTabs(
-        tabs = tabs,
-        selectedKey = layout.name,
-        onSelect = { key ->
-            SearchTagsLayout.entries.firstOrNull { it.name == key }?.let(onSelect)
-        },
-        modifier = modifier,
-        contentPadding = PaddingValues(0.dp),
-    )
 }
 
 internal fun groupCanonicalGenres(keys: List<String>): List<Pair<CanonicalGenreGroup, List<String>>> {
@@ -170,7 +160,7 @@ internal fun groupSourceTagItems(
         .map { (name, groupItems) -> name to groupItems.sortedBy { it.label.lowercase() } }
 }
 
-private fun selectedTag(key: String, selected: Set<String>): String? {
+internal fun selectedTag(key: String, selected: Set<String>): String? {
     if (selected.isEmpty()) return null
     if (key in selected) return key
     if (GenreMatcher.EXCLUDE + key in selected) return GenreMatcher.EXCLUDE + key
@@ -192,8 +182,21 @@ internal fun toggleNormalizedTag(
     return rest + if (exclude) GenreMatcher.EXCLUDE + key else key
 }
 
-private fun selectionLabel(key: String, label: String, selected: Set<String>): String =
-    if (selectedTag(key, selected)?.let(GenreMatcher::isExcluded) == true) GenreMatcher.EXCLUDE + label else label
+// Group counts visit every source tag, including those currently off screen.
+private class TagSelection(private val keys: Set<String>) {
+    private val normalized = keys.associateBy { GenreMatcher.normalize(GenreMatcher.tagName(it)) }
+
+    operator fun get(label: String): String? {
+        if (keys.isEmpty()) return null
+        if (label in keys) return label
+        val excluded = GenreMatcher.EXCLUDE + label
+        if (excluded in keys) return excluded
+        return GenreMatcher.aliasesFor(label).firstNotNullOfOrNull(normalized::get)
+    }
+}
+
+private fun selectionLabel(key: String, label: String, selected: TagSelection): String =
+    if (selected[key]?.let(GenreMatcher::isExcluded) == true) GenreMatcher.EXCLUDE + label else label
 
 internal fun LazyListScope.catalogTagPickerItems(
     layout: SearchTagsLayout,
@@ -203,15 +206,16 @@ internal fun LazyListScope.catalogTagPickerItems(
     tagsLoading: Boolean,
     collapsedGroups: Set<String>,
     onToggleGroup: (String) -> Unit,
-    onToggleTag: (String) -> Unit,
+    onToggleTag: (String, Boolean) -> Unit,
     otherGroupLabel: String,
     russianLocale: Boolean,
 ) {
+    val selection = TagSelection(selected)
     when (layout) {
         SearchTagsLayout.GROUPS -> groupedTagPickerItems(
             canonicalGenres = canonicalGenres,
             sourceTags = sourceTags,
-            selected = selected,
+            selected = selection,
             tagsLoading = tagsLoading,
             collapsedGroups = collapsedGroups,
             onToggleGroup = onToggleGroup,
@@ -222,7 +226,7 @@ internal fun LazyListScope.catalogTagPickerItems(
         SearchTagsLayout.GRID -> gridTagPickerItems(
             canonicalGenres = canonicalGenres,
             sourceTags = sourceTags,
-            selected = selected,
+            selected = selection,
             tagsLoading = tagsLoading,
             onToggleTag = onToggleTag,
             russianLocale = russianLocale,
@@ -230,7 +234,7 @@ internal fun LazyListScope.catalogTagPickerItems(
         SearchTagsLayout.CHIPS -> chipsTagPickerItems(
             canonicalGenres = canonicalGenres,
             sourceTags = sourceTags,
-            selected = selected,
+            selected = selection,
             tagsLoading = tagsLoading,
             onToggleTag = onToggleTag,
             russianLocale = russianLocale,
@@ -238,7 +242,7 @@ internal fun LazyListScope.catalogTagPickerItems(
         SearchTagsLayout.LIST -> listTagPickerItems(
             canonicalGenres = canonicalGenres,
             sourceTags = sourceTags,
-            selected = selected,
+            selected = selection,
             tagsLoading = tagsLoading,
             onToggleTag = onToggleTag,
             russianLocale = russianLocale,
@@ -249,11 +253,11 @@ internal fun LazyListScope.catalogTagPickerItems(
 private fun LazyListScope.groupedTagPickerItems(
     canonicalGenres: List<String>,
     sourceTags: List<SearchTagItem>,
-    selected: Set<String>,
+    selected: TagSelection,
     tagsLoading: Boolean,
     collapsedGroups: Set<String>,
     onToggleGroup: (String) -> Unit,
-    onToggleTag: (String) -> Unit,
+    onToggleTag: (String, Boolean) -> Unit,
     otherGroupLabel: String,
     russianLocale: Boolean,
 ) {
@@ -271,7 +275,7 @@ private fun LazyListScope.groupedTagPickerItems(
             val expanded = groupKey !in collapsedGroups
             val chunks = if (expanded) keys.chunked(CHIP_CHUNK_SIZE) else emptyList()
             val lastSectionIdx = chunks.size
-            val selectedCount = keys.count { isTagSelected(it, selected) }
+            val selectedCount = keys.count { selected[it] != null }
             item("grp-hdr-$groupKey") {
                 TagGroupHeaderCard(
                     title = stringResource(group.labelRes()),
@@ -316,7 +320,7 @@ private fun LazyListScope.groupedTagPickerItems(
                 val expanded = groupKey !in collapsedGroups
                 val chunks = if (expanded) itemsInGroup.chunked(CHIP_CHUNK_SIZE) else emptyList()
                 val lastSectionIdx = chunks.size
-                val selectedCount = itemsInGroup.count { isTagSelected(it.label, selected) }
+                val selectedCount = itemsInGroup.count { selected[it.label] != null }
                 item("grp-hdr-$groupKey") {
                     TagGroupHeaderCard(
                         title = groupName,
@@ -346,9 +350,9 @@ private fun LazyListScope.groupedTagPickerItems(
 private fun LazyListScope.gridTagPickerItems(
     canonicalGenres: List<String>,
     sourceTags: List<SearchTagItem>,
-    selected: Set<String>,
+    selected: TagSelection,
     tagsLoading: Boolean,
-    onToggleTag: (String) -> Unit,
+    onToggleTag: (String, Boolean) -> Unit,
     russianLocale: Boolean,
 ) {
     if (canonicalGenres.isNotEmpty()) {
@@ -369,8 +373,9 @@ private fun LazyListScope.gridTagPickerItems(
                     TagGridTile(
                         label = selectionLabel(key, GenreMatcher.displayName(key, russianLocale), selected),
                         subtitle = null,
-                        selected = isTagSelected(key, selected),
-                        onClick = { onToggleTag(key) },
+                        selected = selected[key] != null,
+                        onClick = { onToggleTag(key, false) },
+                        onLongClick = { onToggleTag(key, true) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -401,8 +406,9 @@ private fun LazyListScope.gridTagPickerItems(
                         TagGridTile(
                             label = selectionLabel(tag.label, tag.label, selected),
                             subtitle = tagSubtitle(tag),
-                            selected = isTagSelected(tag.label, selected),
-                            onClick = { onToggleTag(tag.label) },
+                            selected = selected[tag.label] != null,
+                            onClick = { onToggleTag(tag.label, false) },
+                            onLongClick = { onToggleTag(tag.label, true) },
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }
@@ -416,9 +422,9 @@ private fun LazyListScope.gridTagPickerItems(
 private fun LazyListScope.chipsTagPickerItems(
     canonicalGenres: List<String>,
     sourceTags: List<SearchTagItem>,
-    selected: Set<String>,
+    selected: TagSelection,
     tagsLoading: Boolean,
-    onToggleTag: (String) -> Unit,
+    onToggleTag: (String, Boolean) -> Unit,
     russianLocale: Boolean,
 ) {
     if (canonicalGenres.isNotEmpty()) {
@@ -474,9 +480,9 @@ private fun LazyListScope.chipsTagPickerItems(
 private fun LazyListScope.listTagPickerItems(
     canonicalGenres: List<String>,
     sourceTags: List<SearchTagItem>,
-    selected: Set<String>,
+    selected: TagSelection,
     tagsLoading: Boolean,
-    onToggleTag: (String) -> Unit,
+    onToggleTag: (String, Boolean) -> Unit,
     russianLocale: Boolean,
 ) {
     if (canonicalGenres.isNotEmpty()) {
@@ -491,10 +497,11 @@ private fun LazyListScope.listTagPickerItems(
             TagChecklistRow(
                 label = selectionLabel(key, GenreMatcher.displayName(key, russianLocale), selected),
                 subtitle = null,
-                selected = isTagSelected(key, selected),
+                selected = selected[key] != null,
                 shape = sectionCardShape(idx, canonicalGenres.lastIndex),
                 showDivider = idx < canonicalGenres.lastIndex,
-                onClick = { onToggleTag(key) },
+                onClick = { onToggleTag(key, false) },
+                onLongClick = { onToggleTag(key, true) },
             )
         }
     }
@@ -515,10 +522,11 @@ private fun LazyListScope.listTagPickerItems(
                 TagChecklistRow(
                     label = selectionLabel(item.label, item.label, selected),
                     subtitle = tagSubtitle(item),
-                    selected = isTagSelected(item.label, selected),
+                    selected = selected[item.label] != null,
                     shape = sectionCardShape(idx, sourceTags.lastIndex),
                     showDivider = idx < sourceTags.lastIndex,
-                    onClick = { onToggleTag(item.label) },
+                    onClick = { onToggleTag(item.label, false) },
+                    onLongClick = { onToggleTag(item.label, true) },
                 )
             }
         }
@@ -637,14 +645,129 @@ private fun TagGroupHeaderCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+internal fun GenreFilterRow(
+    selectedGenres: Set<String>,
+    onToggleGenre: (String) -> Unit,
+    modifier: Modifier = Modifier.padding(horizontal = Dimens.l),
+    favorites: Set<String> = emptySet(),
+    onFavorite: ((String) -> Unit)? = null,
+    leadingFilter: (@Composable () -> Unit)? = null,
+    onExclude: (String) -> Unit = onToggleGenre,
+) {
+    if (selectedGenres.isEmpty() && leadingFilter == null) return
+    val russian = isRussianLocale()
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (expanded) {
+        SelectedTagsSheet(selectedGenres, favorites, false, onToggleGenre, onExclude, onFavorite) { expanded = false }
+    }
+    FlowRow(
+        modifier = modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+    ) {
+        leadingFilter?.invoke()
+        if (selectedGenres.size > 3) {
+            val excluded = selectedGenres.count(GenreMatcher::isExcluded)
+            GlassPill(onClick = { expanded = true }, modifier = Modifier) {
+                Row(
+                    Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.tag_included_count, selectedGenres.size - excluded),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        stringResource(R.string.tag_excluded_count, excluded),
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Icon(Icons.Filled.ExpandMore, stringResource(R.string.tag_selected), Modifier.size(18.dp))
+                }
+            }
+            return@FlowRow
+        }
+        selectedGenres.forEach { key ->
+            TagPill(
+                label = GenreMatcher.displayName(GenreMatcher.tagName(key), russian),
+                selected = true,
+                excluded = GenreMatcher.isExcluded(key),
+                removable = true,
+                onClick = { onToggleGenre(key) },
+                onLongClick = { onExclude(key) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TagPill(
+    label: String,
+    selected: Boolean,
+    excluded: Boolean,
+    removable: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val status = stringResource(if (excluded) R.string.tags_exclude else R.string.tags_include)
+    val state = Modifier.semantics {
+        this.selected = selected
+        if (selected) stateDescription = status
+    }
+    val tint = when {
+        excluded -> scheme.error
+        selected -> scheme.primary
+        else -> scheme.onSurfaceVariant
+    }
+    if (removable) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+            GlassPill(onClick = onClick, onLongClick = onLongClick, modifier = state, contentColor = tint) {
+                Row(
+                    Modifier.padding(start = Dimens.m, end = Dimens.s, top = 6.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Filled.Close, null, Modifier.size(15.dp), tint = tint.copy(alpha = 0.78f))
+                }
+            }
+        }
+    } else {
+        Box(
+            state.heightIn(min = 40.dp).clip(CircleShape).combinedClickable(
+                role = Role.Checkbox,
+                onClick = onClick,
+                onLongClickLabel = stringResource(R.string.tags_exclude),
+                onLongClick = onLongClick,
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (selected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.075f),
+            ) {
+                Text(
+                    label, Modifier.padding(horizontal = Dimens.l, vertical = 7.dp),
+                    color = tint, style = MaterialTheme.typography.labelLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun TagChipCardChunk(
     items: List<Pair<String, String>>,
-    selected: Set<String>,
+    selected: TagSelection,
     shape: Shape,
     isFirst: Boolean,
     isLast: Boolean,
     bottomPadding: androidx.compose.ui.unit.Dp,
-    onToggle: (String) -> Unit,
+    onToggle: (String, Boolean) -> Unit,
 ) {
     Surface(
         modifier = Modifier
@@ -664,22 +787,15 @@ private fun TagChipCardChunk(
                     bottom = if (isLast) Dimens.s else 0.dp,
                 ),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             items.forEach { (key, label) ->
-                YomuFilterChip(
-                    selected = isTagSelected(key, selected),
-                    onClick = { onToggle(key) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    label = {
-                        val text = selectionLabel(key, label, selected)
-                        Text(
-                            text,
-                            color = if (GenreMatcher.isExcluded(text)) MaterialTheme.colorScheme.error else Color.Unspecified,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
+                val match = selected[key]
+                TagPill(
+                    label = label,
+                    selected = match != null,
+                    excluded = match != null && GenreMatcher.isExcluded(match),
+                    onClick = { onToggle(key, false) },
+                    onLongClick = { onToggle(key, true) },
                 )
             }
         }
@@ -692,6 +808,7 @@ private fun TagGridTile(
     subtitle: String?,
     selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val containerColor = if (selected) {
@@ -713,7 +830,10 @@ private fun TagGridTile(
         modifier = modifier
             .heightIn(min = Dimens.touch)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(role = Role.Checkbox, onClick = onClick),
+            .combinedClickable(
+                role = Role.Checkbox, onClick = onClick,
+                onLongClickLabel = stringResource(R.string.tags_exclude), onLongClick = onLongClick,
+            ),
         shape = RoundedCornerShape(14.dp),
         color = containerColor,
         contentColor = contentColor,
@@ -751,7 +871,7 @@ private fun TagGridTile(
             }
             if (selected) {
                 Icon(
-                    imageVector = if (GenreMatcher.isExcluded(label)) Icons.Filled.Remove else Icons.Filled.Check,
+                    imageVector = if (GenreMatcher.isExcluded(label)) Icons.Filled.Block else Icons.Filled.Check,
                     contentDescription = stringResource(if (GenreMatcher.isExcluded(label)) R.string.tags_exclude else R.string.tags_include),
                     tint = contentColor,
                     modifier = Modifier.size(18.dp),
@@ -769,12 +889,16 @@ private fun TagChecklistRow(
     shape: Shape,
     showDivider: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(role = Role.Checkbox, onClick = onClick),
+            .combinedClickable(
+                role = Role.Checkbox, onClick = onClick,
+                onLongClickLabel = stringResource(R.string.tags_exclude), onLongClick = onLongClick,
+            ),
         shape = shape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
         border = yomuCardBorder(alpha = 0.2f),
@@ -790,7 +914,7 @@ private fun TagChecklistRow(
             ) {
                 Icon(
                     imageVector = when {
-                        GenreMatcher.isExcluded(label) -> Icons.Filled.Remove
+                        GenreMatcher.isExcluded(label) -> Icons.Filled.Block
                         selected -> Icons.Filled.CheckCircle
                         else -> Icons.Outlined.RadioButtonUnchecked
                     },

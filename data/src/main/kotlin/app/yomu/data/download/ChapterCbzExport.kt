@@ -3,6 +3,7 @@ package app.yomu.data.download
 import app.yomu.core.common.Files
 import java.io.File
 import java.io.OutputStream
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -16,13 +17,30 @@ object ChapterCbzExport {
         require(pages.isNotEmpty()) { "No pages to export" }
         val ordered = pages.sortedBy { it.name }
         ZipOutputStream(out.buffered()).use { zip ->
+            val buf = ByteArray(64 * 1024)
             ordered.forEach { page ->
-                zip.putNextEntry(ZipEntry(page.name))
+                val size = page.length()
+                val crc = CRC32()
+                page.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        crc.update(buf, 0, n)
+                    }
+                }
+                val entry = ZipEntry(page.name).apply {
+                    method = ZipEntry.STORED
+                    this.size = size
+                    compressedSize = size
+                    this.crc = crc.value
+                }
+                zip.putNextEntry(entry)
                 page.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
             }
             if (!comicInfo.isNullOrBlank()) {
-                zip.putNextEntry(ZipEntry("ComicInfo.xml"))
+                val entry = ZipEntry("ComicInfo.xml").apply { method = ZipEntry.DEFLATED }
+                zip.putNextEntry(entry)
                 zip.write(comicInfo.toByteArray())
                 zip.closeEntry()
             }

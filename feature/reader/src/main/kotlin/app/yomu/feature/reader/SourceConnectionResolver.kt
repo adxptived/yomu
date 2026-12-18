@@ -33,7 +33,7 @@ class SourceConnectionResolver(
         if (routeOf(chapter) == Route.DOWNLOADED) {
             val file = chapter.localPath?.let(::File)
             val local = withContext(Dispatchers.IO) {
-                if (chapter.downloaded && file != null && ChapterDownloadFiles.valid(ContentType.MANGA, file)) {
+                if (chapter.downloaded && file != null && (file.isDirectory || (file.isFile && file.length() > 0L))) {
                     runCatching { PageSources.openOfflineChapter(context, chapter.id, file) }.getOrNull()
                 } else null
             }

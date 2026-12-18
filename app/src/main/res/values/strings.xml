@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name" translatable="false">Yomu</string>
     <string name="process_text_label">Look up in Yomu</string>
-    <string name="share_listen_label">Listen in Yomu</string>
+    <string name="share_listen_label">Add to Yomu</string>
     <string name="import_failed_count">failed: %1$d</string>
     <string name="onboarding_skip">Skip</string>
     <string name="onboarding_back">Back</string>
@@ -53,10 +53,15 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_1_titles">
+        <item>More ways to browse tags</item>
+        <item>Tidier book cards</item>
+        <item>Better cover loading</item>
+    </string-array>
     <string-array name="whats_new_3_0_1">
-        <item>Catalog search now supports more source genres and tags with flexible layouts.</item>
-        <item>Book cards keep titles and authors aligned without awkward spacing.</item>
-        <item>Cover loading and wide-cover presentation are more reliable across sources.</item>
+        <item>Tap the icon beside tag search to switch between groups, grid, chips and list.</item>
+        <item>Titles and author names now sit closer together and line up across cards.</item>
+        <item>Covers load more reliably across sources, including wide artwork.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_0">

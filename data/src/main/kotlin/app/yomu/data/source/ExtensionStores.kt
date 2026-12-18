@@ -185,17 +185,20 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
         val nsfw: Int = 0,
         val sources: List<LegacySource>? = null,
     ) {
-        fun toAvailable(store: StoreInfo, base: String) = AvailableExtension(
-            storeUrl = store.url, storeName = store.name,
-            name = name.removePrefix("Tachiyomi: ").removePrefix("Yomu: "),
-            pkg = pkg,
-            apkUrl = if (apk.startsWith("http")) apk else "$base/apk/$apk",
-            iconUrl = "$base/icon/$pkg.png",
-            lang = lang, versionCode = code, versionName = version,
-            libVersion = if (pkg.startsWith("eu.kanade.tachiyomi.")) version.substringBeforeLast('.').toDoubleOrNull() else null,
-            contentWarning = if (nsfw == 1) ContentWarning.NSFW else ContentWarning.SAFE,
-            sources = sources.orEmpty().map { AvailableSource(it.id.toLongOrNull() ?: 0, it.name.ifBlank { name }, it.lang.ifBlank { lang }, it.baseUrl) },
-        )
+        fun toAvailable(store: StoreInfo, base: String): AvailableExtension {
+            val rawApkUrl = if (apk.startsWith("http://") || apk.startsWith("https://")) apk else "$base/apk/$apk"
+            return AvailableExtension(
+                storeUrl = store.url, storeName = store.name,
+                name = name.removePrefix("Tachiyomi: ").removePrefix("Yomu: "),
+                pkg = pkg,
+                apkUrl = rawApkUrl,
+                iconUrl = "$base/icon/$pkg.png",
+                lang = lang, versionCode = code, versionName = version,
+                libVersion = version.substringBeforeLast('.').toDoubleOrNull(),
+                contentWarning = if (nsfw == 1) ContentWarning.NSFW else ContentWarning.SAFE,
+                sources = sources.orEmpty().map { AvailableSource(it.id.toLongOrNull() ?: 0, it.name.ifBlank { name }, it.lang.ifBlank { lang }, it.baseUrl) },
+            )
+        }
     }
 
     @Serializable

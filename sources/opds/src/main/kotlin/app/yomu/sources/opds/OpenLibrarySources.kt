@@ -27,32 +27,44 @@ class GutenbergSource(private val api: String = "https://gutendex.com") : HttpSo
     override val content = SourceContent.BOOK
     override val supportsLatest = true
 
+    private fun parseLinks(o: JsonObject): List<SBookLink> {
+        val formats = (o["formats"] as? JsonObject).orEmpty()
+        return formats.mapNotNull { (type, v) ->
+            val href = (v as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            if (type.startsWith("application/epub") || type.startsWith("application/x-mobipocket") || type.startsWith("text/plain") || type.startsWith("application/pdf")) {
+                SBookLink(href, type.substringBefore(';'))
+            } else {
+                null
+            }
+        }.sortedBy { if (it.mimeType.contains("epub")) 0 else 1 }
+    }
+
     private suspend fun list(url: String): ItemsPage {
-        val root = json.parseToJsonElement(getText(url)).jsonObject
-        val items = root["results"]!!.jsonArray.map { r ->
-            val o = r.jsonObject
-            val formats = o["formats"]?.jsonObject.orEmpty()
-            val links = formats.mapNotNull { (type, v) ->
-                val href = v.jsonPrimitive.contentOrNull ?: return@mapNotNull null
-                if (type.startsWith("application/epub") || type.startsWith("application/x-mobipocket") || type.startsWith("text/plain") || type.startsWith("application/pdf")) {
-                    SBookLink(href, type.substringBefore(';'))
-                } else {
-                    null
-                }
-            }.sortedBy { if (it.mimeType.contains("epub")) 0 else 1 }
+        val root = json.parseToJsonElement(getText(url)) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val items = (root["results"] as? JsonArray).orEmpty().mapNotNull { r ->
+            val o = r as? JsonObject ?: return@mapNotNull null
+            val id = (o["id"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val formats = (o["formats"] as? JsonObject).orEmpty()
             SItem(
-                url = "$api/books/${o["id"]!!.jsonPrimitive.content}",
+                url = "$api/books/$id",
                 title = o.str("title").orEmpty(),
-                author = o["authors"]?.jsonArray?.joinToString("; ") { it.jsonObject.str("name").orEmpty() }?.ifBlank { null },
-                genres = o["subjects"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }?.take(8).orEmpty(),
-                thumbnailUrl = formats["image/jpeg"]?.jsonPrimitive?.contentOrNull,
+                author = (o["authors"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.str("name")?.takeIf { n -> n.isNotBlank() } }?.joinToString("; ")?.ifBlank { null },
+                genres = (o["subjects"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.take(8).orEmpty(),
+                thumbnailUrl = (formats["image/jpeg"] as? JsonPrimitive)?.contentOrNull,
                 type = SourceContent.BOOK,
-                language = o["languages"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull,
-                links = links,
+                language = (o["languages"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull },
+                links = parseLinks(o),
                 initialized = true,
             )
         }
         return ItemsPage(items, root.str("next") != null)
+    }
+
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
+        if (book.links.isNotEmpty()) return book.links
+        val url = book.url.takeIf { it.startsWith("http") } ?: return emptyList()
+        val o = json.parseToJsonElement(getText(url)) as? JsonObject ?: return emptyList()
+        return parseLinks(o)
     }
 
     override suspend fun getPopular(page: Int) = list("$api/books/?sort=popular&page=$page")
@@ -165,9 +177,21 @@ class WikisourceSource(override val lang: String = "en") : HttpSource() {
         initialized = true,
     )
 
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> {
+        if (book.links.isNotEmpty()) return book.links
+        val title = book.title.ifBlank {
+            val encoded = book.url.substringAfterLast("/wiki/", "").substringBefore('#').substringBefore('?')
+            if (encoded.isBlank()) return emptyList()
+            java.net.URLDecoder.decode(encoded, "UTF-8").replace('_', ' ')
+        }
+        return listOf(SBookLink("https://ws-export.wmcloud.org/?format=epub&lang=$lang&page=${enc(title)}", "application/epub+zip", "EPUB"))
+    }
+
     override suspend fun getPopular(page: Int): ItemsPage {
-        val root = json.parseToJsonElement(getText("$baseUrl/w/api.php?action=query&list=random&rnnamespace=0&rnlimit=30&format=json")).jsonObject
-        val list = root["query"]!!.jsonObject["random"]!!.jsonArray.map { item(it.jsonObject.str("title")!!, null) }
+        val root = json.parseToJsonElement(getText("$baseUrl/w/api.php?action=query&list=random&rnnamespace=0&rnlimit=30&format=json")) as? JsonObject
+            ?: return ItemsPage(emptyList(), false)
+        val query = root["query"] as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val list = (query["random"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("title")?.let { t -> item(t, null) } }
         return ItemsPage(list, page < 5)
     }
 
@@ -177,10 +201,13 @@ class WikisourceSource(override val lang: String = "en") : HttpSource() {
         val offset = (page - 1) * 30
         val root = json.parseToJsonElement(
             getText("$baseUrl/w/api.php?action=query&list=search&srsearch=${enc(query)}&srnamespace=0&srlimit=30&sroffset=$offset&format=json"),
-        ).jsonObject
-        val q = root["query"]!!.jsonObject
-        val list = q["search"]!!.jsonArray.map { it.jsonObject.let { o -> item(o.str("title")!!, o.str("snippet")) } }
-        val total = q["searchinfo"]?.jsonObject?.get("totalhits")?.jsonPrimitive?.intOrNull ?: 0
+        ) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val q = root["query"] as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val list = (q["search"] as? JsonArray).orEmpty().mapNotNull {
+            val o = it as? JsonObject ?: return@mapNotNull null
+            o.str("title")?.let { t -> item(t, o.str("snippet")) }
+        }
+        val total = (q["searchinfo"] as? JsonObject)?.get("totalhits")?.let { (it as? JsonPrimitive)?.intOrNull } ?: 0
         return ItemsPage(list, offset + 30 < total)
     }
 }

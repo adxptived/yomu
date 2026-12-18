@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -242,6 +244,7 @@ fun TitleScreen(
     /** C3: opens the tracking service's own page for a linked title. */
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
     onFindInSources: ((String) -> Unit)? = null,
+    onSearchTags: ((Set<String>) -> Unit)? = null,
     onOpenMetadataMatch: (() -> Unit)? = null,
 ) {
     val cover by viewModel.entry.collectAsStateWithLifecycle()
@@ -261,6 +264,7 @@ fun TitleScreen(
             onReplaceSavedEdition = onReplaceSavedEdition,
             onOpenTrackerPage = onOpenTrackerPage,
             onFindInSources = onFindInSources,
+            onSearchTags = onSearchTags,
             onOpenMetadataMatch = onOpenMetadataMatch,
         )
     }
@@ -282,11 +286,13 @@ private fun TitleContent(
     onReplaceSavedEdition: ((Long, Long) -> Unit)?,
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
     onFindInSources: ((String) -> Unit)? = null,
+    onSearchTags: ((Set<String>) -> Unit)? = null,
     onOpenMetadataMatch: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val incognito = LocalIncognito.current
     val entry by viewModel.entry.collectAsStateWithLifecycle()
+    val favoriteTags by viewModel.tagFavorites.tags.collectAsStateWithLifecycle()
     val externalMetadata by viewModel.externalMetadata.collectAsStateWithLifecycle()
     val related by viewModel.related.collectAsStateWithLifecycle()
     val trackerDetails by viewModel.trackerDetails.collectAsStateWithLifecycle()
@@ -682,21 +688,27 @@ private fun TitleContent(
                 }
                 if (sourceMissing) item(key = "missing") { MissingSourceCard(onMigrate = { onMigrate(e.id, e.title) }) }
                 item(key = "actions") {
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    ) {
-                        ToolbarPill(
-                            icon = if (e.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
-                            onClick = { toggleFavorite(e) },
-                        )
-                        if (!isBook) TrackingButton(tracks.size) { showTracking = true }
-                        viewModel.webUrl()?.let { url ->
-                            ToolbarPill(Icons.Filled.Public, stringResource(R.string.title_open_webview), { onOpenWebView(url) })
+                    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            ToolbarPill(
+                                icon = if (e.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
+                                onClick = { toggleFavorite(e) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!isBook) ToolbarPill(
+                                Icons.Outlined.TrackChanges,
+                                if (tracks.isEmpty()) stringResource(R.string.track_button) else stringResource(R.string.track_button_n, tracks.size),
+                                { showTracking = true }, Modifier.weight(1f),
+                            )
                         }
-                        if (!isBook && onOpenMetadataMatch != null) {
-                            ToolbarPill(Icons.Filled.Search, stringResource(R.string.metadata_find), onOpenMetadataMatch)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            viewModel.webUrl()?.let { url ->
+                                ToolbarPill(Icons.Filled.Public, stringResource(R.string.title_open_webview), { onOpenWebView(url) }, Modifier.weight(1f))
+                            }
+                            if (!isBook && onOpenMetadataMatch != null) {
+                                ToolbarPill(Icons.Filled.Search, stringResource(R.string.metadata_find), onOpenMetadataMatch, Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -706,6 +718,9 @@ private fun TitleContent(
                         TitleTags(
                             tags = displayGenres,
                             onTagClick = onFindInSources,
+                            favorites = favoriteTags,
+                            onFavorite = viewModel.tagFavorites::toggle,
+                            onSearchTags = onSearchTags,
                         )
                     }
                 }
@@ -1320,9 +1335,14 @@ private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, c
                 label = "title-cover-width",
             )
             val details: @Composable () -> Unit = {
-                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(e.title, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                    val people = listOfNotNull(e.author, e.artist?.takeIf { it != e.author }).joinToString(", ")
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = if (poster) Alignment.CenterHorizontally else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    Text(e.title, textAlign = if (poster) TextAlign.Center else TextAlign.Start, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    val people = listOfNotNull(e.author, e.artist).map { it.trim().trimEnd(',', ';').trim() }
+                        .filter { it.isNotBlank() }.distinctBy { it.lowercase() }.joinToString(", ")
                     if (people.isNotBlank()) {
                         MetaLine(listOf(MetaItem(Icons.Outlined.Person, people)), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                     }
@@ -1330,9 +1350,10 @@ private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, c
                         listOfNotNull(
                             statusLabel(context, e.status)?.let { MetaItem(statusIcon(e.status), it) },
                             MetaItem(typeIcon(e.type), contentLabel(context, e.type)),
+                            sourceName?.let { MetaItem(Icons.Outlined.Extension, it) },
                         ),
+                        maxLines = 3,
                     )
-                    if (sourceName != null) MetaLine(listOf(MetaItem(Icons.Outlined.Extension, sourceName)), maxLines = 2)
                 }
             }
             if (poster) {
@@ -1440,17 +1461,23 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
 
 @Composable
 private fun Description(text: String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
+    var overflow by remember(text) { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().animateContentSize(animationSpec = motionSpec()).clickable { expanded = !expanded }.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+        Modifier.fillMaxWidth().padding(Dimens.l).animateContentSize(animationSpec = motionSpec())
+            .clickable(enabled = overflow || expanded) { expanded = !expanded },
+        verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
+        Text(stringResource(R.string.title_about_heading), style = MaterialTheme.typography.titleMedium)
         Text(
             text.trim(),
+            onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = if (expanded) Int.MAX_VALUE else 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        if (overflow || expanded) Text(
             stringResource(if (expanded) R.string.show_less else R.string.show_more),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,

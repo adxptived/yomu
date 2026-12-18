@@ -175,15 +175,18 @@ object ResumablePageFetcher {
             return Outcome.Progress(total, null, null)
         }
 
-        val request = Request.Builder().url(url).apply {
-            source.imageHeaders().forEach { (k, v) -> header(k, v) }
-            if (pos > 0) {
-                header("Range", "bytes=$pos-")
-                state.validator?.let { header("If-Range", it) }
-            }
-        }.build()
+        // Extensions can use an opaque page token and construct the actual HTTP request themselves.
         val sourceResponse = source.fetchImage(page, url)
-        val response = sourceResponse ?: client.newCall(request).await()
+        val response = sourceResponse ?: run {
+            val request = Request.Builder().url(url).apply {
+                source.imageHeaders().forEach { (k, v) -> header(k, v) }
+                if (pos > 0) {
+                    header("Range", "bytes=$pos-")
+                    state.validator?.let { header("If-Range", it) }
+                }
+            }.build()
+            client.newCall(request).await()
+        }
         return response.use { r ->
             if (r.code == 416) {
                 // Either everything is already here or the partial belongs to another version of the file.

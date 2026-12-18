@@ -34,7 +34,8 @@ object Xhtml {
         append("<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"")
         if (!lang.isNullOrBlank()) append(" lang=\"${escape(lang)}\" xml:lang=\"${escape(lang)}\"")
         append(">\n<head><meta charset=\"utf-8\"/><title>").append(escape(title)).append("</title>")
-        append("<link rel=\"stylesheet\" type=\"text/css\" href=\"").append(css).append("\"/></head>\n<body")
+        if (css.isNotBlank()) append("<link rel=\"stylesheet\" type=\"text/css\" href=\"").append(css).append("\"/>")
+        append("</head>\n<body")
         if (bodyClass != null) append(" class=\"$bodyClass\"")
         append(">\n").append(body).append("\n</body>\n</html>\n")
     }

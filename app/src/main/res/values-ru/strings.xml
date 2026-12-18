@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="process_text_label">Найти в Yomu</string>
-    <string name="share_listen_label">Слушать в Yomu</string>
+    <string name="share_listen_label">Добавить в Yomu</string>
     <string name="import_failed_count">с ошибкой: %1$d</string>
     <string name="onboarding_skip">Пропустить</string>
     <string name="onboarding_back">Назад</string>
@@ -54,10 +54,15 @@
     <string name="whats_new_title">Что нового в Yomu</string>
     <string name="whats_new_ok">Понятно</string>
     <string name="whats_new_all">Все изменения</string>
+    <string-array name="whats_new_3_0_1_titles">
+        <item>Четыре вида тегов</item>
+        <item>Карточки книг</item>
+        <item>Загрузка обложек</item>
+    </string-array>
     <string-array name="whats_new_3_0_1">
-        <item>В поиске каталога стало больше жанров и тегов источников, а раскладку можно менять.</item>
-        <item>Названия и авторы в карточках книг выровнены без лишних пустых промежутков.</item>
-        <item>Загрузка обложек и отображение широких обложек стали надёжнее для разных источников.</item>
+        <item>Нажмите значок справа от поиска тегов, чтобы переключаться между группами, сеткой, тегами и списком.</item>
+        <item>Названия книг и имена авторов теперь выровнены без лишних отступов.</item>
+        <item>Обложки из разных источников загружаются стабильнее, а широкие изображения отображаются корректнее.</item>
     </string-array>
 
     <string-array name="whats_new_3_0_0">

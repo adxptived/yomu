@@ -44,7 +44,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class SourceRoute(val sourceId: Long, val query: String? = null, val navUrl: String? = null, val navTitle: String? = null, val tab: String? = null)
 
 /** [migrateFrom] >= 0 switches the global search to migration of that entry. */
-@Serializable data class GlobalSearchRoute(val query: String? = null, val migrateFrom: Long = -1, val migrateTo: Long = -1)
+@Serializable data class GlobalSearchRoute(val query: String? = null, val migrateFrom: Long = -1, val migrateTo: Long = -1, val tags: List<String> = emptyList())
 
 @Serializable data class TitleRoute(val entryId: Long)
 

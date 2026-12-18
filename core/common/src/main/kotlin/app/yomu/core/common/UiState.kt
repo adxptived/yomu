@@ -87,11 +87,7 @@ sealed class AppError(message: String? = null, cause: Throwable? = null) : Excep
         private fun fallback(t: Throwable): AppError {
             // Wrapped by network interceptors or source adapters (IOException(NoSuchMethodError), …).
             generateSequence(t) { it.cause }.take(8).firstOrNull { it is LinkageError }?.let { return Incompatible(it) }
-            if (t.isA("kotlinx.serialization.SerializationException") || t.isA("org.json.JSONException") ||
-                t.isA("com.google.gson.JsonParseException")
-            ) {
-                return BadData(t)
-            }
+            if (generateSequence(t) { it.cause }.take(8).any { it.isBadData() }) return BadData(t)
             val code = t.message?.let { HTTP_MESSAGE.find(it.trim()) }?.groupValues?.get(1)?.toIntOrNull()
             if (code != null && code >= 400) return Http(code, t.message)
             if (generateSequence(t) { it.cause }.take(8).any(::isNoSpace)) return NoSpace()
@@ -128,3 +124,9 @@ private fun isNoSpace(t: Throwable): Boolean {
 /** Whether this throwable is an instance of the class [name], checked by name (the library may not be on the classpath). */
 private fun Throwable.isA(name: String): Boolean =
     generateSequence<Class<*>>(javaClass) { it.superclass }.any { it.name == name }
+
+// Some extension runtimes keep only the decoder class name in the wrapper message.
+private fun Throwable.isBadData(): Boolean =
+    isA("kotlinx.serialization.SerializationException") || isA("org.json.JSONException") ||
+        isA("com.google.gson.JsonParseException") || message?.contains("JsonDecodingException:") == true ||
+        message?.startsWith("Unexpected JSON token") == true

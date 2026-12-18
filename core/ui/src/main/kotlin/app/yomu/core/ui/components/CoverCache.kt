@@ -83,6 +83,7 @@ object CoverCache {
             if (failures.blocked(url) || !warmed.add(url)) return@forEach
             scope.launch {
                 permits.withPermit {
+                    if (loader.diskCache?.openSnapshot(url)?.use { true } == true) return@withPermit
                     val request = ImageRequest.Builder(context)
                         .data(url)
                         .size(size)

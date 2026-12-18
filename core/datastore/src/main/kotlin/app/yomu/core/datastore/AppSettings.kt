@@ -355,6 +355,7 @@ class AppSettings(
     /** Global search hides sources without results. */
     val globalSearchOnlyResults = bool("global_search_only_results", false)
 
+    val favoriteSearchTags = stringSet("favorite_search_tags")
     val catalogSearchPresets = json("catalog_search_presets", emptyList(), ListSerializer(CatalogSearchPreset.serializer()))
     /** Recent searches in a source (newest first, at most 10). */
     val sourceSearchHistory = json("source_search_history", emptyList(), ListSerializer(String.serializer()))
@@ -736,4 +737,11 @@ data class CatalogSearchPreset(
     val hideLibrary: Boolean = false,
     val withCover: Boolean = false,
     val alphabetical: Boolean = false,
+    val strictTags: Boolean = false,
+    val formats: Set<String> = emptySet(),
+    val excludedFormats: Set<String> = emptySet(),
+    val unpinnedOnly: Boolean = false,
+    val libraryOnly: Boolean = false,
+    val withoutCover: Boolean = false,
+    val descending: Boolean = false,
 )

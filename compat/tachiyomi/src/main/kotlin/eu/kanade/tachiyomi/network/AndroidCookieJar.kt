@@ -36,18 +36,18 @@ class AndroidCookieJar : CookieJar {
         val urlString = url.toString()
         val cookies = m.getCookie(urlString) ?: return 0
 
-        fun List<String>.filterNames(): List<String> {
-            return if (cookieNames != null) {
-                this.filter { it in cookieNames }
-            } else {
-                this
-            }
-        }
-
+        val targets = cookieNames?.map { it.trim() }?.toSet()
         return cookies.split(";")
-            .map { it.substringBefore("=") }
-            .filterNames()
-            .onEach { m.setCookie(urlString, "$it=;Max-Age=$maxAge") }
+            .map { it.substringBefore("=").trim() }
+            .filter { it.isNotEmpty() && (targets == null || it in targets) }
+            .distinct()
+            .onEach { name ->
+                m.setCookie(urlString, "$name=; Path=/; Max-Age=$maxAge")
+                val host = url.host
+                if (host.contains('.') && !host.all { it.isDigit() || it == '.' }) {
+                    m.setCookie(urlString, "$name=; Domain=.$host; Path=/; Max-Age=$maxAge")
+                }
+            }
             .count()
     }
 

@@ -1,5 +1,6 @@
 package app.yomu.feature.annotations
 
+import app.yomu.core.ui.components.YomuStarOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.FormatUnderlined
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -74,7 +74,7 @@ fun SelectionAction.icon(): ImageVector = when (this) {
     SelectionAction.QUOTE -> Icons.Default.FormatQuote
     SelectionAction.MEANING -> Icons.AutoMirrored.Filled.MenuBook
     SelectionAction.TRANSLATE -> Icons.Default.Translate
-    SelectionAction.SAVE_WORD -> Icons.Default.StarOutline
+    SelectionAction.SAVE_WORD -> YomuStarOutline
     SelectionAction.COPY -> Icons.Default.ContentCopy
     SelectionAction.SHARE -> Icons.Default.Share
     SelectionAction.SHARE_IMAGE -> Icons.Default.Image

@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.components.DroppedGlyph
 import app.yomu.core.ui.components.ReadingGlyph
 import androidx.compose.material.icons.filled.Replay
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -470,13 +470,13 @@ private fun TrackCard(
                     YomuAssistChip(
                         onClick = { scoreMenu = true },
                         label = { Text(if (track.score > 0) formatTrackScore(track.score) else stringResource(R.string.track_no_score)) },
-                        leadingIcon = { Icon(Icons.Outlined.Star, null, Modifier.size(18.dp)) },
+                        leadingIcon = { Icon(YomuStar, null, Modifier.size(18.dp)) },
                     )
                     YomuDropdownMenu(expanded = scoreMenu, onDismissRequest = { scoreMenu = false }) {
                         for (n in 10 downTo 0) {
                             YomuMenuItem(
                                 text = if (n == 0) stringResource(R.string.track_no_score) else n.toString(),
-                                icon = Icons.Outlined.Star, selected = track.score == n.toFloat(),
+                                icon = YomuStar, selected = track.score == n.toFloat(),
                                 onClick = {
                                     scoreMenu = false
                                     viewModel.updateTrack(track) { e -> e.copy(score = n.toFloat()) }

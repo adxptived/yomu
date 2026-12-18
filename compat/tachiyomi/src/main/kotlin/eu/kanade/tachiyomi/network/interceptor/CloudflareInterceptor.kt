@@ -21,9 +21,11 @@ import timber.log.Timber
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.locks.ReentrantReadWriteLock
-import kotlin.concurrent.read
-import kotlin.concurrent.write
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * Solves non-interactive Cloudflare challenges in an invisible WebView and retries the request with the
@@ -37,8 +39,10 @@ class CloudflareInterceptor(
 
     private val executor = ContextCompat.getMainExecutor(context)
 
-    // Requests to a host share its lock while a challenge is solved, so concurrent requests wait for one WebView.
-    private val hostLocks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
+    // Only the challenge-solve phase is serialized per host; normal requests proceed concurrently without holding locks.
+    private class HostState(val lock: ReentrantLock = ReentrantLock(), val waiters: AtomicInteger = AtomicInteger(0))
+    private val hostLocks = ConcurrentHashMap<String, HostState>()
+    private val failedUntil = ConcurrentHashMap<String, Long>()
 
     private val listenerScript = """
         addEventListener("message", ({data}) => {
@@ -56,30 +60,41 @@ class CloudflareInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val host = request.url.host
-        val lock = hostLocks.computeIfAbsent(host) { ReentrantReadWriteLock() }
-        try {
-            val (response, clearance) = lock.read {
-                val response = chain.proceed(request)
-                if (!shouldIntercept(response)) return response
-                response to clearance(request.url)
-            }
+        val response = chain.proceed(request)
+        if (!shouldIntercept(response)) return response
 
-            lock.write {
+        val host = request.url.host
+        val clearance = clearance(request.url)
+        val cooldown = failedUntil[host] ?: 0L
+        if (cooldown > System.currentTimeMillis()) {
+            return response
+        }
+
+        val state = hostLocks.computeIfAbsent(host) { HostState() }
+        state.waiters.incrementAndGet()
+        try {
+            state.lock.withLock {
                 // Another request may have solved the challenge while this one waited
                 if (isCleared(request.url, clearance)) {
                     response.close()
                 } else {
+                    val afterCooldown = failedUntil[host] ?: 0L
+                    if (afterCooldown > System.currentTimeMillis()) return response
                     if (!prepareWebView()) return response
-                    solve(request, response, clearance)
+                    try {
+                        solve(request, response, clearance)
+                        failedUntil.remove(host)
+                    } catch (e: IOException) {
+                        failedUntil[host] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
+                        throw e
+                    }
                 }
             }
-
             return chain.proceed(request)
         } finally {
-            // The lock is only needed while a challenge is being solved: keeping one per host forever leaks them
-            // (a source can use hundreds of hosts), so it is dropped once nobody waits on it.
-            if (!lock.hasQueuedThreads() && !lock.isWriteLocked && lock.readLockCount == 0) hostLocks.remove(host, lock)
+            if (state.waiters.decrementAndGet() == 0) {
+                hostLocks.remove(host, state)
+            }
         }
     }
 
@@ -117,11 +132,12 @@ class CloudflareInterceptor(
         val latch = CountDownLatch(1)
 
         var webview: WebView? = null
-        var challengeFound = false
-        var cloudflareBypassed = false
-        var challengeFailed = false
-        var isWebViewOutdated = false
-        var isRenderProcessGone = false
+        val challengeFound = AtomicBoolean(false)
+        val cloudflareBypassed = AtomicBoolean(false)
+        val challengeFailed = AtomicBoolean(false)
+        val isWebViewOutdated = AtomicBoolean(false)
+        val isRenderProcessGone = AtomicBoolean(false)
+        val createError = AtomicReference<Throwable?>(null)
 
         val origRequestUrl = originalRequest.url.toString()
         // A WebView can only load a page with GET; the clearance covers the whole site, so earn it on the root page.
@@ -133,92 +149,107 @@ class CloudflareInterceptor(
         val headers = originalRequest.headers.toWebViewHeaders()
 
         executor.execute {
-            val view = createWebView(originalRequest)
-            webview = view
+            try {
+                val view = createWebView(originalRequest)
+                webview = view
 
-            fun onChallengeEvent(event: String) {
-                when (event) {
-                    // The challenge cannot be solved non-interactively, abort.
-                    "interactiveBegin" -> latch.countDown()
-                    "fail" -> {
-                        challengeFailed = true
-                        latch.countDown()
-                    }
-                }
-            }
-
-            view.addJavascriptInterface(
-                object {
-                    @Suppress("unused")
-                    @JavascriptInterface
-                    fun postMessage(event: String) = onChallengeEvent(event)
-                },
-                "yomuCf",
-            )
-
-            view.webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView, url: String) {
-                    if (!challengeFailed && isCleared(originalRequest.url, originalClearance)) {
-                        cloudflareBypassed = true
-                        latch.countDown()
-                    }
-                    if (url == challengeUrl) {
-                        if (!challengeFound) {
-                            // The first request didn't return the challenge, abort.
-                            latch.countDown()
-                        } else {
-                            view.evaluateJavascript(listenerScript, null)
-                        }
-                    }
-                }
-
-                override fun onReceivedHttpError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    errorResponse: WebResourceResponse?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        val mitigated = errorResponse?.responseHeaders?.entries
-                            ?.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }?.value
-                        if (mitigated == "challenge") {
-                            challengeFound = true
-                        } else {
+                fun onChallengeEvent(event: String) {
+                    when (event) {
+                        // The challenge cannot be solved non-interactively, abort.
+                        "interactiveBegin" -> latch.countDown()
+                        "fail" -> {
+                            challengeFailed.set(true)
                             latch.countDown()
                         }
                     }
                 }
 
-                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    // Not handling it kills the app, failing the bypass is enough
-                    Timber.e("WebView renderer gone during Cloudflare bypass: crashed=%s, url=%s", detail.didCrash(), origRequestUrl)
-                    isRenderProcessGone = true
-                    latch.countDown()
-                    return true
-                }
-            }
+                view.addJavascriptInterface(
+                    object {
+                        @Suppress("unused")
+                        @JavascriptInterface
+                        fun postMessage(event: String) = onChallengeEvent(event)
+                    },
+                    "yomuCf",
+                )
 
-            view.loadUrl(challengeUrl, headers)
+                view.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        if (!challengeFailed.get() && isCleared(originalRequest.url, originalClearance)) {
+                            cloudflareBypassed.set(true)
+                            latch.countDown()
+                        }
+                        if (url == challengeUrl || url.startsWith(challengeUrl.substringBefore('?'))) {
+                            if (!challengeFound.get()) {
+                                // The first request didn't return the challenge, abort.
+                                latch.countDown()
+                            } else {
+                                view.evaluateJavascript(listenerScript, null)
+                            }
+                        }
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        errorResponse: WebResourceResponse?,
+                    ) {
+                        if (request?.isForMainFrame == true) {
+                            val mitigated = errorResponse?.responseHeaders?.entries
+                                ?.firstOrNull { it.key.equals("cf-mitigated", ignoreCase = true) }?.value
+                            if (mitigated == "challenge") {
+                                challengeFound.set(true)
+                            } else {
+                                latch.countDown()
+                            }
+                        }
+                    }
+
+                    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                        // Not handling it kills the app, failing the bypass is enough
+                        Timber.e("WebView renderer gone during Cloudflare bypass: crashed=%s, url=%s", detail.didCrash(), origRequestUrl)
+                        isRenderProcessGone.set(true)
+                        latch.countDown()
+                        return true
+                    }
+                }
+
+                view.loadUrl(challengeUrl, headers)
+            } catch (t: Throwable) {
+                Timber.e(t, "Failed to create WebView for Cloudflare bypass")
+                createError.set(t)
+                latch.countDown()
+            }
         }
 
         latch.awaitFor30Seconds()
 
+        val cleanupLatch = CountDownLatch(1)
         executor.execute {
-            if (!cloudflareBypassed && !isRenderProcessGone) {
-                isWebViewOutdated = webview?.isOutdated() == true
-            }
-            webview?.run {
-                if (!isRenderProcessGone) {
-                    removeJavascriptInterface("yomuCf")
-                    stopLoading()
+            try {
+                if (!cloudflareBypassed.get() && !isRenderProcessGone.get()) {
+                    isWebViewOutdated.set(webview?.isOutdated() == true)
                 }
-                destroy()
+                webview?.run {
+                    if (!isRenderProcessGone.get()) {
+                        removeJavascriptInterface("yomuCf")
+                        stopLoading()
+                    }
+                    destroy()
+                }
+            } catch (t: Throwable) {
+                Timber.w(t, "Failed to clean up Cloudflare WebView")
+            } finally {
+                cleanupLatch.countDown()
             }
         }
+        runCatching { cleanupLatch.await(2, java.util.concurrent.TimeUnit.SECONDS) }
 
-        if (!cloudflareBypassed) {
+        if (!cloudflareBypassed.get()) {
             // A clearance from a failed challenge would only be rejected again
             cookieManager.remove(originalRequest.url, COOKIE_NAMES, 0)
-            if (isWebViewOutdated) toast(R.string.compat_webview_outdated)
+            if (isWebViewOutdated.get()) toast(R.string.compat_webview_outdated)
+            createError.get()?.let { Timber.w(it, "Cloudflare WebView creation failed") }
             throw CloudflareBypassException()
         }
     }
@@ -226,5 +257,6 @@ class CloudflareInterceptor(
 
 private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
 private val COOKIE_NAMES = listOf("cf_clearance")
+private const val FAILURE_COOLDOWN_MS = 45_000L
 
 private class CloudflareBypassException : Exception()

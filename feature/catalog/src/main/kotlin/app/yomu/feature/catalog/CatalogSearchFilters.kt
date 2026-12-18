@@ -1,15 +1,31 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.YomuStarOutline
+import app.yomu.core.ui.components.YomuStar
+import app.yomu.core.ui.components.navEdgeBackdrop
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.VerticalDivider
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.glassFinish
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.Scaffold
+import androidx.compose.ui.input.pointer.pointerInput
+import app.yomu.core.ui.components.barBackdrop
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -26,9 +42,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.IconButton
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,16 +77,15 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.catalog.SearchTagItem
 import app.yomu.domain.catalog.GenreMatcher
 import app.yomu.domain.catalog.SearchTagsLayout
-import app.yomu.source.SourceContent
 
 // Source-specific labels have no reliable rating outside a loaded tag snapshot.
 internal fun Set<String>.visibleSearchTags(conceal: Boolean): Set<String> =
     if (!conceal) this else filterTo(linkedSetOf()) { GenreMatcher.findGenre(GenreMatcher.tagName(it)) != null }
 
 internal fun matchingGenres(query: String): List<String> {
-    val needle = query.trim()
-    return GenreMatcher.CANONICAL_GENRES.filter { g ->
-        g.en.contains(needle, true) || g.ru.contains(needle, true) || g.aliases.any { it.contains(needle, true) }
+    val needle = GenreMatcher.normalize(query)
+    return GenreMatcher.CANONICAL_GENRES.filter { genre ->
+        GenreMatcher.aliasesFor(genre.key).any { needle in it }
     }.map { it.key }
 }
 
@@ -114,6 +131,7 @@ internal fun extraTagItems(
 internal fun CatalogFiltersSheet(
     showGenres: Boolean,
     showOptions: Boolean,
+    startWithOptions: Boolean = false,
     presets: List<CatalogSearchPreset> = emptyList(),
     allowPresets: Boolean = false,
     hideAdult: Boolean = false,
@@ -128,6 +146,8 @@ internal fun CatalogFiltersSheet(
     tagItems: List<SearchTagItem> = emptyList(),
     tagsLoading: Boolean = false,
     tagsLayout: SearchTagsLayout = SearchTagsLayout.GROUPS,
+    favorites: Set<String> = emptySet(),
+    onFavorite: ((String) -> Unit)? = null,
     onSelectTagsLayout: (SearchTagsLayout) -> Unit = {},
     onClear: () -> Unit,
     onDismiss: () -> Unit,
@@ -135,13 +155,15 @@ internal fun CatalogFiltersSheet(
 ) {
     var draft by rememberSaveable { mutableStateOf(selected) }
     var query by rememberSaveable { mutableStateOf("") }
-    var tab by rememberSaveable { mutableStateOf(if (showGenres) "genres" else "options") }
+    var tab by rememberSaveable { mutableStateOf(if (showGenres && !startWithOptions) "genres" else "options") }
     var saveDialog by remember { mutableStateOf(false) }
     var collapsedGroups by rememberSaveable { mutableStateOf(emptySet<String>()) }
     val russian = isRussianLocale()
-    var exclude by rememberSaveable { mutableStateOf(false) }
     var adultSection by remember(hideAdult, concealAdult) { mutableStateOf(false) }
-    val toggle: (String) -> Unit = { key -> draft = toggleNormalizedTag(key, draft, exclude) }
+    val toggle: (String, Boolean) -> Unit = { key, exclude ->
+        val current = selectedTag(GenreMatcher.tagName(key), draft)
+        draft = if (!exclude && current != null) draft - current else toggleNormalizedTag(key, draft, exclude)
+    }
     val toggleGroup: (String) -> Unit = { groupKey ->
         collapsedGroups = if (groupKey in collapsedGroups) collapsedGroups - groupKey else collapsedGroups + groupKey
     }
@@ -160,9 +182,16 @@ internal fun CatalogFiltersSheet(
             }
         } else draft
     }
-    val filteredTags = remember(query, allTags, adultSection) {
-        val needle = GenreMatcher.normalize(query)
-        allTags.filter { it.adult == adultSection && (needle.isEmpty() || GenreMatcher.normalize(it.label).contains(needle)) }
+    val names = remember(allTags) { allTags.associateWith { GenreMatcher.normalize(it.label) } }
+    val needle = remember(query) { GenreMatcher.normalize(query) }
+    var showFavorites by rememberSaveable { mutableStateOf(false) }
+    val visibleFavorites = remember(favorites, hideAdult, concealAdult, adultSection, generalNames) {
+        if (!hideAdult && (!concealAdult || adultSection)) favorites else favorites.filterTo(linkedSetOf()) {
+            GenreMatcher.findGenre(it) != null || GenreMatcher.normalize(it) in generalNames
+        }
+    }
+    val filteredTags = remember(needle, names, adultSection) {
+        allTags.filter { it.adult == adultSection && names.getValue(it).contains(needle) }
     }
     val filtered = remember(query, adultSection) { if (adultSection) emptyList() else matchingGenres(query) }
     val tagList = rememberLazyListState()
@@ -171,7 +200,17 @@ internal fun CatalogFiltersSheet(
 
     YomuSheet(onDismiss = onDismiss) {
         val focus = LocalFocusManager.current
-        Column(Modifier.fillMaxWidth().fillMaxHeight(if (showGenres) 0.88f else 0.58f).padding(horizontal = Dimens.l)) {
+        val backdrop = rememberHazeState()
+        var footer by remember { mutableStateOf(64.dp) }
+        val density = LocalDensity.current
+        if (showFavorites) {
+            SelectedTagsSheet(
+                visibleDraft, visibleFavorites, true,
+                onToggle = { toggle(it, false) }, onExclude = { toggle(it, true) },
+                onFavorite = onFavorite, onDismiss = { showFavorites = false },
+            )
+        }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (showGenres) 0.88f else 0.58f)) {
             if (showGenres && showOptions) {
                 YomuSegmentedTabs(
                     tabs = buildList {
@@ -182,184 +221,261 @@ internal fun CatalogFiltersSheet(
                     selectedKey = tab,
                     onSelect = { focus.clearFocus(); tab = it },
                     transparent = true,
-                    contentPadding = PaddingValues(0.dp),
+                    contentPadding = PaddingValues(horizontal = Dimens.l),
                 )
             } else {
                 Text(
                     stringResource(if (showGenres) R.string.catalog_find_genres_tags else R.string.source_filters),
+                    modifier = Modifier.padding(horizontal = Dimens.l),
                     style = MaterialTheme.typography.titleLarge,
                 )
             }
-            if (tab == "saved" && allowPresets) {
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = Dimens.m)) {
-                    item {
-                        GlassButton(
-                            onClick = { saveDialog = true },
-                            enabled = draft.isNotEmpty() || optionCount > 0,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.filter_template_save)) }
-                        Text(
-                            stringResource(R.string.catalog_saved_hint), Modifier.padding(vertical = Dimens.m),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (tab == "saved" && allowPresets) {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
+                    ) {
+                        item {
+                            val count = draft.size + optionCount
+                            SearchHeading(stringResource(R.string.search_current_filters) + " · $count")
+                            Row(
+                                Modifier.fillMaxWidth().clip(CircleShape)
+                                    .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    Modifier.weight(1f).heightIn(min = Dimens.touch)
+                                        .clickable(enabled = count > 0) { saveDialog = true }.padding(horizontal = Dimens.s),
+                                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val tint = if (count > 0) MaterialTheme.colorScheme.onSurface
+                                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+                                    Icon(Icons.Outlined.BookmarkAdd, null, Modifier.size(18.dp), tint = tint)
+                                    Text(stringResource(R.string.filter_template_save), Modifier.padding(start = Dimens.xs),
+                                        color = tint, style = MaterialTheme.typography.labelLarge)
+                                }
+                                if (onFavorite != null) {
+                                    VerticalDivider(Modifier.height(22.dp))
+                                    Row(
+                                        Modifier.weight(1f).heightIn(min = Dimens.touch)
+                                            .clickable { showFavorites = true }.padding(horizontal = Dimens.s),
+                                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(if (visibleFavorites.isEmpty()) YomuStarOutline else YomuStar, null,
+                                            Modifier.size(17.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.tag_favorites) + " · " + visibleFavorites.size,
+                                            Modifier.padding(start = Dimens.xs), style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                            SearchHeading(stringResource(R.string.search_saved_sets) + " · " + presets.size)
+                            if (presets.isEmpty()) {
+                                YomuCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(Dimens.xl), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                                        Icon(Icons.Outlined.Bookmarks, null, tint = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.search_empty_sets), style = MaterialTheme.typography.titleMedium)
+                                        Text(stringResource(R.string.catalog_saved_hint), style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                        items(presets, key = { it.name }) { preset ->
+                            YomuCard(Modifier.fillMaxWidth().padding(bottom = Dimens.s)) {
+                                Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(
+                                        Modifier.weight(1f).clickable {
+                                            draft = preset.tags
+                                            onLoad(preset)
+                                            query = ""
+                                            tab = if (draft.isEmpty()) "options" else "genres"
+                                        }.padding(vertical = Dimens.m),
+                                    ) {
+                                        Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                                        val labels = if ((hideAdult || concealAdult) && preset.tags.isNotEmpty()) {
+                                            mutableListOf(stringResource(R.string.tags_summary, preset.tags.size))
+                                        } else preset.tags.map { GenreMatcher.displayName(it, russian) }.toMutableList()
+                                        labels.addAll(0, filterLabels(SearchFormats.from(preset), CatalogResultFilters(
+                                            preset.hideLibrary, preset.withCover, preset.alphabetical, preset.strictTags,
+                                            preset.libraryOnly, preset.withoutCover, preset.descending,
+                                        )))
+                                        Text(labels.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    GlassIconButton(onClick = { onDelete(preset.name) }) {
+                                        Icon(Icons.Outlined.Delete, stringResource(R.string.filter_template_delete, preset.name), Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (saveDialog) {
+                        TextInputDialog(
+                            title = stringResource(R.string.filter_template_save_title),
+                            onConfirm = { name -> onSave(name.trim(), draft); saveDialog = false },
+                            onDismiss = { saveDialog = false },
                         )
                     }
-                    items(presets, key = { it.name }) { preset ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                } else if (tab == "genres") {
+                    Scaffold(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = Color.Transparent,
+                        contentWindowInsets = WindowInsets(0),
+                        topBar = {
                             Column(
-                                Modifier.weight(1f).clickable {
-                                    draft = preset.tags
-                                    onLoad(preset)
-                                    query = ""
-                                    tab = if (draft.isEmpty()) "options" else "genres"
-                                }.padding(vertical = Dimens.m),
+                                // Extend the blur fade below the last row of controls.
+                                Modifier.fillMaxWidth().barBackdrop(backdrop)
+                                    .padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.l)
+                                    .pointerInput(Unit) {
+                                        // Keep taps between controls from reaching obscured tags.
+                                        awaitPointerEventScope { while (true) awaitPointerEvent() }
+                                    },
                             ) {
-                                Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                                val labels = if ((hideAdult || concealAdult) && preset.tags.isNotEmpty()) {
-                                    mutableListOf(stringResource(R.string.tags_summary, preset.tags.size))
-                                } else preset.tags.map { GenreMatcher.displayName(it, russian) }.toMutableList()
-                                SourceContent.entries.firstOrNull { it.name == preset.format }?.let {
-                                    labels.add(stringResource(it.hubLabelRes()))
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = Dimens.s),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                ) {
+                                    SearchField(
+                                        query,
+                                        { query = it },
+                                        stringResource(R.string.catalog_find_genre_hint),
+                                        modifier = Modifier.weight(1f),
+                                        onSearch = { focus.clearFocus() },
+                                    )
+                                    SearchTagsLayoutSwitcher(tagsLayout) { next ->
+                                        focus.clearFocus()
+                                        onSelectTagsLayout(next)
+                                    }
                                 }
-                                if (preset.pinned) labels.add(stringResource(R.string.catalog_search_pinned_only))
-                                if (preset.hideLibrary) labels.add(stringResource(R.string.catalog_hide_library))
-                                if (preset.withCover) labels.add(stringResource(R.string.catalog_with_cover))
-                                if (preset.alphabetical) labels.add(stringResource(R.string.catalog_order_titles))
-                                Text(labels.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                ) {
+                                    Text(
+                                        stringResource(R.string.tags_hold_exclude),
+                                        Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (onFavorite != null) {
+                                        GlassIconButton(onClick = { focus.clearFocus(); showFavorites = true }) {
+                                            Icon(
+                                                if (visibleFavorites.isEmpty()) YomuStarOutline else YomuStar,
+                                                stringResource(R.string.tag_favorites), Modifier.size(20.dp),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                    if (adultCount > 0 || adultSection || (!hideAdult && visibleDraft.size < draft.size)) {
+                                        val action = stringResource(if (adultSection) R.string.tags_general else R.string.tags_reveal)
+                                        TagModeButton(
+                                            active = adultSection,
+                                            modifier = Modifier
+                                                .toggleable(adultSection, role = Role.Switch) { adultSection = it }
+                                                .semantics { contentDescription = action },
+                                        ) {
+                                            Text(
+                                                if (concealAdult || adultCount == 0) "18+" else "18+ · $adultCount",
+                                                modifier = Modifier.padding(horizontal = Dimens.m),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (draft.isNotEmpty()) {
+                                    GenreFilterRow(visibleDraft, { draft = draft - it }, Modifier, visibleFavorites, onFavorite) { toggle(it, true) }
+                                }
                             }
-                            IconButton(onClick = { onDelete(preset.name) }) {
-                                Icon(Icons.Outlined.Delete, stringResource(R.string.filter_template_delete, preset.name))
-                            }
-                        }
-                    }
-                }
-                if (saveDialog) {
-                    TextInputDialog(
-                        title = stringResource(R.string.filter_template_save_title),
-                        onConfirm = { name -> onSave(name.trim(), draft); saveDialog = false },
-                        onDismiss = { saveDialog = false },
-                    )
-                }
-            } else if (tab == "genres") {
-                SearchField(
-                    query,
-                    { query = it },
-                    stringResource(R.string.catalog_find_genre_hint),
-                    modifier = Modifier.padding(top = Dimens.s),
-                    onSearch = { focus.clearFocus() },
-                )
-                SearchTagsLayoutSwitcher(
-                    layout = tagsLayout,
-                    onSelect = { next -> focus.clearFocus(); onSelectTagsLayout(next) },
-                    modifier = Modifier.padding(top = Dimens.s),
-                )
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                ) {
-                    for (negative in listOf(false, true)) {
-                        val active = exclude == negative
-                        TagModeButton(
-                            active = active,
-                            modifier = Modifier.weight(1f).selectable(
-                                selected = active,
-                                role = Role.RadioButton,
-                                onClick = { exclude = negative },
+                        },
+                    ) { padding ->
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                            state = tagList,
+                            contentPadding = PaddingValues(
+                                start = Dimens.l, end = Dimens.l,
+                                top = padding.calculateTopPadding(), bottom = footer,
                             ),
                         ) {
-                            Icon(
-                                if (negative) Icons.Filled.Remove else Icons.Filled.Add,
-                                stringResource(if (negative) R.string.tags_exclude else R.string.tags_include),
-                                Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                    if (adultCount > 0 || adultSection || (!hideAdult && visibleDraft.size < draft.size)) {
-                        val action = stringResource(if (adultSection) R.string.tags_general else R.string.tags_reveal)
-                        TagModeButton(
-                            active = adultSection,
-                            modifier = Modifier.weight(1f)
-                                .toggleable(adultSection, role = Role.Switch) { adultSection = it }
-                                .semantics { contentDescription = action },
-                        ) {
-                            Text(
-                                if (concealAdult || adultCount == 0) "18+" else "18+ · $adultCount",
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                if (draft.isNotEmpty()) {
-                    GenreFilterRow(visibleDraft, { draft = draft - it })
-                }
-                LazyColumn(Modifier.weight(1f), state = tagList, contentPadding = PaddingValues(vertical = Dimens.xs)) {
-                    val custom = query.trim()
-                    val canAddCustom = custom.isNotEmpty() && !GenreMatcher.isExcluded(custom) &&
-                        GenreMatcher.findGenre(custom) == null &&
-                        !(hideAdult && adultTag.containsMatchIn(custom)) &&
-                        allTags.none { GenreMatcher.normalize(it.label) == GenreMatcher.normalize(custom) } &&
-                        !isTagSelected(custom, draft)
-                    if (canAddCustom) {
-                        item("custom") {
-                            YomuCard(
-                                onClick = { toggle(custom); query = ""; focus.clearFocus() },
-                                modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.s),
-                            ) {
-                                Text(
-                                    stringResource(R.string.catalog_find_custom_tag, custom),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            val custom = query.trim()
+                            val canAddCustom = custom.isNotEmpty() && !GenreMatcher.isExcluded(custom) &&
+                                GenreMatcher.findGenre(custom) == null &&
+                                !(hideAdult && adultTag.containsMatchIn(custom)) &&
+                                needle !in names.values &&
+                                !isTagSelected(custom, draft)
+                            if (canAddCustom) {
+                                item("custom") {
+                                    YomuCard(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.s).combinedClickable(
+                                            onClick = { toggle(custom, false); query = ""; focus.clearFocus() },
+                                            onLongClickLabel = stringResource(R.string.tags_exclude),
+                                            onLongClick = { toggle(custom, true); query = ""; focus.clearFocus() },
+                                        ),
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.catalog_find_custom_tag, custom),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                                        )
+                                    }
+                                }
+                            }
+                            if (!canAddCustom && filtered.isEmpty() && filteredTags.isEmpty() && !tagsLoading && query.isNotBlank()) {
+                                item("empty-tag-search") {
+                                    Text(
+                                        text = stringResource(R.string.catalog_search_genres_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = Dimens.m),
+                                    )
+                                }
+                            } else {
+                                catalogTagPickerItems(
+                                    layout = tagsLayout,
+                                    canonicalGenres = filtered,
+                                    sourceTags = filteredTags,
+                                    selected = draft,
+                                    tagsLoading = tagsLoading,
+                                    collapsedGroups = collapsedGroups,
+                                    onToggleGroup = toggleGroup,
+                                    onToggleTag = toggle,
+                                    otherGroupLabel = otherGroupLabel,
+                                    russianLocale = russian,
                                 )
                             }
                         }
                     }
-                    if (!canAddCustom && filtered.isEmpty() && filteredTags.isEmpty() && !tagsLoading && query.isNotBlank()) {
-                        item("empty-tag-search") {
-                            Text(
-                                text = stringResource(R.string.catalog_search_genres_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(vertical = Dimens.m),
-                            )
-                        }
-                    } else {
-                        catalogTagPickerItems(
-                            layout = tagsLayout,
-                            canonicalGenres = filtered,
-                            sourceTags = filteredTags,
-                            selected = draft,
-                            tagsLoading = tagsLoading,
-                            collapsedGroups = collapsedGroups,
-                            onToggleGroup = toggleGroup,
-                            onToggleTag = toggle,
-                            otherGroupLabel = otherGroupLabel,
-                            russianLocale = russian,
-                        )
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
+                    ) {
+                        item { Column { options() } }
                     }
                 }
-            } else {
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(vertical = Dimens.m)) {
-                    item { Text(stringResource(R.string.catalog_find_format_sources), style = MaterialTheme.typography.titleMedium) }
-                    item { Column { options() } }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth().padding(top = Dimens.s),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlassButton(onClick = { query = ""; draft = emptySet(); exclude = false; adultSection = false; onClear() }) {
-                    Text(stringResource(R.string.filters_reset))
-                }
-                GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.weight(1f), accent = true) {
-                    val active = optionCount + if (showGenres) draft.size else 0
-                    val count = if (active > 0) " · $active" else ""
-                    Text(stringResource(R.string.filters_apply) + count)
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .onSizeChanged { footer = with(density) { it.height.toDp() } }
+                        .navEdgeBackdrop(backdrop).padding(horizontal = Dimens.l).padding(top = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassButton(onClick = { query = ""; draft = emptySet(); adultSection = false; onClear() }) {
+                        Text(stringResource(R.string.filters_reset))
+                    }
+                    GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.weight(1f), accent = true) {
+                        val active = optionCount + if (showGenres) draft.size else 0
+                        val count = if (active > 0) " · $active" else ""
+                        Text(stringResource(R.string.filters_apply) + count)
+                    }
                 }
             }
         }
@@ -369,6 +485,7 @@ internal fun CatalogFiltersSheet(
 @Composable
 private fun TagModeButton(active: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val accent = scheme.primary
     val tint by animateColorAsState(
         if (active) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent,
         label = "tag-mode",
@@ -379,7 +496,7 @@ private fun TagModeButton(active: Boolean, modifier: Modifier, content: @Composa
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(
-            LocalContentColor provides if (active) scheme.onSurface else scheme.onSurfaceVariant,
+            LocalContentColor provides if (active) accent else scheme.onSurfaceVariant,
         ) { content() }
     }
 }

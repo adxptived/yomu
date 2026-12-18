@@ -9,6 +9,14 @@ import java.net.UnknownHostException
 
 class AppErrorTest {
     @Test
+    fun `extension JSON errors wrapped by the runtime are bad data`() {
+        val wrapped = RuntimeException("kotlinx.serialization.json.JsonDecodingException: Unexpected JSON token at offset 2")
+        assertTrue(AppError.from(wrapped) is AppError.BadData)
+        assertTrue(AppError.from(IOException("Source failed", wrapped)) is AppError.BadData)
+        assertTrue(AppError.from(IOException("Login required")) is AppError.Unknown)
+    }
+
+    @Test
     fun `http status in a message becomes an http error`() {
         val yomu = AppError.from(IOException("HTTP 404 for https://example.org/index.min.json"))
         assertTrue(yomu is AppError.Http)

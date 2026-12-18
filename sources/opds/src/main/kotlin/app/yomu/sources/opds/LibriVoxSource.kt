@@ -9,6 +9,9 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import app.yomu.source.Status
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,25 +40,27 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
     override suspend fun getPopular(page: Int) = list(feed("", page))
     override suspend fun getLatest(page: Int) = list(feed("sort_field=id&sort_order=desc", page))
 
-    /** The API matches title prefixes ("^") and exact author surnames; both are asked and merged. */
-    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+    /** The API matches title prefixes ("^") and exact author surnames; both are asked in parallel and merged. */
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = coroutineScope {
         val q = query.trim()
-        if (q.isEmpty()) return getPopular(page)
-        var failure: Exception? = null
+        if (q.isEmpty()) return@coroutineScope getPopular(page)
+        val failure = AtomicReference<Exception?>(null)
         suspend fun lookup(params: String): List<SItem> = try {
             parse(getJsonText(feed(params, page)))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            failure = e
+            failure.compareAndSet(null, e)
             emptyList()
         }
-        val byTitle = lookup("title=${enc("^$q")}")
+        val titleDef = async { lookup("title=${enc("^$q")}") }
         val surname = q.split(' ').last()
-        val byAuthor = lookup("author=${enc(surname)}")
+        val authorDef = async { lookup("author=${enc(surname)}") }
+        val byTitle = titleDef.await()
+        val byAuthor = authorDef.await()
         val items = (byTitle + byAuthor).distinctBy { it.url }
-        if (items.isEmpty()) failure?.let { throw it }
-        return ItemsPage(items, byTitle.size >= PAGE || byAuthor.size >= PAGE)
+        if (items.isEmpty()) failure.get()?.let { throw it }
+        ItemsPage(items, byTitle.size >= PAGE || byAuthor.size >= PAGE)
     }
 
     override suspend fun getDetails(item: SItem): SItem {

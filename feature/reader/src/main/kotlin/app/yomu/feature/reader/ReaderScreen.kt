@@ -1551,7 +1551,7 @@ internal fun ReaderBarSurface(
     backdrop: HazeState?,
     transparent: Boolean = backdrop != null,
     paper: Color = Color.Transparent,
-    preview: ImageBitmap? = null,
+    preview: PaperPreview? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1565,7 +1565,7 @@ internal fun ReaderBarSurface(
         // Fade the blur below the buttons. Keep the document colour independent of the app theme.
         val edge = when {
             !transparent -> Modifier
-            backdrop == null -> Modifier.paperEdge(preview, paper, top = true)
+            backdrop == null -> Modifier.paperEdge(preview, paper, dim)
             else -> {
                 val base = if (paper == Color.Transparent) colors.background else paper
                 val light = base.luminance() > 0.18f
@@ -1592,7 +1592,7 @@ private fun ReaderTopBar(
     backdrop: HazeState?,
     transparent: Boolean,
     paper: Color,
-    preview: ImageBitmap?,
+    preview: PaperPreview?,
     title: String,
     subtitle: String?,
     bookmarked: Boolean,
@@ -1639,7 +1639,7 @@ private fun ReaderBottomBar(
     navLabels: Boolean,
     backdrop: HazeState?,
     paper: Color?,
-    preview: ImageBitmap?,
+    preview: PaperPreview?,
     position: ReaderPosition,
     marks: List<Float>,
     /** Chapter boundaries on the slider, 0..1 of the book. */
@@ -1672,10 +1672,9 @@ private fun ReaderBottomBar(
         paper != null -> GlassBackdrop.AlreadyBlurred
         else -> GlassBackdrop.Solid
     }
-    val paperFade = if (paper == null) Modifier else Modifier.paperEdge(preview, paper, top = false)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().then(paperFade).navigationBarsPadding()
-            .padding(top = if (paper == null) Dimens.xs else Dimens.xl, bottom = Dimens.m),
+        Modifier.fillMaxWidth().navigationBarsPadding()
+            .padding(top = Dimens.xs, bottom = Dimens.m),
         contentAlignment = Alignment.Center,
     ) {
         val margin = FloatingNavBarDefaults.sideMargin(maxWidth, hasRoundAction = true)
@@ -1687,6 +1686,7 @@ private fun ReaderBottomBar(
             Column(
                 Modifier.fillMaxWidth()
                     .onGloballyPositioned { onPanelTop(it.boundsInRoot().top) }
+                    .paperPanel(preview, MaterialTheme.shapes.extraLarge)
                     .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge, material)
                     // Taps between tools must not turn the page underneath the floating dock.
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
@@ -1856,7 +1856,8 @@ private fun ReaderBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BoxWithConstraints(
-                    Modifier.weight(1f).glassFinish(GlassFinishRole.Dock, CircleShape, material)
+                    Modifier.weight(1f).paperPanel(preview, CircleShape)
+                        .glassFinish(GlassFinishRole.Dock, CircleShape, material)
                         .height(diameter).padding(horizontal = Dimens.xs),
                 ) {
                     val itemWidth = (maxWidth / actions.size).coerceAtLeast(Dimens.touch)
@@ -1981,7 +1982,8 @@ private fun ReaderBottomBar(
                 }
                 PulseClickable(
                     onClick = onMore,
-                    modifier = Modifier.size(diameter).glassFinish(GlassFinishRole.Dock, CircleShape, material),
+                    modifier = Modifier.size(diameter).paperPanel(preview, CircleShape)
+                        .glassFinish(GlassFinishRole.Dock, CircleShape, material),
                     shape = CircleShape,
                     scaleOnPress = true,
                 ) {

@@ -188,10 +188,11 @@ class CatalogRepository(
      */
     suspend fun <T> sourceCall(sourceId: Long, timeoutMs: Long = SourceCalls.CALL_TIMEOUT_MS, attempts: Int = 2, block: suspend () -> T): T =
         withContext(Dispatchers.IO) {
+            if (!isOnline()) throw AppError.NoNetwork(java.net.UnknownHostException("Offline"))
             val started = System.currentTimeMillis()
             try {
-                SourceCalls.withDeadline(timeoutMs) {
-                    SourceCalls.retrying(attempts, retryIf = { SourceCalls.isTransient(it) && isOnline() }) { block() }
+                SourceCalls.retrying(attempts, retryIf = { SourceCalls.isTransient(it) && isOnline() }) {
+                    SourceCalls.withDeadline(timeoutMs) { block() }
                 }.also { healthTracker.success(sourceId, System.currentTimeMillis() - started) }
             } catch (e: CancellationException) {
                 throw e
@@ -390,10 +391,14 @@ class CatalogRepository(
                     lastReadAt = prev?.lastReadAt, memo = c.memo,
                 )
                 carriedFrom += prev?.id
-            } else if (old.name != c.name || old.sourceOrder != i || old.scanlator != c.scanlator || old.memo != c.memo ||
-                old.uploadDate != c.dateUpload || old.number != c.number
-            ) {
-                updates += old.copy(name = c.name, sourceOrder = i, scanlator = c.scanlator, number = c.number, memo = c.memo ?: old.memo, uploadDate = c.dateUpload.takeIf { it > 0 } ?: old.uploadDate)
+            } else {
+                val nextMemo = c.memo ?: old.memo
+                val nextDate = c.dateUpload.takeIf { it > 0 } ?: old.uploadDate
+                if (old.name != c.name || old.sourceOrder != i || old.scanlator != c.scanlator || old.memo != nextMemo ||
+                    old.uploadDate != nextDate || old.number != c.number
+                ) {
+                    updates += old.copy(name = c.name, sourceOrder = i, scanlator = c.scanlator, number = c.number, memo = nextMemo, uploadDate = nextDate)
+                }
             }
         }
         val ids = if (inserts.isNotEmpty()) dao.insertChapters(inserts) else emptyList()
@@ -608,10 +613,15 @@ class CatalogRepository(
     }
 
     /** Sources asked by global search, in the order of the source list: pinned, recently used, then by name. */
-    private fun searchTargets(onlyContent: SourceContent?, langs: Set<String>, pinnedOnly: Boolean = false): List<SourceInfo> {
+    private fun searchTargets(
+        onlyContent: SourceContent?, langs: Set<String>, pinnedOnly: Boolean,
+        formats: Set<SourceContent>?, unpinnedOnly: Boolean,
+    ): List<SourceInfo> {
         return sources.infos.value.filter { info ->
             info.enabled && !info.hidden && info.capabilities.search && sources.isShown(info, langs) &&
                 (!pinnedOnly || info.pinned) &&
+                (!unpinnedOnly || !info.pinned) &&
+                (formats == null || info.content in formats) &&
                 (onlyContent == null || info.content == onlyContent) &&
                 (info.kind != SourceInfo.Kind.LOCAL || sources.local.isConfigured)
         }.sortedWith(compareByDescending<SourceInfo> { it.pinned }.thenByDescending { it.lastUsedAt }.thenBy { it.name.lowercase() })
@@ -626,9 +636,11 @@ class CatalogRepository(
         languages: Set<String>,
         pinnedOnly: Boolean,
         hideAdult: Boolean,
+        formats: Set<SourceContent>? = null,
+        unpinnedOnly: Boolean = false,
     ): Flow<SearchTagSnapshot> = channelFlow {
         sources.ready.first { it }
-        val targets = searchTargets(content, languages, pinnedOnly)
+        val targets = searchTargets(content, languages, pinnedOnly, formats, unpinnedOnly)
             .filter { !hideAdult || !it.isNsfw }
         if (targets.isEmpty()) {
             send(SearchTagSnapshot(emptyList(), loading = false))
@@ -905,7 +917,8 @@ class CatalogRepository(
         val distinct = page.items.distinctBy { it.url }
         // Some sources can apply only one genre. A missing tag list cannot
         // confirm the remaining selections, so don't show unfiltered results.
-        val filtered = distinct.filter { item -> matchesSearchGenres(item.genres, genres, matchedCount) }
+        val selection = GenreMatcher.Selection(genres)
+        val filtered = distinct.filter { item -> matchesSearchGenres(item.genres, genres, matchedCount, selection) }
         return SearchRanking.rank(filtered, query)
     }
 
@@ -922,12 +935,14 @@ class CatalogRepository(
         fast: Boolean = false,
         timeoutMs: Long = SourceCalls.SEARCH_TIMEOUT_MS,
         genres: List<String> = emptyList(),
+        formats: Set<SourceContent>? = null,
+        unpinnedOnly: Boolean = false,
     ): Flow<List<GlobalSearchResult>> = channelFlow {
         sources.ready.first { it }
-        val targets = searchTargets(onlyContent, languages ?: sources.languages.value, pinnedOnly)
+        val targets = searchTargets(onlyContent, languages ?: sources.languages.value, pinnedOnly, formats, unpinnedOnly)
         val normalizedGenres = normalizedGenreKeys(genres)
-        // Publish the ordered rows immediately. Each source prepares its own
-        // filters under the same concurrency bound as its network call.
+        // Publish the ordered rows immediately. Display order stays stable while launch order puts healthy sources
+        // ahead of unstable or circuit-open ones so dead hosts never stall the first semaphore slots.
         val results = LinkedHashMap<Long, GlobalSearchResult>()
         targets.forEach { info ->
             val name = info.lang.takeIf { it.isNotBlank() && it != "all" && it != "multi" }
@@ -935,8 +950,38 @@ class CatalogRepository(
             results[info.id] = GlobalSearchResult(info.id, name, emptyList(), loading = true)
         }
         send(results.values.toList())
+        val launchTargets = targets.sortedBy { info ->
+            when {
+                healthTracker.isCircuitOpen(info.id) -> 2
+                healthTracker[info.id].unstable -> 1
+                else -> 0
+            }
+        }
         val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-        targets.forEach { info ->
+        var remaining = launchTargets.size
+        var lastEmitNs = 0L
+        var pendingFlush: kotlinx.coroutines.Job? = null
+        fun publishLocked() {
+            val isFirst = lastEmitNs == 0L
+            val isDone = remaining <= 0
+            val nowNs = System.nanoTime()
+            if (isFirst || isDone || (nowNs - lastEmitNs) >= 120_000_000L) {
+                pendingFlush?.cancel()
+                pendingFlush = null
+                lastEmitNs = nowNs
+                trySend(results.values.toList())
+            } else if (pendingFlush == null) {
+                pendingFlush = launch {
+                    kotlinx.coroutines.delay(120)
+                    synchronized(results) {
+                        pendingFlush = null
+                        lastEmitNs = System.nanoTime()
+                        trySend(results.values.toList())
+                    }
+                }
+            }
+        }
+        launchTargets.forEach { info ->
             launch(Dispatchers.IO) {
                 val r = semaphore.withPermit {
                     runCatching {
@@ -947,7 +992,8 @@ class CatalogRepository(
                             if (plan == null) {
                                 synchronized(results) {
                                     results.remove(info.id)
-                                    trySend(results.values.toList())
+                                    remaining--
+                                    publishLocked()
                                 }
                                 return@launch
                             }
@@ -967,8 +1013,8 @@ class CatalogRepository(
                 ensureActive() // the search was cancelled (new query, screen closed); otherwise any error belongs to this row
                 synchronized(results) {
                     results[info.id] = results.getValue(info.id).copy(items = r.getOrNull().orEmpty(), error = r.exceptionOrNull(), loading = false)
-                    // The fused conflate() below drops older snapshots, never this last update.
-                    trySend(results.values.toList())
+                    remaining--
+                    publishLocked()
                 }
             }
         }
@@ -1223,13 +1269,36 @@ class CatalogRepository(
         journalFile(planId).delete()
     }
 
-    suspend fun pages(chapterId: Long): Pair<CatalogSource, List<Page>> {
+    private data class TimedValue<T>(val value: T, val storedAtMs: Long)
+    private val pageListCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Long, TimedValue<Pair<CatalogSource, List<Page>>>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, TimedValue<Pair<CatalogSource, List<Page>>>>?) = size > 64
+        },
+    )
+    private val novelContentCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<Long, TimedValue<String>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, TimedValue<String>>?) = size > 16
+        },
+    )
+
+    fun invalidatePages(chapterId: Long) {
+        pageListCache.remove(chapterId)
+    }
+
+    suspend fun pages(chapterId: Long, useCache: Boolean = true): Pair<CatalogSource, List<Page>> {
+        val now = System.currentTimeMillis()
+        if (useCache) {
+            pageListCache[chapterId]?.let { cached ->
+                if (now - cached.storedAtMs < PAGE_LIST_TTL_MS) return cached.value
+                pageListCache.remove(chapterId)
+            }
+        }
         val c = dao.chapter(chapterId) ?: error("Chapter not found")
         val e = dao.get(c.itemId) ?: error("Entry not found")
         val s = source(e.sourceId)
         val pages = sourceCall(e.sourceId) { s.getPages(c.toSChapter()) }
         if (pages.isEmpty()) throw SourceException("The source returned no pages for ${c.name}")
-        return s to pages
+        return (s to pages).also { pageListCache[chapterId] = TimedValue(it, System.currentTimeMillis()) }
     }
 
     suspend fun novelContent(chapterId: Long): String {
@@ -1240,9 +1309,15 @@ class CatalogRepository(
             if (offline != null) return offline
             rejectOfflineChapter(chapter.toDomain(), file?.exists() != true)
         }
+        val now = System.currentTimeMillis()
+        novelContentCache[chapterId]?.let { cached ->
+            if (now - cached.storedAtMs < NOVEL_CONTENT_TTL_MS) return cached.value
+            novelContentCache.remove(chapterId)
+        }
         val entry = dao.get(chapter.itemId) ?: error("Entry not found")
         val text = sourceCall(entry.sourceId, SourceCalls.UPDATE_TIMEOUT_MS) { source(entry.sourceId).getContent(chapter.toSChapter()) }
         if (text.isBlank()) throw SourceException("The source returned an empty chapter: ${chapter.name}")
+        novelContentCache[chapterId] = TimedValue(text, System.currentTimeMillis())
         return text
     }
 
@@ -1274,6 +1349,8 @@ class CatalogRepository(
         private const val TAG_SCAN_CONCURRENCY = 8
         private const val FAST_FILTER_SCHEMA_MS = 1_500L
         private const val WARM_TAGS_TIMEOUT_MS = 2_500L
+        private const val PAGE_LIST_TTL_MS = 5 * 60_000L
+        private const val NOVEL_CONTENT_TTL_MS = 10 * 60_000L
     }
 }
 
@@ -1333,23 +1410,30 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
     val copy = filters.deepCopy()
     val matchedKeys = HashSet<String>()
 
+    // Resolve aliases once per search rather than once per source filter and key.
+    val aliases = keys.associateWith { aliasesFor(tagName(it)) }
+    fun matchField(name: String, key: String): String? {
+        val label = normalize(name)
+        val slug = normalize(key.substringAfterLast(':'))
+        return keys.firstOrNull { selected ->
+            val names = aliases.getValue(selected)
+            label in names || slug in names
+        }
+    }
+
     fun applyStructured(list: List<Filter<*>>) {
         for (f in list) {
             when (f) {
                 is Filter.Group -> applyStructured(f.filters)
                 is Filter.TriState -> {
-                    val matched = keys.firstOrNull { k ->
-                        matchesToken(f.name, tagName(k)) || matchesToken(f.key.substringAfterLast(':'), tagName(k))
-                    }
+                    val matched = matchField(f.name, f.key)
                     if (matched != null) {
                         f.state = if (isExcluded(matched)) Filter.TriState.EXCLUDE else Filter.TriState.INCLUDE
                         matchedKeys += matched
                     }
                 }
                 is Filter.CheckBox -> {
-                    val matched = keys.firstOrNull { k ->
-                        matchesToken(f.name, tagName(k)) || matchesToken(f.key.substringAfterLast(':'), tagName(k))
-                    }
+                    val matched = matchField(f.name, f.key)
                     if (matched != null && !isExcluded(matched)) {
                         f.state = true
                         matchedKeys += matched
@@ -1358,8 +1442,9 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
                 is Filter.Select -> {
                     for (k in keys) {
                         if (isExcluded(k)) continue
+                        val names = aliases.getValue(k)
                         val idx = f.values.indices.firstOrNull { i ->
-                            matchesToken(f.values[i], k) || matchesToken(f.keys.getOrNull(i).orEmpty(), k)
+                            normalize(f.values[i]) in names || normalize(f.keys.getOrNull(i).orEmpty()) in names
                         }
                         if (idx != null) {
                             f.state = idx
@@ -1407,8 +1492,12 @@ fun GenreMatcher.applyGenres(filters: FilterList, selectedKeys: List<String>): G
 }
 
 
-internal fun matchesSearchGenres(metadata: List<String>, selected: List<String>, appliedCount: Int): Boolean =
-    if (metadata.isEmpty()) appliedCount == selected.size else GenreMatcher.matchesItem(metadata, selected)
+internal fun matchesSearchGenres(
+    metadata: List<String>,
+    selected: List<String>,
+    appliedCount: Int,
+    selection: GenreMatcher.Selection = GenreMatcher.Selection(selected),
+): Boolean = if (metadata.isEmpty()) appliedCount == selected.size else selection.matches(metadata)
 
 private val nonTagLabels = Regex(
     "sort|order|status|lang|language|rating|age|date|year|time|chapter|page|author|artist|scanlat|translator|publisher|magazine|publication|source|server|mirror|quality|display|view|limit|сортир|порядок|статус|состоян|язык|рейтинг|возраст|год|дата|глав|страниц|автор|художн|перевод|издат|журнал",

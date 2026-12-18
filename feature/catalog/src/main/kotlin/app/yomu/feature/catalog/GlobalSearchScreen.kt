@@ -1,6 +1,8 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -122,14 +125,20 @@ fun GlobalSearchScreen(
     val languages by viewModel.searchLanguages.collectAsStateWithLifecycle()
     val languageCounts by viewModel.languageCounts.collectAsStateWithLifecycle()
     var showLanguages by remember { mutableStateOf(false) }
+    var openOptions by remember { mutableStateOf(false) }
     var showAllGenres by remember { mutableStateOf(false) }
-    val results by viewModel.results.collectAsStateWithLifecycle()
+    var strictTags by rememberSaveable { mutableStateOf(false) }
+    val rawResults by viewModel.results.collectAsStateWithLifecycle()
+    val results = rawResults?.let {
+        CatalogResultFilters(strictTags = strictTags).rememberResults(it, emptyMap(), selectedGenres)
+    }
     val discoverResults by viewModel.discoverResults.collectAsStateWithLifecycle()
     val migrating by viewModel.migrating.collectAsStateWithLifecycle()
     val migrationPlan by viewModel.migrationPlan.collectAsStateWithLifecycle()
     val migrationCategories by viewModel.migrationCategories.collectAsStateWithLifecycle()
     val infos by viewModel.sourceInfos.collectAsStateWithLifecycle()
     val onlyWithResults by viewModel.onlyWithResults.collectAsStateWithLifecycle()
+    val favoriteTags by viewModel.tagFavorites.tags.collectAsStateWithLifecycle()
     val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
     val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
     val hideAdult by viewModel.hideAdult.collectAsStateWithLifecycle()
@@ -166,8 +175,8 @@ fun GlobalSearchScreen(
                     onSearch = { viewModel.submit() },
                     focusRequester = focus,
                     trailing = {
-                        CatalogFilterButton(selectedGenres.size + listOf(content != null, onlyWithResults).count { it }) {
-                            showAllGenres = true
+                        CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
+                            openOptions = false; showAllGenres = true
                         }
                     },
                 )
@@ -181,18 +190,24 @@ fun GlobalSearchScreen(
                         onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
                     )
                 }
-                if (viewModel.migrateFrom == null) {
-                    GenreFilterRow(
-                        selectedGenres = selectedGenres.visibleSearchTags(hideAdult || conceal),
-                        onToggleGenre = viewModel::toggleGenre,
-                    )
-                }
-                ExpandVisibility(visible = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES) {
-                    Column {
-                        ActiveSearchFilters(content, stringResource(R.string.global_search_only_results), onlyWithResults) {
-                            viewModel.setContent(null)
-                            viewModel.setOnlyWithResults(false)
+                val sourceMode = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES
+                GenreFilterRow(
+                    leadingFilter = {
+                        if (sourceMode) {
+                            ActiveSearchFilters(content, CatalogResultFilters(strictTags = strictTags), onlyWithResults) {
+                                openOptions = true
+                                showAllGenres = true
+                            }
                         }
+                    },
+                    favorites = favoriteTags,
+                    onFavorite = viewModel.tagFavorites::toggle,
+                    selectedGenres = if (viewModel.migrateFrom == null) selectedGenres.visibleSearchTags(hideAdult || conceal) else emptySet(),
+                    onToggleGenre = { viewModel.applyGenres(selectedGenres - it) },
+                    onExclude = { viewModel.applyGenres(toggleNormalizedTag(it, selectedGenres, true)) },
+                )
+                ExpandVisibility(visible = sourceMode) {
+                    Column {
                         TextButton(
                             onClick = { showLanguages = true },
                             modifier = Modifier.padding(horizontal = Dimens.s),
@@ -221,7 +236,7 @@ fun GlobalSearchScreen(
             if (pane == 1) {
                 when (val dState = discoverResults) {
                     null -> {
-                        LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
+                        LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty() && selectedGenres.isEmpty()) runCatching { focus.requestFocus() } }
                         EmptyState(
                             title = stringResource(R.string.global_search_empty),
                             message = stringResource(R.string.global_search_discover_hint),
@@ -304,7 +319,7 @@ fun GlobalSearchScreen(
             } else {
                 val list = results
                 if (list == null) {
-                    LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty()) runCatching { focus.requestFocus() } }
+                    LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty() && selectedGenres.isEmpty()) runCatching { focus.requestFocus() } }
                     EmptyState(
                         title = stringResource(R.string.global_search_empty),
                         message = stringResource(if (viewModel.migrateFrom != null) R.string.migrate_hint else R.string.global_search_empty_hint),
@@ -363,7 +378,9 @@ fun GlobalSearchScreen(
                                     }
                                 }
                                 if (r.items.isNotEmpty()) {
-                                    LazyRow(contentPadding = PaddingValues(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
+                                    LazyRow(
+                                        state = rememberSaveable(r.items.firstOrNull()?.url, saver = LazyListState.Saver) { LazyListState() },
+                                        contentPadding = PaddingValues(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
                                         items(r.items, key = { it.url }) { item ->
                                             val subtitle = if (viewModel.migrateFrom != null) {
                                                 val language = item.language ?: infos[r.sourceId]?.lang
@@ -444,6 +461,7 @@ fun GlobalSearchScreen(
 
     if (showAllGenres) {
         var type by remember { mutableStateOf(content) }
+        var strict by remember { mutableStateOf(strictTags) }
         var onlyMatches by remember { mutableStateOf(onlyWithResults) }
         var tagSnapshot by remember(type, languages, hideAdult) { mutableStateOf(SearchTagSnapshot()) }
         LaunchedEffect(type, languages, hideAdult, viewModel.migrateFrom) {
@@ -452,34 +470,41 @@ fun GlobalSearchScreen(
             }
         }
         CatalogFiltersSheet(
+            startWithOptions = openOptions,
             showGenres = viewModel.migrateFrom == null,
-            optionCount = listOf(type != null, onlyMatches).count { it },
+            optionCount = type.count + listOf(onlyMatches, strict).count { it },
             showOptions = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES,
             hideAdult = hideAdult,
             concealAdult = conceal,
-            tagItems = tagSnapshot.tags + remember(results, infos) {
-                results.orEmpty().flatMap { row ->
+            tagItems = tagSnapshot.tags + remember(rawResults, infos, type) {
+                rawResults.orEmpty().flatMap { row ->
+                    if (infos[row.sourceId]?.let { !type.accepts(it.content) } == true) return@flatMap emptyList()
                     val adult = infos[row.sourceId]?.isNsfw != false
                     row.items.flatMap { item -> item.genres.map { SearchTagItem(it, adult = adult) } }
                 }
             },
             tagsLoading = tagSnapshot.loading,
+            favorites = favoriteTags,
+            onFavorite = viewModel.tagFavorites::toggle,
             tagsLayout = searchTagsLayout,
             onSelectTagsLayout = viewModel::setSearchTagsLayout,
             options = {
                 SearchTypeOptions(type) { type = it }
-                SearchCheck(R.string.global_search_only_results, onlyMatches) { onlyMatches = it }
-                TextButton(onClick = { showLanguages = true }) {
-                    Text(stringResource(R.string.global_search_languages, languagesSummary(languages)))
+                SearchGroup(R.string.search_sources_group) {
+                    SearchLanguages(languagesSummary(languages)) { showLanguages = true }
+                }
+                SearchGroup(R.string.search_results_group) {
+                    if (viewModel.migrateFrom == null) StrictTagOption(strict) { strict = it }
+                    SearchCheck(R.string.global_search_only_results, Icons.Filled.FilterList, onlyMatches) { onlyMatches = it }
                 }
             },
             selected = selectedGenres,
-            onClear = { type = null; onlyMatches = false },
+            onClear = { type = SearchFormats(); onlyMatches = false; strict = false },
             onApply = { keys ->
                 showAllGenres = false
-                if (type != content) viewModel.setContent(type)
+                strictTags = strict
                 viewModel.setOnlyWithResults(onlyMatches)
-                if (keys != selectedGenres) viewModel.applyGenres(keys)
+                if (type != content || keys != selectedGenres) viewModel.setContent(type, keys)
             },
             onDismiss = { showAllGenres = false },
         )

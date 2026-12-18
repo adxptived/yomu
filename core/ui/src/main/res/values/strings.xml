@@ -42,7 +42,7 @@
     <string name="error_incompatible">This source does not work with this version of Yomu. Update its extension or pick another source.</string>
     <string name="open_webview">Open in WebView</string>
     <string name="error_timeout">The site is taking too long to respond. Try again in a moment.</string>
-    <string name="error_bad_data">The site sent data the source could not read. The site may have changed: update the extension or try again later.</string>
+    <string name="error_bad_data">Cannot read the site response. Check for an extension update.</string>
     <string name="error_http_403">The site denied access (%1$d). It may want a check in WebView or a login.</string>
     <string name="error_http_404">Nothing at this address on the site (%1$d). It may have been removed or moved.</string>
     <string name="error_http_429">Too many requests to the site. Wait a minute and try again.</string>

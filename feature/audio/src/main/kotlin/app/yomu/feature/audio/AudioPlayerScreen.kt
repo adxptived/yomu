@@ -1,5 +1,6 @@
 package app.yomu.feature.audio
 
+import app.yomu.core.ui.components.CountedIcon
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -79,8 +80,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -1295,14 +1294,8 @@ private fun PlayerUtilityBar(
             Spacer(Modifier.weight(1f))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GlassIconButton(onClick = { onSheet("bookmarks") }) {
-                BadgedBox(
-                    badge = {
-                        if (bookmarkCount > 0) {
-                            Badge { Text(bookmarkCount.coerceAtMost(99).toString()) }
-                        }
-                    },
-                ) {
+            CountedIcon(bookmarkCount) {
+                GlassIconButton(onClick = { onSheet("bookmarks") }) {
                     Icon(Icons.Default.Bookmarks, stringResource(R.string.audio_bookmarks), Modifier.size(20.dp))
                 }
             }

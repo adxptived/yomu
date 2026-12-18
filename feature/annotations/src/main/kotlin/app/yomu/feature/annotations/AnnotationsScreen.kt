@@ -1,5 +1,7 @@
 package app.yomu.feature.annotations
 
+import app.yomu.core.ui.components.YomuStarOutline
+import app.yomu.core.ui.components.YomuStar
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,9 +42,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -283,7 +283,7 @@ fun AnnotationsScreen(
                     HighlightColor.entries.forEach { c ->
                         add(ChipItem(stringResource(c.label()), filter.color == c, { viewModel.setColor(if (filter.color == c) null else c) }, Icons.Default.Palette))
                     }
-                    add(ChipItem(stringResource(R.string.annotations_favorites_only), filter.favoritesOnly, viewModel::toggleFavorites, Icons.Default.Star))
+                    add(ChipItem(stringResource(R.string.annotations_favorites_only), filter.favoritesOnly, viewModel::toggleFavorites, YomuStar))
                 }
                 FilterChipsRow(chips, Modifier.padding(vertical = Dimens.xs))
             }
@@ -375,7 +375,7 @@ fun AnnotationsScreen(
                         add { SheetAction(Icons.Default.Palette, stringResource(R.string.action_highlight)) { sheetFor = null; colorFor = e } }
                         add {
                             SheetAction(
-                                if (e.highlight.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                if (e.highlight.isFavorite) YomuStar else YomuStarOutline,
                                 stringResource(if (e.highlight.isFavorite) R.string.annotations_unfavorite else R.string.annotations_favorite),
                             ) { sheetFor = null; viewModel.toggleFavorite(e) }
                         }
@@ -553,7 +553,7 @@ fun AnnotationCard(entry: AnnotationEntry, showBook: Boolean, onClick: () -> Uni
                         dateFormat.format(Date(entry.createdAt)),
                     ).joinToString(" · ")
                     Text(where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (h?.isFavorite == true) Icon(Icons.Default.Star, stringResource(R.string.annotations_favorites_only), Modifier.padding(start = 4.dp).height(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    if (h?.isFavorite == true) Icon(YomuStar, stringResource(R.string.annotations_favorites_only), Modifier.padding(start = 4.dp).height(16.dp), tint = MaterialTheme.colorScheme.tertiary)
                 }
             }
         }

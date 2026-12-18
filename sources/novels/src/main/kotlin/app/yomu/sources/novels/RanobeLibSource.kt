@@ -10,6 +10,8 @@ import app.yomu.source.SourceContent
 import app.yomu.source.SourceException
 import app.yomu.source.Status
 import app.yomu.sources.novels.ProseMirror.arrayOrEmpty
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -35,7 +37,9 @@ class RanobeLibSource(
     override val content = SourceContent.NOVEL
     override val supportsLatest = true
 
+    @Volatile
     private var genreCache: Map<String, Int>? = null
+    private val genreMutex = Mutex()
     @Volatile
     private var loadedGenreNames: List<String>? = null
 
@@ -90,27 +94,31 @@ class RanobeLibSource(
         genres()
     }
 
-    private suspend fun genres(): Map<String, Int> = genreCache ?: run {
-        val root = json.parseToJsonElement(getJsonText("$apiUrl/api/constants?fields[]=genres")).jsonObject
-        val list = (root["data"] as? JsonObject)?.get("genres").arrayOrEmpty()
-        val names = ArrayList<String>(list.size)
-        buildMap {
-            for (el in list) {
-                val o = el as? JsonObject ?: continue
-                val id = o["id"]?.jsonPrimitive?.intOrNull ?: continue
-                o.str("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
-                    names += raw
-                    val lower = raw.lowercase()
-                    put(lower, id)
-                    put(lower.replace('ё', 'е'), id)
+    private suspend fun genres(): Map<String, Int> {
+        genreCache?.let { return it }
+        return genreMutex.withLock {
+            genreCache?.let { return@withLock it }
+            val root = json.parseToJsonElement(getJsonText("$apiUrl/api/constants?fields[]=genres")).jsonObject
+            val list = (root["data"] as? JsonObject)?.get("genres").arrayOrEmpty()
+            val names = ArrayList<String>(list.size)
+            buildMap {
+                for (el in list) {
+                    val o = el as? JsonObject ?: continue
+                    val id = o["id"]?.jsonPrimitive?.intOrNull ?: continue
+                    o.str("name")?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                        names += raw
+                        val lower = raw.lowercase()
+                        put(lower, id)
+                        put(lower.replace('ё', 'е'), id)
+                    }
+                    o.str("slug")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { put(it, id) }
                 }
-                o.str("slug")?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }?.let { put(it, id) }
+            }.also {
+                if (names.isNotEmpty()) {
+                    loadedGenreNames = names.distinct().sortedBy { it.lowercase() }
+                }
+                genreCache = it
             }
-        }.also {
-            if (names.isNotEmpty()) {
-                loadedGenreNames = names.distinct().sortedBy { it.lowercase() }
-            }
-            genreCache = it
         }
     }
 
@@ -209,7 +217,9 @@ class RanobeLibSource(
         val byName = attachments.associate { (it.str("name") ?: it.str("filename").orEmpty().substringBeforeLast('.')) to it.str("url") }
         val content = o["content"]
         val html = when {
-            ProseMirror.isDocument(content) -> ProseMirror.toHtml(content!!) { name -> byName[name]?.let(::absolute) }
+            ProseMirror.isDocument(content) -> ProseMirror.toHtml(content!!) { name ->
+                byName[name]?.let(::absolute) ?: name.takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("/") }?.let(::absolute)
+            }
             content is JsonPrimitive -> content.contentOrNull.orEmpty()
             else -> ""
         }

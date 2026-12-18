@@ -85,10 +85,14 @@ class MihonExporter(
             )
         }
 
+        val repos = sources.extensionStoreRepos().map { (url, name) ->
+            MihonRepo(baseUrl = url, name = name)
+        }
         val backup = MihonBackup(
             backupManga = titles,
             backupCategories = categories,
             backupSources = sourceNames.map { (id, name) -> MihonSource(name = name, sourceId = id) },
+            backupExtensionRepo = repos,
         )
         out.write(MihonImporter.encode(backup))
         return MihonExportResult(

@@ -635,6 +635,7 @@ class AudioPlaybackService : MediaSessionService() {
                 s.videoUrl != null -> "video:${s.videoUrl}"
                 s.isHls -> "hls:${s.url}"
                 s.isVideo -> "video:${s.url}"
+                AudiobookManifest.youtubeId(t.uri) != null -> "yt:${t.uri}"
                 else -> null
             }
         }

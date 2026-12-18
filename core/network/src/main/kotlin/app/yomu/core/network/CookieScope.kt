@@ -50,6 +50,7 @@ interface CookieStore {
 class CookieLedger(private val file: File? = null) {
     private val entries = LinkedHashSet<CookieKey>()
     private val paths = LinkedHashSet<Pair<String, String>>()
+    private val saveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         load()
@@ -61,11 +62,16 @@ class CookieLedger(private val file: File? = null) {
         if (host.isBlank() || name.isBlank()) return
         val p = normalizePath(path)
         val changed = entries.add(CookieKey(host, p, name))
-        if (paths.add(host to p)) {
-            save()
-        } else if (changed) {
-            save()
+        if (entries.size > MAX_ENTRIES) {
+            val it = entries.iterator()
+            if (it.hasNext()) { it.next(); it.remove() }
         }
+        val pathAdded = paths.add(host to p)
+        if (paths.size > MAX_PATHS) {
+            val it = paths.iterator()
+            if (it.hasNext()) { it.next(); it.remove() }
+        }
+        if (pathAdded || changed) scheduleSave()
     }
 
     /** Records the host and the candidate paths of a page loaded in a WebView; its cookies are read back by the jar. */
@@ -78,7 +84,11 @@ class CookieLedger(private val file: File? = null) {
         hostAliases(host).forEach { h ->
             pathCandidates(path).forEach { p -> if (paths.add(h to p)) changed = true }
         }
-        if (changed) save()
+        while (paths.size > MAX_PATHS) {
+            val it = paths.iterator()
+            if (it.hasNext()) { it.next(); it.remove() } else break
+        }
+        if (changed) scheduleSave()
     }
 
     @Synchronized
@@ -122,22 +132,58 @@ class CookieLedger(private val file: File? = null) {
         }
     }
 
+    /** Immediately persists any pending changes (used on shutdown and in tests). */
+    @Synchronized
+    fun flush() {
+        saveScheduled.set(false)
+        save()
+    }
+
+    private fun scheduleSave() {
+        if (file == null) return
+        if (!saveScheduled.compareAndSet(false, true)) return
+        saveExecutor.schedule({
+            saveScheduled.set(false)
+            val snapshot = synchronized(this) {
+                buildString {
+                    entries.forEach { append("C\t").append(it.host).append('\t').append(it.path).append('\t').append(it.name).append('\n') }
+                    paths.forEach { (host, path) -> append("P\t").append(host).append('\t').append(path).append('\n') }
+                }
+            }
+            writeSnapshot(snapshot)
+        }, SAVE_DEBOUNCE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     private fun save() {
+        if (file == null) return
+        val snapshot = buildString {
+            entries.forEach { append("C\t").append(it.host).append('\t').append(it.path).append('\t').append(it.name).append('\n') }
+            paths.forEach { (host, path) -> append("P\t").append(host).append('\t').append(path).append('\n') }
+        }
+        writeSnapshot(snapshot)
+    }
+
+    private fun writeSnapshot(snapshot: String) {
         val f = file ?: return
         runCatching {
             f.parentFile?.mkdirs()
             val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeText(
-                buildString {
-                    entries.forEach { append("C\t").append(it.host).append('\t').append(it.path).append('\t').append(it.name).append('\n') }
-                    paths.forEach { (host, path) -> append("P\t").append(host).append('\t').append(path).append('\n') }
-                },
-            )
+            tmp.writeText(snapshot)
             if (!tmp.renameTo(f)) {
                 tmp.copyTo(f, overwrite = true)
                 tmp.delete()
             }
         }
+    }
+
+    private companion object {
+        const val MAX_ENTRIES = 4096
+        const val MAX_PATHS = 2048
+        const val SAVE_DEBOUNCE_MS = 250L
+        val saveExecutor: java.util.concurrent.ScheduledExecutorService =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "yomu-cookie-ledger").apply { isDaemon = true }
+            }
     }
 }
 

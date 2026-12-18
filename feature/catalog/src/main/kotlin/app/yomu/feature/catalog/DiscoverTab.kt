@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.YomuStar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.Clear
@@ -478,7 +478,7 @@ private fun DiscoverCarouselBlock(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Icon(Icons.Filled.Star, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Icon(YomuStar, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
                                         Text("${score.toInt()}%", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -686,7 +686,7 @@ private fun HeroLabel(
 
 @Composable
 private fun formatDiscoverMeta(title: TrackSearchResult): String? {
-    val score = title.score?.let { "★ ${it.toInt()}%" }
+    val score = title.score?.let { "${it.toInt()}%" }
     val format = when (title.format?.uppercase()) {
         "MANGA" -> stringResource(R.string.content_manga)
         "NOVEL", "LIGHT_NOVEL" -> stringResource(R.string.tracker_format_novel)

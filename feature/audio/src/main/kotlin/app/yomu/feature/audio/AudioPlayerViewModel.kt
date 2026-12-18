@@ -128,7 +128,6 @@ class AudioPlayerViewModel(
                     audio.setVideoMode(true)
                 }
                 audio.open(bookId, play = false)
-                estimateDownload()
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else _loadError.value = it }
         }
         // Each finished track changes what is on the device.

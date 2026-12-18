@@ -101,6 +101,8 @@ fun SourceConnectionScreen(
     viewModel: SourceConnectionViewModel,
     onBack: () -> Unit,
     onOpenExtensions: () -> Unit,
+    /** Opens the built-in WebView (sharing cookies with OkHttp) for Cloudflare / browser challenges. */
+    onOpenBrowser: (String) -> Unit = {},
     /** A link shared to Yomu: the hub opens with the field filled and auto-detection running. */
     initialLink: String? = null,
     /** The saved result: a catalogue or the book that was just added. The default simply closes the wizard. */
@@ -378,8 +380,9 @@ fun SourceConnectionScreen(
                                 FailureAction.LOGIN -> { signedIn = true; viewModel.back() }
                                 FailureAction.ADDRESS, FailureAction.CATALOG -> viewModel.back()
                                 FailureAction.RETRY -> viewModel.retry()
-                                FailureAction.BROWSER -> runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(state.address)))
+                                FailureAction.BROWSER -> {
+                                    val target = state.checkedAddress.ifBlank { state.address }
+                                    if (target.isNotBlank()) onOpenBrowser(target)
                                 }
                             }
                         },

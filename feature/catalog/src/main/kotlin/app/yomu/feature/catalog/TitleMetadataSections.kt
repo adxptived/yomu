@@ -3,6 +3,7 @@ package app.yomu.feature.catalog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -12,14 +13,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import app.yomu.core.ui.components.GlassActionRow
-import app.yomu.core.ui.components.GlassButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -29,6 +33,7 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuSectionHeader
+import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.RelatedTitle
@@ -56,64 +61,55 @@ internal fun MetadataSummaryCard(
             modifier = Modifier.padding(Dimens.l),
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
+            val colors = MaterialTheme.colorScheme
+            val subtitle = listOfNotNull(
+                (details?.year ?: meta.year)?.toString(),
+                (details?.format ?: meta.format)?.takeIf { it.isNotBlank() },
+                details?.status?.let { trackerStatusLabel(it) },
+            ).joinToString(" · ")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.metadata_external_title, meta.provider),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Text(
+                        stringResource(R.string.metadata_external_title, meta.provider),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.primary,
+                    )
+                    Text(meta.title, style = MaterialTheme.typography.titleMedium)
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                }
                 details?.score?.let { score ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "${score.toInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.12f), contentColor = colors.primary) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            Icon(YomuStar, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("${score.toInt()}%", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                if (onOpenTrackerPage != null) {
+                    IconButton(onClick = onOpenTrackerPage) {
+                        Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.tracker_page_open))
                     }
                 }
             }
-            Text(meta.title, style = MaterialTheme.typography.bodyMedium)
-            val subtitle = details?.let { d ->
-                listOfNotNull(
-                    meta.provider,
-                    d.year?.toString() ?: meta.year?.toString(),
-                    d.format ?: meta.format,
-                    d.status?.let { trackerStatusLabel(it) },
-                ).joinToString(" · ")
-            } ?: meta.subtitle
-            if (subtitle.isNotBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            val reset: @Composable () -> Unit = {
-                GlassButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.metadata_reset)) }
-            }
-            if (onChange != null) {
-                GlassActionRow(secondary = reset, primary = {
-                    GlassButton(onClick = onChange, accent = true) { Text(stringResource(R.string.metadata_change)) }
-                })
-            } else {
-                reset()
-            }
-            if (onOpenTrackerPage != null) {
-                GlassButton(onClick = onOpenTrackerPage, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.tracker_page_open))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
+            ) {
+                TextButton(onClick = onReset) {
+                    Text(stringResource(R.string.metadata_reset), color = colors.onSurfaceVariant)
+                }
+                if (onChange != null) {
+                    FilledTonalButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
                 }
             }
         }

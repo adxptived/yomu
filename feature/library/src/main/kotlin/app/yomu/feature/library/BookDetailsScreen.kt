@@ -1,5 +1,7 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.YomuStarOutline
+import app.yomu.core.ui.components.YomuStar
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -45,8 +47,6 @@ import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Collections
@@ -227,12 +227,12 @@ private fun BookDetailsContent(
                 )
                 add(
                     RadialAction(
-                        if (target.favorite) Icons.Default.Star else Icons.Default.StarOutline,
+                        if (target.favorite) YomuStar else YomuStarOutline,
                         if (target.favorite) wheelUnfavorite else wheelFavorite,
                         shortLabel = if (target.favorite) wheelUnfavoriteShort else wheelFavoriteShort,
                     ) { viewModel.setFavorite(!target.favorite) },
                 )
-                add(RadialAction(Icons.Default.Star, wheelRate, shortLabel = wheelRate) { showRating = true })
+                add(RadialAction(YomuStar, wheelRate, shortLabel = wheelRate) { showRating = true })
                 add(
                     RadialAction(Icons.Default.Image, wheelCover, shortLabel = wheelCoverShort) {
                         pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -277,7 +277,7 @@ private fun BookDetailsContent(
                     if (current != null && current.id > 0) {
                         GlassIconButton(onClick = { viewModel.setFavorite(!current.favorite) }) {
                             Icon(
-                                if (current.favorite) Icons.Default.Star else Icons.Default.StarOutline,
+                                if (current.favorite) YomuStar else YomuStarOutline,
                                 stringResource(if (current.favorite) R.string.details_unfavorite else R.string.details_favorite),
                                 tint = if (current.favorite) MaterialTheme.colorScheme.onSurface else LocalContentColor.current,
                             )
@@ -636,7 +636,7 @@ private fun BookDetailsContent(
                     val rowColors = ListItemDefaults.colors(containerColor = Color.Transparent)
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.library_action_rate)) },
-                        leadingContent = { Icon(Icons.Filled.StarOutline, null) },
+                        leadingContent = { Icon(YomuStarOutline, null) },
                         trailingContent = personalRating?.let { rating -> { Text(rating) } },
                         colors = rowColors,
                         modifier = Modifier.clickable { showRating = true },

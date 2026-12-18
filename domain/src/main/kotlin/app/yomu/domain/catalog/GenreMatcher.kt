@@ -148,14 +148,17 @@ object GenreMatcher {
         genre.key to set
     }
 
+    private val genresByAlias = buildMap<String, CanonicalGenre> {
+        for (genre in CANONICAL_GENRES) {
+            for (alias in normalizedAliasesByKey.getValue(genre.key)) putIfAbsent(alias, genre)
+        }
+    }
+
     fun findGenre(keyOrAlias: String): CanonicalGenre? {
         val raw = keyOrAlias.trim()
         if (raw.isEmpty()) return null
         genresByKey[raw.lowercase()]?.let { return it }
-        val norm = normalize(raw)
-        return CANONICAL_GENRES.firstOrNull { genre ->
-            norm in (normalizedAliasesByKey[genre.key] ?: emptySet())
-        }
+        return genresByAlias[normalize(raw)]
     }
 
     fun displayName(key: String, russian: Boolean): String {
@@ -179,18 +182,26 @@ object GenreMatcher {
         return norm in aliasesFor(selectedKey)
     }
 
-    fun matchesItem(itemGenres: List<String>, selectedKeys: List<String>): Boolean {
-        if (selectedKeys.isEmpty()) return true
-        if (itemGenres.isEmpty()) return false
-        val tokens = itemGenres
-            .flatMap { it.split(',', '/', '|') }
-            .map(::normalize)
-            .filter { it.isNotEmpty() }
-            .toSet()
-        if (tokens.isEmpty()) return false
-        return selectedKeys.all { key ->
-            val aliases = aliasesFor(tagName(key))
-            tokens.any { it in aliases } != isExcluded(key)
+    fun matchesItem(itemGenres: List<String>, selectedKeys: List<String>): Boolean =
+        Selection(selectedKeys).matches(itemGenres)
+
+    /** Resolve aliases once per search, shared by all results in the batch. */
+    class Selection(keys: Collection<String>) {
+        private val rules = keys.map { aliasesFor(tagName(it)) to isExcluded(it) }
+
+        fun matches(itemGenres: List<String>): Boolean {
+            if (rules.isEmpty()) return true
+            if (itemGenres.isEmpty()) return false
+            val tokens = HashSet<String>()
+            for (raw in itemGenres) {
+                for (part in raw.split(',', '/', '|')) {
+                    val token = normalize(part)
+                    if (token.isNotEmpty()) tokens.add(token)
+                }
+            }
+            return tokens.isNotEmpty() && rules.all { (aliases, excluded) ->
+                aliases.any(tokens::contains) != excluded
+            }
         }
     }
 

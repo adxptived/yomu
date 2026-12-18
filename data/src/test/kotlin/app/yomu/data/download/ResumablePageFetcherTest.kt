@@ -351,6 +351,22 @@ class ResumablePageFetcherTest {
         assertFalse(File(dir, "009.img.part").exists())
     }
 
+    @Test
+    fun `extension resolves its own relative page token before HTTP parsing`() = runBlocking {
+        val full = png()
+        answer = { MockResponse.Builder().body(Buffer().write(full)).build() }
+        val managed = object : CatalogSource by source() {
+            override suspend fun fetchImage(page: Page, imageUrl: String): okhttp3.Response {
+                assertEquals("data/hash/page.png", imageUrl)
+                return client.newCall(okhttp3.Request.Builder().url(server.url("/resolved")).build()).execute()
+            }
+        }
+        val out = File(dir, "managed.img")
+        val page = Page(0, imageUrl = "data/hash/page.png")
+        assertEquals("png", ResumablePageFetcher.fetch(null, client, managed, page, out, attempts = 1))
+        assertTrue(full.contentEquals(out.readBytes()))
+    }
+
     private suspend fun fetch(out: File, attempts: Int = 1) =
         ResumablePageFetcher.fetch(null, client, source(), page(), out, attempts)
 

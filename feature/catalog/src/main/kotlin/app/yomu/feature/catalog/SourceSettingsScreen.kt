@@ -47,7 +47,8 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
     val sources = koinInject<SourceManager>()
     val ready by sources.ready.collectAsStateWithLifecycle()
     val registered by sources.sources.collectAsStateWithLifecycle()
-    val source = registered.firstOrNull { it.id == sourceId } as? TachiyomiSource
+    val anySource = registered.firstOrNull { it.id == sourceId }
+    val source = anySource as? TachiyomiSource
     val topBarBackdrop = rememberHazeState()
     Scaffold(
         topBar = {
@@ -57,13 +58,13 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
                     title = {
                         Column {
                             Text(
-                                text = source?.name ?: stringResource(R.string.ext_source_settings),
+                                text = anySource?.name ?: stringResource(R.string.ext_source_settings),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (source != null) {
+                            if (anySource != null) {
                                 Text(
-                                    text = langLabel(source.lang, single = true),
+                                    text = langLabel(anySource.lang, single = true),
                                     style = MaterialTheme.typography.bodySmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -84,11 +85,19 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
         val modifier = Modifier.padding(padding.aboveNavBar()).fillMaxSize()
         when {
             !ready -> SkeletonList(modifier)
-            source?.hasPreferences != true -> EmptyState(title = stringResource(R.string.ext_source_settings_unavailable), modifier = modifier)
-            else -> AndroidFragment<SourcePreferencesFragment>(
+            source?.hasPreferences == true -> AndroidFragment<SourcePreferencesFragment>(
                 modifier = modifier,
                 arguments = bundleOf(SourcePreferencesFragment.ARG_SOURCE to sourceId),
             )
+            anySource != null -> EmptyState(
+                title = anySource.name,
+                message = listOfNotNull(
+                    anySource.content.name.lowercase().replaceFirstChar(Char::uppercase),
+                    anySource.homeUrl ?: (anySource as? app.yomu.source.HttpSource)?.baseUrl,
+                ).joinToString(" · "),
+                modifier = modifier,
+            )
+            else -> EmptyState(title = stringResource(R.string.ext_source_settings_unavailable), modifier = modifier)
         }
     }
 }

@@ -1,5 +1,9 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Search
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,7 +48,7 @@ import java.util.Locale
 import app.yomu.core.ui.R as CoreR
 
 private val tagWhitespace = Regex("[\\s\\p{Z}]+")
-private val tagHorizontalPadding = 8.dp
+private val tagHorizontalPadding = 12.dp
 
 internal fun normalizeTitleTags(tags: List<String>): List<String> = tags
     .map { it.replace(tagWhitespace, " ").trim() }
@@ -79,12 +83,25 @@ internal fun tagPreview(count: Int, maxWidth: Int, gap: Int, widthOf: (Int) -> I
 fun TitleTags(
     tags: List<String>,
     onTagClick: ((String) -> Unit)? = null,
+    favorites: Set<String> = emptySet(),
+    onFavorite: ((String) -> Unit)? = null,
+    onSearchTags: ((Set<String>) -> Unit)? = null,
 ) {
     val normalized = remember(tags) { normalizeTitleTags(tags) }
     if (normalized.isEmpty()) return
     var showAll by rememberSaveable { mutableStateOf(false) }
+    var firstTag by rememberSaveable { mutableStateOf<String?>(null) }
+    val saved = remember(favorites) { favorites.mapTo(hashSetOf(), ::favoriteId) }
     Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-        Text(stringResource(R.string.title_tags), style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.title_tags), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            if (onSearchTags != null) {
+                TextButton(onClick = { firstTag = null; showAll = true }) {
+                    Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
+                    Text(pluralStringResource(R.plurals.title_tags_all, normalized.size, normalized.size), Modifier.padding(start = Dimens.s))
+                }
+            }
+        }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val measurer = rememberTextMeasurer()
             val style = MaterialTheme.typography.labelMedium
@@ -105,12 +122,15 @@ fun TitleTags(
                             val tag = normalized[idx]
                             CompactTag(
                                 text = tag,
-                                onClick = onTagClick?.let { cb -> { cb(tag) } },
+                                saved = favoriteId(tag) in saved,
+                                onClick = if (onSearchTags != null) {
+                                    { firstTag = tag; showAll = true }
+                                } else onTagClick?.let { cb -> { cb(tag) } },
                             )
                         }
                     }
                 }
-                if (preview.overflow) {
+                if (preview.overflow && onSearchTags == null) {
                     TextButton(onClick = { showAll = true }, modifier = Modifier.heightIn(min = Dimens.touch)) {
                         Text(pluralStringResource(R.plurals.title_tags_all, normalized.size, normalized.size))
                     }
@@ -118,19 +138,23 @@ fun TitleTags(
             }
         }
     }
-    if (showAll) TitleTagsSheet(normalized, onDismiss = { showAll = false }, onTagClick = onTagClick)
+    if (showAll) TitleTagsSheet(
+        normalized, onDismiss = { showAll = false }, onTagClick = onTagClick,
+        favorites = favorites, onFavorite = onFavorite, onSearchTags = onSearchTags, firstTag = firstTag,
+    )
 }
 
 @Composable
 private fun CompactTag(
     text: String,
+    saved: Boolean,
     onClick: (() -> Unit)? = null,
 ) {
-    val shape = RoundedCornerShape(6.dp)
+    val shape = CircleShape
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        contentColor = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = if (onClick != null) {
             Modifier.clip(shape).clickable(role = Role.Button, onClick = onClick)
         } else {
@@ -142,7 +166,7 @@ private fun CompactTag(
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = tagHorizontalPadding, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = tagHorizontalPadding, vertical = 8.dp),
         )
     }
 }
@@ -151,13 +175,19 @@ private fun CompactTag(
 private fun TitleTagsSheet(
     tags: List<String>,
     onDismiss: () -> Unit,
+    firstTag: String?,
     onTagClick: ((String) -> Unit)? = null,
+    favorites: Set<String> = emptySet(),
+    onFavorite: ((String) -> Unit)? = null,
+    onSearchTags: ((Set<String>) -> Unit)? = null,
 ) {
+    var selection by rememberSaveable { mutableStateOf(setOfNotNull(firstTag?.let(::tagKey))) }
+    val saved = remember(favorites) { favorites.mapTo(hashSetOf(), ::favoriteId) }
     var query by rememberSaveable { mutableStateOf("") }
     val filtered = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
     YomuSheet(onDismiss = onDismiss, skipPartial = true) {
         val close = LocalSheetDismiss.current ?: onDismiss
-        Column(Modifier.fillMaxHeight(0.9f), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        Column(Modifier.fillMaxHeight(0.85f), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
             Row(Modifier.fillMaxWidth().padding(start = Dimens.xl, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     pluralStringResource(R.plurals.title_tags_all, tags.size, tags.size),
@@ -165,6 +195,10 @@ private fun TitleTagsSheet(
                     modifier = Modifier.weight(1f),
                 )
                 GlassIconButton(onClick = close) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) }
+            }
+            if (onSearchTags != null) {
+                Text(stringResource(R.string.tag_select_hint), Modifier.padding(horizontal = Dimens.l),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SearchField(
                 query = query,
@@ -177,23 +211,32 @@ private fun TitleTagsSheet(
                     Text(stringResource(R.string.title_tags_empty), modifier = Modifier.padding(Dimens.xl))
                 }
                 items(filtered, key = { it }) { tag ->
-                    Text(
-                        tag,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (onTagClick != null) {
-                                    Modifier.clickable(role = Role.Button) {
-                                        close()
-                                        onTagClick(tag)
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(horizontal = Dimens.xl, vertical = Dimens.s),
+                    val key = tagKey(tag)
+                    TagChoice(
+                        label = tag,
+                        active = key in selection,
+                        excluded = false,
+                        saved = favoriteId(key) in saved,
+                        onClick = {
+                            if (onSearchTags != null) {
+                                selection = if (key in selection) selection - key else selection + key
+                            } else if (onTagClick != null) {
+                                close()
+                                onTagClick(tag)
+                            }
+                        },
+                        onFavorite = onFavorite?.let { toggle -> { toggle(key) } },
                     )
+                }
+            }
+            if (onSearchTags != null) {
+                GlassButton(
+                    onClick = { onDismiss(); onSearchTags(selection) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                    accent = true, enabled = selection.isNotEmpty(),
+                ) {
+                    Icon(Icons.Filled.Search, null, Modifier.size(20.dp))
+                    Text(stringResource(R.string.tag_search_count, selection.size), Modifier.padding(start = Dimens.s))
                 }
             }
         }

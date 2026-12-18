@@ -28,16 +28,26 @@ class OpdsSource(
     private var password: String? = null,
     storedId: Long? = null,
 ) : HttpSource(), ConfigurableSource {
-    override var baseUrl: String = feedUrl
+    override var baseUrl: String = feedUrl.trimEnd('/')
         private set
-    override val id: Long = storedId ?: SourceIds.generate("opds:$feedUrl", lang)
+    override val id: Long = storedId ?: SourceIds.generate("opds:${normalizeFeedUrl(feedUrl)}", lang)
     override val content = SourceContent.BOOK
     override val supportsLatest = true
     override val configKeys = listOf("url", "username", "password")
 
-    /** page-number -> URL for each browsed feed, since OPDS paginates with links. */
-    private val pages = ConcurrentHashMap<String, ConcurrentHashMap<Int, String>>()
+    /** Bounded LRU page-number -> URL map for browsed feeds, since OPDS paginates with links. */
+    private val pages: MutableMap<String, ConcurrentHashMap<Int, String>> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, ConcurrentHashMap<Int, String>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ConcurrentHashMap<Int, String>>?) = size > 16
+        },
+    )
     private var searchTemplate: String? = null
+
+    private fun normalizeFeedUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        val parsed = trimmed.toHttpUrlOrNull() ?: return trimmed
+        return parsed.newBuilder().fragment(null).build().toString().trimEnd('/')
+    }
 
     override fun configure(values: Map<String, String>) {
         values["url"]?.let { baseUrl = it }

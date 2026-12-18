@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -416,7 +417,8 @@ abstract class HttpSource : CatalogueSource {
      * @param page the chapter whose page list has to be fetched
      */
     protected open fun imageRequest(page: Page): Request {
-        return GET(page.imageUrl!!, headers)
+        val image = page.imageUrl!!
+        return GET(image.toHttpUrlOrNull() ?: resolvePageImage(baseUrl, image), headers)
     }
 
     /**
@@ -496,3 +498,8 @@ abstract class HttpSource : CatalogueSource {
     @Deprecated("All modifications should be done when constructing the chapter")
     open fun prepareNewChapter(chapter: SChapter, manga: SManga) {}
 }
+
+/** Only the default request builder resolves paths. Custom builders receive the original token. */
+internal fun resolvePageImage(base: String, path: String): okhttp3.HttpUrl =
+    (base.trimEnd('/') + "/").toHttpUrlOrNull()?.resolve(path)
+        ?: throw IllegalArgumentException("Invalid page image address")

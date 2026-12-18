@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.CountedIcon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChipDefaults
@@ -613,12 +613,12 @@ private fun SearchPage(
                 Text(stringResource(R.string.filters), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = Dimens.m))
             }
             if (filters.isNotEmpty()) {
-                FilledTonalIconToggleButton(
-                    checked = showPanel,
-                    onCheckedChange = { if (results != null) editing = !editing },
-                    modifier = Modifier.size(52.dp),
-                ) {
-                    BadgedBox(badge = { if (active.isNotEmpty()) Badge { Text(active.size.toString()) } }) {
+                CountedIcon(active.size) {
+                    FilledTonalIconToggleButton(
+                        checked = showPanel,
+                        onCheckedChange = { if (results != null) editing = !editing },
+                        modifier = Modifier.size(52.dp),
+                    ) {
                         Icon(Icons.Outlined.Tune, stringResource(R.string.filters))
                     }
                 }

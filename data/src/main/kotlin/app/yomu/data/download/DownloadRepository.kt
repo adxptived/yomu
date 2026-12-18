@@ -777,7 +777,7 @@ class DownloadRepository(
             return@withContext
         }
         val (source, pages) = try {
-            catalog.pages(chapterId)
+            catalog.pages(chapterId, useCache = false)
         } catch (e: app.yomu.source.SourceException) {
             if (e.cause == null && e.message?.startsWith("The source returned no pages") == true) throw NoPagesException(e.message.orEmpty()) else throw e
         }
@@ -786,6 +786,7 @@ class DownloadRepository(
         val gate = Semaphore(settings.pageDownloadThreads.get().coerceIn(1, MAX_PAGE_THREADS))
         val reportLock = Mutex()
         var saved = 0
+        var lastReportAt = 0L
         val files = arrayOfNulls<File>(pages.size)
         val existing = tmp.listFiles().orEmpty().groupBy { it.name.substringBefore('.') }
         coroutineScope {
@@ -807,8 +808,12 @@ class DownloadRepository(
                         reportLock.withLock {
                             ensureActive()
                             saved++
-                            dao.progress(t.id, 0, -1, saved, pages.size, System.currentTimeMillis())
-                            onProgress(t.title, saved.toFloat() / pages.size)
+                            val now = System.currentTimeMillis()
+                            if (saved == pages.size || now - lastReportAt >= REPORT_MS) {
+                                lastReportAt = now
+                                dao.progress(t.id, 0, -1, saved, pages.size, now)
+                                onProgress(t.title, saved.toFloat() / pages.size)
+                            }
                         }
                     }
                 }
@@ -817,14 +822,30 @@ class DownloadRepository(
         val ordered = files.map { it ?: throw IOException("Missing chapter page") }
         val pack = settings.packCbz.get()
         if (pack) {
+            val buf = ByteArray(64 * 1024)
             ZipOutputStream(File(draft, "ready.cbz").outputStream().buffered()).use { zip ->
                 ordered.forEach { file ->
                     ensureActive()
-                    zip.putNextEntry(ZipEntry(file.name))
+                    val size = file.length()
+                    val crc = java.util.zip.CRC32()
+                    file.inputStream().use { input ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            crc.update(buf, 0, n)
+                        }
+                    }
+                    val entry = ZipEntry(file.name).apply {
+                        method = ZipEntry.STORED
+                        this.size = size
+                        compressedSize = size
+                        this.crc = crc.value
+                    }
+                    zip.putNextEntry(entry)
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
-                zip.putNextEntry(ZipEntry("ComicInfo.xml"))
+                zip.putNextEntry(ZipEntry("ComicInfo.xml").apply { method = ZipEntry.DEFLATED })
                 zip.write(comicInfo(entry.title, chapter.name, chapter.number, entry.author, entry.description, ordered.size, chapter.uploadDate).toByteArray())
                 zip.closeEntry()
             }
@@ -850,21 +871,21 @@ class DownloadRepository(
     private fun pageDraft(draft: File, sourceId: Long, chapterUrl: String, pages: List<app.yomu.source.Page>): File {
         val manifest = File(draft, "pages.sha256")
         val dir = File(draft, "pages")
-        // The order, source and page URLs all matter. Dynamic image resolution without a stable image URL cannot
-        // prove a previously saved page belongs to the current list, so it starts a fresh draft.
-        val signature = if (pages.all { !it.imageUrl.isNullOrBlank() }) {
-            val identities = JsonArray(listOf(JsonPrimitive(sourceId), JsonPrimitive(chapterUrl)) + pages.map { page ->
-                JsonArray(listOf(JsonPrimitive(page.index), JsonPrimitive(page.url), JsonPrimitive(page.imageUrl)))
-            })
-            MessageDigest.getInstance("SHA-256").digest(identities.toString().toByteArray()).joinToString("") { "%02x".format(it) }
-        } else null
-        if (signature == null || runCatching { manifest.readText() }.getOrNull() != signature) {
-            if (dir.exists() && !dir.deleteRecursively()) throw IOException("Cannot remove stale chapter pages")
-            if (signature == null) manifest.delete() else {
-                val temp = File(draft, "pages.sha256.part")
-                temp.writeText(signature)
-                java.nio.file.Files.move(temp.toPath(), manifest.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        // Hash stable page identity: index, page.url, and normalized image URL (stripping ephemeral MD@H host so a
+        // node switch on retry does not wipe already downloaded pages). Lazy imageUrl == null keeps the draft alive.
+        val identities = JsonArray(listOf(JsonPrimitive(sourceId), JsonPrimitive(chapterUrl)) + pages.map { page ->
+            val stableImage = page.imageUrl?.let { raw ->
+                val mdAtHome = MD_AT_HOME_PATH.find(raw)
+                if (mdAtHome != null) mdAtHome.value else raw
             }
+            JsonArray(listOf(JsonPrimitive(page.index), JsonPrimitive(page.url), JsonPrimitive(stableImage ?: "")))
+        })
+        val signature = MessageDigest.getInstance("SHA-256").digest(identities.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+        if (runCatching { manifest.readText() }.getOrNull() != signature) {
+            if (dir.exists() && !dir.deleteRecursively()) throw IOException("Cannot remove stale chapter pages")
+            val temp = File(draft, "pages.sha256.part")
+            temp.writeText(signature)
+            java.nio.file.Files.move(temp.toPath(), manifest.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         }
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("Cannot create chapter draft")
         return dir
@@ -1157,6 +1178,7 @@ class DownloadRepository(
         private const val STAGING_DIRECTORY = ".staging"
         private val chapterIdSuffix = Regex(""" \[(\d+)]$""")
         private val alternateSuffix = Regex(""" \(task (\d+)\) \[\d+]$""")
+        private val MD_AT_HOME_PATH = Regex("""/data(?:-saver)?/[0-9a-fA-F]{16,}/[^?#]+""")
 
         /** Finished tasks are history; a month is enough to retry or look one up. */
         private const val FINISHED_KEEP_MS = 30L * 24 * 60 * 60 * 1000

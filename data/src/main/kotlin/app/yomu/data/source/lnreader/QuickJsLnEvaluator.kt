@@ -79,14 +79,14 @@ class QuickJsLnEvaluator(
                     error("LN plugin promise did not settle for $call")
                 }
             }
-            val jsError = ctx.evaluate("globalThis.__yomu_error", "error.js") as? String
+            val jsError = global.getProperty("__yomu_error") as? String
             if (!jsError.isNullOrBlank()) error(jsError)
-            (ctx.evaluate("globalThis.__yomu_result", "result.js") as? String) ?: "null"
+            (global.getProperty("__yomu_result") as? String) ?: "null"
         }
     }
 
     private companion object {
-        const val MAX_MICROTASK_TICKS = 64
+        const val MAX_MICROTASK_TICKS = 2048
         const val MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
         const val STACK_LIMIT_BYTES = 1 * 1024 * 1024
         val loaded = AtomicBoolean(false)
