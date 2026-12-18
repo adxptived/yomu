@@ -729,8 +729,11 @@ class CatalogScreensTest {
         shot("48_global_search_partial_failure")
         // "Only with results": the ready source stays, the failed one keeps its Retry button.
         compose.onNode(hasContentDescription("Filters")).performClick()
+        awaitText("Filters")
+        compose.onNode(hasText("Filters") and hasClickAction()).performClick()
         awaitText("With results")
         compose.onNode(hasText("With results") and hasClickAction()).performClick()
+        compose.onNode(hasText("Apply", substring = true) and hasClickAction()).performClick()
         compose.onAllNodesWithText("Alpha Fixture")[0].assertIsDisplayed()
         compose.onNode(hasContentDescription("Retry")).performClick()
         awaitText("Beta Fixture")

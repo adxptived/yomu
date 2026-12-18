@@ -108,6 +108,8 @@ class DiscoverAndTrackingUiTest {
     private fun awaitText(text: String) = compose.awaitText(text)
 
     @Test
+    // Keep the filter chips and both results visible together so absence means filtered out.
+    @Config(qualifiers = "w411dp-h1800dp-xhdpi")
     fun discoverTabDisplaysResultsFiltersExtensionsAndHandlesErrorRetry() {
         val koin = GlobalContext.get()
         runBlocking { settings.contentPreference.set(ContentPreference.SAFE) }

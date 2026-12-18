@@ -7,10 +7,13 @@ All notable changes to Yomu are documented in this file. Each version lists what
 ### Added
 
 - Catalog search now includes source genres and tags with selectable group, grid, chip and list layouts.
+- Watch videos from YouTube in the player.
 
 ### Changed
 
 - Source browsing offers clearer layouts and more useful metadata while scrolling.
+- Double-tap for a gentler zoom in the reader, including webtoons, or pinch to adjust the scale.
+- Incognito mode hides quick sharing actions to prevent accidental sharing.
 - Wide covers use a better crop and fallback presentation across catalog sources.
 - Book cards keep titles and authors aligned in a compact, consistent metadata block.
 

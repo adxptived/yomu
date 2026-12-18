@@ -551,7 +551,7 @@ class AppSmokeTest {
         shot("20_catalog_sources")
 
         compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
-        val addSource = hasContentDescription("Add a source") and hasClickAction()
+        val addSource = hasText("Link / OPDS") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).performClick()
         awaitText("Link (URL)")
@@ -560,7 +560,7 @@ class AppSmokeTest {
         awaitText("Internet Archive")
 
         compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
-        val extensions = hasText("Extensions & Plugins") and hasClickAction()
+        val extensions = hasText("Extensions") and hasClickAction()
         compose.awaitNode(extensions)
         compose.onNode(extensions).performClick()
         awaitText("Installed")
