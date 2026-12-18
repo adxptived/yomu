@@ -43,6 +43,7 @@
     <string name="library_shelf_name">Shelf name</string>
     <string name="library_shelf_title">Save the current filters as a shelf</string>
     <string name="library_clear_filters">Clear filters</string>
+    <string name="library_view_options">Filters, sorting and layout</string>
     <string name="library_display">Display</string>
     <string name="library_downloads">Downloads</string>
     <string name="library_sort_direction">Sort direction</string>

@@ -175,6 +175,7 @@ import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.LocalDimTopBars
 import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
@@ -1542,7 +1543,7 @@ private fun ReaderControlsTheme(onPaper: Boolean, light: Boolean, content: @Comp
 
 @Composable
 internal fun Modifier.readerBarBackdrop(backdrop: HazeState?): Modifier {
-    return if (backdrop == null) this else barBackdrop(backdrop)
+    return if (backdrop == null) this else barBackdrop(backdrop, dim = true)
 }
 
 @Composable
@@ -1554,10 +1555,11 @@ internal fun ReaderBarSurface(
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val dim = LocalDimTopBars.current
     Surface(
-        color = if (transparent) Color.Transparent else colors.surfaceContainer,
+        color = if (transparent) Color.Transparent else if (dim) colors.surfaceContainer else colors.background,
         contentColor = colors.onSurface,
-        tonalElevation = if (transparent) 0.dp else 3.dp,
+        tonalElevation = if (transparent || !dim) 0.dp else 3.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
         // Fade the blur below the buttons. Keep the document colour independent of the app theme.
@@ -1572,8 +1574,8 @@ internal fun ReaderBarSurface(
                     backgroundColor = base
                     blurRadius = 22.dp
                     mask = edgeMask
-                    tints = listOf(HazeTint(base.copy(alpha = if (light) 0.34f else 0.48f)))
-                    fallbackTint = HazeTint(base.copy(alpha = 0.68f))
+                    tints = if (dim) listOf(HazeTint(base.copy(alpha = if (light) 0.34f else 0.48f))) else emptyList()
+                    fallbackTint = HazeTint(if (dim) base.copy(alpha = 0.68f) else Color.Transparent)
                     noiseFactor = 0f
                 }
             }

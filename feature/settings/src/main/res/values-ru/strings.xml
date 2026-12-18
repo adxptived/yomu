@@ -35,6 +35,8 @@
     <string name="set_dynamic_color_sum">Цвета из обоев (Android 12+)</string>
     <string name="set_cover_accent">Акцентный цвет из обложки</string>
     <string name="set_cover_accent_sum">Подстраивать цвет кнопок на экране книги и в плеере под обложку</string>
+    <string name="set_dim_top_bars">Затемнение верхних панелей</string>
+    <string name="set_dim_top_bars_sum">Добавить подложку под все верхние панели для лучшей читаемости</string>
     <string name="set_amoled">Чистый чёрный</string>
     <string name="set_amoled_sum">Чёрный фон в тёмной теме для OLED-экранов</string>
     <string name="set_accent">Акцентный цвет</string>

@@ -878,7 +878,7 @@ fun CatalogSmartFeedScreen(
                             }
                         }
 
-                        GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter), untinted = true) {
+                        GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter)) {
                             Column(
                                 Modifier.fillMaxWidth()
                                     // Extend the blur past the buttons without pushing the first shelf down.

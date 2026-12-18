@@ -33,6 +33,8 @@
     <string name="set_dynamic_color_sum">Colors from your wallpaper (Android 12+)</string>
     <string name="set_cover_accent">Accent color from book cover</string>
     <string name="set_cover_accent_sum">Tint buttons on book and player screens using the cover colors</string>
+    <string name="set_dim_top_bars">Dim top bars</string>
+    <string name="set_dim_top_bars_sum">Add a tint behind all top bars for better contrast</string>
     <string name="set_amoled">Pure black</string>
     <string name="set_amoled_sum">Black background in the dark theme for OLED screens</string>
     <string name="set_accent">Accent color</string>

@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import kotlinx.coroutines.flow.first
 import app.yomu.core.database.CatalogItemEntity
 import app.yomu.core.database.ChapterEntity
 import app.yomu.core.database.YomuDatabase
@@ -156,11 +158,9 @@ class Release150ScreensTest {
         seed()
         compose.setContent { YomuTheme(dark) { Library() } }
         awaitText("Solo Leveling")
-        // Filters live in the one "Display" sheet now: open it, then the filter section.
-        compose.onAllNodes(hasContentDescription("Display"))[0].performClick()
+        compose.onNode(hasContentDescription("Filters, sorting and layout")).performClick()
         compose.mainClock.advanceTimeBy(1_000)
-        // The pill and the sheet row both read "Filter"; the sheet row comes last.
-        compose.onAllNodesWithText("Filter").let { nodes -> nodes[nodes.fetchSemanticsNodes().size - 1].performClick() }
+        compose.onAllNodesWithText("Filter")[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText("Status")
         shotScreen("52_library_filters")
@@ -174,6 +174,13 @@ class Release150ScreensTest {
         awaitText("Accent color")
         compose.mainClock.advanceTimeBy(1_000)
         shot("53_settings_appearance")
+        val dim = GlobalContext.get().get<AppSettings>().dimTopBars
+        val toggle = compose.onNode(hasText("Dim top bars"))
+        toggle.performScrollTo()
+        for (expected in listOf(true, false)) {
+            toggle.performClick()
+            compose.waitUntil(5_000) { runBlocking { dim.flow.first() } == expected }
+        }
     }
 
     /** Another accent in the light theme: the whole palette follows it. */

@@ -155,6 +155,7 @@ data class AppUiState(
     val theme: ThemeConfig,
     val haptics: Boolean,
     val reduceMotion: Boolean,
+    val dimTopBars: Boolean,
     val onboardingDone: Boolean,
     val secureScreen: Boolean,
     /** Names under every navigation icon (otherwise only under the selected one). */
@@ -205,12 +206,12 @@ class MainViewModel(
                 customColor = custom,
             )
         },
-        combine(settings.haptics.flow, settings.reduceMotion.flow) { haptics, reduce -> haptics to reduce },
+        combine(settings.haptics.flow, settings.reduceMotion.flow, settings.dimTopBars.flow, ::Triple),
         combine(settings.navLabels.flow, settings.navTabOrder.flow, settings.navTabsHidden.flow) { labels, order, hidden ->
             labels to NavTab.visible(order, hidden)
         },
         settings.onboardingDone.flow, settings.secureScreen.flow,
-    ) { theme, (haptics, reduce), (labels, tabs), onboarding, secure -> AppUiState(theme, haptics, reduce, onboarding, secure, labels, tabs) }
+    ) { theme, (haptics, reduce, dimTopBars), (labels, tabs), onboarding, secure -> AppUiState(theme, haptics, reduce, dimTopBars, onboarding, secure, labels, tabs) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     private val _events = Channel<MainEvent>(Channel.BUFFERED)

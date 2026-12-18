@@ -49,6 +49,7 @@
     <string name="library_columns">Колонок в сетке</string>
     <string name="library_columns_auto">Авто</string>
     <string name="library_clear_filters">Сбросить фильтры</string>
+    <string name="library_view_options">Фильтры, сортировка и вид</string>
     <string name="library_display">Отображение</string>
     <string name="library_downloads">Загрузки</string>
     <string name="library_sort_direction">Направление сортировки</string>

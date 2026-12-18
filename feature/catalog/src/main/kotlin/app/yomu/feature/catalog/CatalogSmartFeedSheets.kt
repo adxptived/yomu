@@ -665,7 +665,7 @@ internal fun SourcesManagerContent(
                 }
             }
         }
-        GlassTopBarBackground(backdrop, Modifier.align(Alignment.TopCenter), untinted = true) {
+        GlassTopBarBackground(backdrop, Modifier.align(Alignment.TopCenter)) {
             Column(
                 Modifier.fillMaxWidth()
                     .padding(bottom = 8.dp)

@@ -48,6 +48,7 @@ import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalRadialDrag
 import app.yomu.core.ui.components.LocalRadialLabelMode
+import app.yomu.core.ui.components.LocalDimTopBars
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.RadialWheelLabelMode
 import app.yomu.core.ui.theme.ThemeReveal
@@ -95,6 +96,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
             LocalIncognito provides incognito,
             LocalHintStore provides hints,
             LocalLauncherIcons provides launcherIcons,
+            LocalDimTopBars provides s.dimTopBars,
             LocalReduceMotion provides reduceMotion,
             LocalCoverAccentEnabled provides coverAccent,
             LocalRadialDrag provides radialDrag,

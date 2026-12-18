@@ -130,6 +130,7 @@ class AppSettings(
     /** Tabs hidden from the navigation bar (names of core.ui NavTab; Settings can't be hidden) (1.6.0). */
     val navTabsHidden = stringSet("nav_tabs_hidden")
     val haptics = bool("haptics", true)
+    val dimTopBars = bool("dim_top_bars", false)
     val reduceMotion = bool("reduce_motion", false)
     val onboardingDone = bool("onboarding_done", false)
     val shownHints = stringSet("shown_hints")

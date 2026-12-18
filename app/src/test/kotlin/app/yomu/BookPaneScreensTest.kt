@@ -173,18 +173,20 @@ class BookPaneScreensTest {
         val titleCenter = header.fetchSemanticsNode().boundsInRoot.center.y
         val search = compose.onNode(hasContentDescription("Search") and hasClickAction())
         val actionTop = search.getUnclippedBoundsInRoot().top
-        val display = compose.onNode(hasContentDescription("Display") and hasClickAction())
-        val tabTop = display.getUnclippedBoundsInRoot().top
+        val display = compose.onNode(hasContentDescription("Filters, sorting and layout") and hasClickAction())
+        val all = compose.onNode(hasText("All", substring = true) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+        assertTrue("view options must share the search row", display.getUnclippedBoundsInRoot().top == actionTop)
+        val tabTop = all.getUnclippedBoundsInRoot().top
         val searchCenter = search.fetchSemanticsNode().boundsInRoot.center.y
-        val spacing = display.fetchSemanticsNode().boundsInRoot.center.y - searchCenter
+        val spacing = all.fetchSemanticsNode().boundsInRoot.center.y - searchCenter
         assertTrue("the title and search must share a row", kotlin.math.abs(titleCenter - searchCenter) <= 2f)
         assertTrue("rows must be adjacent by default", kotlin.math.abs(spacing - 48f * compose.density.density) <= 2f)
         search.performClick()
         compose.mainClock.advanceTimeBy(1000)
-        assertTrue("tabs must stay aligned in search", display.getUnclippedBoundsInRoot().top == tabTop)
+        assertTrue("tabs must stay aligned in search", all.getUnclippedBoundsInRoot().top == tabTop)
         compose.onNode(hasContentDescription("Close") and hasClickAction()).performClick()
         compose.mainClock.advanceTimeBy(1000)
-        assertTrue("closing search must keep the tabs in place", display.getUnclippedBoundsInRoot().top == tabTop)
+        assertTrue("closing search must keep the tabs in place", all.getUnclippedBoundsInRoot().top == tabTop)
         val bookTitles = compose.onAllNodes(hasText("Field Notes", substring = true))
         val beforeScroll = bookTitles.fetchSemanticsNodes().associate { it.id to it.positionInRoot.y }
         compose.onRoot().performTouchInput {
@@ -194,7 +196,7 @@ class BookPaneScreensTest {
             val before = beforeScroll[it.id]
             before != null && it.positionInRoot.y < before
         })
-        assertTrue("tabs must stay pinned during scroll", display.getUnclippedBoundsInRoot().top == tabTop)
+        assertTrue("tabs must stay pinned during scroll", all.getUnclippedBoundsInRoot().top == tabTop)
         assertTrue("title must stay centred", kotlin.math.abs(header.fetchSemanticsNode().boundsInRoot.center.y - titleCenter) <= 2f)
         assertTrue("the search action must stay pinned", search.getUnclippedBoundsInRoot().top == actionTop)
         shot("315_library_scrolled_header")

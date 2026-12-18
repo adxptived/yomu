@@ -9,12 +9,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -89,6 +85,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.outlined.AutoStories
@@ -131,7 +128,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -527,7 +529,6 @@ fun LibraryScreen(
     val reduce = LocalReduceMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val refreshState = rememberPullToRefreshState()
-    val showImportAction = !selecting && !inOnline && !noBooksCard && !fullEmpty
     // The actions for the selected books take the place of the floating navigation bar.
     HideNavBarWhile(selecting)
 
@@ -594,7 +595,8 @@ fun LibraryScreen(
                                     )
                                 } else LibraryHeader(
                                     motion = titleMotion,
-                                    onImport = if (showImportAction) ({ openDocs.launch(arrayOf("*/*")) }) else null,
+                                    onDisplay = if (inOnline) null else ({ showDisplay = true }),
+                                    activeFilters = activeFilters,
                                     onSearch = { searching = true },
                                     downloads = viewModel.downloadSummary,
                                     onDownloads = onOpenDownloads,
@@ -656,63 +658,28 @@ fun LibraryScreen(
                     inOnline -> TAB_ONLINE
                     else -> filter.collectionId?.toString() ?: TAB_ALL
                 }
-                Row(Modifier.fillMaxWidth().padding(bottom = Dimens.xs), verticalAlignment = Alignment.CenterVertically) {
-                    PillTabRow(
-                        tabs = buildList {
-                            // The total rides on the "All" tab: local books and the online titles shown under the same
-                            // query, so the number always matches what the grid holds.
-                            val allCount = if (visibleTotal < 0) 0 else visibleTotal + onlineShown.size
-                            add(PillTab(TAB_ALL, stringResource(R.string.library_all), allCount.takeIf { it > 0 }))
-                            if (onlineShownTab) add(PillTab(TAB_ONLINE, stringResource(R.string.library_online), onlineTotal, Icons.Outlined.Public))
-                            collections.forEach { add(PillTab(it.id.toString(), it.name, it.count)) }
-                        },
-                        selected = selectedKey,
-                        onSelect = { key ->
-                            when (key) {
-                                TAB_ALL -> { onlineTab = false; viewModel.setCollection(null) }
-                                TAB_ONLINE -> { bulkSelect = false; viewModel.clearSelection(); onlineTab = true }
-                                else -> { onlineTab = false; viewModel.setCollection(key.toLong()) }
-                            }
-                        },
-                        onLongPress = { key -> key.toLongOrNull()?.let { id -> tabActions = collections.firstOrNull { it.id == id } } },
-                        addLabel = stringResource(R.string.library_new_collection),
-                        onAdd = { newTab = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    AnimatedVisibility(
-                        visible = !selecting && !inOnline,
-                        enter = if (reduce) {
-                            EnterTransition.None
-                        } else {
-                            expandHorizontally(tween(240, easing = GlassEase), expandFrom = Alignment.End) +
-                                fadeIn(tween(220, easing = GlassEase)) +
-                                scaleIn(tween(240, easing = GlassEase), initialScale = 0.85f)
-                        },
-                        exit = if (reduce) {
-                            ExitTransition.None
-                        } else {
-                            shrinkHorizontally(tween(200, easing = GlassEase), shrinkTowards = Alignment.End) +
-                                fadeOut(tween(160, easing = GlassEase)) +
-                                scaleOut(tween(200, easing = GlassEase), targetScale = 0.85f)
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(end = Dimens.m),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BadgedBox(
-                                badge = { if (activeFilters > 0) Badge() },
-                            ) {
-                                GlassIconButton(onClick = { showFilters = true }) {
-                                    Icon(Icons.Default.FilterList, stringResource(R.string.library_filter))
-                                }
-                            }
-                            GlassIconButton(onClick = { showDisplay = true }) {
-                                Icon(Icons.Default.SwapVert, stringResource(R.string.library_display))
-                            }
+                PillTabRow(
+                    tabs = buildList {
+                        // The total rides on the "All" tab: local books and the online titles shown under the same
+                        // query, so the number always matches what the grid holds.
+                        val allCount = if (visibleTotal < 0) 0 else visibleTotal + onlineShown.size
+                        add(PillTab(TAB_ALL, stringResource(R.string.library_all), allCount.takeIf { it > 0 }))
+                        if (onlineShownTab) add(PillTab(TAB_ONLINE, stringResource(R.string.library_online), onlineTotal, Icons.Outlined.Public))
+                        collections.forEach { add(PillTab(it.id.toString(), it.name, it.count)) }
+                    },
+                    selected = selectedKey,
+                    onSelect = { key ->
+                        when (key) {
+                            TAB_ALL -> { onlineTab = false; viewModel.setCollection(null) }
+                            TAB_ONLINE -> { bulkSelect = false; viewModel.clearSelection(); onlineTab = true }
+                            else -> { onlineTab = false; viewModel.setCollection(key.toLong()) }
                         }
-                    }
-                }
+                    },
+                    onLongPress = { key -> key.toLongOrNull()?.let { id -> tabActions = collections.firstOrNull { it.id == id } } },
+                    addLabel = stringResource(R.string.library_new_collection),
+                    onAdd = { newTab = true },
+                    modifier = Modifier.padding(bottom = Dimens.xs).libraryTabEdges(),
+                )
                 ExpandVisibility(searching && !selecting) {
                     LibrarySearchTools(
                         query = search,
@@ -1301,10 +1268,26 @@ private fun LibrarySearchHint() {
     )
 }
 
+// The fade fits inside the row's end padding, so only tabs crossing the viewport edge fade.
+private fun Modifier.libraryTabEdges(): Modifier =
+    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val edge = (Dimens.l.toPx() / size.width.coerceAtLeast(1f)).coerceAtMost(0.5f)
+            val mask = Brush.horizontalGradient(
+                0f to Color.Transparent, edge to Color.Black,
+                (1f - edge) to Color.Black, 1f to Color.Transparent,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+        }
+
 @Composable
 private fun LibraryHeader(
     motion: HeaderMotion?,
-    onImport: (() -> Unit)?,
+    onDisplay: (() -> Unit)?,
+    activeFilters: Int,
     onSearch: () -> Unit,
     downloads: StateFlow<DownloadSummary>,
     onDownloads: () -> Unit,
@@ -1326,9 +1309,11 @@ private fun LibraryHeader(
                 modifier = Modifier.weight(1f).then(motion?.title(translate = false) ?: Modifier),
             )
             if (summary.visible) DownloadsButton(summary, onDownloads)
-            if (onImport != null) {
-                GlassIconButton(onClick = onImport) {
-                    Icon(Icons.Default.LibraryAdd, stringResource(R.string.library_import_files))
+            if (onDisplay != null) {
+                BadgedBox(badge = { if (activeFilters > 0) Badge() }) {
+                    GlassIconButton(onClick = onDisplay) {
+                        Icon(Icons.Default.Tune, stringResource(R.string.library_view_options))
+                    }
                 }
             }
             GlassIconButton(onClick = onSearch) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
@@ -1363,13 +1348,13 @@ private fun DownloadsButton(s: DownloadSummary, onClick: () -> Unit) {
             shape = CircleShape,
             color = container,
             contentColor = content,
-            modifier = Modifier.minimumInteractiveComponentSize().size(Dimens.touch - 4.dp)
+            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                 .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
                 .semantics { contentDescription = label },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 if (s.active) {
-                    val ring = Modifier.size(36.dp)
+                    val ring = Modifier.size(32.dp)
                     val fraction = s.fraction?.let { animatedFraction(it) }
                     if (fraction != null) {
                         CircularProgressIndicator(progress = { fraction }, modifier = ring, strokeWidth = 3.dp, trackColor = content.copy(alpha = 0.18f))
@@ -1403,7 +1388,7 @@ private fun DisplaySheet(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.library_display))
+        SheetTitle(stringResource(R.string.library_view_options))
         Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
             SettingsGroup {
                 SheetAction(Icons.Default.FilterList, stringResource(R.string.library_filter)) {

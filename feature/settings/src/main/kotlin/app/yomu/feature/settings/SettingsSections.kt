@@ -307,6 +307,7 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
 
     PreferenceHeader(stringResource(R.string.set_interface))
     SettingsCard {
+        SwitchPref(vm, s.dimTopBars, R.string.set_dim_top_bars, R.string.set_dim_top_bars_sum)
         SwitchPref(vm, s.amoled, R.string.set_amoled, R.string.set_amoled_sum)
         if (Build.VERSION.SDK_INT >= 31) SwitchPref(vm, s.dynamicColor, R.string.set_dynamic_color, R.string.set_dynamic_color_sum)
         SwitchPref(vm, s.coverAccentColors, R.string.set_cover_accent, R.string.set_cover_accent_sum)

@@ -144,7 +144,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
         R.string.set_appearance_sum,
         Icons.Outlined.Palette,
         listOf(
-            R.string.set_theme, R.string.set_dynamic_color, R.string.set_cover_accent, R.string.set_amoled,
+            R.string.set_theme, R.string.set_dynamic_color, R.string.set_cover_accent, R.string.set_dim_top_bars, R.string.set_amoled,
             R.string.set_accent, R.string.set_accent_custom, R.string.set_app_icon, R.string.set_language,
             R.string.set_time_format, R.string.set_haptics, R.string.set_reduce_motion, R.string.set_paper_press,
             R.string.set_always_open_browser, R.string.set_discover_preferences, R.string.set_discover_banner_style,
