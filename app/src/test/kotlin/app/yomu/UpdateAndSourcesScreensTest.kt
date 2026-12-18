@@ -1,5 +1,7 @@
 package app.yomu
 
+import androidx.compose.runtime.collectAsState
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -172,7 +174,8 @@ class UpdateAndSourcesScreensTest {
         compose.setContent {
             YomuTheme(ThemeConfig(mode = mode)) {
                 model = koinViewModel<CatalogHomeViewModel>()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model,
                     onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},

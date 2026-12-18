@@ -1,5 +1,7 @@
 package app.yomu
 
+import androidx.compose.runtime.collectAsState
+
 import android.app.Application
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -347,7 +349,8 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel<CatalogHomeViewModel>()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model, onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
                 )
@@ -364,7 +367,8 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel<CatalogHomeViewModel>()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model, onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
                 )
@@ -478,7 +482,8 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel<CatalogHomeViewModel>()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model, onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
                 )
@@ -511,7 +516,8 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel<CatalogHomeViewModel>()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model, onOpenSource = { opened = it }, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
                 )
@@ -541,7 +547,8 @@ class CatalogScreensTest {
         compose.setContent {
             YomuTheme {
                 model = koinViewModel()
-                CatalogScreen(
+                // Mount the source list once the background inventory has emitted its first listing.
+                if (model.ready.collectAsState().value) CatalogScreen(
                     viewModel = model, onOpenSource = {}, onOpenTitle = {}, onReadChapter = {},
                     onGlobalSearch = {}, onOpenExtensions = {}, onOpenDownloads = {},
                 )
