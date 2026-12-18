@@ -53,6 +53,12 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_2">
+        <item>Reader status bar no longer overlaps text, and overlay bars are easier to read over bright or dark pages.</item>
+        <item>Improved stability across audio, TTS, backup restore, editor exports, and external catalog sources.</item>
+        <item>Compact unread counts in Library and cleaner alignment in Dictionary.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_1_titles">
         <item>More ways to browse tags</item>
         <item>Tidier book cards</item>

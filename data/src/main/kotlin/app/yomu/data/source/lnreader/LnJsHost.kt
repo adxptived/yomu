@@ -1,5 +1,6 @@
 package app.yomu.data.source.lnreader
 
+import app.yomu.core.common.runCatchingApp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -20,7 +21,7 @@ class LnJsHost(
     private val evaluate: LnJsEvaluate,
 ) {
 
-    suspend fun validate(script: String): Boolean = runCatching {
+    suspend fun validate(script: String): Boolean = runCatchingApp {
         call(script, "__yomu_validate", emptyList(), emptyMap())
         true
     }.getOrDefault(false)

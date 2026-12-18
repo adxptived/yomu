@@ -233,8 +233,7 @@ fun ReaderSettingsSheet(
                         ) {
                             YomuFilterChip(
                                 selected = !perBook,
-                                onClick = {},
-                                enabled = !perBook,
+                                onClick = { if (perBook) viewModel.setPerBook(false) },
                                 label = { Text(stringResource(R.string.rs_scope_global)) },
                             )
                             YomuFilterChip(

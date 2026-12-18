@@ -2,6 +2,21 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.2
+
+### Fixed
+
+- Fixed reader status footer overlap with book text and improved readability of reader overlay bars.
+- Prevented duplicate chapter titles in the reader top bar and made the Global chip in reader settings clickable.
+- Removed blocking main-thread calls in TTS and audio playback services to prevent ANRs.
+- Hardened JSON/XML parsing, file sharing, editor export cleanup, backup restore, QuickJS initialization, and full-text indexing cancellation.
+- Improved compact unread chapter labels in Library, aligned the Import dictionary button, and bounded the audiobook chapter cache.
+
+### Changed
+
+- Catalog search now separates adult tags and supports tag exclusions.
+- Simplified library controls, made top bar tint optional, and improved catalog tab swipe gestures.
+
 ## 3.0.1
 
 ### Added

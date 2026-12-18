@@ -319,7 +319,8 @@ class AppUpdates(
     private val downloader: suspend (ReleaseInfo, File, (Float?) -> Unit) -> File = UpdateDownloader::download,
     private val installer: (File) -> Unit = { file ->
         UpdateDownloader.checkPackage(context, file)
-        context.startActivity(UpdateDownloader.installIntent(context, file))
+        runCatching { context.startActivity(UpdateDownloader.installIntent(context, file)) }
+            .onFailure { timber.log.Timber.w(it, "Could not launch update installer") }
     },
     private val now: () -> Long = System::currentTimeMillis,
     private val background: UpdateBackground? = null,
@@ -484,9 +485,11 @@ class AppUpdates(
     /** The release a background download works on; kept on disk so a restarted process resumes the same one. */
     fun pendingRelease(): ReleaseInfo? = runCatching {
         val o = Json.parseToJsonElement(pendingFile().takeIf { it.isFile }?.readText() ?: return null).jsonObject
+        val version = o["version"]?.jsonPrimitive?.contentOrNull ?: return null
+        val pageUrl = o["pageUrl"]?.jsonPrimitive?.contentOrNull ?: return null
         ReleaseInfo(
-            version = o["version"]!!.jsonPrimitive.content,
-            pageUrl = o["pageUrl"]!!.jsonPrimitive.content,
+            version = version,
+            pageUrl = pageUrl,
             apkUrl = o["apkUrl"]?.jsonPrimitive?.contentOrNull,
             apkSize = o["apkSize"]?.jsonPrimitive?.longOrNull ?: 0,
             checksumsUrl = o["checksumsUrl"]?.jsonPrimitive?.contentOrNull,

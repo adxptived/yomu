@@ -106,9 +106,9 @@ class MangaWorkspace(val root: File) {
 
     fun load() {
         pages = runCatching {
-            Json.parseToJsonElement(File(root, PAGES).readText()).jsonArray.map { e ->
-                val o = e.jsonObject
-                val file = o["file"]!!.jsonPrimitive.content
+            Json.parseToJsonElement(File(root, PAGES).readText()).jsonArray.mapNotNull { e ->
+                val o = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                val file = o["file"]?.jsonPrimitive?.content ?: return@mapNotNull null
                 MangaPage(file, o["rotation"]?.jsonPrimitive?.intOrNull ?: 0, missing = !File(root, file).isFile)
             }
         }.getOrDefault(emptyList())

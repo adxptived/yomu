@@ -125,7 +125,7 @@ class EpubWorkspace(val root: File) {
 
     fun writeMeta(m: EpubMeta) {
         editOpf { doc ->
-            val pack = doc.firstByLocal("package")!!
+            val pack = doc.firstByLocal("package") ?: throw java.io.IOException("OPF is missing <package>")
             val metadata = doc.firstByLocal("metadata") ?: pack.prependElement("metadata")
             if (!metadata.hasAttr("xmlns:dc") && !pack.hasAttr("xmlns:dc")) metadata.attr("xmlns:dc", DC_NS)
             val prefix = metadata.children().firstOrNull { it.local() == "identifier" }?.tagName()?.substringBefore(':', "dc")?.ifEmpty { "dc" } ?: "dc"
@@ -186,7 +186,7 @@ class EpubWorkspace(val root: File) {
         file(target).parentFile?.mkdirs()
         file(target).writeBytes(bytes)
         editOpf { doc ->
-            val epub3 = doc.firstByLocal("package")!!.attr("version").startsWith("3")
+            val epub3 = (doc.firstByLocal("package") ?: throw java.io.IOException("OPF is missing <package>")).attr("version").startsWith("3")
             val manifest = doc.manifestEl()
             // Only one cover-image item is allowed.
             manifest.children().forEach { item ->
@@ -202,7 +202,7 @@ class EpubWorkspace(val root: File) {
                 if (epub3) item.attr("properties", (item.attr("properties").split(' ').filter { it.isNotBlank() } + "cover-image").distinct().joinToString(" "))
                 id = item.attr("id")
             }
-            val metadata = doc.firstByLocal("metadata")!!
+            val metadata = doc.firstByLocal("metadata") ?: throw java.io.IOException("OPF is missing <metadata>")
             metadata.children().filter { it.local() == "meta" && it.attr("name") == "cover" }.forEach { it.remove() }
             metadata.appendElement("meta").attr("name", "cover").attr("content", id)
         }
@@ -273,7 +273,7 @@ class EpubWorkspace(val root: File) {
         val doc = readXml(navPath)
         val navs = doc.allByLocal("nav")
         val nav = navs.firstOrNull { "toc" in it.attr("epub:type").split(' ') } ?: navs.firstOrNull()
-            ?: (doc.firstByLocal("body") ?: doc.firstByLocal("html")!!).appendElement("nav").attr("epub:type", "toc").attr("id", "toc")
+            ?: (doc.firstByLocal("body") ?: doc.firstByLocal("html") ?: doc).appendElement("nav").attr("epub:type", "toc").attr("id", "toc")
         nav.childrenByLocal("ol").forEach { it.remove() }
         buildOl(nav, entries, navPath)
         writeXml(navPath, doc)
@@ -305,7 +305,7 @@ class EpubWorkspace(val root: File) {
     private fun createNav(entries: List<TocEntry>) {
         val path = newNavPath()
         val doc = Xhtml.configure(Jsoup.parse(page(path, "Contents", ""), "", Parser.xmlParser()))
-        val body = doc.firstByLocal("body")!!
+        val body = doc.firstByLocal("body") ?: throw java.io.IOException("Generated nav XHTML is missing <body>")
         val nav = body.appendElement("nav").attr("epub:type", "toc").attr("id", "toc")
         nav.appendElement("h1").text(meta.title.ifBlank { "Contents" })
         buildOl(nav, entries, path)
@@ -511,7 +511,8 @@ class EpubWorkspace(val root: File) {
         val baseTitle = chapters().firstOrNull { it.path == path }?.title ?: baseName
         val clones = segments.drop(1).mapIndexed { si, (s, e) ->
             val clone = doc.clone()
-            val cCont = follow(clone.firstByLocal("body")!!, route)
+            val cloneBody = clone.firstByLocal("body") ?: throw java.io.IOException("Chapter XHTML is missing <body>")
+            val cCont = follow(cloneBody, route)
             cCont.children().toList().forEachIndexed { i, el -> if (i < s || i >= e) el.remove() }
             cCont.getAllElements().forEach { el -> el.id().takeIf { it.isNotEmpty() }?.let { moved[it] = newPaths[si] } }
             val heading = cCont.getAllElements().firstOrNull { it.local().matches(Regex("h[1-6]")) && it.text().isNotBlank() }?.text()?.trim()
@@ -521,7 +522,7 @@ class EpubWorkspace(val root: File) {
             clone
         }
         cont.children().toList().forEachIndexed { i, el -> if (i >= cuts.first()) el.remove() }
-        val mapper: (String, String?) -> Pair<String, String?>? = { p, frag -> if (p == path && frag != null && frag in moved) moved[frag]!! to frag else null }
+        val mapper: (String, String?) -> Pair<String, String?>? = { p, frag -> if (p == path && frag != null) moved[frag]?.let { it to frag } else null }
         rewriteLinks(path, doc, path, mapper)
         writeXml(path, doc)
         clones.forEachIndexed { i, clone ->
@@ -1040,7 +1041,7 @@ class EpubWorkspace(val root: File) {
         }
         if (byCode.containsKey(IssueCode.NO_IDENTIFIER)) {
             editOpf { doc ->
-                val pack = doc.firstByLocal("package")!!
+                val pack = doc.firstByLocal("package") ?: throw java.io.IOException("OPF is missing <package>")
                 val metadata = doc.firstByLocal("metadata") ?: pack.prependElement("metadata")
                 if (!metadata.hasAttr("xmlns:dc") && !pack.hasAttr("xmlns:dc")) metadata.attr("xmlns:dc", DC_NS)
                 val idAttr = pack.attr("unique-identifier").ifEmpty { "bookid" }

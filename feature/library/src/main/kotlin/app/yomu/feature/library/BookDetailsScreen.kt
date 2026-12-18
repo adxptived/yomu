@@ -242,7 +242,9 @@ private fun BookDetailsContent(
                     add(
                         RadialAction(Icons.Default.Share, wheelShare, shortLabel = wheelShare) {
                             scope.launch(ScreenErrors) {
-                                viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, target.title)) }
+                                viewModel.shareIntent()?.let {
+                                    runCatching { context.startActivity(android.content.Intent.createChooser(it, target.title)) }
+                                }
                             }
                         },
                     )
@@ -305,7 +307,7 @@ private fun BookDetailsContent(
                                             ) {
                                                 scope.launch(ScreenErrors) {
                                                     viewModel.shareIntent()?.let {
-                                                        context.startActivity(android.content.Intent.createChooser(it, current.title))
+                                                        runCatching { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
                                                     }
                                                 }
                                             },
@@ -497,7 +499,9 @@ private fun BookDetailsContent(
                             onClick = {
                                 if (!editable) {
                                     scope.launch(ScreenErrors) {
-                                        viewModel.shareIntent()?.let { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
+                                        viewModel.shareIntent()?.let {
+                                            runCatching { context.startActivity(android.content.Intent.createChooser(it, current.title)) }
+                                        }
                                     }
                                 } else {
                                     onOpenEditor(current)

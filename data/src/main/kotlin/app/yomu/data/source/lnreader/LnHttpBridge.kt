@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -82,7 +83,7 @@ class LnHttpBridge(
                 val request = Request.Builder().url(currentUrl).get().build()
                 var nextRedirect: HttpUrl? = null
                 var downloaded: ByteArray? = null
-                pluginClient.newCall(request).execute().use { response ->
+                pluginClient.newCall(request).await().use { response ->
                     val location = response.header("Location")
                     if (response.code in REDIRECT_CODES && !location.isNullOrBlank()) {
                         if (++redirects > MAX_REDIRECTS) throw IOException("Too many redirects")
@@ -190,7 +191,7 @@ class LnHttpBridge(
         val headersObj = obj["headers"] as? JsonObject
         val headers = LinkedHashMap<String, String>()
         headersObj?.forEach { (k, v) ->
-            val value = v.jsonPrimitive.contentOrNull ?: return@forEach
+            val value = (v as? JsonPrimitive)?.contentOrNull ?: return@forEach
             if (k.isNotBlank() && !k.equals("Host", true) && !k.equals("Content-Length", true) && !k.equals("Accept-Encoding", true)) {
                 headers[k] = value
             }

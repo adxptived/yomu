@@ -209,6 +209,7 @@
         <item quantity="one">%d unread chapter</item>
         <item quantity="other">%d unread chapters</item>
     </plurals>
+    <string name="library_unread_short">%d unread</string>
     <!-- 2.0: translate chosen chapters -->
     <string name="details_translate_what">What to translate</string>
     <string name="details_translate_some">Chosen chapters</string>

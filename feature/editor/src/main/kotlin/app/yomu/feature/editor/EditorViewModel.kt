@@ -363,15 +363,18 @@ class EditorViewModel(
         runCatchingCancellable {
             if (!journalFile.isFile) return@runCatchingCancellable
             val obj = Json.parseToJsonElement(journalFile.readText()).jsonObject
-            val events = obj["events"]?.jsonArray.orEmpty().map { e ->
-                val x = e.jsonObject
+            val events = obj["events"]?.jsonArray.orEmpty().mapNotNull { e ->
+                val x = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                val taskId = x["taskId"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val step = x["step"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                val timestamp = runCatching { x["timestamp"]?.jsonPrimitive?.long }.getOrNull() ?: return@mapNotNull null
                 JournalEvent(
-                    taskId = x["taskId"]!!.jsonPrimitive.content,
-                    step = x["step"]!!.jsonPrimitive.content,
+                    taskId = taskId,
+                    step = step,
                     target = x["target"]?.jsonPrimitive?.content,
                     before = x["before"]?.jsonPrimitive?.content,
                     after = x["after"]?.jsonPrimitive?.content,
-                    timestamp = x["timestamp"]!!.jsonPrimitive.long,
+                    timestamp = timestamp,
                 )
             }
             val outcomes = obj["outcomes"]?.jsonObject.orEmpty().mapValues { (_, value) ->
@@ -843,7 +846,8 @@ class EditorViewModel(
         text
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        timber.log.Timber.w(e, "Translation failed; keeping original text")
         text
     }
 
@@ -973,7 +977,7 @@ class EditorViewModel(
         val targetFormat = if (kind == EditorKind.TEXT) BookFormat.EPUB else BookFormat.CBZ
         val uri = Uri.parse(book.uri)
         val writableInPlace = uri.scheme == "file" || uri.scheme == null
-        return if (book.format == targetFormat && writableInPlace) File(uri.path!!) else null
+        return if (book.format == targetFormat && writableInPlace) uri.path?.let(::File) else null
     }
 
     private fun swapFile(): File? = publishTarget()?.let { File(it.parentFile, it.name + ".new") }
@@ -1007,7 +1011,8 @@ class EditorViewModel(
                 taskRegistry.progress(taskId, 2, 3, "Publishing")
                 checkNotCancelling(taskId)
                 val target = publishTarget()
-                val plan = publishPlan(stagedFile, target ?: stagedFile, swapFile() ?: stagedFile, taskRegistry.tasks.value[taskId]!!.state, error)
+                val taskState = taskRegistry.tasks.value[taskId]?.state ?: TaskState.RUNNING
+                val plan = publishPlan(stagedFile, target ?: stagedFile, swapFile() ?: stagedFile, taskState, error)
                 if (!plan.canPublish) throw IllegalStateException(plan.reason ?: "Save blocked")
                 journalEvent(taskId, "publish", target?.path ?: stagedFile.path, null, null)
                 stagedFile to target
@@ -1151,17 +1156,20 @@ class EditorViewModel(
                 withContext(Dispatchers.IO) {
                     val tmp = File(context.cacheDir, "editor/export_$bookId.${type.ext}")
                     tmp.parentFile?.mkdirs()
-                    when (type) {
-                        ExportType.EPUB -> if (kind == EditorKind.TEXT) buildOutput(tmp) else tmp.outputStream().use { EditorExports.mangaEpub(mws, _book.value?.title.orEmpty(), it, ::progress) }
-                        ExportType.CBZ -> buildOutput(tmp, ::progress)
-                        ExportType.TXT -> tmp.writeText(ws.plainText())
-                        ExportType.PDF -> tmp.outputStream().use {
-                            if (kind == EditorKind.TEXT) EditorExports.textPdf(ws.meta.title.ifBlank { _book.value?.title.orEmpty() }, ws.plainTextChapters(), it) else EditorExports.mangaPdf(mws, it, ::progress)
+                    try {
+                        when (type) {
+                            ExportType.EPUB -> if (kind == EditorKind.TEXT) buildOutput(tmp) else tmp.outputStream().use { EditorExports.mangaEpub(mws, _book.value?.title.orEmpty(), it, ::progress) }
+                            ExportType.CBZ -> buildOutput(tmp, ::progress)
+                            ExportType.TXT -> tmp.writeText(ws.plainText())
+                            ExportType.PDF -> tmp.outputStream().use {
+                                if (kind == EditorKind.TEXT) EditorExports.textPdf(ws.meta.title.ifBlank { _book.value?.title.orEmpty() }, ws.plainTextChapters(), it) else EditorExports.mangaPdf(mws, it, ::progress)
+                            }
                         }
+                        val stream = context.contentResolver.openOutputStream(target, "wt") ?: throw AppError.NoPermission(target.toString())
+                        stream.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+                    } finally {
+                        tmp.delete()
                     }
-                    val stream = context.contentResolver.openOutputStream(target, "wt") ?: throw AppError.NoPermission(target.toString())
-                    stream.use { o -> tmp.inputStream().use { it.copyTo(o) } }
-                    tmp.delete()
                 }
             }
             _status.update { it.copy(busy = false, progress = null) }

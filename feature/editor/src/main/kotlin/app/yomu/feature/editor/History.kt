@@ -190,12 +190,11 @@ class History(private val root: File, private val dir: File, private val limit: 
             val obj = Json.parseToJsonElement(file.readText()).jsonObject
             steps.clear()
             obj["steps"]?.jsonArray?.forEach { e ->
-                val o = e.jsonObject
-                val step = Step(
-                    o["id"]!!.jsonPrimitive.long,
-                    o["label"]!!.jsonPrimitive.content,
-                    o["files"]!!.jsonArray.map { it.jsonPrimitive.content },
-                )
+                val o = e as? kotlinx.serialization.json.JsonObject ?: return@forEach
+                val id = runCatching { o["id"]?.jsonPrimitive?.long }.getOrNull() ?: return@forEach
+                val label = o["label"]?.jsonPrimitive?.content ?: return@forEach
+                val files = o["files"]?.jsonArray?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() } ?: return@forEach
+                val step = Step(id, label, files)
                 // A step whose snapshot directory is gone can never be undone or redone: drop it instead of
                 // pointing undo at nothing.
                 if (File(dir, step.id.toString()).isDirectory) steps += step
@@ -203,7 +202,7 @@ class History(private val root: File, private val dir: File, private val limit: 
             // Duplicated or non-increasing ids would make undo delete another step's snapshot.
             val ids = steps.map { it.id }
             if (ids != ids.sorted() || ids.toSet().size != ids.size) throw IllegalStateException("Invalid history index")
-            position = obj["position"]!!.jsonPrimitive.int.coerceIn(0, steps.size)
+            position = (runCatching { obj["position"]?.jsonPrimitive?.int }.getOrNull() ?: steps.size).coerceIn(0, steps.size)
             nextId = maxOf(obj["nextId"]?.jsonPrimitive?.long ?: 1L, (steps.maxOfOrNull { it.id } ?: 0L) + 1)
         }.onFailure {
             steps.clear()

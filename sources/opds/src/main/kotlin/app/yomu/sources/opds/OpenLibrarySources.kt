@@ -83,8 +83,9 @@ class InternetArchiveSource(private val api: String = "https://archive.org") : H
     private suspend fun query(q: String, sort: String, page: Int): ItemsPage {
         val url = "$api/advancedsearch.php?q=${enc("($q) AND mediatype:(texts) AND format:(EPUB)")}" +
             "&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=language&fl[]=description&sort[]=${enc(sort)}&rows=30&page=$page&output=json"
-        val resp = json.parseToJsonElement(getText(url)).jsonObject["response"]!!.jsonObject
-        val docs = resp["docs"]!!.jsonArray.filterIsInstance<JsonObject>()
+        val resp = (json.parseToJsonElement(getText(url)) as? JsonObject)?.get("response") as? JsonObject
+            ?: return ItemsPage(emptyList(), false)
+        val docs = (resp["docs"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
         val total = resp["numFound"]?.jsonPrimitive?.intOrNull ?: 0
         val items = docs.mapNotNull { d ->
             val id = d.str("identifier")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -136,8 +137,8 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
     private suspend fun list(q: String, page: Int): ItemsPage {
         val root = json.parseToJsonElement(
             getText("$api/search.json?q=${enc(q)}&has_fulltext=true&ebook_access=public&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
-        ).jsonObject
-        val docs = root["docs"]!!.jsonArray.map { it.jsonObject }
+        ) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val docs = (root["docs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val total = root["numFound"]?.jsonPrimitive?.intOrNull ?: 0
         val items = docs.mapNotNull { d ->
             val ia = d["ia"]?.jsonArray?.firstOrNull()?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null

@@ -107,10 +107,13 @@ class RetryInterceptor(private val maxRetries: Int = 2, private val baseDelayMs:
                     ?.takeIf { it >= 0L }?.times(1000L)?.coerceAtMost(10_000L)
                 response.close()
                 sleepCancellable(chain, retryAfterMs ?: jitteredDelay(baseDelayMs shl attempt))
+            } catch (e: java.net.UnknownHostException) {
+                throw e
+            } catch (e: javax.net.ssl.SSLHandshakeException) {
+                throw e
             } catch (e: IOException) {
                 lastError = e
-                val nonRetryable = e is java.net.UnknownHostException || e is javax.net.ssl.SSLHandshakeException
-                if (nonRetryable || attempt == maxRetries || chain.call().isCanceled()) throw e
+                if (attempt == maxRetries || chain.call().isCanceled()) throw e
                 sleepCancellable(chain, jitteredDelay(baseDelayMs shl attempt))
             }
             attempt++

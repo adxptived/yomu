@@ -10,6 +10,7 @@ import app.yomu.domain.index.IndexPlans
 import app.yomu.domain.task.LongTask
 import app.yomu.domain.task.TaskRegistry
 import app.yomu.domain.task.TaskState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Opt-in index over text the app actually has: saved highlights, notes and word contexts (source TEXT), plus text a
@@ -46,8 +48,7 @@ class FulltextIndexRepository(
         // Eagerly, so plan.value is truthful for non-UI callers too; the repository is a singleton for the app scope.
     }.stateIn(scope, SharingStarted.Eagerly, IndexPlan())
 
-    @Volatile
-    private var cancelRequested = false
+    private val cancelRequested = AtomicBoolean(false)
 
     val indexedCount: Flow<Int> get() = db.indexedText().observeCount()
 
@@ -61,6 +62,9 @@ class FulltextIndexRepository(
             registry.progress(IndexPlans.ESTIMATE_ID, found.sections, found.sections, "Estimated ${found.sections} pieces")
             registry.finish(IndexPlans.ESTIMATE_ID)
             found
+        } catch (e: CancellationException) {
+            registry.cancelled(IndexPlans.ESTIMATE_ID)
+            throw e
         } catch (e: Throwable) {
             registry.fail(IndexPlans.ESTIMATE_ID, e.message ?: "Estimate failed")
             IndexEstimate()
@@ -69,13 +73,13 @@ class FulltextIndexRepository(
 
     /** Asks the owner to stop; the rebuild confirms at a batch boundary. */
     fun cancel() {
-        cancelRequested = true
+        cancelRequested.set(true)
         registry.cancel(IndexPlans.TASK_ID)
         registry.cancel(IndexPlans.ESTIMATE_ID)
     }
 
     suspend fun rebuild(): Boolean = withContext(Dispatchers.IO) {
-        cancelRequested = false
+        cancelRequested.set(false)
         registry.remove(IndexPlans.ESTIMATE_ID)
         registry.start(IndexPlans.TASK_ID, "Indexing saved text")
         try {
@@ -102,22 +106,25 @@ class FulltextIndexRepository(
             val changed = all.filter { existing[it.key] == null || (existing[it.key] ?: 0L) < it.updatedAt }
             val total = changed.size.coerceAtLeast(1)
             for ((i, batch) in changed.chunked(BATCH_SIZE).withIndex()) {
-                if (cancelRequested || registry.tasks.value[IndexPlans.TASK_ID]?.state == TaskState.CANCELLING) {
+                if (cancelRequested.get() || registry.tasks.value[IndexPlans.TASK_ID]?.state == TaskState.CANCELLING) {
                     registry.cancelled(IndexPlans.TASK_ID)
                     return@withContext false
                 }
                 db.indexedText().upsertAll(batch)
                 registry.progress(IndexPlans.TASK_ID, ((i + 1) * BATCH_SIZE).coerceAtMost(changed.size), total, null)
             }
-            if (cancelRequested) {
+            if (cancelRequested.get()) {
                 registry.cancelled(IndexPlans.TASK_ID)
                 false
             } else {
                 registry.finish(IndexPlans.TASK_ID)
                 true
             }
+        } catch (e: CancellationException) {
+            registry.cancelled(IndexPlans.TASK_ID)
+            throw e
         } catch (e: Throwable) {
-            if (cancelRequested || registry.tasks.value[IndexPlans.TASK_ID]?.state == TaskState.CANCELLING) {
+            if (cancelRequested.get() || registry.tasks.value[IndexPlans.TASK_ID]?.state == TaskState.CANCELLING) {
                 registry.cancelled(IndexPlans.TASK_ID)
             } else {
                 registry.fail(IndexPlans.TASK_ID, e.message ?: "Indexing failed")

@@ -1,5 +1,6 @@
 package app.yomu.data.audio
 
+import app.yomu.core.common.runCatchingApp
 import app.yomu.domain.model.AudioChapter
 import app.yomu.domain.model.AudioOrigin
 import app.yomu.domain.model.AudioTrack
@@ -88,9 +89,9 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
     private data class Client(val name: String, val id: Int, val version: String, val userAgent: String, val extra: Map<String, Any> = emptyMap())
 
     suspend fun video(videoId: String): AudiobookManifest = withContext(Dispatchers.IO) {
-        val player = runCatching { player(videoId).second }.getOrNull()
+        val player = runCatchingApp { player(videoId).second }.getOrNull()
         // The watch page's data: official chapters, and the title when the player asks for a sign-in.
-        val next = runCatching { postMeta("next", buildJsonObject { put("videoId", videoId) }) }.onFailure { Timber.d(it, "YouTube next") }.getOrNull()
+        val next = runCatchingApp { postMeta("next", buildJsonObject { put("videoId", videoId) }) }.onFailure { Timber.d(it, "YouTube next") }.getOrNull()
         val nextDetails = next?.let(::parseNextDetails)
         val details = player?.obj("videoDetails")
         val fallback by lazy { oembed(videoId) }

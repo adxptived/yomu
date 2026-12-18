@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import app.yomu.core.common.AppError
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.domain.translation.CommonLanguages
 import app.yomu.domain.translation.TranslationEngine
@@ -223,7 +224,12 @@ class DeepLEngine(
         val form = FormBody.Builder().add("text", text).add("target_lang", target(to)).apply { from?.let { add("source_lang", it.uppercase()) } }.build()
         val req = Request.Builder().url("$host/v2/translate").header("Authorization", "DeepL-Auth-Key $key").post(form).build()
         val json = Parser.parseToJsonElement(client().call(req)).jsonObject
-        return json["translations"]!!.jsonArray.joinToString("\n") { it.jsonObject["text"]!!.jsonPrimitive.content }
+        val translations = json["translations"] as? JsonArray
+            ?: throw TranslationException("Unexpected DeepL response: missing translations", TranslationException.Kind.SERVER)
+        return translations.joinToString("\n") {
+            (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull
+                ?: throw TranslationException("Unexpected DeepL response: missing translation text", TranslationException.Kind.SERVER)
+        }
     }
 
     override suspend fun detectLanguage(text: String): String? = null
@@ -255,18 +261,19 @@ class LibreEngine(private val client: () -> OkHttpClient, private val settings: 
             settings.libreKey.get().takeIf { it.isNotBlank() }?.let { put("api_key", it) }
         }
         val req = Request.Builder().url("${base()}/translate").post(body.toString().toRequestBody(JsonType)).build()
-        return Parser.parseToJsonElement(client().call(req)).jsonObject["translatedText"]!!.jsonPrimitive.content
+        return (Parser.parseToJsonElement(client().call(req)) as? JsonObject)?.get("translatedText")?.jsonPrimitive?.contentOrNull
+            ?: throw TranslationException("Unexpected LibreTranslate response: missing translatedText", TranslationException.Kind.SERVER)
     }
 
-    override suspend fun detectLanguage(text: String): String? = runCatching {
+    override suspend fun detectLanguage(text: String): String? = runCatchingApp {
         val body = buildJsonObject { put("q", text.take(300)) }
         val req = Request.Builder().url("${base()}/detect").post(body.toString().toRequestBody(JsonType)).build()
         Parser.parseToJsonElement(client().call(req)).jsonArray.firstOrNull()?.jsonObject?.get("language")?.jsonPrimitive?.content
     }.getOrNull()
 
-    override suspend fun supportedLanguages(): List<String> = runCatching {
+    override suspend fun supportedLanguages(): List<String> = runCatchingApp {
         val json = Parser.parseToJsonElement(client().call(Request.Builder().url("${base()}/languages").build())).jsonArray
-        json.map { it.jsonObject["code"]!!.jsonPrimitive.content }
+        json.mapNotNull { (it as? JsonObject)?.get("code")?.jsonPrimitive?.contentOrNull }
     }.getOrDefault(CommonLanguages)
 }
 

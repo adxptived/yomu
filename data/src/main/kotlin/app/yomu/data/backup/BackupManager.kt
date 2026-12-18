@@ -643,7 +643,10 @@ class BackupManager(
                         if (current != null) localFolderBases += id
                         val incoming = positions[id]
                         val currentEntry = current?.takeIf { it != "unknown-after-restore" }?.let { raw -> runCatching { FolderManifestCodec.decode(raw.toByteArray()).folders.single() }.getOrNull() }
-                        val incomingEntry = incoming?.let { raw -> FolderManifestCodec.decode(raw.toByteArray()).folders.single() }
+                        val incomingEntry = incoming?.let { raw ->
+                            FolderManifestCodec.decode(raw.toByteArray()).folders.singleOrNull()
+                                ?: throw java.io.IOException("Incoming folder page revision is invalid: $id")
+                        }
                         if (current != null && current != "unknown-after-restore" && currentEntry == null)
                             throw java.io.IOException("Existing folder page revision is invalid: $id")
                         // The rest of the backup must not be abandoned because this device read further in one folder:

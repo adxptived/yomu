@@ -144,7 +144,7 @@ class DictionaryRepository(
             lower.endsWith(".tar") -> untar(input, dir, budget)
             else -> {
                 budget.nextEntry()
-                val out = File(dir, name)
+                val out = safeEntry(dir, name)
                 if (!out.createNewFile()) duplicateEntry(name)
                 out.outputStream().use { input.copyToBudgeted(it, budget) }
             }

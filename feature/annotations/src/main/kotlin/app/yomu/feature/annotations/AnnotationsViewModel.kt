@@ -236,11 +236,13 @@ class AnnotationsViewModel(
         runCatching {
             withContext(Dispatchers.IO) {
                 val data = if (allBooks) repo.allAnnotations() else listOfNotNull(repo.bookAnnotations(bookId))
-                context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Unable to open output stream for $uri")
+                out.use { stream ->
                     if (format == AnnotationFormat.ANKI_APKG) {
-                        AnkiPackageWriter.write(AnnotationExporter.ankiDeck(data), out, java.io.File(context.cacheDir, "anki"))
+                        AnkiPackageWriter.write(AnnotationExporter.ankiDeck(data), stream, java.io.File(context.cacheDir, "anki"))
                     } else {
-                        out.write(AnnotationExporter.export(data, format).toByteArray())
+                        stream.write(AnnotationExporter.export(data, format).toByteArray())
                     }
                 }
             }
@@ -252,7 +254,9 @@ class AnnotationsViewModel(
     fun importReadwise(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching {
             withContext(Dispatchers.IO) {
-                val csv = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Unable to open input stream for $uri")
+                val csv = input.use { it.readBytes().decodeToString() }
                 val rows = AnnotationExporter.parseReadwiseCsv(csv)
                 val library = books.observeBooks(LibraryQuery()).first()
                 val byTitle = library.associateBy { it.title.trim().lowercase() }

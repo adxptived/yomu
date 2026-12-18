@@ -207,9 +207,11 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
         runCatching {
             withContext(Dispatchers.IO) {
                 val list = selectedOrAll()
-                context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
-                    if (format == WordFormat.ANKI_APKG) AnkiPackageWriter.write(WordExporter.ankiDeck(list), out, File(context.cacheDir, "anki"))
-                    else out.write(WordExporter.export(list, format).toByteArray())
+                val out = context.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Unable to open output stream for $uri")
+                out.use { stream ->
+                    if (format == WordFormat.ANKI_APKG) AnkiPackageWriter.write(WordExporter.ankiDeck(list), stream, File(context.cacheDir, "anki"))
+                    else stream.write(WordExporter.export(list, format).toByteArray())
                 }
             }
         }.onSuccess { events.send(WordsEvent.Exported) }.onFailure { events.send(WordsEvent.Failed(it)) }
@@ -236,7 +238,9 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
     fun importCsv(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching {
             withContext(Dispatchers.IO) {
-                val text = context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Unable to open input stream for $uri")
+                val text = input.use { it.readBytes().decodeToString() }
                 val list = WordExporter.importCsv(text)
                 list.forEach { words.save(it) }
                 list.size

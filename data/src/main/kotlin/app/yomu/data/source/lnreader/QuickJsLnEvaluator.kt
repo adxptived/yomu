@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Native QuickJS adapter backed by `quickjs-android-wrapper` (`JS_ExecutePendingJob` enabled).
@@ -89,10 +88,15 @@ class QuickJsLnEvaluator(
         const val MAX_MICROTASK_TICKS = 2048
         const val MEMORY_LIMIT_BYTES = 32 * 1024 * 1024
         const val STACK_LIMIT_BYTES = 1 * 1024 * 1024
-        val loaded = AtomicBoolean(false)
+        @Volatile
+        private var loaded = false
 
+        @Synchronized
         fun ensureLoaded() {
-            if (loaded.compareAndSet(false, true)) QuickJSLoader.init()
+            if (!loaded) {
+                QuickJSLoader.init()
+                loaded = true
+            }
         }
 
         const val FALLBACK_HOST_SCRIPT = """

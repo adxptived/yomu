@@ -1,0 +1,4 @@
+- Fixed reader footer overlap, overlay readability, duplicate titles, and the Global chip in reader settings.
+- Removed main-thread blocking calls in TTS and audio playback services.
+- Hardened parsing, sharing, editor exports, backup restore, QuickJS loading, and full-text indexing cancellation.
+- Improved compact unread labels in Library and button alignment in Dictionary.

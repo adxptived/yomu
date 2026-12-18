@@ -417,7 +417,7 @@ abstract class HttpSource : CatalogueSource {
      * @param page the chapter whose page list has to be fetched
      */
     protected open fun imageRequest(page: Page): Request {
-        val image = page.imageUrl!!
+        val image = page.imageUrl ?: throw IllegalStateException("Page ${page.index} has no image URL")
         return GET(image.toHttpUrlOrNull() ?: resolvePageImage(baseUrl, image), headers)
     }
 

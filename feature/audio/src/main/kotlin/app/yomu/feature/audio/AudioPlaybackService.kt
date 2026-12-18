@@ -306,7 +306,7 @@ class AudioPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        savePosition(blocking = true)
+        savePosition(blocking = false)
         endListening()
         scope.cancel()
         if (activeService?.get() === this) {
@@ -974,15 +974,10 @@ class AudioPlaybackService : MediaSessionService() {
         val title = nav.getOrNull(AudioPositions.current(nav, index, position))?.title ?: tracks[index].title
         val locator = AudioPositions.locator(index, position, duration, total, title)
         val stamp = privacyGeneration
-        if (blocking) {
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) { persistPosition(b.id, locator, stamp) }
-        } else {
-            scope.launch(Dispatchers.IO + NonCancellable) { persistPosition(b.id, locator, stamp) }
+        val booksRepo = books
+        persistScope.launch(NonCancellable) {
+            if (canPersistAudio(stamp)) runCatching { booksRepo.saveProgress(b.id, locator) }
         }
-    }
-
-    private suspend fun persistPosition(bookId: Long, locator: Locator, stamp: Long) {
-        if (canPersistAudio(stamp)) runCatching { books.saveProgress(bookId, locator) }
     }
 
     /** Listening time counts in the reading statistics like reading time. */
@@ -996,8 +991,10 @@ class AudioPlaybackService : MediaSessionService() {
         val duration = System.currentTimeMillis() - since
         if (duration < MIN_SESSION_MS) return
         val stamp = privacyGeneration
-        CoroutineScope(Dispatchers.IO).launch {
-            if (canPersistAudio(stamp)) runCatching { stats.recordSession(b.id, since, duration, 0, 0) }
+        val statsRepo = stats
+        val bookId = b.id
+        persistScope.launch(NonCancellable) {
+            if (canPersistAudio(stamp)) runCatching { statsRepo.recordSession(bookId, since, duration, 0, 0) }
         }
     }
 
@@ -1285,6 +1282,8 @@ class AudioPlaybackService : MediaSessionService() {
                 activeService?.get()?.unbindVideoView(view)
             }
         }
+
+        private val persistScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
         private fun runOnMain(block: () -> Unit) {
             if (Looper.myLooper() == Looper.getMainLooper()) block()

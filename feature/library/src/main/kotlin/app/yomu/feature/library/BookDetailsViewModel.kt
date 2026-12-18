@@ -266,9 +266,10 @@ class BookDetailsViewModel(
         val b = books.getBook(bookId) ?: return@withContext null
         val uri = Uri.parse(b.uri)
         val shareUri = if (uri.scheme == "file") {
-            val file = File(uri.path!!)
+            val path = uri.path ?: return@withContext null
+            val file = File(path)
             if (file.isDirectory) return@withContext null
-            FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            runCatching { FileProvider.getUriForFile(context, context.packageName + ".files", file) }.getOrNull() ?: return@withContext null
         } else {
             uri
         }

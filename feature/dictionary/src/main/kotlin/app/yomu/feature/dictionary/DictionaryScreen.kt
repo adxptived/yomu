@@ -227,7 +227,10 @@ private fun LookupTab(
                             Column(Modifier.padding(Dimens.l)) {
                                 Text(stringResource(R.string.dict_no_dicts_title), style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.dict_no_dicts_text), style = MaterialTheme.typography.bodyMedium)
-                                TextButton(onClick = onOpenDictionaries) { Text(stringResource(R.string.dicts_import)) }
+                                TextButton(
+                                    onClick = onOpenDictionaries,
+                                    contentPadding = PaddingValues(horizontal = 0.dp),
+                                ) { Text(stringResource(R.string.dicts_import)) }
                             }
                         }
                     }

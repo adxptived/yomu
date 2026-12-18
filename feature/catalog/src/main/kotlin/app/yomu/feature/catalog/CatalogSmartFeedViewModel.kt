@@ -1642,7 +1642,8 @@ class CatalogSmartFeedViewModel(
                     }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Throwable) {
+                } catch (e: Exception) {
+                    timber.log.Timber.w(e, "Detail enrich failed for %s:%s", sourceId, item.url)
                     null
                 }
             }

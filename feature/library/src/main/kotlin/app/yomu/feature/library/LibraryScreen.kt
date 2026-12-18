@@ -1590,7 +1590,7 @@ private fun ContinueReading(
                         )
                         is ContinueItem.OnlineItem -> BookGridItem(
                             title = item.entry.title,
-                            subtitle = pluralStringResource(R.plurals.library_unread_chapters, item.entry.unread, item.entry.unread),
+                            subtitle = stringResource(R.string.library_unread_short, item.entry.unread),
                             cover = item.entry.coverUrl,
                             progress = item.entry.readFraction(),
                             modifier = Modifier.width(Dimens.coverWidth - 14.dp),

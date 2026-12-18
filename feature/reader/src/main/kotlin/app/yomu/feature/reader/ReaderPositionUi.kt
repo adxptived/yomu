@@ -3,6 +3,7 @@ package app.yomu.feature.reader
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -305,6 +306,7 @@ internal fun ReaderFooter(
     horizontalPadding: Int,
     pill: Boolean,
     minutesLeft: Int? = null,
+    backgroundColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
     val timeLeft = minutesLeft?.takeIf { it > 0 }?.let { m ->
@@ -338,7 +340,11 @@ internal fun ReaderFooter(
         return
     }
     Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(start = horizontalPadding.dp, end = horizontalPadding.dp, bottom = 6.dp),
+        modifier
+            .fillMaxWidth()
+            .background(backgroundColor)
+            .navigationBarsPadding()
+            .padding(start = horizontalPadding.dp, end = horizontalPadding.dp, top = 4.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (clock != null) {

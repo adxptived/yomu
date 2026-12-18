@@ -19,9 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 
 /**
@@ -33,13 +31,12 @@ class ReaderTtsService : Service() {
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val settings: AppSettings? by lazy { runCatching { GlobalContext.getOrNull()?.getOrNull<AppSettings>() }.getOrNull() }
-    private var incognito = false
-    private var notifyPrivacy = false
+    @Volatile private var incognito = false
+    @Volatile private var notifyPrivacy = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        refreshPrivacySync()
         session = MediaSession(this, "YomuTts").apply {
             setCallback(
                 object : MediaSession.Callback() {
@@ -84,19 +81,8 @@ class ReaderTtsService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        refreshPrivacySync()
         startForeground(NOTIFICATION_ID, build(TtsBus.status.value))
         return START_NOT_STICKY
-    }
-
-    private fun refreshPrivacySync() {
-        val prefs = settings ?: return
-        runCatching {
-            runBlocking {
-                incognito = prefs.incognito.flow.first()
-                notifyPrivacy = prefs.notifyPrivacy.flow.first()
-            }
-        }
     }
 
     private fun isPrivate(): Boolean = incognito || notifyPrivacy

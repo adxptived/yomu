@@ -42,7 +42,6 @@ import java.io.FileInputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 
 /**
@@ -112,24 +111,31 @@ class AudiobookStore(
         listOf(AudioTrack(book.title, book.uri, chapters = chapters(uri, Uri.decode(book.uri))))
     }
 
-    private val chapterCache = ConcurrentHashMap<String, List<AudioChapter>>()
+    private val chapterCache = LinkedHashMap<String, List<AudioChapter>>()
 
     /** Chapters embedded in a local audio file (M4B, MP3); remembered, since the player and its screen both ask. */
     private fun chapters(uri: Uri, name: String): List<AudioChapter> {
         // Opening a SAF document costs a binder call: formats that never carry these chapters are not opened.
         val ext = name.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
         if (ext in AudioFiles.EXTENSIONS && ext !in CHAPTER_EXTENSIONS) return emptyList()
-        return chapterCache.getOrPut(uri.toString()) {
-            runCatching {
-                when (uri.scheme) {
-                    "file" -> FileInputStream(File(uri.path!!)).channel.use(EmbeddedChapters::read)
-                    "content" -> context.contentResolver.openFileDescriptor(uri, "r")?.let { fd ->
-                        ParcelFileDescriptor.AutoCloseInputStream(fd).channel.use(EmbeddedChapters::read)
-                    }.orEmpty()
-                    else -> emptyList()
-                }
-            }.onFailure { Timber.d(it, "No embedded chapters in $uri") }.getOrDefault(emptyList())
+        val key = uri.toString()
+        synchronized(chapterCache) { chapterCache[key] }?.let { return it }
+        val parsed = runCatching {
+            when (uri.scheme) {
+                "file" -> FileInputStream(File(uri.path!!)).channel.use(EmbeddedChapters::read)
+                "content" -> context.contentResolver.openFileDescriptor(uri, "r")?.let { fd ->
+                    ParcelFileDescriptor.AutoCloseInputStream(fd).channel.use(EmbeddedChapters::read)
+                }.orEmpty()
+                else -> emptyList()
+            }
+        }.onFailure { Timber.d(it, "No embedded chapters in $uri") }.getOrDefault(emptyList())
+        synchronized(chapterCache) {
+            chapterCache[key] = parsed
+            if (chapterCache.size > MAX_CHAPTER_CACHE) {
+                chapterCache.keys.take(chapterCache.size - MAX_CHAPTER_CACHE).forEach(chapterCache::remove)
+            }
         }
+        return parsed
     }
 
     fun manifest(book: Book): AudiobookManifest? {
@@ -386,6 +392,7 @@ class AudiobookStore(
         private const val MAX_MANIFEST_BYTES = 2L * 1024 * 1024
         private const val MAX_ZIP_BYTES = 8L * 1024 * 1024 * 1024
         private const val MAX_GAIN_CACHE = 256
+        private const val MAX_CHAPTER_CACHE = 256
         private val COVER_NAMES = setOf("cover", "folder", "front", "album")
         private val CHAPTER_EXTENSIONS = setOf("m4b", "m4a", "mp4", "aac", "mp3")
         private const val TRACKS_TTL_MS = 30_000L

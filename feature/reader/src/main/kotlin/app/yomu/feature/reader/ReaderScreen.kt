@@ -892,7 +892,13 @@ fun ReaderScreen(
                                 withContext(Dispatchers.IO) {
                                     runCatching {
                                         val path = Uri.parse(uri).path ?: return@runCatching null
-                                        val raw = BitmapFactory.decodeFile(path) ?: return@runCatching null
+                                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                        BitmapFactory.decodeFile(path, bounds)
+                                        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+                                        val opts = BitmapFactory.Options().apply {
+                                            inSampleSize = ReaderBackgroundStorage.calculateInSampleSize(bounds.outWidth, bounds.outHeight, 320)
+                                        }
+                                        val raw = BitmapFactory.decodeFile(path, opts) ?: return@runCatching null
                                         val radius = (blur * 24f).toInt().coerceAtLeast(1)
                                         val result = ReaderBackgroundStorage.blurBitmap(raw, radius)
                                         raw.recycle()
@@ -1043,7 +1049,8 @@ fun ReaderScreen(
             ) {
                 ReaderFooter(
                     position = position,
-                    color = Color(readerText.foreground).copy(alpha = 0.55f),
+                    color = Color(readerText.foreground).copy(alpha = 0.6f),
+                    backgroundColor = if (data is ReaderContent.Text) Color(readerText.background) else Color.Transparent,
                     showClock = common.footerClock,
                     showChapter = common.footerChapter,
                     horizontalPadding = readerText.marginHorizontal.coerceIn(12, 48),
@@ -1574,8 +1581,8 @@ internal fun ReaderBarSurface(
                     backgroundColor = base
                     blurRadius = 22.dp
                     mask = edgeMask
-                    tints = if (dim) listOf(HazeTint(base.copy(alpha = if (light) 0.34f else 0.48f))) else emptyList()
-                    fallbackTint = HazeTint(if (dim) base.copy(alpha = 0.68f) else Color.Transparent)
+                    tints = if (dim) listOf(HazeTint(base.copy(alpha = if (light) 0.78f else 0.82f))) else emptyList()
+                    fallbackTint = HazeTint(if (dim) base.copy(alpha = 0.88f) else Color.Transparent)
                     noiseFactor = 0f
                 }
             }
@@ -1614,7 +1621,7 @@ private fun ReaderTopBar(
                 Modifier.weight(1f).padding(horizontal = Dimens.xs),
             ) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrBlank() && subtitle != title) {
+                if (!subtitle.isNullOrBlank() && !title.trim().contains(subtitle.trim(), ignoreCase = true)) {
                     Text(
                         subtitle,
                         style = MaterialTheme.typography.bodySmall,

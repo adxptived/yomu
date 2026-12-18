@@ -676,7 +676,7 @@ internal fun ScrollSection(topInset: Dp = 0.dp, content: @Composable ColumnScope
 /** Restarts the app process (used after restoring a backup). */
 fun restartApp(context: Context) {
     val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-    if (intent != null) context.startActivity(intent)
+    if (intent != null) runCatching { context.startActivity(intent) }
     (context as? Activity)?.finishAffinity()
     Runtime.getRuntime().exit(0)
 }

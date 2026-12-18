@@ -223,6 +223,7 @@
         <item quantity="many">%d непрочитанных глав</item>
         <item quantity="other">%d непрочитанной главы</item>
     </plurals>
+    <string name="library_unread_short">%d не проч.</string>
     <!-- 2.0: translate chosen chapters -->
     <string name="details_translate_what">Что переводить</string>
     <string name="details_translate_some">Выбранные главы</string>
