@@ -11,6 +11,14 @@ import org.junit.jupiter.api.Test
 
 class SourceFilterSchemaTest {
     @Test
+    fun `a reload prompt alone must keep the filter sheet accessible`() {
+        val pending = FilterList(Filter.Header("Tap Reload to fetch the genres"))
+        assertTrue(SourceFilterSchemaMapper.build(pending, pending).hasFilters)
+        val russian = FilterList(Filter.Header("Для загрузки жанров нажмите «Сбросить»"))
+        assertTrue(SourceFilterSchemaMapper.build(russian, russian).hasFilters)
+    }
+
+    @Test
     fun `empty or header-only filters yield hasFilters false`() {
         val emptySchema = SourceFilterSchemaMapper.build(FilterList(), FilterList())
         assertFalse(emptySchema.hasFilters)

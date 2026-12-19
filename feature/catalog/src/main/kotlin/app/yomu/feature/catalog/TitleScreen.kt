@@ -1022,7 +1022,7 @@ private fun TitleContent(
             onToggle = { id -> chosen = if (id in chosen) chosen - id else chosen + id },
             onCreate = { name -> viewModel.createTab(name) { id -> chosen = chosen + id } },
             onDismiss = { pickTabs = false },
-            confirmLabel = stringResource(R.string.tabs_pick_add),
+            confirmLabel = stringResource(CoreR.string.add),
             onConfirm = { viewModel.setFavorite(true, chosen); pickTabs = false },
         )
     }

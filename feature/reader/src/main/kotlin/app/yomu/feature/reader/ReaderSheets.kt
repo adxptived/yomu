@@ -4,6 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -104,7 +108,7 @@ internal fun TocSheet(
             )
         }
         val maxSheetHeight by animateDpAsState(
-            targetValue = if (tab == 0 && toc.size >= 12) 460.dp else 560.dp,
+            targetValue = if (tab == 0 && toc.size >= 12) 448.dp else 560.dp,
             animationSpec = motionSpec(tween(YomuMotion.EXPAND_MS, easing = GlassEase)),
             label = "toc-sheet-height",
         )
@@ -135,54 +139,73 @@ internal fun TocSheet(
                         }
                         val listState =
                             rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
-                        LaunchedEffect(query) { if (query.isNotBlank()) listState.scrollToItem(0) }
+                        LaunchedEffect(query, currentIndex) {
+                            listState.scrollToItem(if (query.isBlank()) (currentIndex - 3).coerceAtLeast(0) else 0)
+                        }
                         if (shown.isEmpty()) {
                             SheetEmpty(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_toc_search_none))
                         } else {
                             LazyColumn(state = listState) {
                                 items(shown.size) { at ->
-                                    if (at > 0) SheetRowDivider()
-                                    val i = shown[at]
-                                    val item = toc[i]
-                                    val current = i == currentIndex
+                                    val item = toc[shown[at]]
+                                    val current = shown[at] == currentIndex
                                     val marks = bookmarks.count { it.locator.chapter == item.chapter }
-                                    ListItem(
-                                        colors = ListItemDefaults.colors(
-                                            containerColor = if (current) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                        ),
-                                        headlineContent = {
-                                            Text(
-                                                item.title,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        },
-                                        supportingContent = if (current) {
-                                            { Text(stringResource(R.string.reader_map_here), style = MaterialTheme.typography.labelSmall) }
-                                        } else {
-                                            null
-                                        },
-                                        trailingContent = if (marks > 0) {
-                                            {
-                                                // The mark opens the bookmark list, where the quoted place can be read before jumping.
-                                                GlassIconButton(onClick = { tab = 1 }) {
-                                                    Icon(
-                                                        Icons.Outlined.Bookmarks,
-                                                        stringResource(R.string.reader_bookmarks_n, marks),
-                                                        tint = MaterialTheme.colorScheme.tertiary,
-                                                    )
-                                                }
-                                            }
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier
+                                    val colors = MaterialTheme.colorScheme
+                                    val root = item.level == 0
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clip(MaterialTheme.shapes.medium)
                                             .semantics { selected = current }
                                             .clickable(role = Role.Button) { onToc(item) }
-                                            .padding(start = (item.level * 16).dp),
-                                    )
+                                            .heightIn(min = 56.dp)
+                                            .drawBehind {
+                                                val x = if (layoutDirection == LayoutDirection.Ltr) 21.dp.toPx() else size.width - 21.dp.toPx()
+                                                val point = Offset(x, center.y)
+                                                val line = colors.onSurface.copy(alpha = 0.13f)
+                                                val radius = (if (current) 8 else if (root) 5 else 3).dp.toPx()
+                                                if (at > 0) drawLine(line, Offset(x, 0f), point.copy(y = center.y - radius), 1.dp.toPx())
+                                                if (at < shown.lastIndex) drawLine(line, point.copy(y = center.y + radius), Offset(x, size.height), 1.dp.toPx())
+                                                if (current) drawCircle(colors.primary.copy(alpha = 0.18f), 11.dp.toPx(), point)
+                                                drawCircle(
+                                                    when {
+                                                        current -> colors.primary
+                                                        root -> colors.onSurfaceVariant
+                                                        else -> colors.onSurfaceVariant.copy(alpha = 0.5f)
+                                                    },
+                                                    if (current) 5.dp.toPx() else radius,
+                                                    point,
+                                                )
+                                            }
+                                            .padding(start = 42.dp, end = Dimens.l, top = Dimens.xs, bottom = Dimens.xs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            item.title, Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (current || root) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = when {
+                                                current -> colors.primary
+                                                root -> colors.onSurface
+                                                else -> colors.onSurfaceVariant
+                                            },
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (current) {
+                                            Text(
+                                                stringResource(R.string.reader_map_here),
+                                                Modifier.padding(start = Dimens.s)
+                                                    .background(colors.primary.copy(alpha = 0.12f), CircleShape)
+                                                    .padding(horizontal = Dimens.s, vertical = Dimens.xs),
+                                                color = colors.primary,
+                                                style = MaterialTheme.typography.labelSmall,
+                                            )
+                                        }
+                                        if (marks > 0) {
+                                            GlassIconButton(onClick = { tab = 1 }) {
+                                                Icon(Icons.Outlined.Bookmarks, stringResource(R.string.reader_bookmarks_n, marks))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

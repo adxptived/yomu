@@ -2,9 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,18 +20,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Extension
@@ -56,10 +50,8 @@ import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,8 +68,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -90,7 +80,6 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -110,11 +99,8 @@ import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
-import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuFilterChip
-import app.yomu.core.ui.components.YomuInputChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
@@ -131,7 +117,6 @@ import app.yomu.domain.catalog.HistoryFilter
 import app.yomu.domain.catalog.SourcesListLayout
 import app.yomu.source.Filter
 import app.yomu.source.FilterList
-import app.yomu.source.SourceContent
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -409,10 +394,10 @@ internal fun SourcesManagerContent(
                                     Row(
                                         Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
                                             .clickable { viewModel.setConcealAdultTags(!conceal) }
-                                            .padding(start = Dimens.l * 2, end = Dimens.l),
+                                            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f))
+                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f).padding(end = Dimens.m), style = MaterialTheme.typography.bodyMedium)
                                         YomuSwitch(checked = conceal, onCheckedChange = { viewModel.setConcealAdultTags(it) })
                                     }
                                 }
@@ -950,7 +935,6 @@ private fun SourceBulkActionsSheet(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceScopeFilterSheet(
-    schema: SourceFilterSchema?,
     draftFilters: FilterList,
     draftVersion: Int,
     draftEpoch: Int,
@@ -965,11 +949,17 @@ internal fun SourceScopeFilterSheet(
     onDeleteTemplate: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var tagQuery by rememberSaveable { mutableStateOf("") }
+    var tagQuery by rememberSaveable(draftEpoch) { mutableStateOf("") }
+    val searchable = remember(draftEpoch, draftFilters) {
+        SourceFilterSchemaMapper.matchingTagPaths(draftFilters, "").size > 1
+    }
+    val scroll = rememberScrollState()
+    LaunchedEffect(tagQuery, draftEpoch) { scroll.scrollTo(0) }
     var savingTemplate by rememberSaveable { mutableStateOf(false) }
 
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
+        val heightLimit = LocalConfiguration.current.screenHeightDp.dp * 0.85f
+        Column(Modifier.fillMaxWidth().heightIn(max = heightLimit)) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(end = Dimens.l),
                 verticalAlignment = Alignment.CenterVertically,
@@ -980,47 +970,12 @@ internal fun SourceScopeFilterSheet(
                     Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
                 }
-                GlassButton(accent = true, onClick = onApply) {
-                    Text(stringResource(R.string.filters_apply))
+                GlassIconButton(onClick = { savingTemplate = true }) {
+                    Icon(Icons.Filled.Add, stringResource(R.string.filter_template_save))
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                YomuAssistChip(
-                    onClick = { savingTemplate = true },
-                    label = { Text(stringResource(R.string.filter_template_save)) },
-                    leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
-                )
-                templates.forEach { template ->
-                    YomuInputChip(
-                        selected = false,
-                        onClick = { onApplyTemplate(template.name) },
-                        label = {
-                            Text(
-                                template.name,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 180.dp),
-                            )
-                        },
-                        trailingIcon = {
-                            GlassIconButton(onClick = { onDeleteTemplate(template.name) }) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    stringResource(R.string.filter_template_delete, template.name),
-                                    Modifier.size(18.dp),
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-
-            if (schema?.supportsTagSearch == true) {
+            if (searchable) {
                 SearchField(
                     query = tagQuery,
                     onQueryChange = { tagQuery = it },
@@ -1031,11 +986,23 @@ internal fun SourceScopeFilterSheet(
 
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scroll)
                     .padding(horizontal = Dimens.l, vertical = Dimens.s),
             ) {
+                if (templates.isNotEmpty() && tagQuery.isBlank()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        templates.forEach { template ->
+                            SourceSavedPill(
+                                template.name,
+                                stringResource(R.string.filter_template_delete, template.name),
+                                onPick = { onApplyTemplate(template.name) },
+                                onRemove = { onDeleteTemplate(template.name) },
+                            )
+                        }
+                    }
+                }
                 if (tagQuery.isNotBlank()) {
                     val matches = remember(draftFilters, draftVersion, tagQuery) {
                         SourceFilterSchemaMapper.matchingTagPaths(draftFilters, tagQuery)
@@ -1053,31 +1020,13 @@ internal fun SourceScopeFilterSheet(
                             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                         ) {
                             matches.forEach { tag ->
-                                val included = tag.state == Filter.TriState.INCLUDE
-                                val excluded = tag.state == Filter.TriState.EXCLUDE
-                                YomuFilterChip(
-                                    selected = included || excluded,
+                                TagPill(
+                                    label = tag.name,
+                                    selected = tag.state != Filter.TriState.IGNORE,
+                                    excluded = tag.state == Filter.TriState.EXCLUDE,
                                     onClick = {
-                                        if (SourceFilterSchemaMapper.cycleQuickTag(draftFilters, tag.path)) {
-                                            onDraftChanged()
-                                        }
+                                        if (SourceFilterSchemaMapper.cycleQuickTag(draftFilters, tag.path)) onDraftChanged()
                                     },
-                                    leadingIcon = when {
-                                        included -> { { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) } }
-                                        excluded -> { { Icon(Icons.Filled.Close, null, Modifier.size(FilterChipDefaults.IconSize)) } }
-                                        else -> null
-                                    },
-                                    colors = if (excluded) {
-                                        FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        )
-                                    } else {
-                                        null
-                                    },
-                                    label = { Text(tag.name) },
-                                    shape = CircleShape,
                                 )
                             }
                         }
@@ -1092,6 +1041,13 @@ internal fun SourceScopeFilterSheet(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+            }
+            GlassButton(
+                accent = true,
+                onClick = onApply,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+            ) {
+                Text(stringResource(R.string.filters_apply))
             }
         }
     }

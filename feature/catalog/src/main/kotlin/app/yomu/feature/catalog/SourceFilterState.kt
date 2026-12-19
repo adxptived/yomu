@@ -36,7 +36,10 @@ object SourceFilterState {
 
     fun isReloadHint(text: String): Boolean = RELOAD_HINT.containsMatchIn(text)
 
-    private val RELOAD_HINT = Regex("\\b(reset|reload|refresh)\\b", RegexOption.IGNORE_CASE)
+    private val RELOAD_HINT = Regex(
+        "(?<![\\p{L}\\p{N}_])(reset|reload|refresh|сброс|сбросить|обновить|перезагрузить)(?![\\p{L}\\p{N}_])",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** The kinds and names of the filters, nested groups included: changes when the source sends another list. */
     fun signature(list: List<Filter<*>>): Int = list.fold(list.size) { h, f ->

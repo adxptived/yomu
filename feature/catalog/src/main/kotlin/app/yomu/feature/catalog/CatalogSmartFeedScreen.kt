@@ -88,7 +88,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -443,6 +442,9 @@ fun CatalogSmartFeedScreen(
     var wasSelected by rememberSaveable { mutableStateOf(tabSelected) }
     LaunchedEffect(tabSelected) {
         if (tabSelected) {
+            if (!wasSelected && state.mode == CatalogMode.Discover && !state.searchActive) {
+                discoverListState.requestScrollToItem(0)
+            }
             viewModel.onHubVisible()
         }
         wasSelected = tabSelected
@@ -484,6 +486,7 @@ fun CatalogSmartFeedScreen(
     // Scrolling changes only the overlay. Feeding its animated height into the
     // lazy list would move the visible books even after the finger stops.
     var expandedHeightPx by remember(density, state.isIncognito) { mutableIntStateOf(0) }
+    var toolsHeightPx by remember(density) { mutableIntStateOf(0) }
     var searchHeightPx by remember(density) { mutableIntStateOf(0) }
 
     BackHandler(
@@ -732,7 +735,9 @@ fun CatalogSmartFeedScreen(
                     snackbarHost = { YomuSnackbarHost(snackbar) },
                 ) { padding ->
                     val topInset = with(density) {
-                        (if (hasActiveSearch) searchHeightPx else expandedHeightPx).toDp()
+                        val headerPx = if (hasActiveSearch) searchHeightPx else expandedHeightPx
+                        val toolsPx = if (state.mode is CatalogMode.SourceScope) toolsHeightPx else 0
+                        (headerPx + toolsPx).toDp()
                     }
                     Box(Modifier.fillMaxSize()) {
                         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
@@ -857,22 +862,7 @@ fun CatalogSmartFeedScreen(
                                                 enrichedItems = enrichedItems,
                                                 sourceWebUrl = state.activeSource?.webUrl,
                                                 sourceName = scopeName,
-                                                onOpenFilters = viewModel::openFilterSheet,
-                                                onCycleQuickTag = viewModel::cycleQuickTag,
-                                                onRemoveActiveFilter = viewModel::removeActiveFilter,
                                                 onResetAllFilters = viewModel::resetAllAppliedFilters,
-                                                onSelectSortMode = viewModel::setBrowseMode,
-                                                onSelectFilterSort = viewModel::selectFilterSort,
-                                                onSwitchLanguage = viewModel::switchGroupLanguage,
-                                                onCycleViewLayout = {
-                                                    val next = when (state.viewLayout) {
-                                                        SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
-                                                        SourceViewLayout.GRID_2 -> SourceViewLayout.DETAILED_LIST
-                                                        SourceViewLayout.DETAILED_LIST -> SourceViewLayout.LIST
-                                                        SourceViewLayout.LIST -> SourceViewLayout.GRID_3
-                                                    }
-                                                    viewModel.setViewLayout(next)
-                                                },
                                                 onClearSearch = {
                                                     focusManager.clearFocus()
                                                     keyboard?.hide()
@@ -909,11 +899,7 @@ fun CatalogSmartFeedScreen(
                                 Modifier.fillMaxWidth()
                                     // Extend the blur past the buttons without pushing the first shelf down.
                                     .padding(bottom = 12.dp)
-                                    .onSizeChanged {
-                                        if (hasActiveSearch) searchHeightPx = it.height
-                                        else expandedHeightPx = maxOf(expandedHeightPx, it.height)
-                                    }
-                                    .statusBarsPadding()
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (state.mode is CatalogMode.SourceScope) 0.94f else 0f))
                                     .padding(bottom = 8.dp),
                             ) {
                                 val placeholder = when (state.mode) {
@@ -927,6 +913,12 @@ fun CatalogSmartFeedScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .onSizeChanged {
+                                            val measured = it.height + with(density) { 8.dp.roundToPx() }
+                                            if (hasActiveSearch) searchHeightPx = measured
+                                            else expandedHeightPx = maxOf(expandedHeightPx, measured)
+                                        }
+                                        .statusBarsPadding()
                                         .padding(bottom = if (state.isIncognito) Dimens.xxs else 2.dp),
                                 ) {
                                     CatalogHeaderRows(
@@ -1030,6 +1022,34 @@ fun CatalogSmartFeedScreen(
                                         )
                                     }
                                 }
+                                if (state.mode is CatalogMode.SourceScope) {
+                                    Column(Modifier.fillMaxWidth().onSizeChanged { toolsHeightPx = it.height }) {
+                                        SourceScopeToolbar(
+                                            state = state,
+                                            onOpenFilters = viewModel::openFilterSheet,
+                                            onCycleQuickTag = viewModel::cycleQuickTag,
+                                            onRemoveActiveFilter = viewModel::removeActiveFilter,
+                                            onResetAllFilters = viewModel::resetAllAppliedFilters,
+                                            onSelectSortMode = viewModel::setBrowseMode,
+                                            onSelectFilterSort = viewModel::selectFilterSort,
+                                            onSwitchLanguage = viewModel::switchGroupLanguage,
+                                            onCycleViewLayout = {
+                                                val next = when (state.viewLayout) {
+                                                    SourceViewLayout.GRID_3 -> SourceViewLayout.GRID_2
+                                                    SourceViewLayout.GRID_2 -> SourceViewLayout.DETAILED_LIST
+                                                    SourceViewLayout.DETAILED_LIST -> SourceViewLayout.LIST
+                                                    SourceViewLayout.LIST -> SourceViewLayout.GRID_3
+                                                }
+                                                viewModel.setViewLayout(next)
+                                            },
+                                            onClearSearch = {
+                                                focusManager.clearFocus()
+                                                keyboard?.hide()
+                                                viewModel.clearSearch()
+                                            },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1047,7 +1067,6 @@ fun CatalogSmartFeedScreen(
         CatalogSheet.None -> Unit
         CatalogSheet.SourcesManager -> Unit
         CatalogSheet.SourceFilters -> SourceScopeFilterSheet(
-            schema = state.sourceSchema,
             draftFilters = draftFilters,
             draftVersion = state.draftVersion,
             draftEpoch = state.draftEpoch,
@@ -1931,9 +1950,9 @@ internal fun isRussianLocale(): Boolean {
 @Composable
 internal fun CatalogTabs(managing: Boolean, updates: Int, onSwitch: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = Dimens.l),
+        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
     ) {
         for (sources in listOf(false, true)) {
             val selected = sources == managing
@@ -1941,7 +1960,9 @@ internal fun CatalogTabs(managing: Boolean, updates: Int, onSwitch: () -> Unit) 
             Box(
                 Modifier.weight(1f, fill = false)
                     .heightIn(min = Dimens.touch)
+                    .clip(CircleShape)
                     .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSwitch() })
+                    .padding(horizontal = Dimens.s)
                     .semantics { contentDescription = label },
                 contentAlignment = Alignment.CenterStart,
             ) {

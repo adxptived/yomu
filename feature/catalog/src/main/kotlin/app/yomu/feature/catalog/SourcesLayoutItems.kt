@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -867,7 +866,6 @@ internal fun GroupedSourceTile(
     val language = if (s.kind == SourceInfo.Kind.LOCAL) null else langLabel(s.lang, single = true)
     val badge = if (language == null) null else shortLanguageCode(s.lang)
     val badgeFontSize = with(LocalDensity.current) { 8.dp.toSp() }
-    val badgeRowWidth = if (LocalConfiguration.current.fontScale >= 1.25f) 108.dp else 80.dp
     val nsfwText = if (group.isNsfw) stringResource(R.string.ext_nsfw) else null
 
     PulseClickable(
@@ -878,6 +876,7 @@ internal fun GroupedSourceTile(
         shape = MaterialTheme.shapes.large,
         scaleOnPress = true,
         modifier = modifier
+            .clip(MaterialTheme.shapes.large)
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else Color.Transparent)
             .alpha(if (unavailable) 0.55f else 1f)
             .semantics {
@@ -959,7 +958,7 @@ internal fun GroupedSourceTile(
                     }
                 }
                 Row(
-                    Modifier.align(Alignment.TopCenter).widthIn(max = badgeRowWidth).fillMaxWidth(),
+                    Modifier.align(Alignment.TopCenter).width(56.dp).offset(x = (-3).dp, y = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Top,
                 ) {
@@ -984,7 +983,8 @@ internal fun GroupedSourceTile(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }

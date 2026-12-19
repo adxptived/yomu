@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -69,7 +71,6 @@ import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.SearchField
@@ -101,9 +102,6 @@ import app.yomu.data.source.SourceManager
 import app.yomu.domain.model.ExternalMetadata
 import app.yomu.domain.model.MetadataProvider
 import app.yomu.domain.tracking.TrackService
-import app.yomu.source.SourceContent
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 
 /** Searches every enabled source at once; in migration mode picking a result moves the reading state there. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -157,29 +155,33 @@ fun GlobalSearchScreen(
     val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
 
-    val topBarBackdrop = rememberHazeState()
     Box(Modifier.fillMaxSize().radialHost(wheel, enabled = viewModel.migrateFrom == null)) {
     Scaffold(
         topBar = {
-            GlassTopBarBackground(topBarBackdrop) { Column {
+            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(stringResource(if (viewModel.migrateFrom != null) R.string.migrate_title else R.string.global_search)) },
                     navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                 )
-                SearchField(
-                    query = query,
-                    onQueryChange = { viewModel.query.value = it },
-                    placeholder = stringResource(R.string.global_search_hint),
-                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    onSearch = { viewModel.submit() },
-                    focusRequester = focus,
-                    trailing = {
-                        CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
-                            openOptions = false; showAllGenres = true
-                        }
-                    },
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    SearchField(
+                        query = query,
+                        onQueryChange = { viewModel.query.value = it },
+                        placeholder = stringResource(R.string.global_search_hint),
+                        modifier = Modifier.weight(1f),
+                        onSearch = { viewModel.submit() },
+                        focusRequester = focus,
+                    )
+                    CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
+                        openOptions = false
+                        showAllGenres = true
+                    }
+                }
                 if (viewModel.migrateFrom == null) {
                     YomuSegmentedTabs(
                         tabs = listOf(
@@ -216,13 +218,18 @@ fun GlobalSearchScreen(
                         }
                         val all = results.orEmpty()
                         val answered = all.count { !it.loading }
-                        when {
-                            migrating -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                            all.isNotEmpty() && answered < all.size -> LinearProgressIndicator(progress = { answered.toFloat() / all.size }, modifier = Modifier.fillMaxWidth())
+                        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).height(4.dp)) {
+                            when {
+                                migrating -> LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                                answered < all.size -> LinearProgressIndicator(
+                                    progress = { answered.toFloat() / all.size },
+                                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                                )
+                            }
                         }
                     }
                 }
-            } }
+            }
         },
         snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
@@ -259,7 +266,7 @@ fun GlobalSearchScreen(
                         modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
                     )
                     is UiState.Data -> LazyColumn(
-                        sides.fillMaxSize().hazeSource(topBarBackdrop),
+                        sides.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = Dimens.l,
                             end = Dimens.l,
@@ -330,7 +337,7 @@ fun GlobalSearchScreen(
                     val shown = if (onlyWithResults) list.filter { it.loading || it.error != null || it.items.isNotEmpty() } else list
                     val answered = list.count { !it.loading }
                     LazyColumn(
-                        sides.fillMaxSize().hazeSource(topBarBackdrop),
+                        sides.fillMaxSize(),
                         contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(Dimens.xl)),
                     ) {
                         if (list.isEmpty()) item(key = "no-sources") { EmptyState(title = stringResource(R.string.sources_empty), modifier = Modifier.fillMaxWidth()) }

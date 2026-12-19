@@ -812,6 +812,7 @@ class CatalogSmartFeedViewModel(
     )
 
     private var lastShowcaseSeed: Long = Long.MIN_VALUE
+    private var stableShelves: Set<ShelfKey> = emptySet()
     private var stableHero: List<HeroSlide> = emptyList()
     private var stableFresh: List<HeroSlide> = emptyList()
 
@@ -820,20 +821,23 @@ class CatalogSmartFeedViewModel(
         favoriteUrlsBySource,
         heroRotationSeed,
     ) { sections, favs, seed ->
-        val seedChanged = seed != lastShowcaseSeed
-        val hero = if (seedChanged || stableHero.isEmpty()) {
-            val built = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
-            if (built.isNotEmpty()) {
-                stableHero = built
-                lastShowcaseSeed = seed
-            }
-            built
+        // Freeze ordering only while the same shelves and their featured books are still present.
+        // A slow source may finish after the first six covers, or a refresh may replace a whole shelf.
+        val populated = sections.filter { it.items.isNotEmpty() }
+        val shelves = populated.mapTo(mutableSetOf()) { ShelfKey(it.source.id, it.browseTab) }
+        val rebuild = seed != lastShowcaseSeed || shelves != stableShelves || stableHero.any { slide ->
+            populated.none { it.source.id == slide.source.id && it.items.any { item -> item.url == slide.item.url } }
+        }
+        val hero = if (rebuild || stableHero.isEmpty()) {
+            stableShelves = shelves
+            lastShowcaseSeed = seed
+            buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet()).also { stableHero = it }
         } else {
             stableHero
         }
-        val fresh = if (seedChanged || stableFresh.isEmpty()) {
+        val fresh = if (rebuild || stableFresh.isEmpty()) {
             val built = buildFreshReleases(sections, hero)
-            if (built.isNotEmpty()) stableFresh = built
+            stableFresh = built
             built
         } else {
             // Keep existing cards in place and only append genuinely new items at the end (no jumping/reshuffling).
@@ -1976,8 +1980,13 @@ class CatalogSmartFeedViewModel(
         withContext(Dispatchers.Default) { runCatching { next.restoreState(chosen) } }
         filterDefaults = fresh
         if (updateApplied) {
+            // A delayed tag response can arrive while the sheet has uncommitted edits.
+            val draft = next.deepCopy()
+            if (_activeSheet.value == CatalogSheet.SourceFilters) {
+                runCatching { draft.restoreState(_draftFilters.value.saveState()) }
+            }
             appliedFilters = next
-            _draftFilters.value = next.deepCopy()
+            _draftFilters.value = draft
             refreshSchema(sourceId)
         } else {
             _draftFilters.value = next

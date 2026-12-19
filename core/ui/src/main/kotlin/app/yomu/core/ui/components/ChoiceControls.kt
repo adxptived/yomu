@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -43,15 +45,20 @@ fun YomuRadioButton(selected: Boolean, onClick: (() -> Unit)?, modifier: Modifie
 }
 
 @Composable
-private fun ChoiceMark(selected: Boolean, multiple: Boolean, modifier: Modifier) {
+internal fun TabChoiceMark(state: ToggleableState) {
+    ChoiceMark(state != ToggleableState.Off, multiple = true, modifier = Modifier, tab = state)
+}
+
+@Composable
+private fun ChoiceMark(selected: Boolean, multiple: Boolean, modifier: Modifier, tab: ToggleableState? = null) {
     val fraction by animateFloatAsState(
         if (selected) 1f else 0f,
         motionSpec(tween(YomuMotion.SELECTION_MARK_MS, easing = GlassEase)),
         label = "choice",
     )
     val colors = MaterialTheme.colorScheme
-    val shape = if (multiple) RoundedCornerShape(7.dp) else CircleShape
-    val ink = colors.onSurface
+    val shape = if (multiple && tab == null) RoundedCornerShape(7.dp) else CircleShape
+    val ink = if (tab == null) colors.onSurface else colors.primary
     Box(modifier.size(24.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(21.dp)
@@ -65,7 +72,7 @@ private fun ChoiceMark(selected: Boolean, multiple: Boolean, modifier: Modifier)
                 scaleY = scaleX
             }
             if (multiple) {
-                Icon(Icons.Filled.Check, null, mark.size(17.dp), tint = colors.surface)
+                Icon(if (tab == ToggleableState.Indeterminate) Icons.Filled.Remove else Icons.Filled.Check, null, mark.size(17.dp), tint = if (tab == null) colors.surface else colors.onPrimary)
             } else {
                 Box(mark.size(9.dp).background(colors.surface, CircleShape))
             }

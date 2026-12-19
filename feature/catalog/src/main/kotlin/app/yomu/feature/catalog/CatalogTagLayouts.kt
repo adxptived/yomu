@@ -702,13 +702,13 @@ internal fun GenreFilterRow(
 }
 
 @Composable
-private fun TagPill(
+internal fun TagPill(
     label: String,
     selected: Boolean,
     excluded: Boolean,
     removable: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val status = stringResource(if (excluded) R.string.tags_exclude else R.string.tags_include)
@@ -739,7 +739,7 @@ private fun TagPill(
             state.heightIn(min = 40.dp).clip(CircleShape).combinedClickable(
                 role = Role.Checkbox,
                 onClick = onClick,
-                onLongClickLabel = stringResource(R.string.tags_exclude),
+                onLongClickLabel = if (onLongClick != null) stringResource(R.string.tags_exclude) else null,
                 onLongClick = onLongClick,
             ),
             contentAlignment = Alignment.Center,
@@ -749,7 +749,7 @@ private fun TagPill(
                 color = if (selected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.075f),
             ) {
                 Text(
-                    label, Modifier.padding(horizontal = Dimens.l, vertical = 7.dp),
+                    if (excluded) "− $label" else label, Modifier.padding(horizontal = Dimens.l, vertical = 7.dp),
                     color = tint, style = MaterialTheme.typography.labelLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )

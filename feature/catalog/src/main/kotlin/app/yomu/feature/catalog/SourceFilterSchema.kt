@@ -66,8 +66,9 @@ data class SourceFilterSchema(
     val quickTags: List<QuickFilterTag>,
     val activeFilters: List<ActiveFilter>,
     val totalTagCount: Int,
+    val canReload: Boolean = false,
 ) {
-    val hasFilters: Boolean get() = fields.isNotEmpty()
+    val hasFilters: Boolean get() = fields.isNotEmpty() || canReload
     val activeCount: Int get() = activeFilters.size
     val supportsTagSearch: Boolean get() = totalTagCount > TAG_SEARCH_THRESHOLD
 
@@ -111,6 +112,7 @@ object SourceFilterSchemaMapper {
             quickTags = quickTags,
             activeFilters = SourceFilterState.active(current, defaults),
             totalTagCount = totalTags,
+            canReload = SourceFilterState.hasReloadHint(current),
         )
     }
 

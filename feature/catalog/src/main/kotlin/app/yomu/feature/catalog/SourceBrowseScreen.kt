@@ -1,6 +1,5 @@
 package app.yomu.feature.catalog
 
-import app.yomu.core.ui.components.CountedIcon
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -57,21 +55,16 @@ import androidx.compose.material.icons.outlined.BookmarkAdded
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -101,7 +94,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -127,13 +119,13 @@ import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.TextInputDialog
-import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuInputChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSnackbarHost
-import app.yomu.core.ui.components.YomuTab
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
+import app.yomu.core.ui.components.ToolbarPill
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
@@ -150,7 +142,6 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 /**
@@ -367,40 +358,13 @@ private fun BrowseTab.label(): Int = when (this) {
     BrowseTab.SEARCH -> R.string.browse_search
 }
 
-/** The tabs; the indicator follows the pages while they are swiped instead of jumping when a swipe ends. */
 @Composable
 private fun BrowseTabRow(tabs: List<BrowseTab>, pager: PagerState, onSelect: (Int) -> Unit) {
-    PrimaryTabRow(
-        selectedTabIndex = pager.currentPage,
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        divider = {},
-        indicator = {
-            TabRowDefaults.PrimaryIndicator(
-                modifier = Modifier.tabIndicatorLayout { measurable, constraints, positions ->
-                    if (positions.isEmpty()) return@tabIndicatorLayout layout(0, 0) {}
-                    val page = pager.currentPage.coerceIn(positions.indices)
-                    val fraction = pager.currentPageOffsetFraction
-                    val from = positions[page]
-                    val to = positions.getOrNull(if (fraction >= 0f) page + 1 else page - 1) ?: from
-                    val f = abs(fraction).coerceIn(0f, 1f)
-                    val width = lerp(from.contentWidth, to.contentWidth, f).roundToPx()
-                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                    // Placed like the stock indicator: the row centres it in a tab-wide slot that starts at "left".
-                    layout(placeable.width, placeable.height) { placeable.place(lerp(from.left, to.left, f).roundToPx(), 0) }
-                },
-                width = Dp.Unspecified,
-            )
-        },
-    ) {
-        tabs.forEachIndexed { index, tab ->
-            YomuTab(
-                selected = pager.currentPage == index,
-                highlight = false,
-                onClick = { onSelect(index) },
-                text = { Text(stringResource(tab.label()), maxLines = 1) },
-            )
-        }
-    }
+    YomuSegmentedTabs(
+        tabs = tabs.map { YomuSegmentedTab(it.name, stringResource(it.label())) },
+        selectedKey = tabs[pager.currentPage.coerceIn(tabs.indices)].name,
+        onSelect = { name -> onSelect(tabs.indexOfFirst { it.name == name }) },
+    )
 }
 
 /** A row key that never throws: Paging may empty its snapshot between building the range and measuring a row. */
@@ -612,16 +576,8 @@ private fun SearchPage(
             } else {
                 Text(stringResource(R.string.filters), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = Dimens.m))
             }
-            if (filters.isNotEmpty()) {
-                CountedIcon(active.size) {
-                    FilledTonalIconToggleButton(
-                        checked = showPanel,
-                        onCheckedChange = { if (results != null) editing = !editing },
-                        modifier = Modifier.size(52.dp),
-                    ) {
-                        Icon(Icons.Outlined.Tune, stringResource(R.string.filters))
-                    }
-                }
+            if (filters.isNotEmpty() && results != null) {
+                CatalogFilterButton(active.size) { editing = !editing }
             }
         }
         AnimatedContent(
@@ -754,25 +710,17 @@ private fun SearchPanel(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    YomuAssistChip(
+                    ToolbarPill(
+                        icon = Icons.Filled.Add,
+                        label = stringResource(R.string.filter_template_save),
                         onClick = { savingTemplate = true },
-                        label = { Text(stringResource(R.string.filter_template_save)) },
-                        leadingIcon = { Icon(Icons.Filled.Add, null, Modifier.size(FilterChipDefaults.IconSize)) },
                     )
                     templates.forEach { template ->
-                        YomuInputChip(
-                            selected = false,
-                            onClick = { onApplyTemplate(template.name) },
-                            label = { Text(template.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
-                            trailingIcon = {
-                                GlassIconButton(onClick = { onDeleteTemplate(template.name) }) {
-                                    Icon(
-                                        Icons.Filled.Close,
-                                        stringResource(R.string.filter_template_delete, template.name),
-                                        Modifier.size(18.dp),
-                                    )
-                                }
-                            },
+                        SourceSavedPill(
+                            template.name,
+                            stringResource(R.string.filter_template_delete, template.name),
+                            onPick = { onApplyTemplate(template.name) },
+                            onRemove = { onDeleteTemplate(template.name) },
                         )
                     }
                 }

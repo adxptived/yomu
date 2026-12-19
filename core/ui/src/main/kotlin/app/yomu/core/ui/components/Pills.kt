@@ -27,6 +27,8 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
@@ -37,7 +39,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
-import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -289,7 +290,7 @@ fun TabsPickerSheet(
                 it,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.xl).padding(bottom = Dimens.s),
+                modifier = Modifier.padding(horizontal = Dimens.l).padding(bottom = Dimens.s),
             )
         }
         if (tabs.isEmpty()) {
@@ -297,34 +298,51 @@ fun TabsPickerSheet(
                 stringResource(R.string.tabs_none_yet),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.s),
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
             )
         } else {
-            SettingsGroup {
-                Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    tabs.forEachIndexed { index, t ->
-                        if (index > 0) SheetRowDivider()
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .heightIn(min = Dimens.touch)
-                                .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
-                                .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TriStateCheckbox(state = t.state, onClick = null)
-                            Text(t.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = Dimens.m).weight(1f))
-                        }
+            Column(
+                Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
+            ) {
+                tabs.forEach { t ->
+                    val active = t.state != ToggleableState.Off
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
+                            .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    ) {
+                        Icon(
+                            if (active) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                            null, Modifier.size(22.dp),
+                            tint = if (active) colors.primary else colors.onSurfaceVariant,
+                        )
+                        Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        TabChoiceMark(t.state)
                     }
                 }
             }
         }
-        SettingsGroup {
-            SheetAction(Icons.Filled.Add, stringResource(R.string.tabs_new)) { creating = true }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Dimens.l)
+                .heightIn(min = Dimens.touch)
+                .clip(MaterialTheme.shapes.medium)
+                .clickable(role = Role.Button) { creating = true }
+                .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.tabs_new), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         }
         GlassButton(
             accent = true,
             onClick = { onConfirm?.invoke() ?: sheetDismiss() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s).heightIn(min = Dimens.touch),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m).heightIn(min = Dimens.touch),
         ) { Text(confirmLabel ?: stringResource(R.string.done)) }
     }
     if (creating) {

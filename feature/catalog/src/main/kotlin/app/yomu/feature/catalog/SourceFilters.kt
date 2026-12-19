@@ -29,10 +29,8 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DisabledByDefault
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.ReportProblem
@@ -92,6 +89,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassPill
+import androidx.compose.foundation.shape.CircleShape
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.animateMotionFloat
@@ -146,7 +145,10 @@ fun SourceFiltersContent(
     val hint = remember(loading, onReload) { ReloadHint(loading, onReload) }
     CompositionLocalProvider(LocalReloadHint provides hint) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            filters.forEach { f -> FilterBlock(f, ticks, onChanged) }
+            remember(filters, version) { runsOf(filters) }.forEach { run ->
+                if (isChip(run.first())) ChipFlow(run, ticks) { onChanged() }
+                else run.forEach { FilterBlock(it, ticks, onChanged) }
+            }
         }
     }
 }
@@ -211,19 +213,22 @@ fun SearchHistoryRow(
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             items(history, key = { "h$it" }) { q ->
-                app.yomu.core.ui.components.YomuFilterChip(
-                    selected = false,
-                    onClick = { onPick(q) },
-                    label = { Text(q, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
-                    trailingIcon = {
-                        androidx.compose.material3.IconButton(onClick = { onRemove(q) }) {
-                            Icon(Icons.Filled.Close, stringResource(R.string.catalog_remove_query, q), Modifier.size(16.dp))
-                        }
-                    },
-                )
+                SourceSavedPill(q, stringResource(R.string.catalog_remove_query, q), { onPick(q) }, { onRemove(q) })
             }
         }
         TextButton(onClick = onClear) { Text(stringResource(R.string.search_history_clear)) }
+    }
+}
+
+@Composable
+internal fun SourceSavedPill(label: String, removeLabel: String, onPick: () -> Unit, onRemove: () -> Unit) {
+    GlassPill(onClick = onPick) {
+        Row(Modifier.padding(start = Dimens.m), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.widthIn(max = 164.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -241,7 +246,7 @@ private fun FilterBlock(f: Filter<*>, ticks: FilterTicks, onChanged: () -> Unit)
         }
         is Filter.Separator -> HorizontalDivider(Modifier.padding(vertical = Dimens.xs))
         is Filter.Text -> TextFilter(f, ticks, onChanged)
-        is Filter.CheckBox, is Filter.TriState -> CheckFilter(f, ticks, onChanged)
+        is Filter.CheckBox, is Filter.TriState -> FilterChipOf(f, ticks) { onChanged() }
         is Filter.Select -> SelectFilter(f, ticks, onChanged)
         is Filter.Sort -> SortCard(f, ticks, onChanged)
         is Filter.Group -> GroupCard(f, ticks, onChanged)
@@ -270,33 +275,6 @@ private fun ReloadHintRow(loading: Boolean, onReload: () -> Unit) {
             )
             if (!loading) TextButton(onClick = onReload) { Text(stringResource(R.string.filters_tags_reload)) }
         }
-    }
-}
-
-/** A checkbox or tri-state outside a group: a row with a box. */
-@Composable
-private fun CheckFilter(f: Filter<*>, ticks: FilterTicks, onChanged: () -> Unit) {
-    ticks.read(f)
-    when (f) {
-        is Filter.CheckBox -> CheckRow(
-            icon = if (f.state) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
-            tint = if (f.state) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            label = f.name,
-        ) { f.state = !f.state; ticks.bump(f); onChanged() }
-        is Filter.TriState -> CheckRow(
-            icon = when (f.state) {
-                Filter.TriState.INCLUDE -> Icons.Filled.CheckBox
-                Filter.TriState.EXCLUDE -> Icons.Filled.DisabledByDefault
-                else -> Icons.Filled.CheckBoxOutlineBlank
-            },
-            tint = when (f.state) {
-                Filter.TriState.INCLUDE -> MaterialTheme.colorScheme.primary
-                Filter.TriState.EXCLUDE -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            label = f.name,
-        ) { f.state = (f.state + 1) % 3; ticks.bump(f); onChanged() }
-        else -> Unit
     }
 }
 
@@ -462,40 +440,27 @@ private fun ChipFlow(chips: List<Filter<*>>, ticks: FilterTicks, onChanged: (Fil
 @Composable
 private fun FilterChipOf(f: Filter<*>, ticks: FilterTicks, onChanged: (Filter<*>) -> Unit) {
     ticks.read(f)
-    val iconSize = Modifier.size(FilterChipDefaults.IconSize)
+    fun changed() {
+        ticks.bump(f)
+        onChanged(f)
+    }
     when (f) {
-        is Filter.CheckBox -> YomuFilterChip(
+        is Filter.CheckBox -> TagPill(
+            label = f.name,
             selected = f.state,
-            onClick = { f.state = !f.state; ticks.bump(f); onChanged(f) },
-            label = { Text(f.name) },
-            leadingIcon = if (f.state) {
-                { Icon(Icons.Filled.Check, null, iconSize) }
-            } else {
-                null
+            excluded = false,
+            onClick = { f.state = !f.state; changed() },
+        )
+        is Filter.TriState -> TagPill(
+            label = f.name,
+            selected = f.state != Filter.TriState.IGNORE,
+            excluded = f.state == Filter.TriState.EXCLUDE,
+            onClick = { f.state = (f.state + 1) % 3; changed() },
+            onLongClick = {
+                f.state = if (f.state == Filter.TriState.EXCLUDE) Filter.TriState.IGNORE else Filter.TriState.EXCLUDE
+                changed()
             },
         )
-        is Filter.TriState -> {
-            val exclude = f.state == Filter.TriState.EXCLUDE
-            YomuFilterChip(
-                selected = f.state != Filter.TriState.IGNORE,
-                onClick = { f.state = (f.state + 1) % 3; ticks.bump(f); onChanged(f) },
-                label = { Text(f.name) },
-                leadingIcon = when (f.state) {
-                    Filter.TriState.INCLUDE -> ({ Icon(Icons.Filled.Check, null, iconSize) })
-                    Filter.TriState.EXCLUDE -> ({ Icon(Icons.Outlined.Block, null, iconSize) })
-                    else -> null
-                },
-                colors = if (exclude) {
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                } else {
-                    null
-                },
-            )
-        }
         else -> Unit
     }
 }
@@ -597,18 +562,6 @@ private fun TextFilter(f: Filter.Text, ticks: FilterTicks, onChanged: () -> Unit
         },
         modifier = Modifier.fillMaxWidth(),
     )
-}
-
-@Composable
-private fun CheckRow(icon: ImageVector, tint: androidx.compose.ui.graphics.Color, label: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(MaterialTheme.shapes.medium).clickable(onClick = onClick).padding(horizontal = Dimens.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-    ) {
-        Icon(icon, null, tint = tint)
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
 }
 
 @Composable

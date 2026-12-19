@@ -32,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
@@ -42,10 +40,8 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Language
@@ -53,9 +49,7 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -85,7 +79,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -111,8 +104,6 @@ import app.yomu.core.ui.components.ToolbarPill
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuFilterChip
-import app.yomu.core.ui.components.YomuInputChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
@@ -142,14 +133,7 @@ internal fun SourceScopeContent(
     inLibrary: Set<String>,
     topInset: Dp,
     resetScrollTrigger: Int,
-    onOpenFilters: () -> Unit,
-    onCycleQuickTag: (List<Int>) -> Unit,
-    onRemoveActiveFilter: (List<Int>) -> Unit,
     onResetAllFilters: () -> Unit,
-    onSelectSortMode: (BrowseTab) -> Unit,
-    onSelectFilterSort: (path: List<Int>, index: Int, ascending: Boolean) -> Unit,
-    onSwitchLanguage: (groupKey: String, variant: SourceInfo) -> Unit,
-    onCycleViewLayout: () -> Unit,
     onClearSearch: () -> Unit,
     onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
     onOpenItem: (SItem) -> Unit,
@@ -167,31 +151,6 @@ internal fun SourceScopeContent(
     onOpenSourcesManager: () -> Unit = {},
     onSearchOtherSources: () -> Unit = {},
 ) {
-    val headerControls: @Composable (Dp) -> Unit = { horizontalPadding ->
-        Column(Modifier.fillMaxWidth()) {
-            InlineFilterBar(
-                activeGroup = state.activeGroup,
-                activeSource = state.activeSource,
-                browseMode = state.sourceBrowseMode,
-                capabilities = state.sourceCapabilities,
-                schema = state.sourceSchema,
-                viewLayout = state.viewLayout,
-                horizontalPadding = horizontalPadding,
-                onOpenFilters = onOpenFilters,
-                onSelectBrowseMode = onSelectSortMode,
-                onSelectFilterSort = onSelectFilterSort,
-                onSwitchLanguage = onSwitchLanguage,
-                onCycleViewLayout = onCycleViewLayout,
-                onRemoveActiveFilter = onRemoveActiveFilter,
-                onCycleQuickTag = onCycleQuickTag,
-                onResetAllFilters = onResetAllFilters,
-            )
-            if (state.filtersPausedForSearch) {
-                FiltersPausedBanner(onClearSearch = onClearSearch)
-            }
-        }
-    }
-
     if (feedSlot != null) {
         key(feedSlot.key) {
             val items = feedSlot.flow.collectAsLazyPagingItems()
@@ -210,7 +169,6 @@ internal fun SourceScopeContent(
                 enrichedItems = enrichedItems,
                 sourceWebUrl = sourceWebUrl,
                 sourceName = sourceName,
-                headerControls = headerControls,
                 onScrollSettled = onScrollSettled,
                 onResetAllFilters = onResetAllFilters,
                 onClearSearch = onClearSearch,
@@ -228,7 +186,6 @@ internal fun SourceScopeContent(
         }
     } else {
         Column(modifier = modifier.fillMaxSize().padding(top = topInset)) {
-            headerControls(Dimens.l)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.viewLayout.isListMode()) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
             }
@@ -237,154 +194,110 @@ internal fun SourceScopeContent(
 }
 
 @Composable
-private fun InlineFilterBar(
-    activeGroup: GroupedSource?,
-    activeSource: SourceInfo?,
-    browseMode: BrowseTab,
-    capabilities: SourceCapabilities?,
-    schema: SourceFilterSchema?,
-    viewLayout: SourceViewLayout,
-    horizontalPadding: Dp = Dimens.l,
+internal fun SourceScopeToolbar(
+    state: CatalogSmartFeedUiState,
     onOpenFilters: () -> Unit,
-    onSelectBrowseMode: (BrowseTab) -> Unit,
-    onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
-    onSwitchLanguage: (String, SourceInfo) -> Unit,
-    onCycleViewLayout: () -> Unit,
-    onRemoveActiveFilter: (List<Int>) -> Unit,
     onCycleQuickTag: (List<Int>) -> Unit,
+    onRemoveActiveFilter: (List<Int>) -> Unit,
     onResetAllFilters: () -> Unit,
+    onSelectSortMode: (BrowseTab) -> Unit,
+    onSelectFilterSort: (path: List<Int>, index: Int, ascending: Boolean) -> Unit,
+    onSwitchLanguage: (groupKey: String, variant: SourceInfo) -> Unit,
+    onCycleViewLayout: () -> Unit,
+    onClearSearch: () -> Unit,
 ) {
+    val schema = state.sourceSchema
+    val activeGroup = state.activeGroup
+    val activeSource = state.activeSource
+    val capabilities = state.sourceCapabilities
     val activeFilters = schema?.activeFilters.orEmpty()
     val activePathKeys = remember(activeFilters) { activeFilters.map { it.path }.toSet() }
     val quickTags = remember(schema, activePathKeys) {
         schema?.quickTags.orEmpty().filterNot { it.path in activePathKeys }
     }
 
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = Dimens.xs),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+    // Keep actions stationary even when the tag strip has been scrolled to its end.
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val searching = state.searchQuery.isNotBlank() || activeFilters.isNotEmpty()
+        val sort = schema?.primarySort
+        val browseChoices = !searching && capabilities?.latest == true && capabilities.popular
+        val languages = activeGroup != null && activeGroup.variants.size > 1 && activeSource != null
         if (schema?.hasFilters == true) {
-            item(key = "filters-pill") {
-                ToolbarPill(
-                    icon = Icons.Filled.FilterList,
-                    label = stringResource(R.string.filters),
-                    onClick = onOpenFilters,
-                    badge = schema.activeCount,
-                )
-            }
-        }
-
-        item(key = "sort-pill") {
-            InlineSortPill(
-                browseMode = browseMode,
-                capabilities = capabilities,
-                primarySort = schema?.primarySort,
-                hasActiveFilters = activeFilters.isNotEmpty(),
-                onSelectBrowseMode = onSelectBrowseMode,
-                onSelectFilterSort = onSelectFilterSort,
+            ToolbarPill(
+                icon = Icons.Filled.FilterList,
+                label = stringResource(R.string.filters),
+                onClick = onOpenFilters,
+                badge = schema.activeCount,
+                modifier = Modifier.widthIn(max = if (languages) 112.dp else 148.dp),
             )
         }
-
-        if (activeGroup != null && activeGroup.variants.size > 1 && activeSource != null) {
-            item(key = "language-pill") {
-                InlineLanguagePill(
-                    group = activeGroup,
-                    activeSource = activeSource,
-                    onSwitchLanguage = { variant -> onSwitchLanguage(activeGroup.groupKey, variant) },
+        Box(Modifier.weight(1f)) {
+            if (browseChoices || !sort?.values.isNullOrEmpty()) {
+                InlineSortPill(
+                    browseMode = state.sourceBrowseMode,
+                    capabilities = capabilities,
+                    primarySort = sort,
+                    hasActiveFilters = searching,
+                    onSelectBrowseMode = onSelectSortMode,
+                    onSelectFilterSort = onSelectFilterSort,
                 )
             }
         }
-
-        item(key = "layout-toggle") {
-            val (icon, cdRes) = when (viewLayout) {
-                SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
-                SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
-                SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
-                SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
-            }
-            GlassIconButton(onClick = onCycleViewLayout) {
-                Icon(icon, contentDescription = stringResource(cdRes))
-            }
+        if (languages) {
+            InlineLanguagePill(activeGroup, activeSource) { onSwitchLanguage(activeGroup.groupKey, it) }
         }
-
-        items(activeFilters, key = { "active-${it.path.joinToString(".")}" }) { active ->
-            val excluded = active.kind == ActiveFilter.Kind.EXCLUDE
-            val colors = if (excluded) {
-                InputChipDefaults.inputChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                    selectedTrailingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            } else {
-                null
-            }
-            YomuInputChip(
-                selected = true,
-                onClick = { onRemoveActiveFilter(active.path) },
-                label = {
-                    Text(
-                        text = active.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textDecoration = if (excluded) TextDecoration.LineThrough else TextDecoration.None,
-                        modifier = Modifier.widthIn(max = 180.dp),
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (excluded) Icons.Outlined.Block else Icons.Filled.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(InputChipDefaults.IconSize),
-                    )
-                },
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(R.string.filters_remove),
-                        modifier = Modifier.size(InputChipDefaults.IconSize),
-                    )
-                },
-                colors = colors,
-                modifier = motionItem(),
-            )
+        val (icon, cdRes) = when (state.viewLayout) {
+            SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
+            SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
+            SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
+            SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
         }
-
-        if (activeFilters.size > 1) {
-            item(key = "reset-all-active") {
-                TextButton(onClick = onResetAllFilters, modifier = motionItem()) {
-                    Icon(Icons.Outlined.FilterAltOff, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.filters_reset_all), Modifier.padding(start = Dimens.xs))
+        GlassIconButton(onClick = onCycleViewLayout) {
+            Icon(icon, contentDescription = stringResource(cdRes))
+        }
+    }
+    if (state.filtersPausedForSearch) FiltersPausedBanner(onClearSearch)
+    if (activeFilters.isEmpty() && quickTags.isEmpty()) return
+    // An applied filter moves to the front, even after browsing the last quick tags.
+    key(activeSource?.id, activeFilters) {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = Dimens.l),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (activeFilters.size > 1) {
+                item(key = "reset") {
+                    GlassIconButton(onClick = onResetAllFilters) {
+                        Icon(Icons.Outlined.FilterAltOff, stringResource(R.string.filters_reset_all), Modifier.size(18.dp))
+                    }
                 }
             }
-        }
-
-        items(quickTags, key = { "tag-${it.path.joinToString(".")}" }) { tag ->
-            val included = tag.state == Filter.TriState.INCLUDE
-            val excluded = tag.state == Filter.TriState.EXCLUDE
-            YomuFilterChip(
-                selected = included || excluded,
-                onClick = { onCycleQuickTag(tag.path) },
-                leadingIcon = when {
-                    included -> { { Icon(Icons.Outlined.Add, null, Modifier.size(FilterChipDefaults.IconSize)) } }
-                    excluded -> { { Icon(Icons.Filled.Close, null, Modifier.size(FilterChipDefaults.IconSize)) } }
-                    else -> null
-                },
-                colors = if (excluded) {
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
+            items(activeFilters, key = { "active-${it.path}" }) { active ->
+                Box(Modifier.widthIn(max = 220.dp)) {
+                    TagPill(
+                        label = active.label,
+                        selected = true,
+                        excluded = active.kind == ActiveFilter.Kind.EXCLUDE,
+                        removable = true,
+                        onClick = { onRemoveActiveFilter(active.path) },
                     )
-                } else {
-                    null
-                },
-                label = { Text(tag.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                shape = CircleShape,
-            )
+                }
+            }
+            items(quickTags, key = { "tag-${it.path}" }) { tag ->
+                Box(Modifier.widthIn(max = 200.dp)) {
+                    TagPill(
+                        label = tag.name,
+                        selected = tag.state != Filter.TriState.IGNORE,
+                        excluded = tag.state == Filter.TriState.EXCLUDE,
+                        onClick = { onCycleQuickTag(tag.path) },
+                    )
+                }
+            }
         }
     }
 }
@@ -399,11 +312,8 @@ private fun InlineSortPill(
     onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val supportsLatest = capabilities?.latest == true
-    val supportsPopular = capabilities?.popular != false
-    val sortValues = primarySort?.values.orEmpty()
-    val hasDropdown = sortValues.isNotEmpty() || (supportsPopular && supportsLatest)
-
+    val supportsLatest = !hasActiveFilters && capabilities?.latest == true
+    val supportsPopular = !hasActiveFilters && capabilities?.popular != false
     val label = when {
         primarySort != null && (hasActiveFilters || !supportsLatest) -> {
             val sel = primarySort.selection
@@ -416,18 +326,12 @@ private fun InlineSortPill(
     }
 
     Box {
-        YomuFilterChip(
-            selected = browseMode == BrowseTab.LATEST || primarySort?.selection != null,
-            onClick = { if (hasDropdown) expanded = true },
-            enabled = hasDropdown,
-            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            trailingIcon = if (hasDropdown) {
-                { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) }
-            } else {
-                null
-            },
-            shape = CircleShape,
-        )
+        GlassPill(onClick = { expanded = true }) {
+            Row(Modifier.padding(start = Dimens.m, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp))
+            }
+        }
         YomuDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             if (supportsPopular) {
                 YomuMenuItem(
@@ -486,14 +390,12 @@ private fun InlineLanguagePill(
     var open by remember { mutableStateOf(false) }
     val code = shortLanguageCode(activeSource.lang)
     Box {
-        YomuFilterChip(
-            selected = false,
-            onClick = { open = true },
-            leadingIcon = { Icon(Icons.Filled.Translate, null, Modifier.size(16.dp)) },
-            label = { Text(code, maxLines = 1) },
-            trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp)) },
-            shape = CircleShape,
-        )
+        GlassPill(onClick = { open = true }) {
+            Row(Modifier.padding(start = Dimens.s, end = Dimens.xs), verticalAlignment = Alignment.CenterVertically) {
+                Text(code, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
+            }
+        }
         YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             group.variants.forEach { variant ->
                 val selected = variant.id == activeSource.id
@@ -556,7 +458,6 @@ private fun SourceScopeFeedList(
     enrichedItems: Map<String, SItem>,
     sourceWebUrl: String?,
     sourceName: String,
-    headerControls: @Composable (Dp) -> Unit,
     onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
     onResetAllFilters: () -> Unit,
     onClearSearch: () -> Unit,
@@ -646,7 +547,6 @@ private fun SourceScopeFeedList(
             val browserUrl = (err as? AppError.NeedsWebView)?.url ?: sourceWebUrl?.takeIf { it.isNotBlank() }
             SourceFallbackColumn(
                 topInset = topInset,
-                headerControls = headerControls,
                 cachedItems = cachedItems,
                 modifier = modifier,
                 onOpenCachedEntry = onOpenCachedEntry,
@@ -676,7 +576,6 @@ private fun SourceScopeFeedList(
                 val browserUrl = sourceWebUrl?.takeIf { it.isNotBlank() }
                 SourceFallbackColumn(
                     topInset = topInset,
-                    headerControls = headerControls,
                     cachedItems = cachedItems,
                     modifier = modifier,
                     onOpenCachedEntry = onOpenCachedEntry,
@@ -697,7 +596,6 @@ private fun SourceScopeFeedList(
                 val actionLabel = if (hasActiveFilters) stringResource(R.string.chapter_filters_reset) else stringResource(R.string.catalog_clear_search)
                 val onAction = if (hasActiveFilters) onResetAllFilters else onClearSearch
                 Column(modifier.fillMaxSize().padding(top = topInset)) {
-                    headerControls(Dimens.l)
                     EmptyState(
                         title = stringResource(R.string.catalog_source_no_results),
                         icon = Icons.Outlined.SearchOff,
@@ -710,7 +608,6 @@ private fun SourceScopeFeedList(
         }
         empty -> {
             Column(modifier.fillMaxSize().padding(top = topInset)) {
-                headerControls(Dimens.l)
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (isListLayout) SkeletonList(Modifier.fillMaxSize()) else SkeletonGrid(Modifier.fillMaxSize())
                 }
@@ -738,7 +635,6 @@ private fun SourceScopeFeedList(
                     state = listState,
                     contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
                 ) {
-                    item(key = "filter-bar") { headerControls(Dimens.l) }
                     items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
@@ -809,7 +705,6 @@ private fun SourceScopeFeedList(
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(key = "filter-bar", span = { GridItemSpan(maxLineSpan) }) { headerControls(Dimens.xxs) }
                     items(count = items.itemCount, key = { i -> items.safeKey(i) }) { i ->
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
@@ -1123,7 +1018,6 @@ internal fun CatalogDetailedListCard(
 @Composable
 private fun SourceFallbackColumn(
     topInset: Dp,
-    headerControls: @Composable (Dp) -> Unit,
     cachedItems: List<CatalogEntry>,
     onOpenCachedEntry: (Long) -> Unit,
     onLongClickCachedEntry: ((CatalogEntry) -> Unit)? = null,
@@ -1135,7 +1029,6 @@ private fun SourceFallbackColumn(
         contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
-        item(key = "filter-bar") { headerControls(Dimens.l) }
         item(key = "fallback-card") {
             Box(Modifier.padding(horizontal = Dimens.l)) {
                 fallbackCard()

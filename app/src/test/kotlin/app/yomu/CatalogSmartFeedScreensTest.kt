@@ -22,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -109,7 +111,11 @@ class CatalogSmartFeedScreensTest {
         compose.waitForIdle()
     }
 
-    private fun seedSources(): List<CatalogSource> {
+    private fun seedSources(extraBooks: Int = 0): List<CatalogSource> {
+        val connectivity = checkNotNull(compose.activity.getSystemService(android.net.ConnectivityManager::class.java))
+        val capabilities = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        org.robolectric.Shadows.shadowOf(capabilities).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(connectivity).setNetworkCapabilities(checkNotNull(connectivity.activeNetwork), capabilities)
         val koin = GlobalContext.get()
         val extManager = koin.get<ExtensionManager>()
         val sourceManager = koin.get<SourceManager>()
@@ -122,7 +128,10 @@ class CatalogSmartFeedScreensTest {
             override val id: Long = 900_001L
             override val name: String = "Fixture Books"
             override val lang: String = "en"
-            override fun getFilterList(): FilterList = FilterList(Filter.TriState("Action"), Filter.CheckBox("Completed"))
+            override fun getFilterList(): FilterList = FilterList(
+                listOf(Filter.TriState("Action"), Filter.CheckBox("Completed")) +
+                    List(10) { Filter.TriState("Genre $it") },
+            )
             override suspend fun getPopular(page: Int): ItemsPage = ItemsPage(
                 listOf(
                     SItem(
@@ -133,7 +142,7 @@ class CatalogSmartFeedScreensTest {
                         genres = listOf("Action", "Adventure"),
                         type = SourceContent.MANGA,
                     ),
-                ),
+                ) + List(extraBooks) { SItem(url = "/extra/$it", title = "Extra book $it") },
                 hasNextPage = false,
             )
             override suspend fun getLatest(page: Int): ItemsPage = getPopular(page)
@@ -170,6 +179,56 @@ class CatalogSmartFeedScreensTest {
             sourceManager.setPinned(900_001L, true)
         }
         return listOf(multiEn, multiJp)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun sourceToolbarStaysReachableWhenBooksAndTagsScroll() {
+        seedSources(extraBooks = 36)
+        compose.setContent {
+            YomuTheme(forceDark = true) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = {},
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+        val rail = hasAnyAncestor(hasTestTag("pinned-sources-rail"))
+        val source = hasText("Fixture Books") and hasClickAction() and rail
+        compose.awaitNode(source)
+        compose.onNode(source).performClick()
+        awaitText("Filters")
+        awaitText("Fixture Horizon")
+        compose.waitForIdle()
+        val books = compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Fixture Horizon")))
+        books.performScrollToIndex(21)
+        compose.waitForIdle()
+        compose.onNodeWithText("Extra book 20").assertIsDisplayed()
+        compose.onNodeWithText("Filters").assertIsDisplayed()
+        compose.onNodeWithText("Action").assertIsDisplayed()
+        compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Extra book 20")))
+            .performScrollToIndex(0)
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/source_scope.png")
+        compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Action")))
+            .performScrollToIndex(11)
+        compose.onNodeWithText("Genre 9").assertIsDisplayed()
+        compose.onNodeWithText("Filters").assertIsDisplayed()
+        compose.onNodeWithText("Filters").performClick()
+        awaitText("Apply")
+        val dialog = androidx.compose.ui.test.isDialog()
+        compose.onNode(dialog).captureRoboImage("build/outputs/roborazzi/source_sheet.png")
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(dialog)).performTextInput("Genre 8")
+        compose.onNode(hasText("Genre 8") and !hasSetTextAction() and hasAnyAncestor(dialog)).performClick()
+        compose.onNodeWithText("Apply").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Genre 8").assertIsDisplayed()
     }
 
     @Test

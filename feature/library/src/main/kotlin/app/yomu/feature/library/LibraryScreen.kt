@@ -1340,29 +1340,20 @@ private fun DownloadsButton(s: DownloadSummary, onClick: () -> Unit) {
     val failedOnly = !s.active && s.remaining == 0
     val count = if (s.remaining > 0) s.remaining else s.failed
     val label = if (s.remaining > 0) pluralStringResource(R.plurals.library_downloads_left, s.remaining, s.remaining) else stringResource(R.string.library_downloads_failed)
-    val container = if (failedOnly) MaterialTheme.colorScheme.errorContainer else Color.Transparent
-    val content = if (failedOnly) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+    val content = if (failedOnly) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Box {
-        Surface(
-            onClick = onClick,
-            shape = CircleShape,
-            color = container,
-            contentColor = content,
-            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
-                .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
-                .semantics { contentDescription = label },
-        ) {
+        GlassIconButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = label }) {
             Box(contentAlignment = Alignment.Center) {
                 if (s.active) {
-                    val ring = Modifier.size(32.dp)
+                    val ring = Modifier.size(30.dp)
                     val fraction = s.fraction?.let { animatedFraction(it) }
                     if (fraction != null) {
-                        CircularProgressIndicator(progress = { fraction }, modifier = ring, strokeWidth = 3.dp, trackColor = content.copy(alpha = 0.18f))
+                        CircularProgressIndicator(progress = { fraction }, modifier = ring, strokeWidth = 2.dp, trackColor = content.copy(alpha = 0.18f))
                     } else {
-                        CircularProgressIndicator(modifier = ring, strokeWidth = 3.dp, trackColor = content.copy(alpha = 0.18f))
+                        CircularProgressIndicator(modifier = ring, strokeWidth = 2.dp, trackColor = content.copy(alpha = 0.18f))
                     }
                 }
-                Icon(if (failedOnly) Icons.Outlined.ErrorOutline else Icons.Default.Download, null, Modifier.size(20.dp))
+                Icon(if (failedOnly) Icons.Outlined.ErrorOutline else Icons.Default.Download, null, Modifier.size(20.dp), tint = content)
             }
         }
         Badge(Modifier.align(Alignment.TopEnd)) { Text(if (count > 99) "99+" else count.toString()) }
