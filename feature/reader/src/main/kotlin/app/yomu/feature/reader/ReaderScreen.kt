@@ -48,18 +48,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
@@ -69,7 +63,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
@@ -148,6 +141,7 @@ import app.yomu.core.common.DictionaryLauncher
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpressiveSlider
@@ -156,6 +150,7 @@ import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.PopIcon
 import app.yomu.core.ui.components.TopBarHeight
 import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.KeyBus
@@ -453,7 +448,7 @@ fun ReaderScreen(
                 }
             }
             if (onOpenEditor != null && viewModel.bookId > 0 && !viewModel.isOnline) {
-                MoreAction(Icons.Outlined.Edit, stringResource(R.string.reader_edit_book)) {
+                MoreAction(ActionIcons.Edit, stringResource(R.string.reader_edit_book)) {
                     dismiss(); onOpenEditor(viewModel.bookId)
                 }
             }
@@ -1202,7 +1197,7 @@ fun ReaderScreen(
                         Icon(Icons.Default.Remove, stringResource(R.string.reader_autoscroll_slower))
                     }
                     GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
-                        Icon(Icons.Default.Add, stringResource(R.string.reader_autoscroll_faster))
+                        Icon(ActionIcons.Add, stringResource(R.string.reader_autoscroll_faster))
                     }
                     GlassIconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
                 }
@@ -1226,7 +1221,7 @@ fun ReaderScreen(
                             modifier = Modifier.padding(start = 12.dp),
                         )
                         GlassIconButton(onClick = { resumeFrom = null }) {
-                            Icon(Icons.Default.Close, stringResource(CoreR.string.close))
+                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
                         }
                     }
                 }
@@ -1612,7 +1607,7 @@ private fun ReaderTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
-            GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+            GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) }
             val titleColor = if (transparent) {
                 if (light) Color.Black else Color.White
             } else MaterialTheme.colorScheme.onSurface
@@ -1633,8 +1628,11 @@ private fun ReaderTopBar(
             val bookmarkLabel =
                 stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
             GlassIconButton(onClick = onBookmark, modifier = Modifier.semantics { stateDescription = bookmarkLabel }) {
-                Icon(if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, bookmarkLabel,
-                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                PopIcon(
+                    bookmarked, ActionIcons.BookmarkFilled, ActionIcons.Bookmark, bookmarkLabel,
+                    onTint = MaterialTheme.colorScheme.primary,
+                    offTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -1994,7 +1992,7 @@ private fun ReaderBottomBar(
                     scaleOnPress = true,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more))
+                        Icon(ActionIcons.More, stringResource(CoreR.string.more))
                     }
                 }
             }

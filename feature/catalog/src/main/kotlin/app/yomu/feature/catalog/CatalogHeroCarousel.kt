@@ -32,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -59,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.text.HtmlCompat
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
@@ -519,7 +519,7 @@ private fun HeroSlideCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (inLibrary) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                            imageVector = if (inLibrary) Icons.Outlined.BookmarkAdded else ActionIcons.Bookmark,
                             contentDescription = null,
                             tint = if (inLibrary) MaterialTheme.colorScheme.onPrimary else Color.White,
                             modifier = Modifier.size(16.dp),

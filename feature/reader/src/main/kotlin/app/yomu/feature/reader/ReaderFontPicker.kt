@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,13 +103,13 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                                 Text(fontLabelText(name), style = MaterialTheme.typography.bodyLarge)
                                 Text(sample, style = MaterialTheme.typography.bodyMedium, fontFamily = previewFamily(name), maxLines = 1)
                             }
-                            if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                            if (selected) Icon(ActionIcons.Check, null, tint = MaterialTheme.colorScheme.primary)
                             if (name in custom) {
                                 val deleteLabel = stringResource(R.string.rs_font_delete, fontLabelText(name))
                                 GlassIconButton(onClick = {
                                     vm.deleteFont(name)
                                     message = R.string.rs_font_deleted to null
-                                }) { Icon(Icons.Default.Delete, deleteLabel, tint = MaterialTheme.colorScheme.error) }
+                                }) { Icon(ActionIcons.Delete, deleteLabel, tint = MaterialTheme.colorScheme.error) }
                             }
                         }
                     }
@@ -121,7 +118,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                             onClick = { importFont.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*")) },
                             modifier = Modifier.padding(vertical = Dimens.s),
                         ) {
-                            Icon(Icons.Default.Add, null)
+                            Icon(ActionIcons.Add, null)
                             Text(stringResource(R.string.rs_import_font), Modifier.padding(start = Dimens.s))
                         }
                     }

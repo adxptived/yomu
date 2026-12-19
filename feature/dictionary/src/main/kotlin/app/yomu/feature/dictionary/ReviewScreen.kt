@@ -22,10 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,6 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.R as UiR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
@@ -59,6 +57,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.aboveNavBar
@@ -84,11 +83,17 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) } },
                 title = {
                     Column {
-                        Text(stringResource(R.string.review_title))
-                        if (!s.loading && s.queue.isNotEmpty()) Text(stringResource(R.string.review_progress, (s.index + 1).coerceAtMost(s.queue.size), s.queue.size), style = MaterialTheme.typography.bodySmall)
+                        TopBarTitle(stringResource(R.string.review_title))
+                        if (!s.loading && s.queue.isNotEmpty()) {
+                            Text(
+                                stringResource(R.string.review_progress, (s.index + 1).coerceAtMost(s.queue.size), s.queue.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 },
             ) }
@@ -135,7 +140,7 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
                     )
                     Row(Modifier.fillMaxWidth().padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
                         YomuSecondaryButton(onClick = { haptic.perform(); viewModel.answer(false) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
-                            Icon(Icons.Default.Close, null)
+                            Icon(ActionIcons.Close, null)
                             Text(stringResource(R.string.review_dont_know), Modifier.padding(start = 6.dp))
                         }
                         GlassButton(
@@ -143,7 +148,7 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
                             modifier = Modifier.weight(1f).heightIn(min = 56.dp),
                             accent = true,
                         ) {
-                            Icon(Icons.Default.Check, null)
+                            Icon(ActionIcons.Check, null)
                             Text(stringResource(R.string.review_know), Modifier.padding(start = 6.dp))
                         }
                     }

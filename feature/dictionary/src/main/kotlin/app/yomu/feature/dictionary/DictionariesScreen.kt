@@ -14,13 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -47,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.R as UiR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveMenu
@@ -56,6 +53,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDialog
@@ -97,15 +95,15 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                title = { Text(stringResource(R.string.dicts_title)) },
-                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                title = { TopBarTitle(stringResource(R.string.dicts_title)) },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) } },
             ) }
         },
         floatingActionButton = {
             if (!list.isNullOrEmpty() && !importing) {
                 YomuFab(
                     text = stringResource(R.string.dicts_import),
-                    icon = Icons.Default.Add,
+                    icon = ActionIcons.Add,
                     onClick = { picker.launch(arrayOf("*/*")) },
                 )
             }
@@ -191,7 +189,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                             trailingContent = {
                                 Box {
                                     GlassIconButton(onClick = { rowMenu = true }) {
-                                        Icon(Icons.Default.MoreVert, stringResource(UiR.string.more))
+                                        Icon(ActionIcons.More, stringResource(UiR.string.more))
                                     }
                                     ExpressiveMenu(
                                         expanded = rowMenu,
@@ -209,7 +207,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                                             ) { viewModel.move(d.id, 1) },
                                             ExpressiveMenuItem(
                                                 label = stringResource(UiR.string.delete),
-                                                icon = Icons.Default.Delete,
+                                                icon = ActionIcons.Delete,
                                                 destructive = true,
                                             ) { confirm = d },
                                         ),

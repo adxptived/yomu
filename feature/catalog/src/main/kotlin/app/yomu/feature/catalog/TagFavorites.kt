@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
 import androidx.compose.foundation.combinedClickable
@@ -120,7 +121,7 @@ internal fun SelectedTagsSheet(
                 Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
             )
             GlassIconButton(onClick = onDismiss) {
-                Icon(Icons.Filled.Close, stringResource(app.yomu.core.ui.R.string.close))
+                Icon(ActionIcons.Close, stringResource(app.yomu.core.ui.R.string.close))
             }
         }
         if (tags.isEmpty()) {

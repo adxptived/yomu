@@ -34,11 +34,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
@@ -95,6 +92,7 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.AppSettings.Companion.defaultSelectionActions
 import app.yomu.core.datastore.SecretState
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveSlider
@@ -297,14 +295,14 @@ internal fun SelectionSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
                 supportingContent = { Text(c.urlTemplate.ifBlank { c.packageName }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
                     Row {
-                        GlassIconButton(onClick = { editCustom = c }) { Icon(Icons.Filled.Edit, stringResource(CoreR.string.edit)) }
-                        GlassIconButton(onClick = { deleteCustom = c }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) }
+                        GlassIconButton(onClick = { editCustom = c }) { Icon(ActionIcons.Edit, stringResource(CoreR.string.edit)) }
+                        GlassIconButton(onClick = { deleteCustom = c }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) }
                     }
                 },
             )
         }
         item(key = "custom-add") {
-            PreferenceItem(stringResource(R.string.set_custom_add), icon = Icons.Filled.Add, onClick = { editCustom = CustomAction(id = "", label = "") })
+            PreferenceItem(stringResource(R.string.set_custom_add), icon = ActionIcons.Add, onClick = { editCustom = CustomAction(id = "", label = "") })
         }
     }
     editCustom?.let { c ->
@@ -365,7 +363,7 @@ internal fun FontsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         item(key = "hint") {
             Text(stringResource(R.string.set_fonts_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(Dimens.l))
         }
-        item(key = "add") { PreferenceItem(stringResource(R.string.set_font_import), stringResource(R.string.set_font_import_sum), Icons.Filled.Add, onClick = { pick.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream")) }) }
+        item(key = "add") { PreferenceItem(stringResource(R.string.set_font_import), stringResource(R.string.set_font_import_sum), ActionIcons.Add, onClick = { pick.launch(arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream")) }) }
         if (fonts.isEmpty()) item(key = "empty") { EmptyState(title = stringResource(R.string.set_fonts_empty), icon = Icons.Outlined.FontDownload, modifier = Modifier.fillMaxWidth()) }
         items(fonts, key = { it.name }) { f ->
             val family =
@@ -375,7 +373,7 @@ internal fun FontsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
                 colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 headlineContent = { Text(f.nameWithoutExtension) },
                 supportingContent = { Text(stringResource(R.string.set_font_preview), fontFamily = family, fontSize = 18.sp) },
-                trailingContent = { GlassIconButton(onClick = { delete = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
+                trailingContent = { GlassIconButton(onClick = { delete = f }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) } },
             )
         }
     }

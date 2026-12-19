@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.VisibilityOff
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.ExpandVisibility
 import androidx.compose.foundation.layout.Row
@@ -35,28 +36,20 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -251,7 +244,7 @@ internal fun SourcesManagerContent(
             )
             if (s.hasSettings) {
                 add(
-                    RadialAction(Icons.Outlined.Tune, wheelSettings, shortLabel = wheelSettingsShort) {
+                    RadialAction(ActionIcons.Adjust, wheelSettings, shortLabel = wheelSettingsShort) {
                         onDismiss()
                         onOpenSourceSettings(s.id)
                     },
@@ -267,7 +260,7 @@ internal fun SourcesManagerContent(
             }
             if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && s.id !in checkingSources) {
                 add(
-                    RadialAction(Icons.Filled.Refresh, wheelCheck, shortLabel = wheelCheckShort) {
+                    RadialAction(ActionIcons.Refresh, wheelCheck, shortLabel = wheelCheckShort) {
                         viewModel.checkSourceAvailability(s)
                     },
                 )
@@ -311,7 +304,7 @@ internal fun SourcesManagerContent(
             if (s.kind == SourceInfo.Kind.OPDS) {
                 add(
                     RadialAction(
-                        Icons.Filled.Delete,
+                        ActionIcons.Delete,
                         wheelRemove,
                         destructive = true,
                         shortLabel = wheelRemoveShort,
@@ -482,7 +475,7 @@ internal fun SourcesManagerContent(
                         item(key = "not-found") {
                             EmptyState(
                                 title = stringResource(R.string.sources_not_found, query),
-                                icon = Icons.Filled.Search,
+                                icon = ActionIcons.Search,
                                 actionLabel = stringResource(CoreR.string.clear),
                                 onAction = { viewModel.sourceQuery.value = "" },
                                 message = if (filtered) stringResource(R.string.source_filter_empty) else null,
@@ -750,7 +743,7 @@ internal fun SourcesManagerContent(
                     ) {
                         if (collapsed) {
                             GlassIconButton(onClick = { header.expand(); focusSearch = true }) {
-                                Icon(Icons.Filled.Search, stringResource(R.string.sources_search_hint))
+                                Icon(ActionIcons.Search, stringResource(R.string.sources_search_hint))
                             }
                         } else SearchField(
                             query = query,
@@ -770,7 +763,7 @@ internal fun SourcesManagerContent(
                                 modifier = Modifier.testTag("sources-more-button"),
                             ) {
                                 Icon(
-                                    if (editing) Icons.Filled.Check else Icons.Filled.MoreVert,
+                                    if (editing) ActionIcons.Check else ActionIcons.More,
                                     stringResource(if (editing) R.string.source_bulk_done else CoreR.string.more),
                                 )
                             }
@@ -787,7 +780,7 @@ internal fun SourcesManagerContent(
                                 if (groups.isNotEmpty()) {
                                     YomuMenuItem(
                                         text = stringResource(R.string.source_bulk_edit),
-                                        icon = Icons.Outlined.Edit,
+                                        icon = ActionIcons.Edit,
                                         onClick = { showMenu = false; editing = true },
                                     )
                                 }
@@ -890,7 +883,7 @@ private fun SourceActions(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item(key = "add-link") {
-            SourceAction(Icons.Filled.Add, stringResource(R.string.sources_quick_add_link), onAddLink)
+            SourceAction(ActionIcons.Add, stringResource(R.string.sources_quick_add_link), onAddLink)
         }
         item(key = "extensions") {
             SourceAction(
@@ -1034,7 +1027,7 @@ internal fun SourceScopeFilterSheet(
                     Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
                 }
                 GlassIconButton(onClick = { savingTemplate = true }) {
-                    Icon(Icons.Filled.Add, stringResource(R.string.filter_template_save))
+                    Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
                 }
             }
 
@@ -1073,7 +1066,7 @@ internal fun SourceScopeFilterSheet(
                     if (matches.isEmpty()) {
                         EmptyState(
                             title = stringResource(R.string.filters_nothing_found),
-                            icon = Icons.Filled.Search,
+                            icon = ActionIcons.Search,
                             modifier = Modifier.fillMaxWidth().padding(top = Dimens.l),
                         )
                     } else {
@@ -1209,7 +1202,7 @@ internal fun UpdatesSheet(
                         if (isChecking) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Filled.Refresh, null)
+                            Icon(ActionIcons.Refresh, null)
                         }
                         Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
                     }

@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +46,7 @@ class SwipeAction(
     companion object {
         @Composable
         fun destructive(label: String, onTrigger: () -> Unit) = SwipeAction(
-            Icons.Default.Delete, label,
+            ActionIcons.Delete, label,
             MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer,
             removesItem = true, onTrigger = onTrigger,
         )
@@ -136,7 +133,7 @@ fun SwipeActionsBox(
 private fun SwipeActionsBoxPreview() = YomuTheme {
     Column {
         SwipeActionsBox(
-            start = SwipeAction.neutral(Icons.Default.Refresh, "Retry") {},
+            start = SwipeAction.neutral(ActionIcons.Refresh, "Retry") {},
             end = SwipeAction.destructive("Delete") {},
         ) {
             ListItem(headlineContent = { Text("Swipe me") }, supportingContent = { Text("Both directions") })

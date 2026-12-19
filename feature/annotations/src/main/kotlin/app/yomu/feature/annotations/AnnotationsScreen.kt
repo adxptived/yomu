@@ -1,5 +1,7 @@
 package app.yomu.feature.annotations
 
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
 import androidx.activity.compose.BackHandler
@@ -28,21 +30,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -204,7 +200,7 @@ fun AnnotationsScreen(
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) } },
                 title = {
                     SearchTransition(searching, searchFocus) { active ->
                         if (active) {
@@ -214,7 +210,7 @@ fun AnnotationsScreen(
                             )
                         } else {
                             Column {
-                                Text(stringResource(if (viewModel.allBooks) R.string.annotations_all_title else R.string.annotations_title), maxLines = 1)
+                                TopBarTitle(stringResource(if (viewModel.allBooks) R.string.annotations_all_title else R.string.annotations_title))
                                 bookTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
                         }
@@ -223,13 +219,13 @@ fun AnnotationsScreen(
                 actions = actions@{
                     if (searching) return@actions
                     GlassIconButton(onClick = { searching = true }) {
-                        Icon(Icons.Default.Search, stringResource(UiR.string.search))
+                        Icon(ActionIcons.Search, stringResource(UiR.string.search))
                     }
                     GlassIconButton(onClick = viewModel::toggleSort) {
                         Icon(Icons.AutoMirrored.Filled.Sort, stringResource(if (filter.sort == AnnotationSort.POSITION) R.string.annotations_sort_date else R.string.annotations_sort_position))
                     }
                     Box {
-                        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             YomuMenuItem(
                                 text = stringResource(R.string.annotations_export),
@@ -313,7 +309,7 @@ fun AnnotationsScreen(
                         EmptyState(
                             title = stringResource(if (filtered) R.string.annotations_no_results else R.string.annotations_empty_title),
                             message = if (filtered) null else stringResource(if (activeTab == AnnotationTab.BOOKMARKS) R.string.annotations_bookmarks_empty else R.string.annotations_empty_message),
-                            icon = if (activeTab == AnnotationTab.BOOKMARKS) Icons.Outlined.BookmarkBorder else Icons.Default.FormatQuote,
+                            icon = if (activeTab == AnnotationTab.BOOKMARKS) ActionIcons.Bookmark else Icons.Default.FormatQuote,
                             actionLabel = if (filtered) stringResource(R.string.annotations_reset_filters) else null,
                             onAction = if (filtered) viewModel::clearFilters else null,
                         )
@@ -371,7 +367,7 @@ fun AnnotationsScreen(
                     is AnnotationEntry.H -> {
                         add {
                             SheetAction(
-                                Icons.Default.Edit,
+                                ActionIcons.Edit,
                                 stringResource(if (e.highlight.note.isNullOrBlank()) R.string.annotations_add_note else R.string.annotations_edit_note),
                             ) { sheetFor = null; noteFor = e }
                         }
@@ -407,10 +403,10 @@ fun AnnotationsScreen(
                         }
                     }
                     is AnnotationEntry.N -> add {
-                        SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
+                        SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
                     }
                     is AnnotationEntry.B -> add {
-                        SheetAction(Icons.Default.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
+                        SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
                     }
                 }
                 add {
@@ -430,7 +426,7 @@ fun AnnotationsScreen(
                 }
             }
             SettingsGroup {
-                SheetAction(Icons.Default.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
+                SheetAction(ActionIcons.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
             }
             Spacer(Modifier.height(Dimens.s))
         }

@@ -14,8 +14,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
@@ -166,7 +165,7 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                                     )
                                 },
                                 leadingIcon = if (removed) {
-                                    { Icon(Icons.Default.Close, null) }
+                                    { Icon(ActionIcons.Close, null) }
                                 } else {
                                     null
                                 },
@@ -238,7 +237,7 @@ private fun BatchTextField(
                     GlassIconButton(onClick = {
                         onText("")
                         onCleared(true)
-                    }) { Icon(Icons.Default.Clear, stringResource(R.string.library_batch_clear)) }
+                    }) { Icon(ActionIcons.Close, stringResource(R.string.library_batch_clear)) }
                 }
             }
             else -> null

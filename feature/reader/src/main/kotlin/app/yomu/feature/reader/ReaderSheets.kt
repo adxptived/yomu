@@ -24,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BorderColor
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -52,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassIconButton
@@ -223,7 +223,7 @@ internal fun TocSheet(
                                         Text(listOfNotNull(b.locator.chapterTitle, "${(b.locator.totalProgression * 100).toInt()}%").joinToString(" · "))
                                     },
                                     trailingContent = {
-                                        GlassIconButton(onClick = { onDeleteBookmark(b) }) { Icon(Icons.Outlined.Delete, stringResource(CoreR.string.delete)) }
+                                        GlassIconButton(onClick = { onDeleteBookmark(b) }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) }
                                     },
                                     modifier = Modifier.clickable(role = Role.Button) { onLocator(b.locator) },
                                 )

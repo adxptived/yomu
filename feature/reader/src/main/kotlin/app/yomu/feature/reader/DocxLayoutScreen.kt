@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.outlined.FindInPage
@@ -59,6 +58,7 @@ import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.RequireWebView
@@ -372,7 +372,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                         }
                     },
                     navigationIcon = {
-                        GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+                        GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) }
                     },
                     actions = {
                         // The printed pages are view-only; the reflowable reader keeps the dictionary, selection and

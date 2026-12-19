@@ -1,5 +1,6 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
 import android.os.Build
@@ -28,21 +29,14 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FiberNew
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Schedule
@@ -250,7 +244,7 @@ private fun BookDetailsContent(
                     )
                 }
                 add(
-                    RadialAction(Icons.Default.Delete, wheelDelete, destructive = true, shortLabel = wheelDelete) {
+                    RadialAction(ActionIcons.Delete, wheelDelete, destructive = true, shortLabel = wheelDelete) {
                         haptic.confirm()
                         deleteDialog = true
                     },
@@ -270,8 +264,8 @@ private fun BookDetailsContent(
                 title = {},
                 navigationIcon = {
                     GlassIconButton(onClick = onBack) {
-                        if (inPane) Icon(Icons.Default.Close, stringResource(app.yomu.core.ui.R.string.close))
-                        else Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(app.yomu.core.ui.R.string.back))
+                        if (inPane) Icon(ActionIcons.Close, stringResource(app.yomu.core.ui.R.string.close))
+                        else Icon(ActionIcons.Back, stringResource(app.yomu.core.ui.R.string.back))
                     }
                 },
                 colors = glassTopBarColors(),
@@ -284,9 +278,9 @@ private fun BookDetailsContent(
                                 tint = if (current.favorite) MaterialTheme.colorScheme.onSurface else LocalContentColor.current,
                             )
                         }
-                        GlassIconButton(onClick = { editing = true }) { Icon(Icons.Default.Edit, stringResource(R.string.details_edit_metadata)) }
+                        GlassIconButton(onClick = { editing = true }) { Icon(ActionIcons.Edit, stringResource(R.string.details_edit_metadata)) }
                         Box {
-                            GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more)) }
+                            GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more)) }
                             ExpressiveMenu(
                                 expanded = menu,
                                 onDismissRequest = { menu = false },
@@ -349,7 +343,7 @@ private fun BookDetailsContent(
                                     add(
                                         ExpressiveMenuItem(
                                             label = stringResource(app.yomu.core.ui.R.string.delete),
-                                            icon = Icons.Default.Delete,
+                                            icon = ActionIcons.Delete,
                                             destructive = true,
                                         ) { deleteDialog = true },
                                     )
@@ -572,7 +566,7 @@ private fun BookDetailsContent(
                     }
                     YomuAssistChip(
                         onClick = { showOrganization = true },
-                        leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(16.dp)) },
+                        leadingIcon = { Icon(ActionIcons.Add, null, Modifier.size(16.dp)) },
                         label = {
                             Text(
                                 stringResource(
@@ -706,7 +700,7 @@ private fun BookDetailsContent(
                                         selected = member,
                                         onClick = { viewModel.toggleCollection(collection.id, member) },
                                         label = { Text(collection.name) },
-                                        leadingIcon = if (member) ({ Icon(Icons.Filled.Check, null) }) else null,
+                                        leadingIcon = if (member) ({ Icon(ActionIcons.Check, null) }) else null,
                                     )
                                 }
                             }

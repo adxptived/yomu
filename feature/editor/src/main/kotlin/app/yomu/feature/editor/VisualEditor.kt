@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FormatAlignCenter
 import androidx.compose.material.icons.filled.FormatAlignJustify
@@ -54,9 +51,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Subscript
 import androidx.compose.material.icons.filled.Superscript
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,7 +64,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,13 +82,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.EditorActionBar
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.glassTopBarColors
 import coil3.compose.AsyncImage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -183,27 +179,28 @@ internal fun VisualEditorScreen(
     Scaffold(
         topBar = {
             Column {
-                TopAppBar(
-                    colors = glassTopBarColors(solid = true),
+                EditorActionBar(
+                    actionCount = 5,
                     title = {
                         Column {
                             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (words >= 0) {
                                 Text(
                                     pluralStringResource(R.plurals.editor_words, words, words),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
                     },
-                    navigationIcon = { GlassIconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
                         GlassIconButton(onClick = { command("undo") }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo)) }
                         GlassIconButton(onClick = { command("redo") }) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo)) }
-                        GlassIconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
                         GlassIconButton(onClick = { if (changed) save(openSource = true) else onSource() }) { Icon(Icons.Default.Code, stringResource(R.string.editor_edit_source)) }
-                        GlassIconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(Icons.Default.Check, stringResource(CoreR.string.save)) }
+                        GlassIconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(ActionIcons.Check, stringResource(CoreR.string.save)) }
                     },
                 )
                 if (finding) {
@@ -222,7 +219,7 @@ internal fun VisualEditorScreen(
                         Text(if (query.isEmpty()) "" else "${found.first}/${found.second}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
                         GlassIconButton(onClick = { webView?.findNext(false) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
                         GlassIconButton(onClick = { webView?.findNext(true) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
-                        GlassIconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+                        GlassIconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
                     }
                 }
                 Surface(tonalElevation = 2.dp) {

@@ -151,6 +151,8 @@ class AppLockController(private val settings: AppSettings) : DefaultLifecycleObs
     }
 }
 
+internal val defaultNavTabs = NavTab.visible(emptyList(), AppSettings.DEFAULT_HIDDEN_NAV_TABS)
+
 data class AppUiState(
     val theme: ThemeConfig,
     val haptics: Boolean,
@@ -161,7 +163,7 @@ data class AppUiState(
     /** Names under every navigation icon (otherwise only under the selected one). */
     val navLabels: Boolean = false,
     /** Tabs of the navigation bar in the user's order; the first one opens at start. */
-    val navTabs: List<NavTab> = NavTab.entries,
+    val navTabs: List<NavTab> = defaultNavTabs,
 )
 
 sealed interface MainEvent {

@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -61,10 +60,12 @@ import app.yomu.R
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.HierarchicalDeck
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -241,11 +242,11 @@ fun ProfileScreen(
                             navigationIcon = {
                                 if (activePage != ActivitySection.OVERVIEW) {
                                     GlassIconButton(onClick = ::back) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                                        Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                                     }
                                 }
                             },
-                            title = { Text(stringResource(activePage.title)) },
+                            title = { TopBarTitle(stringResource(activePage.title)) },
                             actions = {
                                 when (activePage) {
                                     ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit

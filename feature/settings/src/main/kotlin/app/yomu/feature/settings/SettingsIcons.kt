@@ -7,7 +7,6 @@ import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.WrapText
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.AttachFile
@@ -18,7 +17,6 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.BugReport
@@ -87,7 +85,6 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Publish
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.RemoveModerator
 import androidx.compose.material.icons.outlined.Reorder
 import androidx.compose.material.icons.outlined.Replay
@@ -112,7 +109,6 @@ import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Transform
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.ViewColumn
@@ -120,6 +116,7 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.yomu.core.ui.components.ActionIcons
 
 /** Leading icon of a settings row, by the row's title (null for rows without one). */
 internal fun settingIcon(title: Int): ImageVector? = when (title) {
@@ -131,7 +128,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_always_open_browser -> Icons.Outlined.Public
     R.string.set_catalog_hide_nsfw_feed -> Icons.Outlined.VisibilityOff
     R.string.set_catalog_shelf -> Icons.Outlined.Collections
-    R.string.set_content_preference -> Icons.Outlined.Tune
+    R.string.set_content_preference -> ActionIcons.Adjust
     R.string.set_dictionary_app -> Icons.Outlined.Extension
     R.string.set_discover_auto_rotate -> Icons.Outlined.Autorenew
     R.string.set_discover_banner_style -> Icons.Outlined.Style
@@ -170,7 +167,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_update_excluded_shelves -> Icons.Outlined.VisibilityOff
     R.string.set_download_protected -> Icons.Outlined.Lock
     R.string.set_auto_download_shelves -> Icons.Outlined.Collections
-    R.string.set_repair_downloads -> Icons.Outlined.Refresh
+    R.string.set_repair_downloads -> ActionIcons.Refresh
     R.string.set_retention_preview -> Icons.Outlined.Inventory2
     // Library
     R.string.set_grid -> Icons.Outlined.GridView
@@ -183,7 +180,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_add_folder -> Icons.Outlined.CreateNewFolder
     R.string.set_auto_scan -> Icons.Outlined.Autorenew
     R.string.set_scan_interval -> Icons.Outlined.Schedule
-    R.string.set_scan_now -> Icons.Outlined.Refresh
+    R.string.set_scan_now -> ActionIcons.Refresh
     // Reader
     R.string.set_fullscreen -> Icons.Outlined.Fullscreen
     R.string.set_cutout -> Icons.Outlined.Smartphone
@@ -300,7 +297,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_sync_catalog -> Icons.Outlined.Public
     R.string.set_sync_progress -> Icons.Outlined.Bookmarks
     R.string.set_sync_annotations -> Icons.Outlined.BorderColor
-    R.string.set_sync_bookmarks -> Icons.Outlined.BookmarkBorder
+    R.string.set_sync_bookmarks -> ActionIcons.Bookmark
     R.string.set_sync_words -> Icons.Outlined.Translate
     R.string.set_sync_track_links -> Icons.Outlined.TrackChanges
     R.string.set_sync_wifi_only -> Icons.Outlined.Wifi
@@ -313,7 +310,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     R.string.set_radial_labels -> Icons.AutoMirrored.Outlined.Label
     R.string.set_selection_menu_style -> Icons.Outlined.TextFields
     R.string.set_page_actions -> Icons.Outlined.Checklist
-    R.string.set_reader_bar -> Icons.Outlined.Tune
+    R.string.set_reader_bar -> ActionIcons.Adjust
     R.string.set_selection_actions -> Icons.Outlined.Reorder
     R.string.set_reset_all -> Icons.Outlined.RestartAlt
     // Security
@@ -325,7 +322,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     // Fonts, selection, advanced, about
     R.string.set_font_import -> Icons.Outlined.FontDownload
     R.string.set_selection_reset -> Icons.Outlined.RestartAlt
-    R.string.set_custom_add -> Icons.Outlined.Add
+    R.string.set_custom_add -> ActionIcons.Add
     R.string.set_verbose_logging -> Icons.Outlined.Terminal
     R.string.set_error_log -> Icons.Outlined.BugReport
     R.string.set_reset_onboarding -> Icons.Outlined.Replay

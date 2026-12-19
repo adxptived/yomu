@@ -232,7 +232,12 @@ class AppSmokeTest {
 
         // The empty state proves that the database query of the library finished.
         awaitText("Your library is empty")
+        val wordsTab = hasText("Words") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        assertTrue(compose.onAllNodes(wordsTab).fetchSemanticsNodes().isEmpty())
         shot("03_library")
+        val hidden = GlobalContext.get().get<AppSettings>().navTabsHidden
+        runBlocking { hidden.set(emptySet()) }
+        compose.awaitNode(wordsTab)
         for ((tab, file, marker) in listOf(
             Triple("Catalog", "04_catalog", "Internet Archive"),
             Triple("Words", "05_dictionary", "Look up a word"),
@@ -244,6 +249,7 @@ class AppSmokeTest {
             shot(file)
         }
 
+        runBlocking { hidden.reset() }
         // Import a generated EPUB and open it in the reader.
         val epub = File(compose.activity.cacheDir, "smoke.epub")
         EpubBuilder(EpubMeta(title = "Smoke Test Book", authors = listOf("Robolectric"), language = "en")).apply {

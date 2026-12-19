@@ -21,10 +21,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.GlassPill
@@ -133,7 +133,7 @@ internal fun ActiveSearchFilters(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(if (sorting) Icons.Outlined.SwapVert else Icons.Filled.Tune, null, Modifier.size(16.dp))
+                Icon(if (sorting) Icons.Outlined.SwapVert else ActionIcons.Adjust, null, Modifier.size(16.dp))
                 Text(
                     preview.joinToString(" · "), Modifier.weight(1f, fill = false),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,

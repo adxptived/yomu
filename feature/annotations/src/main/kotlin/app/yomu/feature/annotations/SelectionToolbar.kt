@@ -1,5 +1,6 @@
 package app.yomu.feature.annotations
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.ShortText
 import androidx.compose.material.icons.automirrored.filled.Subject
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatStrikethrough
@@ -86,7 +85,7 @@ fun SelectionAction.icon(): ImageVector = when (this) {
     SelectionAction.SPEAK -> Icons.AutoMirrored.Filled.VolumeUp
     SelectionAction.SELECT_SENTENCE -> Icons.AutoMirrored.Filled.ShortText
     SelectionAction.SELECT_PARAGRAPH -> Icons.AutoMirrored.Filled.Subject
-    SelectionAction.BOOKMARK -> Icons.Default.Bookmark
+    SelectionAction.BOOKMARK -> ActionIcons.BookmarkFilled
     SelectionAction.DICTIONARY -> Icons.AutoMirrored.Filled.MenuBook
     SelectionAction.CUSTOM -> Icons.AutoMirrored.Filled.OpenInNew
 }
@@ -207,7 +206,7 @@ fun SelectionToolbar(
                     }
                     if (onDelete != null) {
                         GlassIconButton(onClick = onDelete) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.action_delete_highlight))
+                            Icon(ActionIcons.Delete, stringResource(R.string.action_delete_highlight))
                         }
                     }
                 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material3.Badge
@@ -35,6 +34,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.catalog.SourceGrouping
@@ -74,7 +74,7 @@ internal fun PinnedSourcesRail(
         if (railSources.isEmpty()) {
             item(key = "add-source") {
                 RailActionChip(
-                    icon = Icons.Filled.Add,
+                    icon = ActionIcons.Add,
                     label = stringResource(R.string.connection_title),
                     selected = false,
                     onClick = onAddSource,
@@ -104,7 +104,7 @@ internal fun PinnedSourcesRail(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ActionIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                 }
             }

@@ -17,9 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
@@ -137,7 +137,7 @@ fun TranslationSheet(
                         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                             if (missingModel) {
                                 YomuSecondaryButton(onClick = viewModel::downloadModels, enabled = !state.downloading) {
-                                    Icon(Icons.Default.Download, null)
+                                    Icon(ActionIcons.Download, null)
                                     Text(stringResource(R.string.tr_download_models), Modifier.padding(start = 6.dp))
                                 }
                                 if (onOpenPacks != null) TextButton(onClick = onOpenPacks) { Text(stringResource(R.string.packs_title)) }

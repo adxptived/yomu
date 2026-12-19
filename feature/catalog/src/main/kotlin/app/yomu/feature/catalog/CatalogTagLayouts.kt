@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.selected
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.glassSelection
 import androidx.compose.foundation.BorderStroke
@@ -13,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -730,7 +729,7 @@ internal fun TagPill(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
-                    Icon(Icons.Filled.Close, null, Modifier.size(15.dp), tint = tint.copy(alpha = 0.78f))
+                    Icon(ActionIcons.Close, null, Modifier.size(15.dp), tint = tint.copy(alpha = 0.78f))
                 }
             }
         }
@@ -871,7 +870,7 @@ private fun TagGridTile(
             }
             if (selected) {
                 Icon(
-                    imageVector = if (GenreMatcher.isExcluded(label)) Icons.Filled.Block else Icons.Filled.Check,
+                    imageVector = if (GenreMatcher.isExcluded(label)) Icons.Filled.Block else ActionIcons.Check,
                     contentDescription = stringResource(if (GenreMatcher.isExcluded(label)) R.string.tags_exclude else R.string.tags_include),
                     tint = contentColor,
                     modifier = Modifier.size(18.dp),

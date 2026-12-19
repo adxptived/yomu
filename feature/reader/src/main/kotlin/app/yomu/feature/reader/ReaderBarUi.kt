@@ -2,21 +2,19 @@ package app.yomu.feature.reader
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.domain.model.ReaderBarAction
 
 /** The icon a configurable bottom-bar command shows for the current state. */
 internal fun ReaderBarAction.icon(bookmarked: Boolean, autoScroll: Boolean): ImageVector = when (this) {
     ReaderBarAction.CHAPTERS -> Icons.AutoMirrored.Filled.FormatListBulleted
-    ReaderBarAction.SEARCH -> Icons.Default.Search
+    ReaderBarAction.SEARCH -> ActionIcons.Search
     ReaderBarAction.DISPLAY -> Icons.Default.Settings
-    ReaderBarAction.BOOKMARK -> if (bookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder
+    ReaderBarAction.BOOKMARK -> if (bookmarked) ActionIcons.BookmarkFilled else ActionIcons.Bookmark
     ReaderBarAction.AUTOSCROLL -> if (autoScroll) Icons.Default.Pause else Icons.Default.SlowMotionVideo
 }
 

@@ -3,6 +3,7 @@ package app.yomu.feature.catalog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,12 +21,19 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +51,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassActionRow
@@ -55,8 +65,11 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SearchField
-import app.yomu.core.ui.components.YomuDropdownMenu
-import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.TopBarTitle
+import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.YomuCompactCard
+import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.model.ExternalMetadata
@@ -86,7 +99,7 @@ fun MetadataMatchScreen(viewModel: TitleViewModel, onBack: () -> Unit) {
             providers = providers,
             provider = provider,
             onQueryEdited = viewModel::editMetadataQuery,
-            onProvider = { next, query -> viewModel.searchMetadata(query, next) },
+            onProvider = viewModel::switchMetadataProvider,
             onSearch = { viewModel.searchMetadata(it) },
             onPick = viewModel::applyMetadataMatch,
             onUseSource = { viewModel.applyMetadataMatch(null) },
@@ -124,6 +137,7 @@ fun MetadataMatchScreen(
     val ready = (state as? TitleViewModel.MetadataSearchState.Ready)?.takeIf { it.provider == provider }
     val preview = ready?.results?.firstOrNull { it.provider == selectedProvider && it.id == selectedId }
     val unavailable = providers.firstOrNull { it.provider == provider && !it.usable }?.availability
+    val searching = state == TitleViewModel.MetadataSearchState.Loading || ready?.refreshing == true
     fun deselect() {
         selectedProvider = null
         selectedId = null
@@ -133,7 +147,7 @@ fun MetadataMatchScreen(
         if (preview != null) deselect() else onBack()
     }
     fun submit(text: String) {
-        if (text.isBlank() || saving || unavailable != null || state == TitleViewModel.MetadataSearchState.Loading) return
+        if (text.isBlank() || saving || unavailable != null || searching) return
         deselect()
         focus.clearFocus()
         onSearch(text.trim())
@@ -141,7 +155,14 @@ fun MetadataMatchScreen(
 
     // Let the system dismiss the IME first; toolbar Back has the same navigation semantics as system Back.
     BackHandler(onBack = ::back)
-    MetadataScaffold(preview = preview != null, onBack = ::back, backEnabled = !saving) { modifier, padding ->
+    MetadataScaffold(
+        preview = preview != null,
+        onBack = ::back,
+        backEnabled = !saving,
+        actions = {
+            if (preview == null) MetadataResetButton(onUseSource, saving = saving)
+        },
+    ) { modifier, padding ->
         if (preview != null) {
             MetadataPreview(preview, write, { onPick(preview) }, ::deselect, modifier, padding)
         } else {
@@ -153,16 +174,16 @@ fun MetadataMatchScreen(
             ) {
                 item(key = "query") {
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        SearchField(
+                        MetadataQuery(
                             query = query,
-                            onQueryChange = { text ->
-                                if (!saving) {
+                            onEdit = { text ->
+                                if (!saving && text != query) {
                                     query = text
                                     deselect()
                                     onQueryEdited()
                                 }
                             },
-                            placeholder = stringResource(R.string.metadata_match_query),
+                            canSearch = query.isNotBlank() && unavailable == null && !saving && !searching,
                             onSearch = ::submit,
                         )
                         ProviderPicker(providers, provider, enabled = !saving && providers.isNotEmpty()) { next ->
@@ -171,21 +192,6 @@ fun MetadataMatchScreen(
                             onProvider(next, query.trim())
                         }
                         WriteError(write)
-                        GlassActionRow(
-                            secondary = {
-                                GlassButton(onClick = onUseSource, enabled = !saving) {
-                                    Text(stringResource(if (saving) R.string.metadata_saving else R.string.metadata_source_option))
-                                }
-                            },
-                            primary = {
-                                GlassButton(
-                                    accent = true,
-                                    onClick = { submit(query) },
-                                    enabled = query.isNotBlank() && unavailable == null && !saving &&
-                                        state != TitleViewModel.MetadataSearchState.Loading,
-                                ) { Text(stringResource(R.string.metadata_match_search)) }
-                            },
-                        )
                     }
                 }
                 if (unavailable != null) item(key = "unavailable") { MetadataUnavailable(unavailable) }
@@ -207,6 +213,7 @@ private fun MetadataScaffold(
     preview: Boolean,
     onBack: () -> Unit,
     backEnabled: Boolean = true,
+    actions: @Composable () -> Unit = {},
     content: @Composable (Modifier, PaddingValues) -> Unit,
 ) {
     val haze = rememberHazeState()
@@ -216,10 +223,11 @@ private fun MetadataScaffold(
             GlassTopBarBackground(haze) {
                 TopAppBar(
                     colors = glassTopBarColors(),
-                    title = { Text(stringResource(if (preview) R.string.metadata_preview else R.string.metadata_match_title)) },
+                    title = { TopBarTitle(stringResource(if (preview) R.string.metadata_preview else R.string.metadata_match_title)) },
+                    actions = { actions() },
                     navigationIcon = {
                         GlassIconButton(onClick = onBack, enabled = backEnabled) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                            Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                         }
                     },
                 )
@@ -241,43 +249,66 @@ private fun MetadataScaffold(
 }
 
 @Composable
+private fun MetadataQuery(
+    query: String,
+    onEdit: (String) -> Unit,
+    canSearch: Boolean,
+    onSearch: (String) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+        SearchField(
+            modifier = Modifier.weight(1f),
+            query = query,
+            onQueryChange = onEdit,
+            placeholder = stringResource(R.string.metadata_match_query),
+            onSearch = onSearch,
+        )
+        FilledIconButton(onClick = { onSearch(query) }, enabled = canSearch) {
+            Icon(ActionIcons.Forward, stringResource(R.string.metadata_match_search))
+        }
+    }
+}
+
+@Composable
 private fun ProviderPicker(
     providers: List<MetadataProviderState>,
     provider: MetadataProvider?,
     enabled: Boolean,
     onSelect: (MetadataProvider) -> Unit,
 ) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth()) {
-        Surface(
-            onClick = { open = true },
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Row(
-                Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.metadata_provider),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(provider?.displayName ?: stringResource(R.string.metadata_provider_choose), style = MaterialTheme.typography.titleMedium)
-                }
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
-            }
+    val colors = MaterialTheme.colorScheme
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cellWidth = 136.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = when {
+            maxWidth >= cellWidth * 4 -> 4
+            maxWidth >= cellWidth * 2 -> 2
+            else -> 1
         }
-        YomuDropdownMenu(open, onDismissRequest = { open = false }) {
-            providers.forEach { entry ->
-                YomuMenuItem(entry.provider.displayName, selected = entry.provider == provider, onClick = {
-                    open = false
-                    onSelect(entry.provider)
-                })
+        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            providers.chunked(columns).forEach { entries ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    entries.forEach { entry ->
+                        val active = entry.provider == provider
+                        Surface(
+                            modifier = Modifier.weight(1f).heightIn(min = Dimens.touch).semantics { selected = active },
+                            onClick = { if (!active) onSelect(entry.provider) },
+                            enabled = enabled,
+                            shape = MaterialTheme.shapes.medium,
+                            color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
+                            contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        ) {
+                            Row(
+                                Modifier.padding(Dimens.s),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (active) Icon(ActionIcons.Check, null, Modifier.size(18.dp))
+                                if (!entry.usable) Icon(Icons.Outlined.Lock, stringResource(R.string.metadata_provider_unavailable), Modifier.size(16.dp))
+                                Text(entry.provider.displayName, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -304,35 +335,58 @@ private fun LazyListScope.metadataResults(
     onRetry: () -> Unit,
     onPreview: (ExternalMetadata) -> Unit,
 ) {
-    item(key = "results") { Text(stringResource(R.string.browse_results), style = MaterialTheme.typography.titleMedium) }
+    if (state is TitleViewModel.MetadataSearchState.Ready && state.provider == provider && state.results.isNotEmpty()) {
+        item(key = "results") {
+            YomuSectionHeader(
+                title = stringResource(R.string.browse_results),
+                count = state.results.size,
+                contentPadding = PaddingValues(0.dp),
+                trailing = {
+                    if (state.refreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                },
+            )
+        }
+    }
     when (state) {
         TitleViewModel.MetadataSearchState.Idle -> item(key = "idle") {
             Text(stringResource(R.string.metadata_search_idle), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         TitleViewModel.MetadataSearchState.Loading -> item(key = "loading") {
-            Box(Modifier.fillMaxWidth().padding(Dimens.xl), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            SkeletonList(count = 3)
         }
         is TitleViewModel.MetadataSearchState.Failed -> if (state.provider == provider) item(key = "error") {
             val error = state.error
             if (error != null) ErrorState(error, onRetry = onRetry) else MetadataUnavailable(state.availability)
         }
         is TitleViewModel.MetadataSearchState.Ready -> if (state.provider == provider) {
+            if (state.refreshError != null) item(key = "refresh-error") {
+                TextButton(onClick = onRetry) {
+                    Text(stringResource(R.string.metadata_refresh_failed))
+                }
+            }
             if (state.results.isEmpty()) item(key = "empty") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                        Icon(Icons.Outlined.SearchOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                            Text(stringResource(R.string.metadata_match_empty), style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                stringResource(R.string.metadata_search_empty_hint),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxl),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Icon(Icons.Outlined.SearchOff, null, Modifier.padding(Dimens.l).size(32.dp), tint = MaterialTheme.colorScheme.primary)
                     }
+                    Text(
+                        stringResource(R.string.metadata_match_empty, state.provider.displayName),
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        stringResource(R.string.metadata_search_empty_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             } else items(state.results, key = { "${it.provider}:${it.id}" }) { item ->
-                MetadataResultRow(item) { onPreview(item) }
+                MetadataResultRow(item, enabled = !state.refreshing) { onPreview(item) }
             }
         }
     }
@@ -349,20 +403,45 @@ private fun MetadataPreview(
 ) {
     LazyColumn(modifier, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.m), verticalAlignment = Alignment.Top) {
-                CoverImage(item.coverUrl, item.title, Modifier.width(72.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(item.title, style = MaterialTheme.typography.headlineSmall)
-                    MetadataSecondaryText(item)
+            YomuCompactCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+                Row(
+                    Modifier.padding(Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CoverImage(item.coverUrl, item.title, Modifier.width(84.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                        Text(item.title, style = MaterialTheme.typography.titleLarge)
+                        MetadataSecondaryText(item)
+                    }
                 }
             }
         }
+        if (item.tags.isNotEmpty()) {
+            item { Text(item.tags.distinct().joinToString(" · "), style = MaterialTheme.typography.labelLarge) }
+        }
+        item.description?.takeIf { it.isNotBlank() }?.let { description ->
+            item { ExpandableDescription(description, Modifier) }
+        }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Text(stringResource(R.string.metadata_replaces), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.metadata_field_external))
-                if (!item.coverUrl.isNullOrBlank()) Text(stringResource(R.string.metadata_field_cover))
-                if (!item.description.isNullOrBlank()) Text(stringResource(R.string.metadata_field_description))
+                val fields = buildList {
+                    add(stringResource(R.string.metadata_find))
+                    if (!item.coverUrl.isNullOrBlank()) add(stringResource(R.string.metadata_field_cover))
+                    if (!item.description.isNullOrBlank()) add(stringResource(R.string.metadata_field_description))
+                }
+                fields.forEach { field ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(ActionIcons.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(field, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                Text(
+                    stringResource(R.string.metadata_field_external),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         item {
@@ -381,9 +460,6 @@ private fun MetadataPreview(
                 )
             }
         }
-        item.description?.takeIf { it.isNotBlank() }?.let { description ->
-            item { Text(description, style = MaterialTheme.typography.bodyMedium) }
-        }
     }
 }
 
@@ -395,18 +471,20 @@ private fun WriteError(write: TitleViewModel.MetadataWrite) {
 }
 
 @Composable
-private fun MetadataResultRow(item: ExternalMetadata, onClick: () -> Unit) {
-    Surface(
+private fun MetadataResultRow(item: ExternalMetadata, enabled: Boolean, onClick: () -> Unit) {
+    YomuCompactCard(
         onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
     ) {
-        Row(Modifier.padding(Dimens.s), horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalAlignment = Alignment.CenterVertically) {
-            CoverImage(item.coverUrl, item.title, Modifier.width(48.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.m), verticalAlignment = Alignment.CenterVertically) {
+            CoverImage(item.coverUrl, item.title, Modifier.width(64.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 MetadataSecondaryText(item, maxLines = 2)
+                item.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
@@ -424,5 +502,38 @@ private fun MetadataSecondaryText(item: ExternalMetadata, maxLines: Int = Int.MA
             overflow = TextOverflow.Ellipsis,
         )
     }
-    Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = color)
+    Text(item.subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+internal fun MetadataResetButton(
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+    saving: Boolean = false,
+) {
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val requestReset = {
+        focus.clearFocus()
+        confirmReset = true
+    }
+    GlassIconButton(onClick = requestReset, enabled = !saving, modifier = modifier) {
+        if (saving) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            Icon(Icons.Outlined.Restore, stringResource(R.string.metadata_source_option))
+        }
+    }
+    if (confirmReset) {
+        ConfirmDialog(
+            title = stringResource(R.string.metadata_source_option),
+            text = stringResource(R.string.metadata_reset_hint),
+            confirmLabel = stringResource(R.string.metadata_reset_confirm),
+            onConfirm = {
+                confirmReset = false
+                onReset()
+            },
+            onDismiss = { confirmReset = false },
+        )
+    }
 }

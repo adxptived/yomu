@@ -22,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
@@ -62,6 +61,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
@@ -182,7 +182,7 @@ internal fun JumpBackChip(page: Int, onBack: () -> Unit, onDismiss: () -> Unit, 
             Spacer(Modifier.width(8.dp))
             Text(if (page > 0) stringResource(R.string.reader_jump_back, page) else stringResource(R.string.reader_jump_back_generic))
         }
-        GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(R.string.reader_jump_dismiss)) }
+        GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(R.string.reader_jump_dismiss)) }
     }
 }
 
@@ -243,7 +243,7 @@ internal fun GoToPageDialog(
                     trailingIcon = if (text.isEmpty()) null else {
                         {
                             GlassIconButton(onClick = { text = ""; focus.requestFocus() }) {
-                                Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                                Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
                             }
                         }
                     },

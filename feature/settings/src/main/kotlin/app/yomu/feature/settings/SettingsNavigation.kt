@@ -205,7 +205,7 @@ internal fun NavigationSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
                 icon = Icons.Outlined.RestartAlt,
                 onClick = {
                     vm.set(s.navTabOrder, emptyList())
-                    vm.set(s.navTabsHidden, emptySet())
+                    vm.set(s.navTabsHidden, s.navTabsHidden.default)
                 },
             )
         }

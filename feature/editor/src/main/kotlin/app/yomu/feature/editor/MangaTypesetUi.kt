@@ -20,12 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -64,8 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.yomu.core.ui.components.ConfirmDialog
+import app.yomu.core.ui.components.EditorActionBar
 import app.yomu.core.ui.components.GlassIconButton
-import app.yomu.core.ui.components.glassTopBarColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.max
@@ -140,10 +139,10 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
         BackHandler { if (drawing) drawing = false else dismiss() }
         Scaffold(
             topBar = {
-                TopAppBar(
-                    colors = glassTopBarColors(solid = true),
-                    title = { Text(stringResource(R.string.editor_typeset_title, index + 1)) },
-                    navigationIcon = { GlassIconButton(onClick = dismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) } },
+                EditorActionBar(
+                    actionCount = 4,
+                    title = { TopBarTitle(stringResource(R.string.editor_typeset_title, index + 1)) },
+                    navigationIcon = { GlassIconButton(onClick = dismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) } },
                     actions = {
                         GlassIconButton(onClick = { recognize(null) }, enabled = !busy) { Icon(Icons.Default.DocumentScanner, stringResource(R.string.editor_typeset_recognize)) }
                         GlassIconButton(onClick = { drawing = !drawing; showResult = false }) {
@@ -153,7 +152,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
                             Icon(if (showResult) Icons.Default.VisibilityOff else Icons.Default.Visibility, stringResource(R.string.editor_typeset_preview))
                         }
                         GlassIconButton(onClick = { viewModel.applyTypeset(index, blocks); onClose() }, enabled = blocks.any { it.text.isNotBlank() } && !busy) {
-                            Icon(Icons.Default.Check, stringResource(R.string.editor_typeset_apply))
+                            Icon(ActionIcons.Check, stringResource(R.string.editor_typeset_apply))
                         }
                     },
                 )

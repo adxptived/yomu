@@ -1,5 +1,6 @@
 package app.yomu.profile
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
 import android.content.Context
 import androidx.compose.foundation.horizontalScroll
@@ -23,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
@@ -249,7 +249,7 @@ fun RowScope.TrackingActions(viewModel: ProfileTrackingViewModel, onOpenSettings
     if (busy) {
         CircularProgressIndicator(Modifier.padding(horizontal = Dimens.m).size(20.dp).align(Alignment.CenterVertically), strokeWidth = 2.dp)
     } else {
-        GlassIconButton(onClick = viewModel::refreshAll) { Icon(Icons.Outlined.Refresh, stringResource(R.string.profile_track_refresh)) }
+        GlassIconButton(onClick = viewModel::refreshAll) { Icon(ActionIcons.Refresh, stringResource(R.string.profile_track_refresh)) }
     }
     GlassIconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.profile_track_settings)) }
 }

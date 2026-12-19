@@ -2,9 +2,7 @@ package app.yomu.feature.annotations
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.SaveAlt
@@ -16,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.QuickActionMenu
 import app.yomu.core.ui.components.QuickMenuItem
@@ -33,7 +32,7 @@ fun PageAction.icon(): ImageVector = when (this) {
     PageAction.SAVE -> Icons.Default.SaveAlt
     PageAction.SHARE -> Icons.Default.Share
     PageAction.COPY_TEXT -> Icons.Default.ContentCopy
-    PageAction.BOOKMARK -> Icons.Default.Bookmark
+    PageAction.BOOKMARK -> ActionIcons.BookmarkFilled
     PageAction.SET_COVER -> Icons.Default.Image
     PageAction.NOTE -> Icons.Default.EditNote
 }
@@ -121,7 +120,7 @@ fun SelectionMenu(
             add(
                 QuickMenuItem(
                     key = "delete",
-                    icon = Icons.Default.Delete,
+                    icon = ActionIcons.Delete,
                     label = stringResource(R.string.action_delete_highlight),
                     destructive = true,
                     shortLabel = stringResource(R.string.action_delete_highlight_short),

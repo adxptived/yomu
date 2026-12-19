@@ -128,7 +128,7 @@ class AppSettings(
     val navTabOrder = json("nav_tab_order", emptyList(), ListSerializer(String.serializer()))
 
     /** Tabs hidden from the navigation bar (names of core.ui NavTab; Settings can't be hidden) (1.6.0). */
-    val navTabsHidden = stringSet("nav_tabs_hidden")
+    val navTabsHidden = stringSet("nav_tabs_hidden", DEFAULT_HIDDEN_NAV_TABS)
     val haptics = bool("haptics", true)
     val dimTopBars = bool("dim_top_bars", false)
     val reduceMotion = bool("reduce_motion", false)
@@ -711,6 +711,8 @@ class AppSettings(
     }
 
     companion object {
+        val DEFAULT_HIDDEN_NAV_TABS = setOf("DICTIONARY")
+
         private const val MIGRATION_KEY = "settings_migration"
         private const val MIGRATION_LEVEL = 3
 

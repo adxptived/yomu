@@ -41,18 +41,15 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compress
 import androidx.compose.material.icons.filled.Crop
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerticalSplit
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.BottomAppBar
 import app.yomu.core.ui.components.YomuCheckbox
@@ -211,7 +208,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                 BottomAppBar(
                     actions = {
                         val enabled = !status.busy
-                        GlassIconButton(onClick = { selection = emptySet() }) { Icon(Icons.Default.Close, stringResource(CoreR.string.clear)) }
+                        GlassIconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.clear)) }
                         GlassIconButton(onClick = { moveSelection(selection.min() - 1) }, enabled = enabled && selection.min() > 0) {
                             Icon(Icons.Default.ChevronLeft, stringResource(R.string.editor_move_back))
                         }
@@ -222,11 +219,11 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                             Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.editor_rotate))
                         }
                         GlassIconButton(onClick = { dialog = MangaDialog.Crop }, enabled = enabled) { Icon(Icons.Default.Crop, stringResource(R.string.editor_crop)) }
-                        GlassIconButton(onClick = { dialog = MangaDialog.Adjust }, enabled = enabled) { Icon(Icons.Default.Tune, stringResource(R.string.editor_adjust)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.Adjust }, enabled = enabled) { Icon(ActionIcons.Adjust, stringResource(R.string.editor_adjust)) }
                         GlassIconButton(onClick = { dialog = MangaDialog.Delete }, enabled = enabled && selection.size < pages.size) {
-                            Icon(Icons.Default.Delete, stringResource(CoreR.string.delete))
+                            Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
                         }
-                        GlassIconButton(onClick = { dialog = MangaDialog.More }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.More }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                     },
                 )
             }
@@ -432,7 +429,7 @@ private fun PagePreview(s: MangaState, start: Int, onTranslate: (Int) -> Unit, o
                     .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
             )
             GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
-                Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
+                Icon(ActionIcons.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
             GlassIconButton(onClick = { onTranslate(pager.currentPage) }, modifier = Modifier.align(Alignment.TopStart).topBarCorner()) {
                 Icon(Icons.Default.Translate, stringResource(R.string.editor_translate_page), tint = Color.White)

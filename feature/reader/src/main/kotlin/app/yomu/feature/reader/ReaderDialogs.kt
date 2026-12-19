@@ -28,13 +28,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.History
@@ -83,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
@@ -133,7 +131,7 @@ internal fun SearchSheet(
     YomuSheet(onDismiss = onDismiss) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_search)) }
-            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+            GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
         }
         SearchField(
             query = query,
@@ -147,7 +145,7 @@ internal fun SearchSheet(
             focusRequester = focus,
             trailing = {
                 if (query.isNotBlank() && !matchesQuery) {
-                    GlassIconButton(onClick = { submit(query) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                    GlassIconButton(onClick = { submit(query) }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
                 }
             },
         )
@@ -235,7 +233,7 @@ internal fun SearchMatchBar(
                 Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_match_list))
             }
             GlassIconButton(onClick = onClose) {
-                Icon(Icons.Default.Close, stringResource(R.string.reader_match_close))
+                Icon(ActionIcons.Close, stringResource(R.string.reader_match_close))
             }
         }
     }
@@ -247,7 +245,7 @@ internal fun RecentJumpsSheet(history: List<JumpBack>, onOpen: (JumpBack) -> Uni
     YomuSheet(onDismiss = onDismiss) {
         Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_recent_jumps)) }
-            GlassIconButton(onClick = onDismiss) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+            GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
         }
         if (history.isEmpty()) {
             EmptyLine(stringResource(R.string.reader_recent_jumps_empty))
@@ -364,7 +362,7 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
         PreferenceItem(
             title = stringResource(R.string.tts_install_voices),
             summary = stringResource(R.string.tts_install_voices_summary),
-            icon = Icons.Default.Download,
+            icon = ActionIcons.Download,
             onClick = { openTtsVoiceInstall(context) },
         )
         PreferenceItem(
@@ -555,7 +553,7 @@ internal fun ImageViewerDialog(model: Any, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             )
             GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
-                Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
+                Icon(ActionIcons.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }
     }

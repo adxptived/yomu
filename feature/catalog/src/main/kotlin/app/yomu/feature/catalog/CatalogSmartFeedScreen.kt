@@ -2,6 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
@@ -50,33 +51,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -310,14 +302,14 @@ fun CatalogSmartFeedScreen(
             )
             add(
                 RadialAction(
-                    if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                    if (inLib) Icons.Outlined.BookmarkAdded else ActionIcons.Bookmark,
                     if (inLib) wheelRemove else wheelAdd,
                     destructive = inLib,
                     shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
                 ) { viewModel.toggleLibrary(item, overrideSourceId = sourceId) },
             )
             add(
-                RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                RadialAction(ActionIcons.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
                     onAfterAction()
                     viewModel.submitGlobalSearch(item.title)
                 },
@@ -364,7 +356,7 @@ fun CatalogSmartFeedScreen(
             )
             if (s.hasSettings) {
                 add(
-                    RadialAction(Icons.Outlined.Tune, wheelSettings, shortLabel = wheelSettingsShort) {
+                    RadialAction(ActionIcons.Adjust, wheelSettings, shortLabel = wheelSettingsShort) {
                         onOpenSourceSettings(s.id)
                     },
                 )
@@ -394,7 +386,7 @@ fun CatalogSmartFeedScreen(
             RadialAction(Icons.Outlined.Info, wheelOpen, shortLabel = wheelOpenShort) {
                 onOpenTitle(entry.chapter.entryId)
             },
-            RadialAction(Icons.Filled.Delete, wheelRemoveHistory, destructive = true, shortLabel = wheelRemoveShort) {
+            RadialAction(ActionIcons.Delete, wheelRemoveHistory, destructive = true, shortLabel = wheelRemoveShort) {
                 haptic.confirm()
                 viewModel.removeHistory(entry.chapter.id)
             },
@@ -408,10 +400,10 @@ fun CatalogSmartFeedScreen(
             RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) {
                 onOpenTitle(entry.id)
             },
-            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+            RadialAction(ActionIcons.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
                 viewModel.submitGlobalSearch(entry.title)
             },
-            RadialAction(Icons.Filled.Delete, wheelRemove, destructive = true, shortLabel = wheelRemoveShort) {
+            RadialAction(ActionIcons.Delete, wheelRemove, destructive = true, shortLabel = wheelRemoveShort) {
                 haptic.confirm()
                 viewModel.toggleLibrary(SItem(url = entry.url, title = entry.title), overrideSourceId = entry.sourceId)
             },
@@ -427,14 +419,14 @@ fun CatalogSmartFeedScreen(
                 onOpenTitle(entry.id)
             },
             RadialAction(
-                if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                if (inLib) Icons.Outlined.BookmarkAdded else ActionIcons.Bookmark,
                 if (inLib) wheelRemove else wheelAdd,
                 destructive = inLib,
                 shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
             ) {
                 viewModel.toggleLibrary(SItem(url = entry.url, title = entry.title), overrideSourceId = entry.sourceId)
             },
-            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+            RadialAction(ActionIcons.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
                 viewModel.submitGlobalSearch(entry.title)
             },
         )
@@ -1510,7 +1502,7 @@ private fun DiscoverOmnisearchBody(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                                 ) {
-                                    Icon(Icons.Filled.Search, contentDescription = null)
+                                    Icon(ActionIcons.Search, contentDescription = null)
                                     Text(
                                         text = if (clean.isNotEmpty()) {
                                             stringResource(R.string.catalog_search_run_global, clean)
@@ -1522,7 +1514,7 @@ private fun DiscoverOmnisearchBody(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null)
+                                    Icon(ActionIcons.Forward, contentDescription = null)
                                 }
                             }
                         }
@@ -1573,7 +1565,7 @@ private fun DiscoverOmnisearchBody(
                             item(key = "no-global-matches") {
                                 EmptyState(
                                     title = stringResource(R.string.catalog_search_no_matches_global),
-                                    icon = Icons.Filled.Search,
+                                    icon = ActionIcons.Search,
                                     modifier = Modifier.fillParentMaxWidth(),
                                 )
                             }
@@ -1627,11 +1619,11 @@ private fun DiscoverOmnisearchBody(
                                                     }
                                                     if (row.error != null) {
                                                         GlassIconButton(onClick = { onRetryGlobalSource(row.sourceId) }) {
-                                                            Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry))
+                                                            Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry))
                                                         }
                                                     }
                                                     GlassIconButton(onClick = { onOpenSourceById(row.sourceId) }) {
-                                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.global_search_open_source))
+                                                        Icon(ActionIcons.Forward, stringResource(R.string.global_search_open_source))
                                                     }
                                                 }
                                             }
@@ -1654,7 +1646,7 @@ private fun DiscoverOmnisearchBody(
             if (matching.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.sources_not_found, clean),
-                    icon = Icons.Filled.Search,
+                    icon = ActionIcons.Search,
                     modifier = Modifier.fillMaxSize().padding(top = topInset),
                 )
             } else {
@@ -1821,7 +1813,7 @@ private fun CatalogCompactTopBar(
     ) {
         if (compact) {
             GlassIconButton(onClick = onFocusSearch) {
-                Icon(Icons.Filled.Search, placeholder)
+                Icon(ActionIcons.Search, placeholder)
             }
         } else Surface(
             shape = CircleShape,
@@ -1840,7 +1832,7 @@ private fun CatalogCompactTopBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Search,
+                    imageVector = ActionIcons.Search,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1888,7 +1880,7 @@ private fun CatalogCompactTopBar(
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
                 GlassIconButton(onClick = onCloseSearch) {
                     Icon(
-                        Icons.Filled.Close, stringResource(CoreR.string.close), Modifier.size(22.dp),
+                        ActionIcons.Close, stringResource(CoreR.string.close), Modifier.size(22.dp),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
@@ -1898,7 +1890,7 @@ private fun CatalogCompactTopBar(
         Box {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
                 GlassIconButton(onClick = { onToggleMenu(true) }) {
-                    Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                    Icon(ActionIcons.More, stringResource(CoreR.string.more))
                 }
             }
             YomuDropdownMenu(expanded = showMenu, onDismissRequest = { onToggleMenu(false) }) {
@@ -1925,7 +1917,7 @@ private fun CatalogCompactTopBar(
                 )
                 YomuMenuItem(
                     text = stringResource(R.string.catalog_downloads),
-                    icon = Icons.Filled.Download,
+                    icon = ActionIcons.Download,
                     onClick = onOpenDownloads,
                 )
                 YomuMenuItem(
@@ -1935,7 +1927,7 @@ private fun CatalogCompactTopBar(
                 )
                 YomuMenuItem(
                     text = stringResource(R.string.catalog_check_updates),
-                    icon = Icons.Filled.Refresh,
+                    icon = ActionIcons.Refresh,
                     onClick = onCheckUpdates,
                 )
                 YomuMenuItem(

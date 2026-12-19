@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.SendToMobile
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.filled.Pause
@@ -36,8 +35,6 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
@@ -92,6 +89,7 @@ import app.yomu.R
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.common.Files
 import app.yomu.core.common.Share
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalIncognito
@@ -383,7 +381,7 @@ private fun ActivitySectionsCard(
     YomuCard(Modifier.fillMaxWidth()) {
         PreferenceHeader(stringResource(R.string.activity_sections_title))
         val arrow: @Composable () -> Unit = {
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         PreferenceItem(
             title = stringResource(R.string.profile_tab_history),
@@ -505,7 +503,7 @@ private fun ContinueAndRecentCard(
                         )
                     }
                 }
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             if (extraRecent.isNotEmpty()) {
@@ -654,7 +652,7 @@ private fun WeekSparklineBentoCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(ActionIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SparklineBars(
                 values = state.week.map { it.second },
@@ -743,7 +741,7 @@ private fun DownloadsBentoCard(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.Download, null, Modifier.size(20.dp), tint = iconTint)
+                Icon(ActionIcons.Download, null, Modifier.size(20.dp), tint = iconTint)
                 Spacer(Modifier.width(Dimens.xs))
                 Text(
                     stringResource(R.string.profile_tab_downloads),
@@ -910,7 +908,7 @@ private fun TrackingBentoCard(
                         }
                     }
                 }
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = colors.onSurfaceVariant)
+                Icon(ActionIcons.Forward, null, tint = colors.onSurfaceVariant)
             }
 
             if (accounts.isEmpty() && trackedCount == 0) {
@@ -983,7 +981,7 @@ private fun QuickActionsDockCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Icon(
-                    if (allowShare) Icons.Outlined.Share else Icons.Outlined.Edit,
+                    if (allowShare) Icons.Outlined.Share else ActionIcons.Edit,
                     null,
                     Modifier.size(18.dp),
                     tint = colors.primary,
@@ -1020,7 +1018,7 @@ private fun QuickActionsDockCard(
                         onClick = onShareBackup,
                     )
                 }
-                ActionDockPill(Icons.Outlined.Edit, stringResource(R.string.activity_action_profile), enabled = true, onClick = onEdit)
+                ActionDockPill(ActionIcons.Edit, stringResource(R.string.activity_action_profile), enabled = true, onClick = onEdit)
             }
         }
     }

@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuStar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,9 +28,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,9 +112,9 @@ fun TrackerTitleScreen(
             GlassTopBarBackground(backdrop) {
                 TopAppBar(
                     colors = glassTopBarColors(),
-                    title = { Text(viewModel.service.displayName) },
+                    title = { TopBarTitle(viewModel.service.displayName) },
                     navigationIcon = {
-                        GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
+                        GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) }
                     },
                 )
             }
@@ -355,10 +354,10 @@ private fun TrackerTitleContent(
 }
 
 @Composable
-private fun ExpandableDescription(description: String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    var overflow by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+internal fun ExpandableDescription(description: String, modifier: Modifier = Modifier.padding(horizontal = Dimens.l)) {
+    var expanded by rememberSaveable(description) { mutableStateOf(false) }
+    var overflow by remember(description) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth()) {
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
@@ -587,7 +586,7 @@ private fun InlineLoadMoreCard(
             when {
                 loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                 error -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Icon(Icons.Filled.Refresh, null, tint = MaterialTheme.colorScheme.error)
+                    Icon(ActionIcons.Refresh, null, tint = MaterialTheme.colorScheme.error)
                     Text(
                         stringResource(R.string.tracker_page_retry),
                         style = MaterialTheme.typography.labelMedium,
@@ -596,7 +595,7 @@ private fun InlineLoadMoreCard(
                     )
                 }
                 else -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.primary)
                     Text(
                         stringResource(R.string.tracker_page_load_more),
                         style = MaterialTheme.typography.labelMedium,

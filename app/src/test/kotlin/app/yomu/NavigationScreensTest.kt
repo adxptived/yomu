@@ -146,7 +146,9 @@ class NavigationScreensTest {
         assertTrue(runBlocking { settings.metadataLinks.get()[entryId]?.id == 8L })
         compose.onAllNodes(details)[0].performClick()
         awaitText("External details")
-        compose.onNode(hasText("Use source details") and hasClickAction()).performClick()
+        compose.onNode(hasContentDescription("Use source details") and hasClickAction()).performClick()
+        compose.awaitNode(hasText("Use original data") and hasClickAction())
+        compose.onNode(hasText("Use original data") and hasClickAction()).performClick()
         compose.awaitNode(details, timeoutMillis = 20_000)
         assertTrue(runBlocking {
             settings.metadataLinks.get()[entryId] == null && entryId.toString() in settings.metadataAutoMatchDismissed.get()

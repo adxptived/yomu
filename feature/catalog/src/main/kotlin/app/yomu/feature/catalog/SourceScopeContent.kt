@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.outlined.ArrowDownward
@@ -91,6 +90,7 @@ import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.collectAsLazyPagingItems
 import app.yomu.core.common.AppError
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverCache
@@ -382,7 +382,7 @@ private fun InlineSortPill(
                     val current = sortField.selection
                     val isSelected = current?.index == idx
                     YomuMenuItem(
-                        text = option, icon = Icons.Filled.Tune, selected = isSelected,
+                        text = option, icon = ActionIcons.Adjust, selected = isSelected,
                         trailing = if (isSelected) {
                             {
                                 Icon(

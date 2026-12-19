@@ -105,6 +105,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -115,6 +116,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import java.io.File
 
@@ -1341,8 +1343,13 @@ class TitleViewModel(
     sealed interface MetadataSearchState {
         data object Idle : MetadataSearchState
         data object Loading : MetadataSearchState
-        data class Ready(val provider: MetadataProvider, val results: List<ExternalMetadata>) : MetadataSearchState
-        data class Failed(val provider: MetadataProvider, val availability: MetadataAvailability, val error: AppError? = null) :
+        data class Ready(
+            val provider: MetadataProvider,
+            val results: List<ExternalMetadata>,
+            val refreshing: Boolean = false,
+            val refreshError: AppError? = null,
+        ) : MetadataSearchState
+        data class Failed(val provider: MetadataProvider?, val availability: MetadataAvailability, val error: AppError? = null) :
             MetadataSearchState
     }
 
@@ -1373,26 +1380,64 @@ class TitleViewModel(
         searchMetadata(query, provider = null)
     }
 
+    // Keep at most one result page per provider, scoped to this visit. Explicit Search refreshes it.
+    private val metadataPages = mutableMapOf<MetadataProvider, Pair<String, MetadataSearchState.Ready>>()
+    private var pendingQuery: String? = null
+
+    fun switchMetadataProvider(provider: MetadataProvider, query: String) {
+        if (_metadataWrite.value == MetadataWrite.Saving || provider == _metadataProvider.value) return
+        val page = metadataPages[provider]
+        if (page != null && page.first == query.trim() && metadataProviders.value.any { it.provider == provider && it.usable }) {
+            editMetadataQuery()
+            _metadataProvider.value = provider
+            _metadataSearch.value = page.second
+        } else {
+            searchMetadata(query, provider)
+        }
+    }
+
     fun searchMetadata(query: String, provider: MetadataProvider? = _metadataProvider.value) {
         if (_metadataWrite.value == MetadataWrite.Saving) return
-        editMetadataQuery()
+        val clean = query.trim()
+        if (pendingQuery == clean && provider == _metadataProvider.value) return
+        val previous = metadataPages[provider]?.takeIf {
+            it.first == clean && provider == _metadataProvider.value && it.second.results.isNotEmpty()
+        }?.second
+        metadataSearchJob?.cancel()
+        pendingQuery = null
+        _metadataWrite.value = MetadataWrite.Idle
         _metadataProvider.value = provider
-        if (query.isBlank()) return
-        _metadataSearch.value = MetadataSearchState.Loading
+        if (clean.isEmpty()) {
+            _metadataSearch.value = MetadataSearchState.Idle
+            return
+        }
+        pendingQuery = clean
+        _metadataSearch.value = previous?.copy(refreshing = true) ?: MetadataSearchState.Loading
         metadataSearchJob = viewModelScope.launch(ScreenErrors) {
             val type = entry.value?.type ?: ContentType.MANGA
-            val chosen = provider ?: metadata.preferred(type)
-            _metadataProvider.value = chosen
             val result = try {
-                MetadataSearchState.Ready(chosen, metadata.search(query, chosen, type))
+                withTimeoutOrNull(15_000L) {
+                    val chosen = provider ?: metadata.preferred(type)
+                    ensureActive()
+                    _metadataProvider.value = chosen
+                    metadataPages.remove(chosen)
+                    val matches = metadata.search(clean, chosen, type).distinctBy { it.id }
+                    MetadataSearchState.Ready(chosen, matches)
+                } ?: throw java.net.SocketTimeoutException()
             } catch (e: MetadataUnavailableException) {
-                MetadataSearchState.Failed(chosen, e.availability)
+                MetadataSearchState.Failed(e.provider, e.availability)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                MetadataSearchState.Failed(chosen, MetadataAvailability.READY, AppError.from(e))
+                val error = AppError.from(e)
+                previous?.copy(refreshError = error)
+                    ?: MetadataSearchState.Failed(_metadataProvider.value, MetadataAvailability.READY, error)
             }
             ensureActive()
+            pendingQuery = null
+            if (result is MetadataSearchState.Ready) {
+                metadataPages[result.provider] = clean to result.copy(refreshError = null)
+            }
             _metadataSearch.value = result
         }
     }
@@ -1400,11 +1445,13 @@ class TitleViewModel(
     fun editMetadataQuery() {
         if (_metadataWrite.value == MetadataWrite.Saving) return
         metadataSearchJob?.cancel()
+        pendingQuery = null
         _metadataSearch.value = MetadataSearchState.Idle
         _metadataWrite.value = MetadataWrite.Idle
     }
 
     fun closeMetadataSearch() {
+        metadataPages.clear()
         metadataSessionOpen = false
         editMetadataQuery()
         _metadataProvider.value = null
@@ -1413,6 +1460,7 @@ class TitleViewModel(
     fun applyMetadataMatch(found: ExternalMetadata?) {
         if (_metadataWrite.value == MetadataWrite.Saving) return
         val ready = _metadataSearch.value as? MetadataSearchState.Ready
+        if (ready?.refreshing == true && found != null) return
         if (found != null && (ready?.provider != _metadataProvider.value || found !in ready?.results.orEmpty())) return
         _metadataWrite.value = MetadataWrite.Saving
         viewModelScope.launch(ScreenErrors) {
@@ -1504,8 +1552,9 @@ class TitleViewModel(
         state.value = shown?.copy(loadingMore = true, moreError = null) ?: TrackerSectionState.Loading
         trackerSectionJobs.remove(section)?.cancel()
         trackerSectionJobs[section] = viewModelScope.launch(ScreenErrors) {
-            state.value = try {
+            val next = try {
                 val result = request(page)
+                ensureActive()
                 val existing = shown?.items.orEmpty()
                 val merged = (existing + result.items).distinctBy(keyOf)
                 val hasMore = result.hasMore && (existing.isEmpty() || merged.size > existing.size)
@@ -1515,6 +1564,8 @@ class TitleViewModel(
             } catch (e: Exception) {
                 shown?.copy(loadingMore = false, moreError = e) ?: TrackerSectionState.Failed(e)
             }
+            ensureActive()
+            state.value = next
         }
     }
 
@@ -1801,7 +1852,9 @@ class TitleViewModel(
             catalog.clearNew(entryId)
         }
         viewModelScope.launch(ScreenErrors) {
-            externalMetadata.collectLatest { meta ->
+            externalMetadata.distinctUntilChanged { old, new ->
+                old?.providerKind == new?.providerKind && old?.id == new?.id
+            }.collectLatest { meta ->
                 trackerSectionJobs.values.forEach { it.cancel() }
                 trackerSectionJobs.clear()
                 _related.value = emptyList()
@@ -1809,13 +1862,19 @@ class TitleViewModel(
                 _trackerCharacters.value = null
                 _trackerStaff.value = null
                 _trackerRecommendations.value = null
-                if (meta == null || !network.online.value) return@collectLatest
+                if (meta == null) return@collectLatest
+                network.online.first { it }
                 val service = MetadataRepository.trackServiceOf(meta.providerKind)
                 coroutineScope {
-                    launch { _related.value = metadata.related(meta) }
+                    launch {
+                        val related = runCatchingTracker { metadata.related(meta) }
+                        ensureActive()
+                        _related.value = related.orEmpty().distinctBy { it.id }
+                    }
                     if (service != null) {
                         launch {
                             val details = runCatchingTracker { metadata.trackerTitle(service, meta.id) }
+                            ensureActive()
                             if (details != null) {
                                 _trackerDetails.value = details
                                 details.sections.forEach { section ->

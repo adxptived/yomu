@@ -24,20 +24,15 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.RssFeed
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -72,10 +67,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
@@ -177,13 +174,13 @@ fun SourceConnectionScreen(
                 GlassTopBarBackground(topBarBackdrop) {
                     TopAppBar(
                         colors = glassTopBarColors(),
-                        title = { Text(stringResource(R.string.connection_title)) },
+                        title = { TopBarTitle(stringResource(R.string.connection_title)) },
                         actions = {
                             TextButton(onClick = { viewOpen = true }) { Text(stringResource(R.string.source_view)) }
                         },
                         navigationIcon = {
                             GlassIconButton(onClick = back) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                                Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                             }
                         },
                     )
@@ -507,7 +504,7 @@ private fun LinkFirstLanding(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (link.isNotEmpty()) {
                             GlassIconButton(onClick = { onLinkChange("") }) {
-                                Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                                Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
                             }
                         }
                         GlassIconButton(onClick = onPasteClipboard) {
@@ -669,7 +666,7 @@ private fun AddressStep(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (state.address.isNotEmpty()) {
                     GlassIconButton(onClick = { onAddress("", null, null) }) {
-                        Icon(Icons.Default.Close, stringResource(CoreR.string.clear))
+                        Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
                     }
                 }
                 GlassIconButton(onClick = onPasteClipboard) {
@@ -716,7 +713,7 @@ private fun AddressStep(
         enabled = state.address.isNotBlank(),
         modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
     ) {
-        Icon(Icons.Default.Search, null, Modifier.size(18.dp))
+        Icon(ActionIcons.Search, null, Modifier.size(18.dp))
         Text(stringResource(R.string.connection_check), Modifier.padding(start = Dimens.s))
     }
 }
@@ -835,7 +832,7 @@ private fun ChoiceCard(title: String, hint: String, icon: ImageVector, onClick: 
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (LocalSourceView.current.expanded) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -871,7 +868,7 @@ private fun ConnectionMethod.icon(): ImageVector = when (this) {
     ConnectionMethod.AUDIO_LINK -> Icons.Default.AudioFile
     ConnectionMethod.EXTENSION -> Icons.Default.Storage
     ConnectionMethod.RSS -> Icons.Default.RssFeed
-    ConnectionMethod.FILES -> Icons.Default.Download
+    ConnectionMethod.FILES -> ActionIcons.Download
     ConnectionMethod.FOLDER -> Icons.Default.FolderOpen
 }
 

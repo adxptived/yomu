@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
@@ -207,9 +207,9 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                title = { Text(stringResource(R.string.upcoming_title)) },
+                title = { TopBarTitle(stringResource(R.string.upcoming_title)) },
                 navigationIcon = {
-                    GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(app.yomu.core.ui.R.string.back)) }
+                    GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(app.yomu.core.ui.R.string.back)) }
                 },
             ) }
         },

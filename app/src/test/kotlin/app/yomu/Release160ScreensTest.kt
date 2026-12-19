@@ -160,7 +160,7 @@ class Release160ScreensTest {
         } finally {
             runBlocking {
                 settings.navTabOrder.set(emptyList())
-                settings.navTabsHidden.set(emptySet())
+                settings.navTabsHidden.reset()
             }
         }
     }

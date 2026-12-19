@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,14 +25,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Casino
-import androidx.compose.material.icons.outlined.Clear
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Card
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ElevatedCard
@@ -410,7 +407,7 @@ private fun DiscoverGenreFilterRow(
                 YomuFilterChip(
                     selected = false,
                     onClick = onClear,
-                    leadingIcon = { Icon(Icons.Outlined.Clear, null, Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(ActionIcons.Close, null, Modifier.size(16.dp)) },
                     label = { Text(stringResource(R.string.discover_clear_filters)) },
                 )
             }
@@ -428,8 +425,8 @@ private fun DiscoverGenreFilterRow(
                 onClick = { onCycle(value) },
                 modifier = Modifier.semantics { contentDescription = cd },
                 leadingIcon = when {
-                    included -> { { Icon(Icons.Outlined.Add, null, Modifier.size(16.dp)) } }
-                    excluded -> { { Icon(Icons.Outlined.Close, null, Modifier.size(16.dp)) } }
+                    included -> { { Icon(ActionIcons.Add, null, Modifier.size(16.dp)) } }
+                    excluded -> { { Icon(ActionIcons.Close, null, Modifier.size(16.dp)) } }
                     else -> null
                 },
                 colors = if (excluded) {
@@ -596,7 +593,7 @@ private fun DiscoverResultCard(
                 }
             }
             GlassIconButton(onClick = onFindInSources) {
-                Icon(Icons.Outlined.Search, stringResource(R.string.global_search_find_in_sources))
+                Icon(ActionIcons.Search, stringResource(R.string.global_search_find_in_sources))
             }
         }
     }

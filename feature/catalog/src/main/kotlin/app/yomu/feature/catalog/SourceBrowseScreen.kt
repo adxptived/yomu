@@ -40,24 +40,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.outlined.BookmarkAdded
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -215,7 +212,7 @@ fun SourceBrowseScreen(
                 add(RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort) { onItem(item) })
                 add(
                     RadialAction(
-                        if (inLib) Icons.Outlined.BookmarkAdded else Icons.Outlined.BookmarkBorder,
+                        if (inLib) Icons.Outlined.BookmarkAdded else ActionIcons.Bookmark,
                         if (inLib) wheelRemove else wheelAdd,
                         destructive = inLib,
                         shortLabel = if (inLib) wheelRemoveShort else wheelSaveShort,
@@ -252,7 +249,7 @@ fun SourceBrowseScreen(
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = { Text(viewModel.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
                         if (onSwitchSource != null && variants.size > 1) {
                             LanguageSwitch(variants, viewModel.sourceId) { target ->
@@ -716,7 +713,7 @@ private fun SearchPanel(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ToolbarPill(
-                        icon = Icons.Filled.Add,
+                        icon = ActionIcons.Add,
                         label = stringResource(R.string.filter_template_save),
                         onClick = { savingTemplate = true },
                     )
@@ -742,7 +739,7 @@ private fun SearchPanel(
             } else if (history.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.browse_search_hint),
-                    icon = Icons.Filled.Search,
+                    icon = ActionIcons.Search,
                     modifier = Modifier.fillMaxWidth().padding(top = Dimens.xxl),
                 )
             }
@@ -759,7 +756,7 @@ private fun SearchPanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
-                    Icon(Icons.Filled.Search, contentDescription = null, Modifier.size(20.dp))
+                    Icon(ActionIcons.Search, contentDescription = null, Modifier.size(20.dp))
                     Text(
                         stringResource(R.string.browse_show_results),
                         style = MaterialTheme.typography.labelLarge,

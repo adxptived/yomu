@@ -37,19 +37,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoStories
-import androidx.compose.material.icons.filled.CollectionsBookmark
-import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.outlined.AutoStories
-import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Translate
@@ -76,11 +70,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
@@ -102,7 +101,7 @@ import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-class NavResumeAction(val title: String, val onResume: () -> Unit, val onDetails: () -> Unit)
+class NavResumeAction(val title: String, val onResume: () -> Unit, val onDetails: () -> Unit, val progress: Float? = null)
 
 /** One destination of the navigation bar or rail; [badge] puts a small dot on its icon (an update in Settings). */
 @Immutable
@@ -113,16 +112,16 @@ data class NavItem(val label: String, val icon: ImageVector, val selectedIcon: I
  * but [SETTINGS], so the settings (and with them the way back) always stay reachable.
  */
 enum class NavTab(@StringRes val label: Int, val icon: ImageVector, val selectedIcon: ImageVector) {
-    LIBRARY(R.string.nav_library, Icons.Outlined.CollectionsBookmark, Icons.Filled.CollectionsBookmark),
+    LIBRARY(R.string.nav_library, shelfGlyph(false), shelfGlyph(true)),
 
     /**
      * The Activity hub (formerly the reading journal and profile tab): Bento overview, history, downloads, statistics
      * and tracking. The internal name stays [HISTORY] so stored tab orders and hidden tabs keep working.
      */
-    HISTORY(R.string.nav_history, Icons.Outlined.AutoStories, Icons.Filled.AutoStories),
-    CATALOG(R.string.nav_catalog, Icons.Outlined.Explore, Icons.Filled.Explore),
-    DICTIONARY(R.string.nav_dictionary, Icons.Outlined.Translate, Icons.Filled.Translate),
-    SETTINGS(R.string.nav_settings, Icons.Outlined.Settings, Icons.Filled.Settings),
+    HISTORY(R.string.nav_history, activityGlyph(false), activityGlyph(true)),
+    CATALOG(R.string.nav_catalog, Icons.Outlined.Explore, Icons.Rounded.Explore),
+    DICTIONARY(R.string.nav_dictionary, Icons.Outlined.Translate, Icons.Rounded.Translate),
+    SETTINGS(R.string.nav_settings, Icons.Outlined.Settings, Icons.Rounded.Settings),
     ;
 
     val canHide: Boolean get() = this != SETTINGS
@@ -243,6 +242,13 @@ private fun NavResumeButton(
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
     val interaction = remember { MutableInteractionSource() }
+    val fraction = action.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+    val locale = LocalConfiguration.current.locales[0]
+    val percent = remember(locale, fraction) {
+        fraction?.let { java.text.NumberFormat.getPercentInstance(locale).format(it) }
+    }
+    val pressed by interaction.collectIsPressedAsState()
+    val push by animateMotionFloat(if (pressed && !LocalReduceMotion.current) 1f else 0f, "resume-push")
     val shape = CircleShape
     var companionOpen by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
@@ -271,15 +277,34 @@ private fun NavResumeButton(
                             haptic.perform()
                             companionOpen = true
                         },
-                    ).semantics { contentDescription = description },
+                    ).semantics {
+                        contentDescription = description
+                        if (percent != null) stateDescription = percent
+                    },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, null, tint = colors.onSurface) }
+            ) {
+                if (fraction != null) {
+                    val sweep by animateMotionFloat(fraction, "resume-progress")
+                    Spacer(Modifier.size(diameter - 16.dp).drawBehind {
+                        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(colors.onSurface.copy(alpha = 0.07f), style = stroke)
+                        drawArc(colors.primary.copy(alpha = 0.65f), -90f, 360f * sweep, false, style = stroke)
+                    })
+                }
+                Icon(
+                    ResumeGlyph, null,
+                    Modifier.size(minOf(30.dp, diameter - 22.dp)).graphicsLayer {
+                        translationX = 2.dp.toPx() * push
+                    },
+                    tint = lerp(colors.onSurfaceVariant, colors.primary, 0.28f),
+                )
+            }
         }
         ExpressiveMenu(
             expanded = companionOpen,
             onDismissRequest = { companionOpen = false },
             items = listOf(
-                ExpressiveMenuItem(stringResource(R.string.nav_continue_action), Icons.Filled.PlayArrow) { action.onResume() },
+                ExpressiveMenuItem(stringResource(R.string.nav_continue_action), ResumeGlyph) { action.onResume() },
                 ExpressiveMenuItem(stringResource(R.string.nav_open_details), Icons.Filled.Info) { action.onDetails() },
             ),
         )
@@ -320,6 +345,8 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
         }
     }
     val e: (Int) -> Float = { i -> progress[i].value.coerceIn(0f, 1f) }
+    val selection = lerp(colors.surfaceContainerHigh, colors.primary, 0.23f)
+    val selectedInk = lerp(colors.onSurface, colors.primary, 0.36f)
     val badgeText = stringResource(R.string.nav_badge)
     val labelStyle = if (showLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge
     val iconSize = FloatingNavBarDefaults.iconSize(showLabels)
@@ -355,10 +382,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                         null,
                         tint = colors.onSurfaceVariant,
                         modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer {
-                            alpha = 1f - e(i)
-                            val s = pressScales[i].value
-                            scaleX = s
-                            scaleY = s
+                            dockIconMotion(e(i), false, pressScales[i].value, !reduce)
                         }
                             .then(if (item.badge) Modifier.badgeDot(colors.error, colors.surfaceContainerHigh) else Modifier),
                     )
@@ -366,7 +390,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
             },
             // 2: the sliding indicator
             {
-                Box(Modifier.clip(CircleShape).background(colors.glassSelection()))
+                Box(Modifier.clip(CircleShape).background(selection))
             },
             // 3: filled icons on the capsule; each fades in as its item becomes selected
             {
@@ -374,14 +398,11 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                     Icon(
                         item.selectedIcon,
                         null,
-                        tint = colors.onSurface,
+                        tint = selectedInk,
                         modifier = Modifier.size(iconSize).clearAndSetSemantics {}.graphicsLayer {
-                            alpha = e(i)
-                            val s = pressScales[i].value
-                            scaleX = s
-                            scaleY = s
+                            dockIconMotion(e(i), true, pressScales[i].value, !reduce)
                         }
-                            .then(if (item.badge) Modifier.badgeDot(colors.error, colors.glassSelection()) else Modifier),
+                            .then(if (item.badge) Modifier.badgeDot(colors.error, selection) else Modifier),
                     )
                 }
             },
@@ -394,7 +415,7 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                         Text(
                             item.label,
                             style = labelStyle,
-                            color = colors.onSurface,
+                            color = if (i == selected) selectedInk else colors.onSurface,
                             maxLines = 2,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             overflow = TextOverflow.Ellipsis,
@@ -405,24 +426,22 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                             },
                         )
                     } else {
-                        // Clipped to the part of the name the opening capsule has room for; the text keeps its layout.
-                        Box(
-                            Modifier.clipToBounds().clearAndSetSemantics {}.graphicsLayer {
-                                alpha = ((e(i) - 0.3f) / 0.7f).coerceIn(0f, 1f)
-                                val s = pressScales[i].value
-                                scaleX = s
-                                scaleY = s
+                        // Keep the word intact and anchored to its icon as the capsule opens.
+                        Text(
+                            item.label,
+                            style = labelStyle,
+                            color = selectedInk,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                                val fraction = e(i)
+                                alpha = ((fraction - 0.78f) / 0.22f).coerceIn(0f, 1f)
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                val scale = fraction * pressScales[i].value
+                                scaleX = scale
+                                scaleY = scale
                             },
-                        ) {
-                            Text(
-                                item.label,
-                                style = labelStyle,
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true),
-                            )
-                        }
+                        )
                     }
                 }
             },
@@ -542,8 +561,8 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                 x += slotWidth[i]
                 val icon = iconPlaceables[i]!!
                 val f = fractions[i]
-                val visible = (labelRoom[i] * f).roundToInt()
-                val label = labels[i].measure(Constraints.fixedWidth(visible).copy(minHeight = 0, maxHeight = height))
+                val labelWidth = labelRoom[i].roundToInt()
+                val label = labels[i].measure(Constraints.fixedWidth(labelWidth).copy(minHeight = 0, maxHeight = height))
                 labelPlaceables[i] = label
                 val labelGap = if (labelRoom[i] > 0f) gap else 0f
                 val content = icon.width + f * (labelGap + labelRoom[i])
@@ -581,6 +600,16 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
             }
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.dockIconMotion(
+    fraction: Float, filled: Boolean, pressScale: Float, motionEnabled: Boolean,
+) {
+    alpha = if (filled) fraction else 1f - fraction
+    val lift = if (motionEnabled) 4f * fraction * (1f - fraction) else 0f
+    translationY = -2.dp.toPx() * lift
+    scaleX = pressScale * (1f + 0.09f * lift)
+    scaleY = scaleX
 }
 
 /** A dot on the icon's top end corner, ringed in the colour under it so it stands off the glyph. */

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,11 +30,7 @@ import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Block
@@ -53,7 +50,6 @@ import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TheaterComedy
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Tune
 import app.yomu.core.ui.components.YomuAssistChip
 import androidx.compose.material3.Badge
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
@@ -244,7 +240,7 @@ internal fun SourceSavedPill(label: String, removeLabel: String, onPick: () -> U
                     Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onRemove),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(ActionIcons.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -326,7 +322,7 @@ private fun FilterCard(
                 if (count > 0) Badge(containerColor = MaterialTheme.colorScheme.primary) { Text(count.toString()) }
                 if (onClear != null && count > 0) {
                     GlassIconButton(onClick = onClear) {
-                        Icon(Icons.Filled.Clear, stringResource(R.string.filters_clear_group), Modifier.size(18.dp))
+                        Icon(ActionIcons.Close, stringResource(R.string.filters_clear_group), Modifier.size(18.dp))
                     }
                 }
                 val rotation by animateMotionFloat(if (expanded) 180f else 0f, "chevron")
@@ -405,9 +401,9 @@ private fun GroupContent(
             value = query,
             onValueChange = onQuery,
             placeholder = { Text(stringResource(R.string.filters_find_in, g.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(Icons.Filled.Search, null) },
+            leadingIcon = { Icon(ActionIcons.Search, null) },
             trailingIcon = if (query.isNotEmpty()) {
-                { GlassIconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
+                { GlassIconButton(onClick = { onQuery("") }) { Icon(ActionIcons.Close, stringResource(CoreR.string.clear)) } }
             } else {
                 null
             },
@@ -532,7 +528,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
                         onClick = { if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
                         label = { Text(v) },
                         leadingIcon = if (f.state == i) {
-                            { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                            { Icon(ActionIcons.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
                         } else {
                             null
                         },
@@ -573,9 +569,9 @@ private fun TextFilter(f: Filter.Text, ticks: FilterTicks, onChanged: () -> Unit
         value = text,
         onValueChange = { text = it; f.state = it; onChanged() },
         label = { Text(f.name) },
-        leadingIcon = { Icon(filterIcon(f.name).takeIf { it != Icons.Outlined.Tune } ?: Icons.Outlined.TextFields, null) },
+        leadingIcon = { Icon(filterIcon(f.name).takeIf { it != ActionIcons.Adjust } ?: Icons.Outlined.TextFields, null) },
         trailingIcon = if (text.isNotEmpty()) {
-            { GlassIconButton(onClick = { text = ""; f.state = ""; onChanged() }) { Icon(Icons.Filled.Clear, stringResource(CoreR.string.clear)) } }
+            { GlassIconButton(onClick = { text = ""; f.state = ""; onChanged() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.clear)) } }
         } else {
             null
         },
@@ -597,10 +593,10 @@ private fun sizeSpec(): FiniteAnimationSpec<IntSize> =
     motionSpec(spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntSize.VisibilityThreshold))
 
 private fun kindIcon(kind: ActiveFilter.Kind): ImageVector = when (kind) {
-    ActiveFilter.Kind.INCLUDE -> Icons.Filled.Check
+    ActiveFilter.Kind.INCLUDE -> ActionIcons.Check
     ActiveFilter.Kind.EXCLUDE -> Icons.Outlined.Block
     ActiveFilter.Kind.SORT -> Icons.Outlined.SwapVert
-    ActiveFilter.Kind.VALUE -> Icons.Outlined.Tune
+    ActiveFilter.Kind.VALUE -> ActionIcons.Adjust
 }
 
 private fun isChip(f: Filter<*>): Boolean = f is Filter.CheckBox || f is Filter.TriState
@@ -640,7 +636,7 @@ internal fun filterIcon(name: String): ImageVector {
         has("author", "artist", "автор", "художник", "creator", "scanlat", "перевод", "group", "групп") -> Icons.Outlined.Person
         has("chapter", "глав") -> Icons.AutoMirrored.Outlined.MenuBook
         has("content", "контент", "warning", "предупрежд") -> Icons.Outlined.ReportProblem
-        else -> Icons.Outlined.Tune
+        else -> ActionIcons.Adjust
     }
 }
 

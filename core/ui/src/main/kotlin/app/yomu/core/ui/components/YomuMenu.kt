@@ -30,7 +30,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Icon
@@ -387,7 +386,7 @@ fun YomuMenuItem(
 
     val resolvedTrailing: (@Composable () -> Unit)? = when {
         trailing != null -> trailing
-        selected && icon != null -> ({ Icon(Icons.Filled.Check, null, Modifier.size(20.dp), tint = iconColor) })
+        selected && icon != null -> ({ Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = iconColor) })
         else -> null
     }
     val baseStyle = textStyle ?: MaterialTheme.typography.bodyLarge

@@ -9,13 +9,13 @@
     </plurals>
     <string name="title_tags_search">Find a tag</string>
     <string name="title_tags_empty">No tags match your search.</string>
-    <string name="metadata_search_idle">Enter a title and choose Search.</string>
-    <string name="metadata_search_empty_hint">Try removing the author’s name or the language label.</string>
+    <string name="metadata_search_idle">Enter a title and tap the arrow to search.</string>
+    <string name="metadata_search_empty_hint">Try another service above or shorten the title.</string>
     <string name="metadata_save_failed">Could not save the details. Try again.</string>
     <string name="metadata_replaces">Updates on the title card</string>
     <string name="metadata_field_cover">Cover</string>
     <string name="metadata_field_description">Description</string>
-    <string name="metadata_field_external">External details, without changing the source title or chapters</string>
+    <string name="metadata_field_external">The original title, chapters and reading progress stay the same.</string>
     <string name="title_duplicate_heading">Possible duplicate</string>
     <string name="title_duplicate_hint">Compare this edition with versions already saved in your library.</string>
     <string name="title_duplicate_saved">In your library</string>
@@ -33,8 +33,11 @@
     <string name="metadata_match_title">External details</string>
     <string name="metadata_match_query">Title to search</string>
     <string name="metadata_match_search">Search</string>
-    <string name="metadata_match_empty">Nothing found. Try another title.</string>
+    <string name="metadata_match_empty">No matches on %1$s</string>
     <string name="metadata_provider">Source of the details</string>
+    <string name="metadata_refresh_failed">Could not refresh. Tap to retry.</string>
+    <string name="metadata_reset_hint">This removes the external match and turns off automatic matching for this title. Chapters and reading progress stay the same.</string>
+    <string name="metadata_reset_confirm">Use original data</string>
     <string name="metadata_source_option">Use source details</string>
     <string name="metadata_preview">Preview</string>
     <string name="metadata_preview_fields">From the provider: %1$s</string>

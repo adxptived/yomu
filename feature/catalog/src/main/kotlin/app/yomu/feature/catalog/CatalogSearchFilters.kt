@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.components.navEdgeBackdrop
@@ -41,7 +42,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.Icon
@@ -305,7 +305,7 @@ internal fun CatalogFiltersSheet(
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     GlassIconButton(onClick = { onDelete(preset.name) }) {
-                                        Icon(Icons.Outlined.Delete, stringResource(R.string.filter_template_delete, preset.name), Modifier.size(18.dp))
+                                        Icon(ActionIcons.Delete, stringResource(R.string.filter_template_delete, preset.name), Modifier.size(18.dp))
                                     }
                                 }
                             }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
@@ -154,7 +154,7 @@ private fun SyncProblemRow(
                 }
             }
         }
-        GlassIconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, stringResource(R.string.set_sync_problems_dismiss)) }
+        GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(R.string.set_sync_problems_dismiss)) }
     }
 }
 

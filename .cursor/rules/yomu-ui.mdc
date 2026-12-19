@@ -1,0 +1,8 @@
+---
+description: Yomu UI and UX design code
+alwaysApply: true
+---
+
+For UI/UX work, including planning and review, read @AGENTS.md and the root
+DESIGN.md before editing. Open the matching visual reference, use shared Compose
+components and report visual checks and gaps. Skip for non-UI tasks.

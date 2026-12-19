@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassEase
@@ -330,7 +329,7 @@ fun NowPlayingBar(
                         )
                     }
                 }
-                IconButton(onClick = onStop, enabled = !dismissing) { Icon(Icons.Default.Close, stringResource(R.string.audio_stop), Modifier.size(21.dp)) }
+                IconButton(onClick = onStop, enabled = !dismissing) { Icon(ActionIcons.Close, stringResource(R.string.audio_stop), Modifier.size(21.dp)) }
                 PlaybackButton(state, compact = true, onClick = onToggle, enabled = !dismissing)
             }
             if (duration > 0) {

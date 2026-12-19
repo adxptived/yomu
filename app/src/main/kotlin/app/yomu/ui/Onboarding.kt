@@ -25,7 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.activity.compose.BackHandler
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -201,7 +201,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 },
             ) {
                 GlassIconButton(onClick = goBack, enabled = !busy) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
+                    Icon(ActionIcons.Back, stringResource(R.string.onboarding_back))
                 }
             }
         }

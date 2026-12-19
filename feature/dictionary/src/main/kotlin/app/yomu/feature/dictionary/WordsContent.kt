@@ -25,13 +25,10 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
-import androidx.compose.material.icons.filled.LibraryBooks
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.SelectAll
@@ -67,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.R as UiR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
@@ -174,7 +172,7 @@ fun WordsContent(
                     Modifier.fillMaxWidth().padding(start = Dimens.s, end = Dimens.s, top = topInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassIconButton(onClick = viewModel::clearSelection) { Icon(Icons.Default.Close, stringResource(UiR.string.cancel)) }
+                    GlassIconButton(onClick = viewModel::clearSelection) { Icon(ActionIcons.Close, stringResource(UiR.string.cancel)) }
                     Text(
                         stringResource(R.string.words_selected, selection.size),
                         style = MaterialTheme.typography.titleMedium,
@@ -183,9 +181,9 @@ fun WordsContent(
                         modifier = Modifier.weight(1f),
                     )
                     GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Default.SelectAll, stringResource(UiR.string.select_all)) }
-                    GlassIconButton(onClick = { viewModel.delete(selection) }) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
+                    GlassIconButton(onClick = { viewModel.delete(selection) }) { Icon(ActionIcons.Delete, stringResource(UiR.string.delete)) }
                     Box {
-                        GlassIconButton(onClick = { selectionMenu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { selectionMenu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
                         ExpressiveMenu(
                             expanded = selectionMenu,
                             onDismissRequest = { selectionMenu = false },
@@ -235,7 +233,7 @@ fun WordsContent(
                         }
                     }
                     Box {
-                        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (booksWithWords.isNotEmpty()) {
                                 YomuMenuItem(
@@ -261,7 +259,7 @@ fun WordsContent(
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             YomuMenuItem(
                                 text = stringResource(R.string.words_all_books),
-                                icon = Icons.Default.LibraryBooks, selected = bookFilter == null,
+                                icon = Icons.AutoMirrored.Filled.LibraryBooks, selected = bookFilter == null,
                                 onClick = { bookMenu = false; viewModel.bookFilter.value = null },
                             )
                             booksWithWords.forEach { (id, title) ->
@@ -276,7 +274,7 @@ fun WordsContent(
                 }
                 val chips = buildList {
                     booksWithWords.firstOrNull { it.first == bookFilter }?.let { (_, title) ->
-                        add(ChipItem(title, selected = true, onClick = { viewModel.bookFilter.value = null }, icon = Icons.Default.Close))
+                        add(ChipItem(title, selected = true, onClick = { viewModel.bookFilter.value = null }, icon = ActionIcons.Close))
                     }
                     LevelFilter.entries.forEach { l -> add(ChipItem(stringResource(l.label()), level == l, { viewModel.level.value = l })) }
                     tags.forEach { t -> add(ChipItem("#$t", tag == t, { viewModel.tag.value = if (tag == t) null else t })) }

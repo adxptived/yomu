@@ -43,10 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -97,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -787,7 +785,7 @@ private fun PageError(error: Throwable?, color: Color, onRetry: () -> Unit, onMe
             Text(detail, color = color.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
         }
         YomuSecondaryButton(onClick = onRetry, modifier = Modifier.padding(top = 16.dp).heightIn(min = 48.dp)) {
-            Icon(Icons.Filled.Refresh, null, tint = color, modifier = Modifier.padding(end = 8.dp))
+            Icon(ActionIcons.Refresh, null, tint = color, modifier = Modifier.padding(end = 8.dp))
             Text(stringResource(app.yomu.core.ui.R.string.retry), color = color)
         }
     }
@@ -815,14 +813,14 @@ private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu
             if (available) {
                 GlassButton(onClick = onGo, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.manga_next_chapter))
-                    Icon(Icons.AutoMirrored.Filled.ArrowForward, null, modifier = Modifier.padding(start = 8.dp))
+                    Icon(ActionIcons.Forward, null, modifier = Modifier.padding(start = 8.dp))
                 }
             } else {
                 Text(stringResource(R.string.manga_no_next), color = Color.LightGray, textAlign = TextAlign.Center)
             }
         } else {
             YomuSecondaryButton(onClick = onGo, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.padding(end = 8.dp))
+                Icon(ActionIcons.Back, null, modifier = Modifier.padding(end = 8.dp))
                 Text(stringResource(R.string.manga_prev_chapter), color = Color.White)
             }
         }

@@ -28,10 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.Subject
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.SwapVert
@@ -88,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CollapsibleSection
 import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassButton
@@ -855,12 +853,12 @@ private fun PresetsRow(s: TextReaderSettings, saved: List<TextPreset>, vm: Reade
                 label = { Text(p.name) },
                 trailingIcon = {
                     GlassIconButton(onClick = { vm.deletePreset(p.name) }) {
-                        Icon(Icons.Default.Close, deleteLabel, Modifier.size(18.dp))
+                        Icon(ActionIcons.Close, deleteLabel, Modifier.size(18.dp))
                     }
                 },
             )
         }
-        YomuAssistChip(onClick = { saving = true }, label = { Text(stringResource(R.string.rs_preset_save)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+        YomuAssistChip(onClick = { saving = true }, label = { Text(stringResource(R.string.rs_preset_save)) }, leadingIcon = { Icon(ActionIcons.Add, null) })
         YomuAssistChip(
             onClick = vm::applyEinkPreset,
             label = { Text(stringResource(R.string.rs_preset_eink)) },
@@ -915,7 +913,7 @@ private fun SwatchRow(colors: List<Long>, selected: Long, onSelect: (Long) -> Un
                     .semantics { contentDescription = hex; role = Role.RadioButton; this.selected = isSelected },
                 contentAlignment = Alignment.Center,
             ) {
-                if (isSelected) Icon(Icons.Default.Check, null, tint = if (Color(c).luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(18.dp))
+                if (isSelected) Icon(ActionIcons.Check, null, tint = if (Color(c).luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -945,7 +943,7 @@ fun ThemePicker(
                     Modifier.size(48.dp).background(bg, CircleShape).border(if (selected == t) 3.dp else 1.dp, if (selected == t) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected == t) Icon(Icons.Default.Check, null, tint = fg) else Text("Aa", color = fg)
+                    if (selected == t) Icon(ActionIcons.Check, null, tint = fg) else Text("Aa", color = fg)
                 }
                 Text(name, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }

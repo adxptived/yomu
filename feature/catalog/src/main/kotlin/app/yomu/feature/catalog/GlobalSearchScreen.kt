@@ -28,22 +28,19 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.topLevelContentInsets
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
@@ -175,7 +172,7 @@ fun GlobalSearchScreen(
                     TopAppBar(
                         colors = glassTopBarColors(),
                         title = { Text(stringResource(if (viewModel.migrateFrom != null) R.string.migrate_title else R.string.global_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                        navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     )
                     Row(
                         Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = Dimens.xxs, bottom = Dimens.xs),
@@ -340,7 +337,7 @@ fun GlobalSearchScreen(
                                         }
                                         val actions = listOf(
                                             RadialAction(Icons.AutoMirrored.Outlined.MenuBook, wheelOpen, shortLabel = wheelOpenShort, onClick = openAction),
-                                            RadialAction(Icons.Filled.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
+                                            RadialAction(ActionIcons.Search, wheelFindInSources, shortLabel = wheelSearchShort) {
                                                 viewModel.searchInSources(item.title)
                                             },
                                         )
@@ -413,10 +410,10 @@ fun GlobalSearchScreen(
                                     }
                                     if (r.loading) CircularProgressIndicator(Modifier.padding(end = Dimens.s).size(20.dp), strokeWidth = 2.dp)
                                     if (!r.loading && r.error != null) {
-                                        GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(Icons.Filled.Refresh, stringResource(CoreR.string.retry)) }
+                                        GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
                                     }
                                     GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.global_search_open_source))
+                                        Icon(ActionIcons.Forward, stringResource(R.string.global_search_open_source))
                                     }
                                 }
                                 if (r.items.isNotEmpty()) {
@@ -677,7 +674,7 @@ private fun GlobalDiscoverCard(
             },
             trailingContent = {
                 GlassIconButton(onClick = onFindInSources) {
-                    Icon(Icons.Filled.Search, stringResource(R.string.global_search_find_in_sources))
+                    Icon(ActionIcons.Search, stringResource(R.string.global_search_find_in_sources))
                 }
             },
         )

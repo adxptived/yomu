@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.BrightnessMedium
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Settings
@@ -43,6 +42,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
@@ -107,7 +107,7 @@ internal fun ReaderQuickPanel(
             if (!perBook && (vm.bookId > 0 || vm.isOnline)) {
                 GlassButton(onClick = { vm.setPerBook(true) }) { Text(stringResource(R.string.rs_scope_book)) }
             }
-            GlassIconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(CoreR.string.close)) }
+            GlassIconButton(onClick = onClose) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             when {

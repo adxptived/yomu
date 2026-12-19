@@ -33,7 +33,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoStories
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.outlined.CallToAction
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.Info
@@ -59,7 +57,6 @@ import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Translate
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -103,6 +100,7 @@ import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
@@ -117,6 +115,7 @@ import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SettingsGroup
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuMotion
@@ -162,7 +161,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
     CATALOG(R.string.set_catalog, R.string.set_catalog_sum, Icons.Outlined.Public, listOf(R.string.set_metadata_provider, R.string.set_metadata_provider_manga, R.string.set_metadata_provider_novel, R.string.set_update_interval, R.string.set_update_restrictions, R.string.set_update_restriction_started, R.string.set_update_restriction_unread, R.string.set_update_restriction_unstarted, R.string.set_update_restriction_completed, R.string.set_update_restriction_publication_ended, R.string.set_update_excluded_shelves, R.string.set_update_wifi, R.string.set_show_nsfw, R.string.set_catalog_hide_nsfw_feed, R.string.set_incognito, R.string.set_extensions, R.string.set_hidden_sources, R.string.set_revoke_trust)),
     YOUTUBE(R.string.set_youtube, R.string.set_youtube_sum, Icons.Outlined.SmartDisplay, listOf(R.string.set_youtube_account, R.string.set_youtube_sign_in, R.string.set_youtube_sign_out)),
     TRACKING(R.string.set_tracking, R.string.set_tracking_sum, Icons.Outlined.TrackChanges, listOf(R.string.set_track_auto, R.string.set_track_align, R.string.set_track_push, R.string.set_track_keys)),
-    DOWNLOADS(R.string.set_downloads, R.string.set_downloads_sum, Icons.Outlined.Download, listOf(R.string.set_download_wifi, R.string.set_parallel, R.string.set_page_threads, R.string.set_auto_download_new, R.string.set_download_ahead, R.string.set_download_retries, R.string.set_auto_delete, R.string.set_pack_cbz, R.string.set_storage, R.string.set_clear_cache)),
+    DOWNLOADS(R.string.set_downloads, R.string.set_downloads_sum, ActionIcons.Download, listOf(R.string.set_download_wifi, R.string.set_parallel, R.string.set_page_threads, R.string.set_auto_download_new, R.string.set_download_ahead, R.string.set_download_retries, R.string.set_auto_delete, R.string.set_pack_cbz, R.string.set_storage, R.string.set_clear_cache)),
     NETWORK(R.string.set_network, R.string.set_network_sum, Icons.Outlined.DataUsage, listOf(R.string.set_download_wifi, R.string.set_net_update_wifi, R.string.set_models_wifi, R.string.set_data_saver, R.string.set_covers_mobile, R.string.set_warn_mobile, R.string.set_traffic, R.string.set_traffic_reset)),
     BACKUP(R.string.set_backup, R.string.set_backup_sum, Icons.Outlined.Backup, listOf(R.string.set_backup_create, R.string.set_backup_restore, R.string.set_mihon_import, R.string.set_kotatsu_import, R.string.set_kotatsu_export, R.string.set_auto_backup, R.string.set_backup_folder, R.string.set_backup_keep, R.string.set_reset_all)),
     SYNC(R.string.set_sync_section, R.string.set_sync_section_sum, Icons.Outlined.CloudSync, listOf(R.string.set_sync, R.string.set_sync_now, R.string.set_sync_method, R.string.set_sync_folder, R.string.set_webdav_url, R.string.set_github_token, R.string.set_github_repo, R.string.set_github_create, R.string.set_sync_check, R.string.set_sync_on_start, R.string.set_sync_on_exit, R.string.set_sync_interval, R.string.set_sync_wifi_only, R.string.set_sync_progress, R.string.set_sync_annotations, R.string.set_sync_bookmarks, R.string.set_sync_words, R.string.set_sync_track_links, R.string.set_sync_catalog, R.string.set_sync_book_files, R.string.set_sync_deletions, R.string.set_sync_problems)),
@@ -170,7 +169,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
     SYNC_PROBLEMS(R.string.set_sync_problems, R.string.set_sync_problems_sum, Icons.Outlined.ErrorOutline, emptyList(), visible = false),
     SECURITY(R.string.set_security, R.string.set_security_sum, Icons.Outlined.Lock, listOf(R.string.set_app_lock, R.string.set_change_pin, R.string.set_biometric, R.string.set_lock_timeout, R.string.set_secure_screen)),
     FONTS(R.string.set_fonts, R.string.set_fonts_sum, Icons.Outlined.FontDownload, listOf(R.string.set_font_import)),
-    ADVANCED(R.string.set_advanced, R.string.set_advanced_sum, Icons.Outlined.Tune, listOf(R.string.set_verbose_logging, R.string.set_error_log, R.string.set_reset_onboarding, R.string.set_reset_hints)),
+    ADVANCED(R.string.set_advanced, R.string.set_advanced_sum, ActionIcons.Adjust, listOf(R.string.set_verbose_logging, R.string.set_error_log, R.string.set_reset_onboarding, R.string.set_reset_hints)),
     LOGS(R.string.set_error_log, R.string.set_error_log_sum, Icons.Outlined.BugReport, emptyList(), visible = false),
     STORAGE(R.string.set_storage, R.string.set_storage_sum, Icons.Outlined.Storage, emptyList(), visible = false),
     ABOUT(R.string.set_about, R.string.set_about_sum, Icons.Outlined.Info, listOf(R.string.set_version, R.string.set_check_updates, R.string.set_update_auto, R.string.set_update_skip_clear, R.string.set_about_author, R.string.set_about_source, R.string.set_about_releases, R.string.set_about_issues, R.string.set_license, R.string.set_privacy, R.string.set_libraries)),
@@ -284,7 +283,7 @@ fun SettingsScreen(
                                 } else {
                                     TopAppBar(
                                         colors = glassTopBarColors(),
-                                        title = { Text(stringResource(page?.title ?: CoreR.string.settings)) },
+                                        title = { TopBarTitle(stringResource(page?.title ?: CoreR.string.settings)) },
                                         navigationIcon = {
                                             val back: (() -> Unit)? = when {
                                                 page != null && page != initialSection -> ({ section = page.parentSection() })
@@ -292,7 +291,7 @@ fun SettingsScreen(
                                             }
                                             if (back != null) {
                                                 GlassIconButton(onClick = back) {
-                                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                                                    Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                                                 }
                                             }
                                         },

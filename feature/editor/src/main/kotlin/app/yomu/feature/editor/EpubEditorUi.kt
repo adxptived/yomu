@@ -33,19 +33,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
 import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.MergeType
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCut
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.layout.FlowRow
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.SwapVert
@@ -307,7 +305,7 @@ private fun ChaptersTab(
         }
         YomuFab(
             text = stringResource(R.string.editor_add_chapter),
-            icon = Icons.Default.Add,
+            icon = ActionIcons.Add,
             onClick = { dialog = ChapterDialog.Add(s.chapters.lastIndex) },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
@@ -319,11 +317,11 @@ private fun ChaptersTab(
                 selected = null
                 block()
             }
-            SheetAction(Icons.Default.Edit, stringResource(R.string.editor_edit_visual)) { act { onEdit(c) } }
+            SheetAction(ActionIcons.Edit, stringResource(R.string.editor_edit_visual)) { act { onEdit(c) } }
             SheetAction(Icons.Default.Code, stringResource(R.string.editor_edit_source)) { act { onSource(c.path) } }
             SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_chapter)) { act { onTranslate(c) } }
             SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(CoreR.string.rename)) { act { dialog = ChapterDialog.Rename(c) } }
-            SheetAction(Icons.Default.Add, stringResource(R.string.editor_insert_after)) { act { dialog = ChapterDialog.Add(c.index) } }
+            SheetAction(ActionIcons.Add, stringResource(R.string.editor_insert_after)) { act { dialog = ChapterDialog.Add(c.index) } }
             SheetAction(Icons.Default.SwapVert, stringResource(R.string.editor_move_to)) { act { dialog = ChapterDialog.MoveTo(c) } }
             SheetAction(Icons.Default.ContentCut, stringResource(R.string.editor_split)) { act { dialog = ChapterDialog.Split(c) } }
             if (c.index < s.chapters.lastIndex) {
@@ -340,7 +338,7 @@ private fun ChaptersTab(
                 }
             }
             if (s.chapters.size > 1) {
-                SheetAction(Icons.Default.Delete, stringResource(CoreR.string.delete), destructive = true) { act { dialog = ChapterDialog.Delete(c) } }
+                SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act { dialog = ChapterDialog.Delete(c) } }
             }
         }
     }
@@ -447,7 +445,7 @@ private fun TocTab(viewModel: EditorViewModel, s: EpubState) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             YomuAssistChip(onClick = viewModel::tocFromHeadings, label = { Text(stringResource(R.string.editor_toc_from_headings)) })
             YomuAssistChip(onClick = viewModel::tocFromChapters, label = { Text(stringResource(R.string.editor_toc_from_chapters)) })
-            YomuAssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.editor_toc_add)) }, leadingIcon = { Icon(Icons.Default.Add, null) })
+            YomuAssistChip(onClick = { adding = true }, label = { Text(stringResource(R.string.editor_toc_add)) }, leadingIcon = { Icon(ActionIcons.Add, null) })
         }
         if (entries.isEmpty()) {
             EmptyState(title = stringResource(R.string.editor_toc_empty), modifier = Modifier.fillMaxSize())
@@ -480,7 +478,7 @@ private fun TocTab(viewModel: EditorViewModel, s: EpubState) {
             if (e.level > 0) {
                 SheetAction(Icons.AutoMirrored.Filled.FormatIndentDecrease, stringResource(R.string.editor_toc_outdent)) { act(entries.toMutableList().apply { set(i, e.copy(level = e.level - 1)) }) }
             }
-            SheetAction(Icons.Default.Delete, stringResource(CoreR.string.delete), destructive = true) { act(entries.filterIndexed { j, _ -> j != i }) }
+            SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act(entries.filterIndexed { j, _ -> j != i }) }
         }
     }
     renaming?.let { i ->
@@ -724,7 +722,7 @@ private fun ImagesTab(viewModel: EditorViewModel, s: EpubState) {
         }
         YomuFab(
             text = stringResource(R.string.editor_add_image),
-            icon = Icons.Default.Add,
+            icon = ActionIcons.Add,
             onClick = { addPicker.launch(arrayOf("image/*")) },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
@@ -743,7 +741,7 @@ private fun ImagesTab(viewModel: EditorViewModel, s: EpubState) {
                     viewModel.setCover(Uri.fromFile(File(s.root, img.path)))
                 }
             }
-            SheetAction(Icons.Default.Delete, stringResource(CoreR.string.delete), destructive = true) {
+            SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) {
                 selected = null
                 confirmDelete = img
             }

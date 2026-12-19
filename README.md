@@ -128,6 +128,8 @@ Details and signing checks: [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 
 ## Documentation
 
+- [UI/UX design code and visual references](DESIGN.md) · [Screenshot tests](docs/VISUAL_TESTS.md)
+
 - [User guide](docs/USER_GUIDE.md) · [Changelog](CHANGELOG.md) · [Releasing](docs/RELEASING.md)
 - [Architecture](docs/ARCHITECTURE.md) · [Decisions](docs/DECISIONS.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Extensions](docs/EXTENSIONS.md) · [Tracking](docs/TRACKING.md) · [Privacy](docs/PRIVACY.md) · [Contributing](CONTRIBUTING.md)

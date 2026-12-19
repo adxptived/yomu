@@ -20,8 +20,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuSecondaryButton
@@ -153,7 +152,7 @@ internal fun PagesSheet(
                     selected = onlyMarked,
                     onClick = { onlyMarked = !onlyMarked },
                     label = { Text(stringResource(R.string.reader_pages_marked)) },
-                    leadingIcon = { Icon(Icons.Default.Bookmark, null, Modifier.padding(0.dp)) },
+                    leadingIcon = { Icon(ActionIcons.BookmarkFilled, null, Modifier.padding(0.dp)) },
                 )
             }
         }
@@ -200,7 +199,7 @@ internal fun PagesSheet(
                             thumb(index)
                             if (index in validMarked) {
                                 Icon(
-                                    Icons.Default.Bookmark,
+                                    ActionIcons.BookmarkFilled,
                                     stringResource(R.string.reader_page_bookmarked),
                                     tint = MaterialTheme.colorScheme.tertiary,
                                     modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(16.dp),

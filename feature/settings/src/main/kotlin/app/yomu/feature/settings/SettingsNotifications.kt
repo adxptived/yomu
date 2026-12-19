@@ -14,7 +14,6 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -41,6 +40,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.work.NotificationLog
@@ -68,7 +68,7 @@ private fun NotifyKind.summary(): Int = when (this) {
 
 private fun NotifyKind.icon(): ImageVector = when (this) {
     NotifyKind.NEW_CHAPTERS -> Icons.Outlined.NewReleases
-    NotifyKind.DOWNLOADS -> Icons.Outlined.Download
+    NotifyKind.DOWNLOADS -> ActionIcons.Download
     NotifyKind.SYNC -> Icons.Outlined.CloudSync
     NotifyKind.BACKUP -> Icons.Outlined.Backup
     NotifyKind.TASKS -> Icons.Outlined.Task

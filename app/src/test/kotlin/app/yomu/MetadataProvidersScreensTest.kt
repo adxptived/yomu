@@ -67,6 +67,7 @@ class MetadataProvidersScreensTest {
 
     private fun providers(malConfigured: Boolean = false) = listOf(
         MetadataProviderState(MetadataProvider.ANILIST, MetadataAvailability.READY),
+        MetadataProviderState(MetadataProvider.SHIKIMORI, MetadataAvailability.READY),
         MetadataProviderState(
             MetadataProvider.MYANIMELIST,
             if (malConfigured) MetadataAvailability.READY else MetadataAvailability.NEEDS_CLIENT_ID,
@@ -107,11 +108,11 @@ class MetadataProvidersScreensTest {
     private var sourceUses = 0
 
     @androidx.compose.runtime.Composable
-    private fun screen() {
+    private fun screen(mode: ThemeMode = ThemeMode.DARK) {
         val current by state
         val active by provider
         val saving by write
-        YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+        YomuTheme(ThemeConfig(mode = mode)) {
             MetadataMatchScreen(
                 state = current,
                 initialQuery = "A Map of the Tides",
@@ -139,7 +140,7 @@ class MetadataProvidersScreensTest {
         state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
         compose.setContent { screen() }
         compose.onNode(hasSetTextAction()).performTextReplacement("Winter Sea")
-        compose.onNodeWithText("Найти").performClick()
+        compose.onNodeWithContentDescription("Найти").performClick()
         compose.onNodeWithText("AniList · 2020 · MANGA").performClick()
         assertActionPair("Отмена", "Применить")
         compose.onNodeWithText("Отмена").performClick()
@@ -181,7 +182,11 @@ class MetadataProvidersScreensTest {
         assertEquals(results.first(), picked)
         assertEquals(0, sourceUses)
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Вернуть данные источника").performClick()
+        compose.onNodeWithContentDescription("Вернуть данные источника").performClick()
+        assertEquals(0, sourceUses)
+        awaitText("Вернуть исходные данные")
+        compose.onNodeWithText("Вернуть исходные данные").performClick()
+        compose.waitForIdle()
         assertEquals(1, sourceUses)
     }
 
@@ -203,13 +208,62 @@ class MetadataProvidersScreensTest {
         state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, emptyList())
         val restoration = StateRestorationTester(compose)
         restoration.setContent { screen() }
-        awaitText("Ничего не найдено. Попробуйте другое название.")
-        assertActionPair("Вернуть данные источника", "Найти")
+        awaitText("В AniList ничего не найдено")
+        compose.onNodeWithContentDescription("Найти").assertExists()
         shotScreen("metadata_match_empty")
         compose.onNode(hasSetTextAction()).performTextReplacement("Very long synthetic title about the Winter Sea")
         restoration.emulateSavedInstanceStateRestore()
         compose.onNode(hasSetTextAction() and hasText("Very long synthetic title about the Winter Sea")).assertExists()
         assertEquals(0, searches.size)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h720dp-xhdpi")
+    fun narrowEmptySearch() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, emptyList())
+        compose.setContent { screen(ThemeMode.LIGHT) }
+        awaitText("No matches on AniList")
+        shotScreen("metadata_narrow_light")
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w360dp-h800dp-xhdpi")
+    fun largeTextStillAllowsProviderSwitching() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f),
+            ) { screen() }
+        }
+        shotScreen("metadata_large_text")
+        compose.onNodeWithText("MyAnimeList").performClick()
+        assertEquals(MetadataProvider.MYANIMELIST, provider.value)
+    }
+
+    @Test
+    fun refreshFailureKeepsResultsAndAllowsRetry() {
+        val page = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        state.value = page.copy(refreshing = true)
+        compose.setContent { screen() }
+        awaitText("AniList · 2020 · MANGA")
+        compose.runOnIdle { state.value = page.copy(refreshError = AppError.NoSpace()) }
+        awaitText("Не удалось обновить. Нажмите, чтобы повторить.")
+        compose.onNodeWithText("AniList · 2020 · MANGA").assertExists()
+        shotScreen("metadata_refresh_failure")
+        compose.onNodeWithText("Не удалось обновить. Нажмите, чтобы повторить.").performClick()
+        assertEquals(listOf(MetadataProvider.ANILIST to "A Map of the Tides"), searches)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w800dp-h900dp-xhdpi")
+    fun wideProviderPicker() {
+        state.value = TitleViewModel.MetadataSearchState.Ready(MetadataProvider.ANILIST, results)
+        compose.setContent { screen(ThemeMode.LIGHT) }
+        awaitText("MangaBaka")
+        shotScreen("metadata_wide")
+        compose.onNodeWithText("Shikimori").performClick()
+        assertEquals(MetadataProvider.SHIKIMORI, provider.value)
     }
 
     @Test

@@ -17,16 +17,13 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -60,6 +57,7 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
@@ -72,6 +70,7 @@ import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
@@ -173,7 +172,7 @@ fun HistoryScreen(
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
                 scrollBehavior = scroll,
-                title = { Text(stringResource(R.string.history_title)) },
+                title = { TopBarTitle(stringResource(R.string.history_title)) },
                 actions = {
                     GlassIconButton(onClick = onOpenStats) { Icon(Icons.Outlined.BarChart, stringResource(R.string.history_stats)) }
                     HistoryActions(viewModel, searching, onSearching = { searching = it })
@@ -206,9 +205,9 @@ fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching:
     val days by viewModel.days.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    GlassIconButton(onClick = { onSearching(true) }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+    GlassIconButton(onClick = { onSearching(true) }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
     Box {
-        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.history_clear_all),
@@ -348,7 +347,7 @@ fun HistoryPane(
             )
             list.isEmpty() -> EmptyState(
                 title = stringResource(R.string.history_nothing_found),
-                icon = Icons.Default.Search,
+                icon = ActionIcons.Search,
                 actionLabel = stringResource(R.string.library_clear_search),
                 onAction = { viewModel.query.value = "" },
                 modifier = Modifier.padding(top = contentTop),
@@ -431,7 +430,7 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
                     }
                 }
             }
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(ActionIcons.Forward, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -485,7 +484,7 @@ private fun HistoryRow(
         modifier = modifier,
         trailing = {
             Box {
-                GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+                GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                 YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     YomuMenuItem(
                         text = stringResource(if (item.bookId != null) R.string.history_book_details else R.string.history_open_title),

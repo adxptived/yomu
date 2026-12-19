@@ -248,6 +248,27 @@ class TitleViewModelTest {
     }
 
     @Test
+    fun `linked details resume online and changing a description does not reload sections`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val match = sampleMetadata()
+        linkFlow.value = match
+        val details = sampleDetails().copy(sections = emptySet())
+        coEvery { metadata.trackerTitle(TrackService.ANILIST, match.id) } returns details
+        coEvery { metadata.related(match) } throws java.io.IOException()
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.externalMetadata.collect {} }
+        vm.externalMetadata.first { it == match }
+        coVerify(exactly = 0) { metadata.trackerTitle(any(), any()) }
+        onlineFlow.value = true
+        assertEquals(details, withTimeoutOrNull(3_000) { vm.trackerDetails.first { it != null } })
+        linkFlow.value = match.copy(description = "Updated description")
+        vm.externalMetadata.first { it?.description == "Updated description" }
+        coVerify(exactly = 1) { metadata.trackerTitle(TrackService.ANILIST, match.id) }
+        collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
     fun `incognito skips auto match`() = runTest(dispatcher) {
         incognitoFlow.value = true
         coEvery { metadata.autoMatch(any(), any()) } returns sampleMetadata()
@@ -315,6 +336,8 @@ class TitleViewModelTest {
         assertEquals(TitleViewModel.MetadataSearchState.Ready(ai, listOf(previous)), vm.metadataSearch.value)
         coVerify(exactly = 1) { metadata.search("Original title", ai, ContentType.MANGA) }
         vm.searchMetadata("Slow title", ai)
+        vm.searchMetadata("Slow title", ai)
+        coVerify(exactly = 1) { metadata.search("Slow title", ai, ContentType.MANGA) }
         vm.searchMetadata("New title", mal)
         cancelled.await()
         assertEquals(TitleViewModel.MetadataSearchState.Ready(mal, listOf(next)), vm.metadataSearch.value)
@@ -324,6 +347,66 @@ class TitleViewModelTest {
         vm.closeMetadataSearch()
         coVerify(exactly = 0) { metadata.setManualLink(any(), any()) }
         assertEquals(TitleViewModel.MetadataSearchState.Idle, vm.metadataSearch.value)
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `switching back reuses unique matches until refresh or close`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val ai = MetadataProvider.ANILIST
+        val other = MetadataProvider.SHIKIMORI
+        val match = sampleMetadata()
+        every { metadata.providers() } returns listOf(
+            app.yomu.domain.model.MetadataProviderState(ai, app.yomu.domain.model.MetadataAvailability.READY),
+        )
+        coEvery { metadata.search("Map", ai, ContentType.MANGA) } returns listOf(match, match)
+        coEvery { metadata.search("Map", other, ContentType.MANGA) } returns emptyList()
+        val vm = createVm()
+        vm.searchMetadata(" Map ", ai)
+        vm.switchMetadataProvider(other, "Map")
+        vm.switchMetadataProvider(ai, "Map")
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(ai, listOf(match)), vm.metadataSearch.value)
+        coVerify(exactly = 1) { metadata.search("Map", ai, ContentType.MANGA) }
+        vm.searchMetadata("Map")
+        vm.closeMetadataSearch()
+        vm.switchMetadataProvider(ai, "Map")
+        coVerify(exactly = 3) { metadata.search("Map", ai, ContentType.MANGA) }
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `a stalled provider times out and can be retried`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val provider = MetadataProvider.ANILIST
+        coEvery { metadata.search("Map", provider, ContentType.MANGA) } coAnswers { awaitCancellation() }
+        val vm = createVm()
+        vm.searchMetadata("Map", provider)
+        testScheduler.advanceTimeBy(15_001)
+        assertInstanceOf(TitleViewModel.MetadataSearchState.Failed::class.java, vm.metadataSearch.value)
+        coEvery { metadata.search("Map", provider, ContentType.MANGA) } returns emptyList()
+        vm.searchMetadata("Map", provider)
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(provider, emptyList()), vm.metadataSearch.value)
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `refresh keeps matches visible even when the provider fails`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val ai = MetadataProvider.ANILIST
+        val match = sampleMetadata()
+        val refresh = CompletableDeferred<List<ExternalMetadata>>()
+        coEvery { metadata.search("Map", ai, ContentType.MANGA) } returns listOf(match)
+        val vm = createVm()
+        vm.searchMetadata("Map", ai)
+        coEvery { metadata.search("Map", ai, ContentType.MANGA) } coAnswers { refresh.await() }
+        vm.searchMetadata("Map", ai)
+        val pending = vm.metadataSearch.value as TitleViewModel.MetadataSearchState.Ready
+        assertTrue(pending.refreshing)
+        assertEquals(listOf(match), pending.results)
+        refresh.completeExceptionally(java.io.IOException())
+        val failed = vm.metadataSearch.value as TitleViewModel.MetadataSearchState.Ready
+        assertTrue(!failed.refreshing && failed.refreshError != null)
+        assertEquals(listOf(match), failed.results)
         vm.clearAndAwaitForTest()
     }
 

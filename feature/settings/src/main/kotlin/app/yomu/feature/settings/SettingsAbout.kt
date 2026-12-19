@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
@@ -54,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LauncherIconImage
@@ -200,7 +200,7 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
                         val p = u.progress
                         if (p != null) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
                         else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        Icon(Icons.Filled.Close, stringResource(R.string.set_update_cancel), Modifier.size(14.dp))
+                        Icon(ActionIcons.Close, stringResource(R.string.set_update_cancel), Modifier.size(14.dp))
                     }
                 }
             })
@@ -359,7 +359,7 @@ fun CatalogUpdateBanner(updates: AppUpdates, modifier: Modifier = Modifier) {
             }
             GlassIconButton(onClick = { updates.dismissBanner(shown) }) {
                 Icon(
-                    Icons.Filled.Close, stringResource(R.string.set_update_banner_dismiss), Modifier.size(18.dp),
+                    ActionIcons.Close, stringResource(R.string.set_update_banner_dismiss), Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
             }

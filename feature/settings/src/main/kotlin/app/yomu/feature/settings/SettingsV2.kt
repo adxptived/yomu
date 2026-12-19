@@ -18,11 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SlowMotionVideo
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -32,7 +29,6 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -58,6 +54,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.common.TimeFormat
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassTextField
@@ -136,7 +133,7 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
         PreferenceItem(
             stringResource(R.string.set_sync_wizard_open),
             stringResource(R.string.set_sync_wizard_open_sum),
-            icon = Icons.Outlined.Tune,
+            icon = ActionIcons.Adjust,
             onClick = { vm.openSyncWizard() },
         )
         PreferenceSwitch(stringResource(R.string.set_sync), enabled, { v -> vm.set(s.syncEnabled, v) { vm.rescheduleSync() } }, enabled = configured, icon = settingIcon(R.string.set_sync))
@@ -247,8 +244,8 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     Hint(stringResource(R.string.set_sync_audio_hint))
     SettingsCard {
         PreferenceItem(stringResource(R.string.set_sync_audio_progress), stringResource(R.string.set_sync_audio_progress_sum), icon = Icons.Outlined.Headphones)
-        PreferenceItem(stringResource(R.string.set_sync_audio_bookmarks), stringResource(R.string.set_sync_audio_bookmarks_sum), icon = Icons.Outlined.BookmarkBorder)
-        PreferenceItem(stringResource(R.string.set_sync_audio_player), stringResource(R.string.set_sync_audio_player_sum), icon = Icons.Outlined.Tune)
+        PreferenceItem(stringResource(R.string.set_sync_audio_bookmarks), stringResource(R.string.set_sync_audio_bookmarks_sum), icon = ActionIcons.Bookmark)
+        PreferenceItem(stringResource(R.string.set_sync_audio_player), stringResource(R.string.set_sync_audio_player_sum), icon = ActionIcons.Adjust)
         PreferenceItem(stringResource(R.string.set_sync_audio_files), stringResource(R.string.set_sync_audio_files_sum), icon = Icons.Outlined.CloudDownload)
     }
     if (webdav) {
@@ -570,9 +567,9 @@ private fun ReaderBarAction.barLabel(): Int = when (this) {
 
 private fun ReaderBarAction.barIcon(): androidx.compose.ui.graphics.vector.ImageVector = when (this) {
     ReaderBarAction.CHAPTERS -> Icons.AutoMirrored.Filled.FormatListBulleted
-    ReaderBarAction.SEARCH -> Icons.Default.Search
+    ReaderBarAction.SEARCH -> ActionIcons.Search
     ReaderBarAction.DISPLAY -> Icons.Default.Settings
-    ReaderBarAction.BOOKMARK -> Icons.Default.BookmarkBorder
+    ReaderBarAction.BOOKMARK -> ActionIcons.Bookmark
     ReaderBarAction.AUTOSCROLL -> Icons.Default.SlowMotionVideo
 }
 

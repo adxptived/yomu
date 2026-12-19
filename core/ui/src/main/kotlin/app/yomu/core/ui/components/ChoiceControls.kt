@@ -11,7 +11,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.material3.Icon
@@ -72,7 +71,7 @@ private fun ChoiceMark(selected: Boolean, multiple: Boolean, modifier: Modifier,
                 scaleY = scaleX
             }
             if (multiple) {
-                Icon(if (tab == ToggleableState.Indeterminate) Icons.Filled.Remove else Icons.Filled.Check, null, mark.size(17.dp), tint = if (tab == null) colors.surface else colors.onPrimary)
+                Icon(if (tab == ToggleableState.Indeterminate) Icons.Filled.Remove else ActionIcons.Check, null, mark.size(17.dp), tint = if (tab == null) colors.surface else colors.onPrimary)
             } else {
                 Box(mark.size(9.dp).background(colors.surface, CircleShape))
             }

@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
@@ -170,9 +169,9 @@ internal fun SourceEditorScreen(
                 TopAppBar(
                     colors = glassTopBarColors(solid = true),
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = { GlassIconButton(onClick = close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
-                        GlassIconButton(onClick = { findOpen = !findOpen }) { Icon(Icons.Default.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { findOpen = !findOpen }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
                         TextButton(enabled = dirty, onClick = {
                             scope.launch(ScreenErrors) {
                                 val error = if (lang == CodeLang.MARKUP) checkXml(value.text) else null

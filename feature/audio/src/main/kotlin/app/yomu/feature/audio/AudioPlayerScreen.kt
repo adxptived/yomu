@@ -1,5 +1,6 @@
 package app.yomu.feature.audio
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import android.app.Activity
 import android.content.Context
@@ -52,15 +53,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -68,7 +63,6 @@ import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
@@ -76,9 +70,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -298,7 +290,7 @@ fun AudioPlayerScreen(
     val hasChapterNavigation = chapters.size > 1 || (player?.trackCount ?: 0) > 1
     val coverActions = listOfNotNull(
         RadialAction(Icons.Default.Fullscreen, fullCoverLabel, shortLabel = fullCoverShort) { coverViewer = true },
-        offline?.let { RadialAction(Icons.Outlined.Download, offlineLabel, shortLabel = offlineLabel) { sheet = "offline" } },
+        offline?.let { RadialAction(ActionIcons.Download, offlineLabel, shortLabel = offlineLabel) { sheet = "offline" } },
         RadialAction(Icons.Default.BookmarkAdd, bookmarkLabel, shortLabel = bookmarkShort) { addBookmark() },
         if (hasChapterNavigation) {
             RadialAction(Icons.AutoMirrored.Filled.FormatListBulleted, chaptersLabel, shortLabel = chaptersShort) { sheet = "chapters" }
@@ -414,7 +406,7 @@ fun AudioPlayerScreen(
                     }
                     Box {
                         GlassIconButton(onClick = { more = true }, enabled = player != null) {
-                            Icon(Icons.Default.MoreVert, stringResource(R.string.audio_more))
+                            Icon(ActionIcons.More, stringResource(R.string.audio_more))
                         }
                         YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             YomuMenuItem(
@@ -436,12 +428,12 @@ fun AudioPlayerScreen(
                             }
                             YomuMenuItem(
                                 text = stringResource(R.string.audio_skip_intervals),
-                                icon = Icons.Default.Tune,
+                                icon = ActionIcons.Adjust,
                                 onClick = { more = false; sheet = "skip" },
                             )
                             YomuMenuItem(
                                 text = stringResource(if (isNonBookOrigin(origin)) R.string.audio_metadata_media else R.string.audio_metadata),
-                                icon = Icons.Default.Edit,
+                                icon = ActionIcons.Edit,
                                 onClick = { more = false; sheet = "metadata" },
                             )
                             linkedEdition?.let { id ->
@@ -465,7 +457,7 @@ fun AudioPlayerScreen(
                             if (offline != null) {
                                 YomuMenuItem(
                                     text = stringResource(R.string.audio_offline),
-                                    icon = Icons.Outlined.Download,
+                                    icon = ActionIcons.Download,
                                     onClick = { more = false; sheet = "offline" },
                                 )
                             }
@@ -665,7 +657,7 @@ fun AudioPlayerScreen(
                             onClick = { viewModel.setSpeed(current + SPEED_STEP) },
                             enabled = current < AudioSettings.MAX_SPEED - 0.001f,
                         ) {
-                            Icon(Icons.Default.Add, stringResource(R.string.audio_speed_up))
+                            Icon(ActionIcons.Add, stringResource(R.string.audio_speed_up))
                         }
                     }
                 }
@@ -1082,7 +1074,7 @@ private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit
                 CoverImage(null, title, Modifier.fillMaxSize())
             }
             GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
-                Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
+                Icon(ActionIcons.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }
     }
@@ -1441,14 +1433,14 @@ private fun BelowFoldSections(
                     PreferenceItem(
                         title = stringResource(R.string.audio_offline),
                         summary = subtitle,
-                        icon = Icons.Outlined.Download,
+                        icon = ActionIcons.Download,
                         onClick = { onSheet("offline") },
                     )
                 }
                 SheetRowDivider()
                 PreferenceItem(
                     title = stringResource(R.string.audio_skip_intervals),
-                    icon = Icons.Default.Tune,
+                    icon = ActionIcons.Adjust,
                     onClick = { onSheet("skip") },
                 )
             }
@@ -1735,16 +1727,16 @@ private fun BookmarkRow(mark: Bookmark, chapters: List<AudioNavEntry>, onClick: 
             Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Default.Bookmark, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(ActionIcons.BookmarkFilled, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(mark.note.ifBlank { chapter }, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val where = listOf(chapter, time(mark.positionMs)).filter { it.isNotBlank() && it != mark.note }.joinToString(" · ")
             Text(where, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        GlassIconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.audio_bookmark_edit)) }
+        GlassIconButton(onClick = onEdit) { Icon(ActionIcons.Edit, stringResource(R.string.audio_bookmark_edit)) }
         if (onDelete != null) {
-            GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(R.string.audio_bookmark_delete)) }
+            GlassIconButton(onClick = onDelete) { Icon(ActionIcons.Delete, stringResource(R.string.audio_bookmark_delete)) }
         }
     }
 }
@@ -1909,7 +1901,7 @@ private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         if (selected) {
-            Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = colors.primary)
+            Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = colors.primary)
         }
     }
 }

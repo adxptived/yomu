@@ -30,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.BluetoothAudio
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Speaker
@@ -58,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
@@ -332,7 +332,7 @@ private fun OutputDeviceRow(device: AudioOutputDevice, onClick: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         if (active) {
-            Icon(Icons.Default.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+            Icon(ActionIcons.Check, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
         }
     }
 }

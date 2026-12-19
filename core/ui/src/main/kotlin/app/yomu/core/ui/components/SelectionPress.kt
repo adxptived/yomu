@@ -6,8 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -28,6 +26,6 @@ fun SelectionPress(selected: Boolean, modifier: Modifier = Modifier, content: @C
         contentAlignment = Alignment.TopEnd,
     ) {
         Box(Modifier.fillMaxSize()) { content() }
-        if (selected) Icon(Icons.Default.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+        if (selected) Icon(ActionIcons.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
     }
 }

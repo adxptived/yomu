@@ -31,9 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -111,7 +108,7 @@ fun CancelableSearchField(
         )
         GlassIconButton(onClick = onCancel, modifier = Modifier.searchRevealContent()) {
             Icon(
-                Icons.Filled.Close, stringResource(R.string.close), Modifier.size(22.dp),
+                ActionIcons.Close, stringResource(R.string.close), Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
@@ -154,7 +151,7 @@ fun SearchField(
             keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
             decorationBox = { input ->
                 Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                    Icon(ActionIcons.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
@@ -203,7 +200,7 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val icon = if (item.selected) Icons.Filled.Check else item.icon
+                    val icon = if (item.selected) ActionIcons.Check else item.icon
                     icon?.let { Icon(it, null, Modifier.size(18.dp)) }
                     Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }

@@ -20,10 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.QueryStats
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +34,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuOptions
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -171,8 +171,8 @@ fun ReadingStatsScreen(viewModel: ReadingStatsViewModel, onBack: () -> Unit) {
             GlassTopBarBackground(topBarBackdrop) {
                 TopAppBar(
                     colors = glassTopBarColors(),
-                    title = { Text(stringResource(R.string.stats_title)) },
-                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+                    title = { TopBarTitle(stringResource(R.string.stats_title)) },
+                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = { ReadingStatsActions(viewModel) },
                 )
             }
@@ -193,7 +193,7 @@ fun ReadingStatsActions(viewModel: ReadingStatsViewModel) {
     var resetDialog by remember { mutableStateOf(false) }
     GlassIconButton(onClick = { goalDialog = true }) { Icon(Icons.Outlined.Flag, stringResource(R.string.stats_goal)) }
     Box {
-        GlassIconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.stats_reset),

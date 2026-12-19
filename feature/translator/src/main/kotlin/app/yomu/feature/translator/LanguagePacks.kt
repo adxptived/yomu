@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.outlined.Translate
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -48,6 +46,7 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
@@ -155,8 +154,8 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
-                title = { Text(stringResource(R.string.packs_title)) },
-                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(UiR.string.back)) } },
+                title = { TopBarTitle(stringResource(R.string.packs_title)) },
+                navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) } },
             ) }
         },
     ) { padding ->
@@ -221,8 +220,8 @@ private fun PackRow(p: LanguagePack, onDownload: () -> Unit, onDelete: () -> Uni
                     ExpressiveLoadingIndicator(Modifier.size(24.dp))
                 }
                 p.code == "en" -> {}
-                p.downloaded -> GlassIconButton(onClick = onDelete) { Icon(Icons.Default.Delete, stringResource(UiR.string.delete)) }
-                else -> GlassIconButton(onClick = onDownload) { Icon(Icons.Default.Download, stringResource(R.string.packs_download)) }
+                p.downloaded -> GlassIconButton(onClick = onDelete) { Icon(ActionIcons.Delete, stringResource(UiR.string.delete)) }
+                else -> GlassIconButton(onClick = onDownload) { Icon(ActionIcons.Download, stringResource(R.string.packs_download)) }
             }
         },
     )

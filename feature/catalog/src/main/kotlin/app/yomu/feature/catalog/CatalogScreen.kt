@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -42,15 +43,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.ViewList
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -59,28 +55,24 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCheckbox
 import androidx.compose.material3.CircularProgressIndicator
 import app.yomu.core.ui.components.GlassIconButton
@@ -259,13 +251,13 @@ fun CatalogScreen(
             GlassTopBarBackground(topBarBackdrop) { Column {
                 TopAppBar(
                     colors = glassTopBarColors(),
-                    title = { Text(stringResource(R.string.catalog_title)) },
+                    title = { TopBarTitle(stringResource(R.string.catalog_title)) },
                     actions = {
                         GlassIconButton(onClick = onGlobalSearch) {
-                            Icon(Icons.Filled.Search, stringResource(R.string.global_search))
+                            Icon(ActionIcons.Search, stringResource(R.string.global_search))
                         }
                         Box {
-                            GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                            GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                 YomuMenuItem(
                                     text = stringResource(CoreR.string.incognito_mode),
@@ -277,7 +269,7 @@ fun CatalogScreen(
                                 )
                                 YomuMenuItem(
                                     text = stringResource(R.string.catalog_downloads),
-                                    icon = Icons.Filled.Download,
+                                    icon = ActionIcons.Download,
                                     onClick = { showMenu = false; onOpenDownloads() },
                                 )
                                 YomuMenuItem(
@@ -287,7 +279,7 @@ fun CatalogScreen(
                                 )
                                 YomuMenuItem(
                                     text = stringResource(R.string.catalog_check_updates),
-                                    icon = Icons.Filled.Refresh,
+                                    icon = ActionIcons.Refresh,
                                     onClick = { showMenu = false; viewModel.checkUpdates() },
                                 )
                                 YomuMenuItem(
@@ -529,7 +521,7 @@ private fun SourcesTab(
                     onClick = onAddSource,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
                 ) {
-                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                    Icon(ActionIcons.Add, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.connection_title), Modifier.padding(start = Dimens.xs))
                 }
             }
@@ -542,7 +534,7 @@ private fun SourcesTab(
                     if (!editing) {
                         if (wideSourceAction) Spacer(Modifier.weight(1f))
                         else YomuSecondaryButton(onClick = onAddSource, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
+                            Icon(ActionIcons.Add, null, Modifier.size(18.dp))
                             Text(
                                 stringResource(R.string.connection_title),
                                 Modifier.padding(start = Dimens.xs),
@@ -561,7 +553,7 @@ private fun SourcesTab(
                         // The bulk editor as a tonal circle: the same look as the other header buttons, so a bare icon
                         // does not hide a mode switch among two labelled buttons.
                         CircleIconButton(
-                            if (editing) Icons.Filled.Check else Icons.Outlined.Edit,
+                            if (editing) ActionIcons.Check else ActionIcons.Edit,
                             stringResource(if (editing) R.string.source_bulk_done else R.string.source_bulk_edit),
                             onToggleEditing,
                         )
@@ -615,7 +607,7 @@ private fun SourcesTab(
                 item(key = "not-found") {
                     EmptyState(
                         title = stringResource(R.string.sources_not_found, query),
-                        icon = Icons.Filled.Search,
+                        icon = ActionIcons.Search,
                         actionLabel = stringResource(CoreR.string.clear),
                         onAction = { viewModel.sourceQuery.value = "" },
                         message = if (filtered) stringResource(R.string.source_filter_empty) else null,
@@ -745,7 +737,7 @@ private fun SourcesTab(
                 val actions = buildList<@Composable () -> Unit> {
                     if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && s.id !in checkingSources) {
                         add {
-                            SheetAction(Icons.Filled.Refresh, stringResource(R.string.source_check_availability)) {
+                            SheetAction(ActionIcons.Refresh, stringResource(R.string.source_check_availability)) {
                                 menuFor = null
                                 viewModel.checkSourceAvailability(s)
                             }
@@ -761,7 +753,7 @@ private fun SourcesTab(
                     }
                     if (s.hasSettings) {
                         add {
-                            SheetAction(Icons.Outlined.Tune, stringResource(R.string.source_settings)) {
+                            SheetAction(ActionIcons.Adjust, stringResource(R.string.source_settings)) {
                                 menuFor = null
                                 onOpenSourceSettings(s.id)
                             }
@@ -816,7 +808,7 @@ private fun SourcesTab(
                 }
                 if (s.kind == SourceInfo.Kind.OPDS) {
                     SettingsGroup {
-                        SheetAction(Icons.Filled.Delete, stringResource(R.string.source_remove), destructive = true) { removeFor = s; menuFor = null }
+                        SheetAction(ActionIcons.Delete, stringResource(R.string.source_remove), destructive = true) { removeFor = s; menuFor = null }
                     }
                 }
             }
@@ -895,7 +887,7 @@ internal fun SourceBulkBar(selected: Int, onSelectAll: () -> Unit, onClear: () -
         }
         if (selected > 0) {
             GlassIconButton(onClick = onClear) {
-                Icon(Icons.Filled.Close, stringResource(R.string.source_bulk_clear))
+                Icon(ActionIcons.Close, stringResource(R.string.source_bulk_clear))
             }
             GlassPill(onClick = onActions, selected = true) {
                 Text(
@@ -991,7 +983,7 @@ private fun SourceRow(
                             tint = if (s.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    GlassIconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = onMenu) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                 }
             }
         },
@@ -1231,13 +1223,13 @@ internal fun LibraryTab(
             add(RadialAction(Icons.Filled.Bookmarks, tabsLabel, shortLabel = tabsShort) { tabsFor = e })
             if (e.unread > 0) {
                 add(
-                    RadialAction(Icons.Filled.Download, downloadLabel, shortLabel = downloadShort) {
+                    RadialAction(ActionIcons.Download, downloadLabel, shortLabel = downloadShort) {
                         viewModel.downloadUnread(listOf(e.id))
                     },
                 )
             }
             add(
-                RadialAction(Icons.Filled.Delete, removeLabel, destructive = true, shortLabel = removeShort) {
+                RadialAction(ActionIcons.Delete, removeLabel, destructive = true, shortLabel = removeShort) {
                     haptic.confirm()
                     viewModel.removeFromLibrary(listOf(e.id))
                 },
@@ -1345,7 +1337,7 @@ internal fun LibraryTab(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else if (q.isNotEmpty()) {
-                    EmptyState(title = stringResource(R.string.online_library_nothing_found), icon = Icons.Filled.Search, modifier = Modifier.fillMaxSize())
+                    EmptyState(title = stringResource(R.string.online_library_nothing_found), icon = ActionIcons.Search, modifier = Modifier.fillMaxSize())
                 } else {
                     EmptyState(
                         title = stringResource(R.string.tab_empty_online),
@@ -1552,21 +1544,21 @@ internal fun FeedTab(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassIconButton(onClick = { selection = emptySet() }) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) }
+                    GlassIconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
                     Text(
                         stringResource(R.string.feed_selected, selection.size),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f),
                     )
                     GlassIconButton(onClick = { onMarkRead(selection, true); selection = emptySet() }) {
-                        Icon(Icons.Filled.Check, stringResource(R.string.feed_mark_read))
+                        Icon(ActionIcons.Check, stringResource(R.string.feed_mark_read))
                     }
                     GlassIconButton(onClick = { onDownload(selection); selection = emptySet() }) {
-                        Icon(Icons.Filled.Download, stringResource(R.string.feed_download))
+                        Icon(ActionIcons.Download, stringResource(R.string.feed_download))
                     }
                     if (onRemoveSelected != null) {
                         GlassIconButton(onClick = { onRemoveSelected(selection); selection = emptySet() }) {
-                            Icon(Icons.Filled.Delete, stringResource(R.string.feed_remove_history))
+                            Icon(ActionIcons.Delete, stringResource(R.string.feed_remove_history))
                         }
                     }
                 }
@@ -1604,7 +1596,7 @@ internal fun FeedTab(
                         {
                             Row {
                                 GlassIconButton(onClick = { onOpenTitle(h) }) { Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.title_open)) }
-                                if (onRemove != null) GlassIconButton(onClick = { onRemove(h) }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) }
+                                if (onRemove != null) GlassIconButton(onClick = { onRemove(h) }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) }
                             }
                         }
                     },
@@ -1675,7 +1667,7 @@ private fun UpdatesFeedPane(
         topInset = topInset,
         header = {
             YomuSecondaryButton(onClick = viewModel::checkUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-                Icon(Icons.Filled.Refresh, null)
+                Icon(ActionIcons.Refresh, null)
                 Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
             }
             if (updates.isNotEmpty()) HistoryFilterRow(filter) { filter = it }

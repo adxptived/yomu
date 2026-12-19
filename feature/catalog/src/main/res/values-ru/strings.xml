@@ -11,13 +11,13 @@
     </plurals>
     <string name="title_tags_search">Найти тег</string>
     <string name="title_tags_empty">Нет тегов, подходящих под запрос.</string>
-    <string name="metadata_search_idle">Введите название и нажмите «Найти».</string>
-    <string name="metadata_search_empty_hint">Попробуйте убрать имя автора или пометку о языке.</string>
+    <string name="metadata_search_idle">Введите название и нажмите стрелку для поиска.</string>
+    <string name="metadata_search_empty_hint">Выберите другой сервис выше или сократите название.</string>
     <string name="metadata_save_failed">Не удалось сохранить сведения. Попробуйте ещё раз.</string>
     <string name="metadata_replaces">Что обновится в карточке</string>
     <string name="metadata_field_cover">Обложка</string>
     <string name="metadata_field_description">Описание</string>
-    <string name="metadata_field_external">Внешние сведения без изменения исходного названия и глав</string>
+    <string name="metadata_field_external">Исходное название, главы и прогресс чтения сохранятся.</string>
     <string name="title_duplicate_heading">Возможный дубль</string>
     <string name="title_duplicate_hint">Сравните это издание с уже сохранёнными версиями в библиотеке.</string>
     <string name="title_duplicate_saved">В вашей библиотеке</string>
@@ -35,8 +35,11 @@
     <string name="metadata_match_title">Внешние сведения</string>
     <string name="metadata_match_query">Название для поиска</string>
     <string name="metadata_match_search">Найти</string>
-    <string name="metadata_match_empty">Ничего не найдено. Попробуйте другое название.</string>
+    <string name="metadata_match_empty">В %1$s ничего не найдено</string>
     <string name="metadata_provider">Источник сведений</string>
+    <string name="metadata_refresh_failed">Не удалось обновить. Нажмите, чтобы повторить.</string>
+    <string name="metadata_reset_hint">Связь с сервисом будет удалена, а автоподбор для этой книги отключится. Главы и прогресс чтения сохранятся.</string>
+    <string name="metadata_reset_confirm">Вернуть исходные данные</string>
     <string name="metadata_source_option">Вернуть данные источника</string>
     <string name="metadata_preview">Предпросмотр</string>
     <string name="metadata_preview_fields">Из провайдера: %1$s</string>

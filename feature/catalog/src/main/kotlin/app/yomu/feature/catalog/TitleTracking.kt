@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.components.DroppedGlyph
 import app.yomu.core.ui.components.ReadingGlyph
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -539,7 +539,7 @@ private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewMo
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { viewModel.searchTrack(query) }),
                     trailingIcon = {
-                        GlassIconButton(onClick = { viewModel.searchTrack(query) }) { Icon(Icons.Outlined.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { viewModel.searchTrack(query) }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
                     },
                 )
                 val results = state.results

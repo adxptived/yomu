@@ -2,7 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.filled.Search
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -97,7 +95,7 @@ fun TitleTags(
             Text(stringResource(R.string.title_tags), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (onSearchTags != null) {
                 TextButton(onClick = { firstTag = null; showAll = true }) {
-                    Icon(Icons.Filled.Search, null, Modifier.size(18.dp))
+                    Icon(ActionIcons.Search, null, Modifier.size(18.dp))
                     Text(pluralStringResource(R.plurals.title_tags_all, normalized.size, normalized.size), Modifier.padding(start = Dimens.s))
                 }
             }
@@ -194,7 +192,7 @@ private fun TitleTagsSheet(
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
-                GlassIconButton(onClick = close) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) }
+                GlassIconButton(onClick = close) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
             }
             if (onSearchTags != null) {
                 Text(stringResource(R.string.tag_select_hint), Modifier.padding(horizontal = Dimens.l),
@@ -235,7 +233,7 @@ private fun TitleTagsSheet(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
                     accent = true, enabled = selection.isNotEmpty(),
                 ) {
-                    Icon(Icons.Filled.Search, null, Modifier.size(20.dp))
+                    Icon(ActionIcons.Search, null, Modifier.size(20.dp))
                     Text(stringResource(R.string.tag_search_count, selection.size), Modifier.padding(start = Dimens.s))
                 }
             }

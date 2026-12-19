@@ -32,8 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.DataUsage
@@ -90,6 +88,7 @@ import app.yomu.core.datastore.Pref
 import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.network.TrafficMeter
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
@@ -453,7 +452,7 @@ private fun DiscoverCarouselsControls(
                         vm.set(s.discoverDisabledCarousels, next)
                     },
                     leadingIcon = if (enabled) {
-                        { Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }
+                        { Icon(ActionIcons.Check, null, Modifier.size(16.dp)) }
                     } else null,
                     shape = RoundedCornerShape(Dimens.m),
                     label = { Text(stringResource(labelRes)) },
@@ -516,7 +515,7 @@ private fun ThemeModeCards(selected: String, accent: Accent, custom: Long, amole
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (isSelected) Icon(Icons.Filled.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                    if (isSelected) Icon(ActionIcons.Check, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(
                         stringResource(label),
                         style = MaterialTheme.typography.labelMedium,
@@ -561,7 +560,7 @@ private fun AppIconPicker(icons: List<LauncherIcon>, selected: String, onSelect:
                         Box(
                             Modifier.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Icons.Filled.Check, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                        ) { Icon(ActionIcons.Check, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary) }
                     }
                 }
                 Text(
@@ -682,7 +681,7 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
                 ) {
                     if (a == Accent.CUSTOM) Box(Modifier.size(24.dp).clip(CircleShape).background(color))
                     when {
-                        isSelected && a != Accent.CUSTOM -> Icon(Icons.Filled.Check, null, tint = markOn(color))
+                        isSelected && a != Accent.CUSTOM -> Icon(ActionIcons.Check, null, tint = markOn(color))
                         // Yomu's own palette carries its mark: 読 ("read").
                         a == Accent.YOMU -> Text("読", color = markOn(color), fontFamily = FontFamily.Serif, style = MaterialTheme.typography.titleMedium)
                     }
@@ -795,7 +794,7 @@ internal fun ColumnScope.LibrarySection(vm: SettingsViewModel) {
                 title = android.net.Uri.decode(f.substringAfterLast("/tree/").substringAfterLast(':').ifBlank { f }),
                 summary = android.net.Uri.decode(f.substringAfterLast("/tree/")),
                 icon = Icons.Filled.Folder,
-                trailing = { GlassIconButton(onClick = { removeFolder = f }) { Icon(Icons.Filled.Delete, stringResource(CoreR.string.delete)) } },
+                trailing = { GlassIconButton(onClick = { removeFolder = f }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) } },
             )
         }
         PreferenceItem(stringResource(R.string.set_add_folder), stringResource(R.string.set_add_folder_sum), settingIcon(R.string.set_add_folder), onClick = { pick.launch(null) })
@@ -1636,7 +1635,7 @@ private fun ClearSiteDataItem(vm: SettingsViewModel) {
     PreferenceItem(
         stringResource(R.string.set_clear_site),
         stringResource(R.string.set_clear_site_sum),
-        icon = Icons.Filled.Delete,
+        icon = ActionIcons.Delete,
         onClick = { scope = app.yomu.core.network.ClearScope.HOST },
     )
     scope?.let { chosen ->

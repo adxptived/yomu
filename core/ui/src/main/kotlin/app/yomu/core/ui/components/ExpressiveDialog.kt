@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -50,7 +48,7 @@ fun ExpressiveDialog(
         Column(modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                GlassIconButton(onClick = onDismissRequest) { Icon(Icons.Filled.Close, stringResource(R.string.close)) }
+                GlassIconButton(onClick = onDismissRequest) { Icon(ActionIcons.Close, stringResource(R.string.close)) }
             }
             androidx.compose.foundation.layout.Box(Modifier.weight(1f, fill = false)) { content() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = footer)
@@ -110,7 +108,7 @@ private fun ExpressiveDialogCard(
                 ) {
                     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     GlassIconButton(onClick = onDismissRequest) {
-                        Icon(Icons.Default.Close, stringResource(R.string.close))
+                        Icon(ActionIcons.Close, stringResource(R.string.close))
                     }
                 }
                 content()

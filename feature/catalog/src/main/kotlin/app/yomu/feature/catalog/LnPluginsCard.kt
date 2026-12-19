@@ -12,9 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
@@ -180,7 +178,7 @@ fun LnPluginSettingsPanel(
                         modifier = Modifier.weight(1f),
                     )
                     GlassIconButton(onClick = { entries = entries - key }) {
-                        Icon(Icons.Default.Delete, stringResource(CoreR.string.delete))
+                        Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
                     }
                 }
             }
@@ -215,7 +213,7 @@ fun LnPluginSettingsPanel(
                 },
                 enabled = newKey.trim().isNotEmpty(),
             ) {
-                Icon(Icons.Default.Add, stringResource(R.string.ln_plugin_add_setting))
+                Icon(ActionIcons.Add, stringResource(R.string.ln_plugin_add_setting))
             }
         }
         Spacer(Modifier.height(4.dp))

@@ -24,20 +24,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -79,6 +75,7 @@ import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.R as CoreR
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.PulseClickable
@@ -241,7 +238,7 @@ private fun SourceGroupActionsMenu(
         if (s.hasSettings) {
             YomuMenuItem(
                 text = stringResource(R.string.source_settings),
-                icon = Icons.Outlined.Tune,
+                icon = ActionIcons.Adjust,
                 onClick = { onDismiss(); onOpenSettings() },
             )
         }
@@ -255,7 +252,7 @@ private fun SourceGroupActionsMenu(
         if (s.kind != SourceInfo.Kind.LOCAL && (s.capabilities.popular || s.capabilities.latest) && !checking) {
             YomuMenuItem(
                 text = stringResource(R.string.source_check_availability),
-                icon = Icons.Filled.Refresh,
+                icon = ActionIcons.Refresh,
                 onClick = { onDismiss(); onCheckAvailability() },
             )
         }
@@ -292,7 +289,7 @@ private fun SourceGroupActionsMenu(
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             YomuMenuItem(
                 text = stringResource(R.string.source_remove),
-                icon = Icons.Filled.Delete,
+                icon = ActionIcons.Delete,
                 destructive = true,
                 onClick = { onDismiss(); onRemoveOpds() },
             )
@@ -436,7 +433,7 @@ internal fun GroupedSourceRow(
                     }
                     Box {
                         GlassIconButton(onClick = { rowMenuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
                         }
                         SourceGroupActionsMenu(
                             expanded = rowMenuOpen,
@@ -583,7 +580,7 @@ internal fun GroupedSourceCompactRow(
                 Box {
                     IconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(40.dp)) {
                         Icon(
-                            Icons.Filled.MoreVert,
+                            ActionIcons.More,
                             stringResource(CoreR.string.more),
                             modifier = Modifier.size(18.dp),
                         )
@@ -745,7 +742,7 @@ internal fun GroupedSourceCard(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            Icons.Filled.MoreVert,
+                                            ActionIcons.More,
                                             stringResource(CoreR.string.more),
                                             modifier = Modifier.size(17.dp),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,

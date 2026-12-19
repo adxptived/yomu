@@ -45,20 +45,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Downloading
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -66,11 +59,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FlipToBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RemoveDone
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
@@ -80,7 +71,6 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.ExtensionOff
 import androidx.compose.material.icons.outlined.FastForward
@@ -93,6 +83,8 @@ import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.UnfoldMore
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -105,8 +97,6 @@ import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -416,14 +406,14 @@ private fun TitleContent(
                 TopAppBar(
                     colors = glassTopBarColors(),
                     windowInsets = barInsets,
-                    title = { Text(stringResource(R.string.selected_count, selection.size)) },
-                    navigationIcon = { GlassIconButton(onClick = viewModel::clearSelection) { Icon(Icons.Filled.Close, stringResource(CoreR.string.close)) } },
+                    title = { TopBarTitle(stringResource(R.string.selected_count, selection.size)) },
+                    navigationIcon = { GlassIconButton(onClick = viewModel::clearSelection) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) } },
                     actions = {
                         GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Filled.SelectAll, stringResource(CoreR.string.select_all)) }
                         GlassIconButton(onClick = viewModel::invertSelection) { Icon(Icons.Filled.FlipToBack, stringResource(R.string.select_invert)) }
                         Box {
                             GlassIconButton(onClick = { showSelectMenu = true }) {
-                                Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
                             }
                             YomuDropdownMenu(showSelectMenu, onDismissRequest = { showSelectMenu = false }) {
                                 YomuMenuItem(
@@ -458,8 +448,8 @@ private fun TitleContent(
                     },
                     navigationIcon = {
                         GlassIconButton(onClick = onBack) {
-                            if (inPane) Icon(Icons.Filled.Close, stringResource(CoreR.string.close))
-                            else Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                            if (inPane) Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                            else Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                         }
                     },
                     actions = {
@@ -479,18 +469,18 @@ private fun TitleContent(
                         }
                         if (!isBook) {
                             Box {
-                                GlassIconButton(onClick = { showDownloadMenu = true }) { Icon(Icons.Filled.Download, stringResource(R.string.download)) }
+                                GlassIconButton(onClick = { showDownloadMenu = true }) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
                                 YomuDropdownMenu(showDownloadMenu, onDismissRequest = { showDownloadMenu = false }) {
                                     listOf(1, 5, 10, 25).forEach { n ->
                                         YomuMenuItem(
                                             text = pluralStringResource(R.plurals.download_next, n, n),
-                                            icon = if (n == 1) Icons.Filled.Download else Icons.Outlined.FastForward,
+                                            icon = if (n == 1) ActionIcons.Download else Icons.Outlined.FastForward,
                                             onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.downloadNext(n) },
                                         )
                                     }
                                     YomuMenuItem(
                                         text = stringResource(R.string.download_custom),
-                                        icon = Icons.Outlined.Edit,
+                                        icon = ActionIcons.Edit,
                                         onClick = { showDownloadMenu = false; askCount = true },
                                     )
                                     YomuMenuItem(
@@ -512,7 +502,7 @@ private fun TitleContent(
                                     )
                                     YomuMenuItem(
                                         text = stringResource(R.string.download_delete_all),
-                                        icon = Icons.Filled.Delete,
+                                        icon = ActionIcons.Delete,
                                         destructive = true,
                                         onClick = { showDownloadMenu = false; confirmDeleteAll = true },
                                     )
@@ -527,12 +517,12 @@ private fun TitleContent(
                         }
                         Box {
                             GlassIconButton(onClick = { showMenu = true }) {
-                                Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
                             }
                             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                 YomuMenuItem(
                                     text = stringResource(R.string.title_refresh),
-                                    icon = Icons.Filled.Refresh,
+                                    icon = ActionIcons.Refresh,
                                     onClick = { showMenu = false; refreshTitle() },
                                 )
                                 viewModel.webUrl()?.let { url ->
@@ -557,7 +547,7 @@ private fun TitleContent(
                                 if (e?.favorite == true) {
                                     YomuMenuItem(
                                         text = stringResource(R.string.title_update_schedule),
-                                        icon = Icons.Filled.Refresh,
+                                        icon = ActionIcons.Refresh,
                                         onClick = { showMenu = false; updateSchedule = true },
                                     )
                                     YomuMenuItem(
@@ -590,12 +580,12 @@ private fun TitleContent(
                     }
                     val allBookmarked = selected.all { it.bookmarked }
                     GlassIconButton(onClick = { haptic.confirm(); viewModel.setBookmarked(selection, !allBookmarked) }) {
-                        Icon(if (allBookmarked) Icons.Filled.BookmarkBorder else Icons.Filled.Bookmark, stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark))
+                        Icon(if (allBookmarked) ActionIcons.Bookmark else ActionIcons.BookmarkFilled, stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark))
                     }
-                    GlassIconButton(onClick = { haptic.confirm(); viewModel.download(selection) }) { Icon(Icons.Filled.Download, stringResource(R.string.download)) }
+                    GlassIconButton(onClick = { haptic.confirm(); viewModel.download(selection) }) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
                     if (selected.any { it.downloaded }) {
                         GlassIconButton(onClick = { haptic.confirm(); viewModel.deleteDownloads(selection.filter { id -> selected.any { it.id == id && it.downloaded } }) }) {
-                            Icon(Icons.Filled.Delete, stringResource(R.string.delete_download))
+                            Icon(ActionIcons.Delete, stringResource(R.string.delete_download))
                         }
                     }
                     if (selected.size == 1) {
@@ -707,7 +697,7 @@ private fun TitleContent(
                                 ToolbarPill(Icons.Filled.Public, stringResource(R.string.title_open_webview), { onOpenWebView(url) }, Modifier.weight(1f))
                             }
                             if (!isBook && onOpenMetadataMatch != null) {
-                                ToolbarPill(Icons.Filled.Search, stringResource(R.string.metadata_find), onOpenMetadataMatch, Modifier.weight(1f))
+                                ToolbarPill(ActionIcons.Search, stringResource(R.string.metadata_find), onOpenMetadataMatch, Modifier.weight(1f))
                             }
                         }
                     }
@@ -936,7 +926,7 @@ private fun TitleContent(
                                     viewModel.setRead(listOf(ch.id), !ch.read)
                                 },
                                 end = when (downloadState) {
-                                    RowDownload.DONE -> SwipeAction(Icons.Filled.Delete, deleteLabel, scheme.errorContainer, scheme.onErrorContainer) {
+                                    RowDownload.DONE -> SwipeAction(ActionIcons.Delete, deleteLabel, scheme.errorContainer, scheme.onErrorContainer) {
                                         // Files go only once the snackbar closes without "Undo".
                                         haptic.confirm()
                                         scope.launch {
@@ -945,7 +935,7 @@ private fun TitleContent(
                                         }
                                     }
                                     RowDownload.NONE, RowDownload.FAILED -> SwipeAction.neutral(
-                                        Icons.Filled.Download,
+                                        ActionIcons.Download,
                                         stringResource(if (downloadState == RowDownload.FAILED) CoreR.string.retry else R.string.download),
                                     ) {
                                         haptic.confirm()
@@ -1254,7 +1244,7 @@ private fun ChapterDisplaySheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                             ) {
-                                if (included) Icon(Icons.Filled.Check, null, Modifier.size(16.dp))
+                                if (included) Icon(ActionIcons.Check, null, Modifier.size(16.dp))
                                 Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1570,7 +1560,7 @@ private fun ChapterRow(
                     }
                     RowDownload.QUEUED -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Downloading, stringResource(R.string.download_queued)) }
                     RowDownload.DONE -> GlassIconButton(onClick = onDelete) { Icon(Icons.Filled.DownloadDone, stringResource(R.string.delete_download), tint = MaterialTheme.colorScheme.primary) }
-                    RowDownload.NONE -> GlassIconButton(onClick = onDownload) { Icon(Icons.Filled.Download, stringResource(R.string.download)) }
+                    RowDownload.NONE -> GlassIconButton(onClick = onDownload) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
                 }
             }
         },
@@ -1606,7 +1596,7 @@ private fun ChapterNumber(number: String?, selected: Boolean, fresh: Boolean, wi
     ) {
         MotionContent(selected, label = "number") { sel ->
             if (sel) {
-                Icon(Icons.Filled.Done, null, Modifier.size(18.dp), tint = content)
+                Icon(ActionIcons.Check, null, Modifier.size(18.dp), tint = content)
             } else {
                 Text(number ?: "–", style = MaterialTheme.typography.labelLarge, color = content, maxLines = 1)
             }

@@ -22,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +78,9 @@ internal fun MetadataSummaryCard(
                         color = colors.primary,
                     )
                     Text(meta.title, style = MaterialTheme.typography.titleMedium)
+                    meta.altTitle?.takeIf { it.isNotBlank() && it != meta.title }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
                     if (subtitle.isNotBlank()) {
                         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
@@ -105,9 +107,7 @@ internal fun MetadataSummaryCard(
                 modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
             ) {
-                TextButton(onClick = onReset) {
-                    Text(stringResource(R.string.metadata_reset), color = colors.onSurfaceVariant)
-                }
+                MetadataResetButton(onReset)
                 if (onChange != null) {
                     FilledTonalButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
                 }

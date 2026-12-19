@@ -77,6 +77,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.yomu.MainEvent
 import app.yomu.MainViewModel
+import app.yomu.defaultNavTabs
 import app.yomu.R
 import app.yomu.core.common.ErrorLog
 import app.yomu.core.datastore.AppSettings
@@ -199,10 +200,10 @@ internal fun trailName(destination: NavDestination, arguments: Bundle?): String 
  * their destinations (the library still links to the catalog and the settings).
  */
 @Composable
-fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolean = true, tabs: List<NavTab> = NavTab.entries) {
+fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolean = true, tabs: List<NavTab> = defaultNavTabs) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val shown = tabs.ifEmpty { NavTab.entries }.map(TopLevel::of)
+    val shown = tabs.ifEmpty { defaultNavTabs }.map(TopLevel::of)
     val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = true)
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
@@ -261,7 +262,12 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val barInset = if (adaptive == NavigationSuiteType.NavigationBar) FloatingNavBarDefaults.height(navLabels) + navBarsBottom else 0.dp
     val incognito by main.incognito.collectAsStateWithLifecycle()
     val resume = latest?.takeUnless { incognito }?.let { item ->
-        NavResumeAction(item.title, { main.continueLatest(item) }, { main.continueLatest(item, details = true) })
+        NavResumeAction(
+            title = item.title,
+            onResume = { main.continueLatest(item) },
+            onDetails = { main.continueLatest(item, details = true) },
+            progress = if (item.finished) 1f else item.progress,
+        )
     }
     // On the tabs themselves, the library's own bar for selected books can replace the dock for a while.
     val barVisible = !immersive && (!onHome || !barHidden.value)

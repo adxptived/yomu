@@ -28,21 +28,15 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -65,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
 import app.yomu.core.common.Share
 import app.yomu.core.network.NetworkClients
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassBackdrop
@@ -342,7 +337,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
                     GlassIconButton(onClick = onBack) {
-                        Icon(Icons.Filled.Close, stringResource(CoreR.string.close))
+                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
                     }
                     Row(
                         Modifier
@@ -386,11 +381,11 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         }
                     }
                     GlassIconButton(onClick = onBack) {
-                        Icon(Icons.Filled.Done, stringResource(CoreR.string.done))
+                        Icon(ActionIcons.Check, stringResource(CoreR.string.done))
                     }
                     Box {
                         GlassIconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
                         }
                         ExpressiveMenu(
                             expanded = showMenu,
@@ -405,13 +400,13 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                                 if (canGoBack) add(
                                     ExpressiveMenuItem(
                                         label = stringResource(R.string.webview_back),
-                                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                        icon = ActionIcons.Back,
                                     ) { failure = null; webViewRef.get()?.goBack() },
                                 )
                                 if (canGoForward) add(
                                     ExpressiveMenuItem(
                                         label = stringResource(R.string.webview_forward),
-                                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                                        icon = ActionIcons.Forward,
                                     ) { failure = null; webViewRef.get()?.goForward() },
                                 )
                                 add(
@@ -509,7 +504,7 @@ private fun InlineBrowserLoadButton(progress: () -> Float, onClick: (Boolean) ->
     val loading = progress() in 0.01f..0.99f
     IconButton(onClick = { onClick(loading) }, modifier = Modifier.size(36.dp)) {
         Icon(
-            if (loading) Icons.Filled.Close else Icons.Filled.Refresh,
+            if (loading) ActionIcons.Close else ActionIcons.Refresh,
             stringResource(if (loading) R.string.webview_stop else R.string.webview_reload),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),

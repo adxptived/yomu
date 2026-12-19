@@ -24,13 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Translate
-import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
@@ -56,6 +53,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassEase
@@ -65,6 +63,7 @@ import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuOptions
@@ -104,7 +103,7 @@ fun DictionaryScreen(
             GlassTopBarBackground(topBarBackdrop) { Column {
                 TopAppBar(
                     colors = glassTopBarColors(),
-                    title = { Text(stringResource(R.string.dict_title)) },
+                    title = { TopBarTitle(stringResource(R.string.dict_title)) },
                     actions = {
                         AnimatedVisibility(
                             visible = tab == 1 && wordCount > 0,
@@ -190,7 +189,7 @@ private fun LookupTab(
                 item(key = "lookup") {
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.dict_search_for, term)) },
-                        leadingContent = { Icon(Icons.Default.Search, null) },
+                        leadingContent = { Icon(ActionIcons.Search, null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier.clickable { submit(term) },
                     )
@@ -285,8 +284,8 @@ private fun LookupTab(
                         }
                         GlassIconButton(onClick = { translate = word }) { Icon(Icons.Default.Translate, stringResource(R.string.dict_translate)) }
                         GlassIconButton(onClick = viewModel::toggleSave) {
-                            if (saved != null) Icon(Icons.Default.Bookmark, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
-                            else Icon(Icons.Outlined.BookmarkBorder, stringResource(R.string.dict_save))
+                            if (saved != null) Icon(ActionIcons.BookmarkFilled, stringResource(R.string.dict_unsave), tint = MaterialTheme.colorScheme.primary)
+                            else Icon(ActionIcons.Bookmark, stringResource(R.string.dict_save))
                         }
                     }
                     if (r.value.online) Text(stringResource(R.string.dict_online_source), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

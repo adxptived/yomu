@@ -2,6 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.LocalReduceMotion
 import android.content.ClipboardManager
 import android.content.Context
@@ -36,24 +37,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.GppMaybe
@@ -117,6 +110,7 @@ import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.TabCrossfade
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCheckbox
@@ -405,19 +399,19 @@ fun ExtensionsScreen(
                                             onCancel = { searching = false; searchState.value = "" },
                                         )
                                     } else {
-                                        Text(stringResource(R.string.ext_title))
+                                        TopBarTitle(stringResource(R.string.ext_title))
                                     }
                                 }
                             },
                             navigationIcon = {
                                 GlassIconButton(onClick = onBack) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back))
+                                    Icon(ActionIcons.Back, stringResource(CoreR.string.back))
                                 }
                             },
                             actions = actions@{
                                 if (searching) return@actions
                                 GlassIconButton(onClick = { searching = true }) {
-                                    Icon(Icons.Filled.Search, stringResource(R.string.ext_search_hint))
+                                    Icon(ActionIcons.Search, stringResource(R.string.ext_search_hint))
                                 }
                                 GlassIconButton(onClick = {
                                     if (tab == 2) {
@@ -425,15 +419,15 @@ fun ExtensionsScreen(
                                         uiScope.launch { reposListState.scrollToItem(0) }
                                     } else onAddSource()
                                 }) {
-                                    Icon(Icons.Filled.Add, stringResource(if (tab == 2) R.string.ext_add_repo else R.string.connection_title))
+                                    Icon(ActionIcons.Add, stringResource(if (tab == 2) R.string.ext_add_repo else R.string.connection_title))
                                 }
                                 GlassIconButton(onClick = { showMenu = true }) {
-                                    Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                                    Icon(ActionIcons.More, stringResource(CoreR.string.more))
                                 }
                                 YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                     YomuMenuItem(stringResource(R.string.source_view), icon = Icons.Filled.Settings,
                                         onClick = { viewOpen = true; showMenu = false })
-                                    YomuMenuItem(stringResource(R.string.ext_refresh), icon = Icons.Filled.Refresh,
+                                    YomuMenuItem(stringResource(R.string.ext_refresh), icon = ActionIcons.Refresh,
                                         onClick = { viewModel.refresh(); showMenu = false })
                                     YomuMenuItem(stringResource(R.string.ln_network_title), icon = Icons.Outlined.Settings,
                                         onClick = { networkOpen = true; showMenu = false })
@@ -681,7 +675,7 @@ fun ExtensionsScreen(
                                             },
                                             trailingContent = {
                                                 GlassIconButton(onClick = { removeNovel = url }) {
-                                                    Icon(Icons.Outlined.Delete, stringResource(CoreR.string.delete))
+                                                    Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
                                                 }
                                             },
                                         )
@@ -1039,7 +1033,7 @@ private fun LazyListScope.lnInstalledTabSection(
                                 Icon(Icons.Outlined.Settings, stringResource(R.string.ln_plugin_settings))
                             }
                             GlassIconButton(onClick = { onRemovePlugin(plugin.manifest.id) }) {
-                                Icon(Icons.Default.Delete, stringResource(R.string.ln_remove_plugin))
+                                Icon(ActionIcons.Delete, stringResource(R.string.ln_remove_plugin))
                             }
                         }
                     },
@@ -1212,7 +1206,7 @@ private fun LazyListScope.installedTab(
                 YomuSecondaryButton(onClick = { onTrust(u) }, contentPadding = PaddingValues(horizontal = Dimens.m)) {
                     Text(stringResource(R.string.ext_trust))
                 }
-                GlassIconButton(onClick = { onUninstall(u) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.ext_uninstall)) }
+                GlassIconButton(onClick = { onUninstall(u) }) { Icon(ActionIcons.Delete, stringResource(R.string.ext_uninstall)) }
             }
         }
         item(key = "untrusted-d") { HorizontalDivider(Modifier.padding(vertical = Dimens.s)) }
@@ -1530,7 +1524,7 @@ private fun StoreRow(s: StoreState, onDetails: () -> Unit, onRemove: () -> Unit)
                 tint = if (s.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
             )
         },
-        trailingContent = { GlassIconButton(onClick = onRemove) { Icon(Icons.Outlined.Delete, stringResource(CoreR.string.delete)) } },
+        trailingContent = { GlassIconButton(onClick = onRemove) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) } },
     )
 }
 
@@ -1597,7 +1591,7 @@ private fun AddStoreCard(
                         }
                     } else {
                         GlassIconButton(onClick = { onEdit("") }) {
-                            Icon(Icons.Filled.Close, stringResource(CoreR.string.clear))
+                            Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
                         }
                     }
                 },
@@ -1894,7 +1888,7 @@ private fun ExtensionSourceRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 Box {
-                    GlassIconButton(onClick = { showMenu = true }) { Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         if (info.hasSettings) {
                             YomuMenuItem(

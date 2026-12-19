@@ -1,6 +1,5 @@
 package app.yomu.feature.editor
 
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileCopy
 import android.text.format.DateUtils
@@ -14,14 +13,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Save
+import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.CircularProgressIndicator
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.EditorActionBar
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
@@ -158,8 +158,8 @@ private fun PlainEditorScaffold(onBack: () -> Unit, content: @Composable () -> U
     Scaffold(topBar = {
         TopAppBar(
             colors = glassTopBarColors(solid = true),
-            title = { Text(stringResource(R.string.editor_title)) },
-            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+            title = { TopBarTitle(stringResource(R.string.editor_title)) },
+            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
         )
     }) { padding -> Box(Modifier.padding(padding).fillMaxSize()) { content() } }
 }
@@ -179,15 +179,15 @@ internal fun EditorTopBar(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column {
-        TopAppBar(
-            colors = glassTopBarColors(solid = true),
+        EditorActionBar(
+            actionCount = 4,
             title = {
                 Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             },
-            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
+            navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
             actions = {
                 GlassIconButton(onClick = onUndo, enabled = status.canUndo && !status.busy) {
                     Icon(Icons.AutoMirrored.Filled.Undo, status.undoLabel?.let { stringResource(R.string.editor_undo_label, it) } ?: stringResource(CoreR.string.undo))
@@ -197,7 +197,7 @@ internal fun EditorTopBar(
                 }
                 GlassIconButton(onClick = onSave, enabled = status.dirty && !status.busy) { Icon(Icons.Default.Save, stringResource(R.string.editor_save_to_book)) }
                 Box {
-                    GlassIconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = { menuOpen = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { menu { menuOpen = false } }
                 }
             },
@@ -239,7 +239,7 @@ internal fun ColumnScope.SaveMenuItems(
     extra()
     HorizontalDivider()
     YomuMenuItem(
-        text = stringResource(R.string.editor_discard_changes), icon = Icons.Default.Delete, destructive = true,
+        text = stringResource(R.string.editor_discard_changes), icon = ActionIcons.Delete, destructive = true,
         onClick = { dismiss(); onDiscard() },
     )
 }

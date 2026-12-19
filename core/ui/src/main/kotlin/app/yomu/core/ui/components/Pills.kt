@@ -29,12 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -49,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,6 +98,7 @@ fun PillTabRow(
         tabs.forEach { tab ->
             val interaction = remember(tab.key) { MutableInteractionSource() }
             val isSelected = tab.key == selected
+            val selection by animateMotionFloat(if (isSelected) 1f else 0f, "pill-tab-lift")
             val bg by animateColorAsState(
                 targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
                 animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
@@ -121,7 +117,9 @@ fun PillTabRow(
                 Modifier
             }
             Row(
-                reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(interaction)
+                reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp)
+                    .graphicsLayer { translationY = -1.5.dp.toPx() * 4f * selection * (1f - selection) }
+                    .glassPress(interaction)
                     .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                     .background(bg)
                     .combinedClickable(interaction, LocalIndication.current, onClick = { onSelect(tab.key) }, onLongClick = longPress)
@@ -160,7 +158,7 @@ fun PillTabRow(
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(ActionIcons.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -258,7 +256,7 @@ fun RemovableChip(label: String, onRemove: () -> Unit, removeLabel: String = str
     ) {
         Row(Modifier.padding(start = Dimens.m, end = Dimens.s), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(label, Modifier.widthIn(max = 220.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Icon(Icons.Filled.Close, null, Modifier.size(16.dp))
+            Icon(ActionIcons.Close, null, Modifier.size(16.dp))
         }
     }
 }
@@ -336,7 +334,7 @@ fun TabsPickerSheet(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
-            Icon(Icons.Filled.Add, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(ActionIcons.Add, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
             Text(stringResource(R.string.tabs_new), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
         }
         GlassButton(
@@ -373,18 +371,18 @@ fun TabActionsSheet(
         dismissSheet = LocalSheetDismiss.current ?: onDismiss
         SheetTitle(name)
         SettingsGroup {
-            SheetAction(Icons.Filled.Edit, stringResource(R.string.rename)) { renaming = true }
+            SheetAction(ActionIcons.Edit, stringResource(R.string.rename)) { renaming = true }
             if (canMoveLeft) {
                 SheetRowDivider()
-                SheetAction(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }
+                SheetAction(ActionIcons.Back, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }
             }
             if (canMoveRight) {
                 SheetRowDivider()
-                SheetAction(Icons.AutoMirrored.Filled.ArrowForward, stringResource(R.string.tabs_move_right)) { onMove(1); dismissSheet() }
+                SheetAction(ActionIcons.Forward, stringResource(R.string.tabs_move_right)) { onMove(1); dismissSheet() }
             }
         }
         SettingsGroup {
-            SheetAction(Icons.Filled.Delete, stringResource(R.string.tabs_delete), destructive = true) { deleting = true }
+            SheetAction(ActionIcons.Delete, stringResource(R.string.tabs_delete), destructive = true) { deleting = true }
         }
     }
     if (renaming) {

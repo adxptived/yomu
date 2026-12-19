@@ -17,14 +17,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.LibraryBooks
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.FilterChipsRow
@@ -152,7 +150,7 @@ fun GlossaryContent(
                         YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                             YomuMenuItem(
                                 text = stringResource(R.string.gloss_all_books),
-                                icon = Icons.Default.LibraryBooks,
+                                icon = Icons.AutoMirrored.Filled.LibraryBooks,
                                 selected = bookFilter == null,
                                 onClick = { bookMenu = false; viewModel.bookFilter.value = null },
                             )
@@ -166,10 +164,10 @@ fun GlossaryContent(
                             }
                         }
                     }
-                    GlassIconButton(onClick = { adding = true }) { Icon(Icons.Default.Add, stringResource(R.string.gloss_add)) }
+                    GlassIconButton(onClick = { adding = true }) { Icon(ActionIcons.Add, stringResource(R.string.gloss_add)) }
                     Box {
                         GlassIconButton(onClick = { moreMenu = true }) {
-                            Icon(Icons.Default.MoreVert, stringResource(app.yomu.core.ui.R.string.more))
+                            Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more))
                         }
                         YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                             if (!incognito) {
@@ -288,7 +286,7 @@ fun GlossaryContent(
                                     Icon(Icons.Default.Book, stringResource(R.string.gloss_open_book))
                                 }
                             }
-                            GlassIconButton(onClick = { deleting = entry }) { Icon(Icons.Default.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
+                            GlassIconButton(onClick = { deleting = entry }) { Icon(ActionIcons.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
                         }
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

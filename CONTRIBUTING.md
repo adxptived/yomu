@@ -32,6 +32,8 @@ Modules and data flows are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Code rules
 
+Before changing or reviewing UI/UX, read the [design code](DESIGN.md), open the matching visual reference and check the affected states.
+
 - Kotlin, idiomatic, without deprecated APIs; formatting — `kotlin.code.style=official` (detekt + formatting rules).
 - Dependencies only through `gradle/libs.versions.toml`; shared module settings — convention plugins in `build-logic`.
 - **Every UI string goes into `strings.xml`**, in both languages at once: `values/` (English) and `values-ru/` (Russian). No hardcoded text in code.

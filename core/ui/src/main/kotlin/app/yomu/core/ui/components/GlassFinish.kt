@@ -13,6 +13,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -198,6 +199,9 @@ fun GlassIconButton(
     IconButton(
         onClick = onClick,
         modifier = modifier.glassPress(interaction),
+        colors = IconButtonDefaults.iconButtonColors(
+            contentColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.14f),
+        ),
         enabled = enabled,
         interactionSource = interaction,
     ) {
