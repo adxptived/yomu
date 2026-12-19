@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -87,6 +86,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.topBarCorner
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PreferenceSlider
@@ -554,7 +554,7 @@ internal fun ImageViewerDialog(model: Any, onDismiss: () -> Unit) {
                 contentDescription = stringResource(R.string.reader_image),
                 modifier = Modifier.fillMaxSize(),
             )
-            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }

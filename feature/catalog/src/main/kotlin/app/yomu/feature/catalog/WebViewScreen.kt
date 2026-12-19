@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -71,6 +70,8 @@ import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.TopBarHeight
+import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.RequireWebView
@@ -141,7 +142,6 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
         }
     }
 
-    val topBarHeight = 60.dp
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         containerColor = MaterialTheme.colorScheme.background,
@@ -152,7 +152,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
             // sites with a fixed header that would otherwise be covered by the address pill.
             val safeViewport = Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = LocalNavBarInset.current)))
-                .padding(top = topBarHeight)
+                .padding(top = TopBarHeight)
             val viewport = if (dockToolbar) safeViewport else Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             RequireWebView(safeViewport) {
@@ -334,15 +334,14 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
             Box(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .statusBarsPadding(),
+                    .fillMaxWidth(),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().height(topBarHeight).padding(horizontal = Dimens.m),
+                    Modifier.fillMaxWidth().topBarRow(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
-                    GlassIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                    GlassIconButton(onClick = onBack) {
                         Icon(Icons.Filled.Close, stringResource(CoreR.string.close))
                     }
                     Row(
@@ -386,11 +385,11 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                             }
                         }
                     }
-                    GlassIconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
+                    GlassIconButton(onClick = onBack) {
                         Icon(Icons.Filled.Done, stringResource(CoreR.string.done))
                     }
                     Box {
-                        GlassIconButton(onClick = { showMenu = true }, modifier = Modifier.size(44.dp)) {
+                        GlassIconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
                         }
                         ExpressiveMenu(

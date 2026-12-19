@@ -3,6 +3,9 @@ package app.yomu.core.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBarColors
@@ -13,7 +16,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.HazeState
+
+// Keep custom reader, player and browser rows aligned with Material 3 TopAppBar.
+val TopBarHeight = 64.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Modifier.topBarRow(): Modifier = windowInsetsPadding(TopAppBarDefaults.windowInsets)
+    .heightIn(min = TopBarHeight)
+    .padding(horizontal = Dimens.xs)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Modifier.topBarCorner(): Modifier = windowInsetsPadding(TopAppBarDefaults.windowInsets)
+    .padding(horizontal = Dimens.xs, vertical = (TopBarHeight - Dimens.touch) / 2)
 
 val LocalDimTopBars = compositionLocalOf { false }
 

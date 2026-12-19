@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -155,6 +154,8 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.topBarCorner
+import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
@@ -354,7 +355,7 @@ fun AudioPlayerScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .statusBarsPadding()
+                        .topBarRow()
                         .pointerInput(Unit) {
                             var rawY = 0f
                             val tracker = VelocityTracker()
@@ -390,8 +391,7 @@ fun AudioPlayerScreen(
                                     dismissScope.launch { dismissOffset.snapTo(next * 0.65f) }
                                 }
                             }
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     GlassIconButton(onClick = onBack) {
@@ -1081,7 +1081,7 @@ private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit
             } else {
                 CoverImage(null, title, Modifier.fillMaxSize())
             }
-            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
         }
@@ -2354,8 +2354,7 @@ private fun FullscreenVideoDialog(
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .topBarRow(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {

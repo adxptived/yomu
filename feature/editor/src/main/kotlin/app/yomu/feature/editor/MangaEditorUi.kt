@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -97,6 +96,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.topBarCorner
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetTitle
@@ -431,10 +431,10 @@ private fun PagePreview(s: MangaState, start: Int, onTranslate: (Int) -> Unit, o
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp)
                     .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
             )
-            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
                 Icon(Icons.Default.Close, stringResource(CoreR.string.close), tint = Color.White)
             }
-            GlassIconButton(onClick = { onTranslate(pager.currentPage) }, modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(8.dp)) {
+            GlassIconButton(onClick = { onTranslate(pager.currentPage) }, modifier = Modifier.align(Alignment.TopStart).topBarCorner()) {
                 Icon(Icons.Default.Translate, stringResource(R.string.editor_translate_page), tint = Color.White)
             }
         }

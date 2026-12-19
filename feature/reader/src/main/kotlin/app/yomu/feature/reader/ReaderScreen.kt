@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -157,6 +156,8 @@ import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.TopBarHeight
+import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.KeyBus
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -1116,7 +1117,7 @@ fun ReaderScreen(
             BookmarkRibbon(
                 bookmarked = bookmarkedHere,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 24.dp),
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = Dimens.l),
             )
         }
 
@@ -1158,7 +1159,7 @@ fun ReaderScreen(
         chapterPull?.takeIf { !it.forward }?.let { pull ->
             ChapterPullPill(
                 pull,
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp),
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = TopBarHeight),
             )
         }
 
@@ -1607,8 +1608,7 @@ private fun ReaderTopBar(
         Row(
             Modifier.fillMaxWidth()
                 .background(if (onImage) scrim.copy(alpha = 0.84f) else Color.Transparent)
-                .statusBarsPadding().padding(top = Dimens.xs)
-                .heightIn(min = Dimens.touch).padding(horizontal = Dimens.m),
+                .topBarRow(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
