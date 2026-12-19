@@ -304,7 +304,12 @@ class SourceManager(
         override val supportsLatest = false
     }
 
-    suspend fun addOpds(name: String, url: String, username: String?, password: String?): Long {
+    suspend fun existingOpds(url: String): Long? {
+        val id = OpdsSource("", url.trim()).id
+        return db.sources().get(id)?.takeIf { it.kind == KIND_OPDS }?.id
+    }
+
+    suspend fun addOpds(name: String, url: String, username: String?, password: String?, preserveExisting: Boolean = false): Long {
         val address = url.trim()
         if (android.net.Uri.parse(address).encodedUserInfo != null) throw IOException("Enter OPDS credentials in the username and password fields")
         val src = OpdsSource(name, address, "all", username, password)
@@ -319,6 +324,7 @@ class SourceManager(
         val config = json.encodeToString(configSerializer, cfg)
         db.withTransaction {
             val existing = db.sources().get(src.id)
+            if (preserveExisting && existing != null) return@withTransaction
             db.sources().upsert(
                 existing?.copy(name = name, configJson = config)
                     ?: SourceEntity(src.id, name, "all", KIND_OPDS, pinned = true, enabled = true, configJson = config, lastUsedAt = 0),

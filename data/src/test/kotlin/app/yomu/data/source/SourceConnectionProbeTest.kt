@@ -142,10 +142,19 @@ class SourceConnectionProbeTest {
         answer(opds, "application/atom+xml")
         probe.probe(url(), username = "reader", password = "secret")
         val auth = server.takeRequest().getHeader("Authorization")
-        assertTrue("Basic credentials are missing: $auth", auth?.startsWith("Basic ") == true)
+        assertTrue("Basic credentials are missing", auth?.startsWith("Basic ") == true)
         answer(opds, "application/atom+xml")
         probe.probe(url())
         assertEquals(null, server.takeRequest().getHeader("Authorization"))
+    }
+
+    @Test
+    fun `same origin redirects keep explicit login for paths requiring encoding`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/catalog"))
+        answer(opds, "application/atom+xml")
+        val result = probe.probe(server.url("/").toString() + "my books", username = "reader", password = "fixture")
+        assertTrue(result is ProbeResult.Recognised)
+        repeat(2) { assertTrue(server.takeRequest().getHeader("Authorization")?.startsWith("Basic ") == true) }
     }
 
     @Test

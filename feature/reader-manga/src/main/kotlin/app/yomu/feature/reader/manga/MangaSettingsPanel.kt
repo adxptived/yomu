@@ -134,10 +134,6 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
                 steps = 5,
             )
             PreferenceSwitch(stringResource(R.string.mr_webtoon_gaps), s.webtoonGaps, { v -> update { it.copy(webtoonGaps = v) } })
-            PreferenceSwitch(
-                stringResource(R.string.mr_webtoon_double_tap), s.webtoonDoubleTapZoom, { v -> update { it.copy(webtoonDoubleTapZoom = v) } },
-                stringResource(R.string.mr_webtoon_double_tap_sum),
-            )
         } else {
             PreferenceSwitch(stringResource(R.string.mr_dual), s.dualPageLandscape, { v -> update { it.copy(dualPageLandscape = v) } }, summary = stringResource(R.string.mr_dual_sum))
             if (s.dualPageLandscape) {
@@ -219,6 +215,17 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
                 { v -> update { it.copy(startZoomAnchor = v) } },
             )
         }
+        if (s.direction == MangaDirection.WEBTOON) {
+            PreferenceSwitch(
+                stringResource(R.string.mr_webtoon_double_tap), s.webtoonDoubleTapZoom, { v -> update { it.copy(webtoonDoubleTapZoom = v) } },
+                stringResource(R.string.mr_webtoon_double_tap_sum),
+            )
+            if (s.zoomLock) {
+                androidx.compose.material3.TextButton(onClick = { update { it.copy(zoomLock = false) } }) {
+                    Text(stringResource(R.string.mr_unlock))
+                }
+            }
+        }
         PreferenceSlider(
             stringResource(R.string.mr_double_tap_zoom),
             s.doubleTapZoom,
@@ -228,8 +235,11 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
             steps = 13,
             summary = stringResource(R.string.mr_double_tap_zoom_sum),
         )
+        PreferenceSwitch(
+            stringResource(R.string.mr_zoom_lock), s.zoomLock, { v -> update { it.copy(zoomLock = v) } },
+            summary = stringResource(if (s.direction == MangaDirection.WEBTOON) R.string.mr_strip_lock_summary else R.string.mr_zoom_lock_summary),
+        )
         PreferenceSwitch(stringResource(R.string.mr_page_number), s.showPageNumber, { v -> update { it.copy(showPageNumber = v) } }, summary = stringResource(R.string.mr_page_number_sum))
-        PreferenceSwitch(stringResource(R.string.mr_zoom_lock), s.zoomLock, { v -> update { it.copy(zoomLock = v) } }, summary = stringResource(R.string.mr_zoom_lock_summary))
         PreferenceSlider(
             stringResource(R.string.mr_preload),
             s.preload.toFloat(),

@@ -80,10 +80,21 @@ object ImageOps {
         return o.outWidth to o.outHeight
     }
 
-    fun isImage(bytes: ByteArray): Boolean {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
-        return o.outWidth > 0 && o.outHeight > 0
+    internal fun validDimensions(width: Int, height: Int): Boolean =
+        width > 0 && height > 0 && width.toLong() * height <= MAX_PIXELS
+
+    /** Validate provider data before allocating the full encoded byte array, even for non-seekable streams. */
+    fun importImage(cacheDir: File, open: () -> java.io.InputStream): ByteArray? {
+        val staged = File.createTempFile("image-", ".tmp", cacheDir)
+        try {
+            app.yomu.domain.export.ImportInput(open(), 32 * 1024 * 1024).use { input ->
+                staged.outputStream().use { output -> input.copyTo(output) }
+            }
+            val (width, height) = bounds(staged)
+            return if (validDimensions(width, height)) staged.readBytes() else null
+        } finally {
+            staged.delete()
+        }
     }
 
     fun decode(file: File, maxSide: Int = 0): Bitmap {

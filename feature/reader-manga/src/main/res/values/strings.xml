@@ -14,11 +14,11 @@
     <string name="mr_mode">Reading mode</string>
     <string name="mr_dir_ltr">Left to right</string>
     <string name="mr_dir_rtl">Right to left</string>
-    <string name="mr_dir_vertical">Vertical</string>
+    <string name="mr_dir_vertical">Paged</string>
     <string name="mr_dir_webtoon">Webtoon</string>
     <string name="mr_dir_ltr_sum">Like a book: the next page is on the right. Comics, manhwa, most translations.</string>
     <string name="mr_dir_rtl_sum">Japanese order: the next page is on the left. For manga printed right to left.</string>
-    <string name="mr_dir_vertical_sum">One page at a time, swipe up for the next one.</string>
+    <string name="mr_dir_vertical_sum">One page at a time vertically, swipe up for the next one.</string>
     <string name="mr_dir_webtoon_sum">A continuous strip: for webtoons and long-strip manhua.</string>
     <string name="mr_scale">Page size</string>
     <string name="mr_scale_screen">Fit screen</string>
@@ -55,12 +55,13 @@
     <string name="mr_zoom_anchor_end">Reading end</string>
     <string name="mr_page_number">Page number</string>
     <string name="mr_zoom_lock">Lock view</string>
+    <string name="mr_strip_lock_summary">Keep this zoom while scrolling through the strip.</string>
     <string name="mr_zoom_lock_summary">Keep this zoom and stop page turns; only scrolling moves the page</string>
     <string name="mr_preload">Pages loaded ahead</string>
     <string name="mr_webtoon_padding">Side margins</string>
     <string name="mr_webtoon_gaps">Gaps between pages</string>
     <string name="mr_webtoon_double_tap">Zoom with a double tap</string>
-    <string name="mr_webtoon_double_tap_sum">Single taps then wait a moment to tell a double tap apart. Pinch zoom always works</string>
+    <string name="mr_webtoon_double_tap_sum">Single taps then wait a moment to tell a double tap apart. Unlock zoom to use pinch or double tap</string>
     <string name="mr_image">Image</string>
     <string name="mr_brightness">Brightness</string>
     <string name="mr_contrast">Contrast</string>
@@ -99,4 +100,5 @@
     <string name="mr_invert_sum">White lines on a black page</string>
     <string name="mr_volume_keys_sum">Volume buttons turn pages</string>
     <string name="mr_volume_invert_sum">Volume up turns forward</string>
+    <string name="mr_unlock">Unlock zoom</string>
 </resources>

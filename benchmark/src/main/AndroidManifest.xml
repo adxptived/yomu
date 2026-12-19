@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="app.yomu.reader.audit19r8" />
+    </queries>
+</manifest>

@@ -898,9 +898,7 @@ fun CatalogSmartFeedScreen(
                             Column(
                                 Modifier.fillMaxWidth()
                                     // Extend the blur past the buttons without pushing the first shelf down.
-                                    .padding(bottom = 12.dp)
-                                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (state.mode is CatalogMode.SourceScope) 0.94f else 0f))
-                                    .padding(bottom = 8.dp),
+                                    .padding(bottom = 20.dp),
                             ) {
                                 val placeholder = when (state.mode) {
                                     CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)

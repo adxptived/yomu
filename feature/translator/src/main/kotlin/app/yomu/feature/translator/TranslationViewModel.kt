@@ -15,6 +15,7 @@ import app.yomu.domain.translation.TranslationPrivacy
 import app.yomu.domain.translation.TranslationResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -130,24 +131,32 @@ class TranslationViewModel(
 
     private fun translate() {
         val s = _state.value
-        if (s.source.isBlank()) return
         job?.cancel()
+        if (s.source.isBlank()) {
+            _state.update { it.copy(result = UiState.Empty, translationError = null, consent = null, modelDownloadError = null) }
+            return
+        }
         job = viewModelScope.launch(ScreenErrors) {
             _state.update { it.copy(result = UiState.Loading, translationError = null, consent = null, modelDownloadError = null) }
-            val to = s.to.ifBlank { service.targetLanguage() }
-            val shield = TextShield(glossary.shieldRules(s.bookId), s.retainHonorifics)
-            runCatching { service.translate(s.source, s.from, to, s.engineId, shield) }
-                .onSuccess { r -> _state.update { it.copy(result = UiState.Data(r), to = to) } }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
-                    _state.update {
-                        it.copy(
-                            result = UiState.Error(app.yomu.core.common.AppError.from(e)),
-                            translationError = (e as? TranslationException)?.kind,
-                            consent = (e as? CloudConsentRequired)?.request,
-                        )
-                    }
+            try {
+                val to = s.to.ifBlank { service.targetLanguage() }
+                val shield = TextShield(glossary.shieldRules(s.bookId), s.retainHonorifics)
+                ensureActive()
+                val translated = service.translate(s.source, s.from, to, s.engineId, shield)
+                ensureActive()
+                _state.update { it.copy(result = UiState.Data(translated), to = to) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ensureActive()
+                _state.update {
+                    it.copy(
+                        result = UiState.Error(app.yomu.core.common.AppError.from(e)),
+                        translationError = (e as? TranslationException)?.kind,
+                        consent = (e as? CloudConsentRequired)?.request,
+                    )
                 }
+            }
         }
     }
 

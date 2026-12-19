@@ -921,6 +921,8 @@ private fun TitleContent(
                             Text(stringResource(R.string.chapters_empty), modifier = Modifier.padding(Dimens.l), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         else -> items(list, key = { it.id }) { ch ->
+                            val task = pending[ch.id]
+                            val downloadState = chapterDownloadState(ch.downloaded, task?.status)
                             val markLabel = stringResource(if (ch.read) R.string.mark_unread else R.string.mark_read)
                             val deleteLabel = stringResource(R.string.delete_download)
                             val deletedText = stringResource(R.string.title_downloads_deleted)
@@ -933,8 +935,8 @@ private fun TitleContent(
                                     haptic.confirm()
                                     viewModel.setRead(listOf(ch.id), !ch.read)
                                 },
-                                end = when {
-                                    ch.downloaded -> SwipeAction(Icons.Filled.Delete, deleteLabel, scheme.errorContainer, scheme.onErrorContainer) {
+                                end = when (downloadState) {
+                                    RowDownload.DONE -> SwipeAction(Icons.Filled.Delete, deleteLabel, scheme.errorContainer, scheme.onErrorContainer) {
                                         // Files go only once the snackbar closes without "Undo".
                                         haptic.confirm()
                                         scope.launch {
@@ -942,18 +944,22 @@ private fun TitleContent(
                                             if (r != SnackbarResult.ActionPerformed) viewModel.deleteDownloads(listOf(ch.id), notify = false)
                                         }
                                     }
-                                    pending == null -> SwipeAction.neutral(Icons.Filled.Download, stringResource(R.string.download)) {
+                                    RowDownload.NONE, RowDownload.FAILED -> SwipeAction.neutral(
+                                        Icons.Filled.Download,
+                                        stringResource(if (downloadState == RowDownload.FAILED) CoreR.string.retry else R.string.download),
+                                    ) {
                                         haptic.confirm()
                                         viewModel.download(listOf(ch.id))
                                     }
-                                    else -> null
+                                    RowDownload.RUNNING, RowDownload.QUEUED -> null
                                 },
                             ) {
                                 ChapterRow(
                                     chapter = ch,
                                     number = ch.numberLabel(),
                                     numberWidth = numberWidth,
-                                    pending = pending[ch.id],
+                                    pending = task,
+                                    downloadState = downloadState,
                                     selected = ch.id in selection,
                                     onClick = { if (selecting) viewModel.toggleSelect(ch.id) else read(ch) },
                                     onLongClick = { viewModel.toggleSelect(ch.id) },
@@ -1498,7 +1504,14 @@ private fun LinkRow(link: SBookLink, onDownload: () -> Unit) {
 }
 
 /** Download state of a chapter row, for animating between its icons. */
-private enum class RowDownload { FAILED, RUNNING, QUEUED, DONE, NONE }
+internal enum class RowDownload { FAILED, RUNNING, QUEUED, DONE, NONE }
+
+internal fun chapterDownloadState(downloaded: Boolean, status: DownloadStatus?): RowDownload = when (status) {
+    DownloadStatus.FAILED -> RowDownload.FAILED
+    DownloadStatus.RUNNING -> RowDownload.RUNNING
+    DownloadStatus.PAUSED, DownloadStatus.QUEUED -> RowDownload.QUEUED
+    DownloadStatus.DONE, DownloadStatus.CANCELLED, null -> if (downloaded) RowDownload.DONE else RowDownload.NONE
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1507,6 +1520,7 @@ private fun ChapterRow(
     number: String?,
     numberWidth: Dp,
     pending: DownloadItem?,
+    downloadState: RowDownload,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1547,16 +1561,7 @@ private fun ChapterRow(
             }
         },
         trailingContent = {
-            val state = when {
-                pending != null -> when (pending.status) {
-                    DownloadStatus.FAILED -> RowDownload.FAILED
-                    DownloadStatus.RUNNING -> RowDownload.RUNNING
-                    else -> RowDownload.QUEUED
-                }
-                chapter.downloaded -> RowDownload.DONE
-                else -> RowDownload.NONE
-            }
-            MotionContent(state, label = "chapter-download") { st ->
+            MotionContent(downloadState, label = "chapter-download") { st ->
                 when (st) {
                     RowDownload.FAILED -> GlassIconButton(onClick = onDownload) { Icon(Icons.Filled.ErrorOutline, stringResource(CoreR.string.retry), tint = MaterialTheme.colorScheme.error) }
                     RowDownload.RUNNING -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {

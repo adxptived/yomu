@@ -244,7 +244,7 @@
     <string name="rs_manga_direction">Reading direction</string>
     <string name="rs_dir_ltr">Left to right</string>
     <string name="rs_dir_rtl">Right to left</string>
-    <string name="rs_dir_vertical">Vertical</string>
+    <string name="rs_dir_vertical">Paged</string>
     <string name="rs_dir_webtoon">Webtoon</string>
     <string name="rs_manga_scale">Scale</string>
     <string name="rs_scale_screen">Fit screen</string>
@@ -607,4 +607,7 @@
     <string name="rs_overscroll_pull_summary">Pull past the start or end of a chapter to open the neighbour</string>
     <string name="reader_release_next_chapter">Release for next chapter</string>
     <string name="reader_release_previous_chapter">Release for previous chapter</string>
+    <string name="stats_heatmap_description">Reading time from %1$s to %2$s. Days with reading: %3$d</string>
+    <string name="stats_show_days">Show daily reading time</string>
+    <string name="stats_hide_days">Hide days</string>
 </resources>

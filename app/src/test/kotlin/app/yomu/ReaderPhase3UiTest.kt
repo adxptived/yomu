@@ -6,7 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +49,36 @@ class ReaderPhase3UiTest {
     @After
     fun tearDown() {
         stopKoin()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun slowLayoutKeepsThePageCoveredUntilReadyAndAllowsRetry() {
+        val ready = androidx.compose.runtime.mutableStateOf(false)
+        var retries = 0
+        compose.setContent {
+            YomuTheme(forceDark = true) {
+                app.yomu.feature.reader.TextLayoutWait(
+                    ready.value,
+                    androidx.compose.ui.graphics.Color.White,
+                    androidx.compose.ui.graphics.Color.Black,
+                ) { retries++ }
+            }
+        }
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.onNodeWithText("Laying out the pages…").assertIsDisplayed()
+        val pixels = compose.onNodeWithText("Retry").captureToImage().toPixelMap()
+        assertTrue("Retry must have dark ink on white paper", (0 until pixels.height).any { y ->
+            (0 until pixels.width).any { x -> pixels[x, y].luminance() < 0.18f }
+        })
+        compose.onNodeWithText("Retry").performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.runOnUiThread { ready.value = true }
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.onNodeWithText("Laying out the pages…").assertDoesNotExist()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
     }
 
     @Test

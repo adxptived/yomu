@@ -94,11 +94,6 @@ internal fun CatalogHeroCarousel(
     val pagerState = rememberPagerState(pageCount = { slides.size })
     val reduceMotion = LocalReduceMotion.current
 
-    val batchKey = slides.firstOrNull()?.let { "${it.source.id}:${it.item.url}" }
-    LaunchedEffect(batchKey) {
-        if (pagerState.currentPage != 0) pagerState.scrollToPage(0)
-    }
-
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
     LaunchedEffect(slides.size, dragging, reduceMotion) {
         if (!reduceMotion && slides.size > 1 && !dragging) {
@@ -162,6 +157,7 @@ internal fun CatalogHeroCarousel(
 
         HorizontalPager(
             state = pagerState,
+            key = { index -> slides[index].let { "${it.source.id}:${it.item.url}" } },
             contentPadding = PaddingValues(horizontal = Dimens.l),
             pageSpacing = Dimens.m,
             modifier = Modifier.fillMaxWidth(),

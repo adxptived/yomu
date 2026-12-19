@@ -601,7 +601,12 @@ private fun Heatmap(s: StatsSummary) {
     val weeks = StatsSummary.HEATMAP_WEEKS
     val max = (s.heatmap.values.maxOrNull() ?: 0L).coerceAtLeast(15 * 60_000L)
     val activeDays = s.heatmap.count { it.value > 0 }
-    Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = activeDays.toString() }) {
+    val locale = TimeFormat.localeOf(LocalContext.current)
+    val description = stringResource(
+        R.string.stats_heatmap_description, shortDate(s.heatmapStart, locale), shortDate(today, locale), activeDays,
+    )
+    var expanded by remember { mutableStateOf(false) }
+    Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = description }) {
         val gap = 3.dp.toPx()
         val cell = minOf((size.width - gap * (weeks - 1)) / weeks, (size.height - gap * 6) / 7)
         val left = (size.width - (cell * weeks + gap * (weeks - 1))) / 2
@@ -621,6 +626,19 @@ private fun Heatmap(s: StatsSummary) {
             Canvas(Modifier.padding(horizontal = 2.dp).size(10.dp)) { drawRoundRect(if (f == 0f) empty else lerp(empty, full, f), cornerRadius = CornerRadius(3f)) }
         }
         Text(stringResource(R.string.stats_more), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    TextButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(if (expanded) R.string.stats_hide_days else R.string.stats_show_days))
+    }
+    if (expanded) {
+        for (offset in 0 until weeks * 7) {
+            val day = s.heatmapStart.plusDays(offset.toLong())
+            if (day > today) break
+            Text(
+                stringResource(R.string.stats_pair, shortDate(day, locale), duration(s.heatmap[day] ?: 0L)),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 

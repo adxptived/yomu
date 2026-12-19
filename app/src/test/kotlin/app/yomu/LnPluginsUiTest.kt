@@ -102,33 +102,44 @@ class LnPluginsUiTest {
         // Open Repositories tab
         awaitText("Repositories")
         compose.onNode(hasText("Repositories") and hasClickAction()).performClick()
-        awaitText("LNReader JS plugins")
-        awaitText("No JavaScript plugins installed")
-
-        // Enter repository URL and load plugins.min.json
-        compose.onNodeWithText("LNReader repository URL").performTextInput(repoUrl)
-        compose.onNode(hasText("Load plugins") and hasClickAction()).performClick()
+        awaitText("+ Add repository")
+        compose.onNodeWithText("+ Add repository").performClick()
+        compose.onNodeWithText("LNReader").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput(repoUrl)
+        compose.onNodeWithText("Check").performScrollTo().performClick()
         awaitText("1 plugin available")
+        assertEquals(false, repoUrl in runBlocking { settings.lnReaderRepos.get() })
+        compose.onNode(hasText("Add repository") and hasClickAction()).performScrollTo().performClick()
+        compose.awaitCondition { repoUrl in vm.lnRepos.value }
+        assertEquals(1, server.requestCount)
         awaitText("UI Novel Source 2.1")
+        assertEquals(true, repoUrl in runBlocking { settings.lnReaderRepos.get() })
 
         // Click Install -> security confirmation dialog appears
         compose.onNode(hasText("Install") and hasClickAction()).performClick()
         awaitText("Install JavaScript plugin?")
-        awaitText("never") // Make sure security warning dialog is shown; confirm install
+        awaitText("Make sure you trust this repository")
+        assertEquals(0, lnManager.plugins.value.size)
         compose.onNode(hasText("Install plugin") and hasClickAction()).performClick()
 
         // Installed plugin appears in list with settings & delete actions
-        awaitText("Installed")
         compose.awaitCondition { lnManager.plugins.value.any { it.manifest.id == "ui.novel" } }
+        assertEquals(2, server.requestCount)
+        compose.onNode(hasText("Installed") and hasClickAction()).performClick()
+        awaitText("UI Novel Source 2.1")
+
+        compose.onNodeWithContentDescription("Remove plugin").performScrollTo().performClick()
+        awaitText("Remove plugin")
+        compose.onNode(hasText("Delete") and hasClickAction()).performClick()
+        compose.awaitCondition { lnManager.plugins.value.none { it.manifest.id == "ui.novel" } }
 
         // Adjust concurrency & delay controls
-        compose.onNode(hasText("4") and hasClickAction()).performScrollTo().performClick()
-        compose.onNode(hasText("500 ms") and hasClickAction()).performScrollTo().performClick()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Network limits").performClick()
+        awaitText("500 ms")
+        compose.onNode(hasText("4") and hasClickAction()).performClick()
+        compose.onNode(hasText("500 ms") and hasClickAction()).performClick()
         compose.awaitCondition { runBlocking { settings.lnReaderConcurrency.flow.first() == 4 && settings.lnReaderDelayMs.flow.first() == 500L } }
-
-        // Remove installed plugin
-        compose.onNodeWithContentDescription("Remove plugin").performScrollTo().performClick()
-        awaitText("No JavaScript plugins installed")
     }
 
     @Test

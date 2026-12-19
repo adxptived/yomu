@@ -216,6 +216,16 @@ class MotionTransitionsScreensTest {
         }
         compose.onNodeWithText("Tab LIBRARY").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
+        for (delay in listOf(50L, 100L, 300L)) {
+            for (tab in listOf(TopLevel.CATALOG, TopLevel.SETTINGS, TopLevel.LIBRARY)) {
+                compose.runOnUiThread { state.select(tab) }
+                compose.mainClock.advanceTimeBy(delay)
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            compose.onNodeWithText("Tab LIBRARY").assertIsDisplayed()
+            compose.onAllNodesWithText("Tab CATALOG").assertCountEquals(0)
+            compose.onAllNodesWithText("Tab SETTINGS").assertCountEquals(0)
+        }
         compose.runOnUiThread { state.select(TopLevel.CATALOG) }
         compose.mainClock.advanceTimeBy(80)
         compose.runOnUiThread { state.select(TopLevel.SETTINGS) }

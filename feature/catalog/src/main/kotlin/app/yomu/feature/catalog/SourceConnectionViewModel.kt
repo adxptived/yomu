@@ -1,9 +1,8 @@
 package app.yomu.feature.catalog
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import androidx.documentfile.provider.DocumentFile
+import app.yomu.data.library.prepareStorageAccess
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
@@ -19,6 +18,9 @@ import app.yomu.source.ConnectionProbe
 import app.yomu.source.ProbeResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,10 +64,19 @@ class SourceConnectionViewModel(
     /** One request at a time: a second check would race the first answer into the screen. */
     private var checkJob: Job? = null
     private var saveJob: Job? = null
+    private var preparation: Job? = null
+
+    fun cancelPreparation() {
+        if (!_state.value.preparing) return
+        preparation?.cancel()
+        _state.update { SourceConnectionFlow.back(it).copy(preparing = false) }
+    }
 
     fun chooseContent(content: ConnectionContent) = _state.update { SourceConnectionFlow.chooseContent(it, content) }
 
     fun chooseMethod(method: ConnectionMethod) = _state.update { SourceConnectionFlow.chooseMethod(it, method) }
+
+    fun setLogin(enabled: Boolean) = _state.update { SourceConnectionFlow.setLogin(it, enabled) }
 
     fun editAddress(address: String? = null, username: String? = null, password: String? = null) = _state.update {
         SourceConnectionFlow.editAddress(it, address ?: it.address, username ?: it.username, password ?: it.password)
@@ -140,8 +151,8 @@ class SourceConnectionViewModel(
         checkJob = viewModelScope.launch(ScreenErrors) {
             val result = catalog.probeConnection(
                 url = probeUrl,
-                username = next.username.ifBlank { null },
-                password = next.password.ifBlank { null },
+                username = next.loginFor(probeUrl)?.username,
+                password = next.loginFor(probeUrl)?.password,
                 supported = supported(next.method),
             )
             val resolved = if (
@@ -153,11 +164,15 @@ class SourceConnectionViewModel(
             } else {
                 result
             }
+            val existing = if (resolved is ProbeResult.Recognised && resolved.kind == ConnectionKind.OPDS) {
+                sources.existingOpds(probeUrl)
+            } else null
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             // A late answer to an address the user already replaced must not overwrite the current one.
             _state.update {
                 if (it.step is ConnectionStep.Probing && it.checkedAddress == probing.address) {
                     SourceConnectionFlow.detected(
-                        it.copy(address = probeUrl, checkedAddress = probeUrl),
+                        it.normalized(probeUrl).copy(existingCatalog = existing),
                         resolved,
                     )
                 } else {
@@ -173,7 +188,7 @@ class SourceConnectionViewModel(
      */
     fun checkLink(address: String) {
         checkJob?.cancel()
-        val fresh = _state.value.copy(username = "", password = "")
+        val fresh = _state.value.withoutLogin()
         check(SourceConnectionFlow.startPastedLink(fresh, address))
     }
 
@@ -185,7 +200,7 @@ class SourceConnectionViewModel(
         val state = _state.value
         val checked = state.checked ?: return
         val audio = checked.copy(kind = ConnectionKind.AUDIO)
-        _state.value = state.copy(
+        _state.value = state.withoutLogin().copy(
             method = ConnectionMethod.AUDIO_LINK,
             checked = audio,
             checkedTitle = state.checkedTitle ?: SourceConnectionFlow.suggestedName(state),
@@ -206,113 +221,89 @@ class SourceConnectionViewModel(
             ?: SourceConnectionFlow.suggestedName(next)
         _state.value = next
         saveJob = viewModelScope.launch(ScreenErrors) {
-            try {
-                val sourceId: Long?
-                val bookId: Long?
-                when (next.method) {
-                    ConnectionMethod.OPDS -> {
-                        // The probe already answered for this address; the source is saved with the same name the
-                        // preview showed.
-                        sourceId = sources.addOpds(
-                            name = name,
-                            url = next.checkedAddress,
-                            username = next.username.ifBlank { null },
-                            password = next.password.ifBlank { null },
-                        )
-                        bookId = null
-                    }
-                    ConnectionMethod.AUDIO_LINK -> {
-                        sourceId = null
-                        bookId = when (val outcome = audiobooks.addLink(next.checkedAddress)) {
-                            is ImportOutcome.Added -> outcome.bookId
-                            is ImportOutcome.Duplicate -> outcome.bookId
-                            is ImportOutcome.Failed -> throw outcome.error
+            withContext(NonCancellable) {
+                try {
+                    val sourceId: Long?
+                    val bookId: Long?
+                    when (next.method) {
+                        ConnectionMethod.OPDS -> {
+                            // The probe already answered for this address; the source is saved with the same name the
+                            // preview showed.
+                            sourceId = next.existingCatalog ?: sources.addOpds(
+                                name = name,
+                                url = next.checkedAddress,
+                                username = next.loginFor(next.checkedAddress)?.username,
+                                password = next.loginFor(next.checkedAddress)?.password,
+                                preserveExisting = true,
+                            )
+                            bookId = null
                         }
+                        ConnectionMethod.AUDIO_LINK -> {
+                            sourceId = null
+                            bookId = when (val outcome = audiobooks.addLink(next.checkedAddress)) {
+                                is ImportOutcome.Added -> outcome.bookId
+                                is ImportOutcome.Duplicate -> outcome.bookId
+                                is ImportOutcome.Failed -> throw outcome.error
+                            }
+                        }
+                        ConnectionMethod.RSS -> {
+                            // A subscription keeps the address and updates the book; the feed was already parsed by the
+                            // check, and `subscribe` parses it once more before anything is written.
+                            sourceId = null
+                            bookId = subscriptions.subscribe(next.checkedAddress, SourceConnectionFlow.suggestedName(next))
+                                .getOrElse { throw it }
+                                .bookId
+                        }
+                        else -> return@withContext
                     }
-                    ConnectionMethod.RSS -> {
-                        // A subscription keeps the address and updates the book; the feed was already parsed by the
-                        // check, and `subscribe` parses it once more before anything is written.
-                        sourceId = null
-                        bookId = subscriptions.subscribe(next.checkedAddress, SourceConnectionFlow.suggestedName(next))
-                            .getOrElse { throw it }
-                            .bookId
-                    }
-                    else -> return@launch
+                    _state.update { SourceConnectionFlow.saved(it) }
+                    _events.send(SourceConnectionEvent.Saved(sourceId, name, bookId))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    _state.update { SourceConnectionFlow.saveFailed(it, e) }
                 }
-                _state.update { SourceConnectionFlow.saved(it) }
-                _events.send(SourceConnectionEvent.Saved(sourceId, name, bookId))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                _state.update { SourceConnectionFlow.saveFailed(it, e) }
             }
         }
     }
 
     /** Connects a picked directory as the browsable Local catalog source without copying files into the library. */
-    fun configureLocalCatalog(tree: Uri) {
-        val current = _state.value
-        _state.value = SourceConnectionFlow.importing(current)
-        viewModelScope.launch(ScreenErrors) {
-            persist(listOf(tree))
-            val folderName = runCatching { DocumentFile.fromTreeUri(context, tree)?.name }
-                .getOrNull()
-                .orEmpty()
-                .ifBlank { "Folder" }
-            runCatching { sources.configureLocal(tree.toString()) }
-                .onSuccess {
-                    _state.update { SourceConnectionFlow.localConfigured(it, folderName) }
-                }
-                .onFailure { error ->
-                    if (error is CancellationException) throw error
-                    _state.update { SourceConnectionFlow.saveFailed(it, error) }
-                }
-        }
+    fun configureLocalCatalog(tree: Uri) = prepareImport(listOf(tree)) {
+        sources.configureLocal(tree.toString())
+        _state.update { SourceConnectionFlow.localConfigured(it, folderName) }
     }
 
-    /**
-     * The files the user picked: imported through the same service the library uses, so the report, the duplicate check
-     * and the copy/link decision are the same. The result names every outcome.
-     */
-    fun importFiles(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        val current = _state.value
-        _state.value = SourceConnectionFlow.importing(current)
-        viewModelScope.launch(ScreenErrors) {
-            persist(uris)
-            val outcomes = runCatching { importer.import(uris) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrElse { listOf(ImportOutcome.Failed(uris.first().toString(), it)) }
-            _state.update { SourceConnectionFlow.imported(it, outcomes) }
-        }
+    fun importFiles(uris: List<Uri>) = prepareImport(uris, directory = false) {
+        val outcomes = importer.import(uris)
+        _state.update { SourceConnectionFlow.imported(it, outcomes) }
     }
 
-    /** A picked folder becomes one image book, the same way the library's import sheet makes one. */
-    fun importFolder(tree: Uri) {
-        val current = _state.value
-        _state.value = SourceConnectionFlow.importing(current)
-        viewModelScope.launch(ScreenErrors) {
-            persist(listOf(tree))
-            val folderName = runCatching { DocumentFile.fromTreeUri(context, tree)?.name }
-                .getOrNull()
-                .orEmpty()
-                .ifBlank { "Folder" }
-            val outcome = runCatching { importer.importFolder(tree, folderName) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrElse { ImportOutcome.Failed(tree.toString(), it) }
-            _state.update { SourceConnectionFlow.imported(it, listOf(outcome)) }
-        }
+    fun importFolder(tree: Uri) = prepareImport(listOf(tree)) {
+        val outcome = importer.importFolder(tree, folderName)
+        _state.update { SourceConnectionFlow.imported(it, listOf(outcome)) }
     }
 
-    private fun persist(uris: List<Uri>) {
-        uris.forEach { uri ->
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            }.recoverCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private class Selection(val folderName: String)
+
+    private fun prepareImport(
+        uris: List<Uri>,
+        directory: Boolean = true,
+        commit: suspend Selection.() -> Unit,
+    ) {
+        val current = _state.value
+        if (uris.isEmpty() || current.step == ConnectionStep.Importing || current.step == ConnectionStep.Saving) return
+        _state.value = SourceConnectionFlow.importing(current).copy(preparing = true)
+        preparation = viewModelScope.launch(ScreenErrors) {
+            try {
+                val name = prepareStorageAccess(context, uris, directory)
+                val selection = Selection(name.orEmpty().ifBlank { "Folder" })
+                // From here the repository owns a write. Leaving the route must not interrupt it.
+                _state.update { it.copy(preparing = false) }
+                withContext(NonCancellable) { selection.commit() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _state.update { SourceConnectionFlow.saveFailed(it.copy(preparing = false), failure) }
             }
         }
     }

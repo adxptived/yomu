@@ -7,6 +7,35 @@ import org.junit.jupiter.api.Test
 
 class ExportersTest {
     @Test
+    fun interruptedProviderNeverEntersWriterAndRetryCleansUp(@org.junit.jupiter.api.io.TempDir cache: java.io.File) {
+        val broken = object : java.io.InputStream() {
+            var offset = 0
+            override fun read(): Int = "cat,dog\n".getOrNull(offset++)?.code ?: throw java.io.IOException("offline")
+        }
+        org.junit.jupiter.api.assertThrows<java.io.IOException> {
+            kotlinx.coroutines.runBlocking { withCsvImport(cache, { broken }) { error("premature write") } }
+        }
+        assertTrue(cache.list()!!.isEmpty())
+        val word = kotlinx.coroutines.runBlocking {
+            withCsvImport(cache, { "cat,dog".byteInputStream() }) { WordExporter.importCsv(it).single() }
+        }
+        assertEquals("cat", word.term)
+        assertTrue(cache.list()!!.isEmpty())
+    }
+
+    @Test
+    fun streamBoundaryAndTruncation() {
+        val csv = "\uFEFFword,translation\r\nbook,\"one,\n\"\"two\"\"\""
+        val size = csv.toByteArray().size
+        val words = ImportInput(csv.byteInputStream(), size).reader().use { WordExporter.importCsv(it).toList() }
+        assertEquals("one,\n\"two\"", words.single().translation)
+        org.junit.jupiter.api.assertThrows<java.io.IOException> {
+            ImportInput((csv + "x").byteInputStream(), size).reader().use { WordExporter.importCsv(it).toList() }
+        }
+        org.junit.jupiter.api.assertThrows<java.io.IOException> { Csv.parse(csv.dropLast(1)) }
+    }
+
+    @Test
     fun `csv quoting roundtrip`() {
         val cells = listOf("plain", "with, comma", "with \"quotes\"", "multi\nline", "")
         val line = cells.joinToString(",") { Csv.quote(it) }

@@ -89,7 +89,7 @@ class SettingsViewModel(
     val events = _events.receiveAsFlow()
     val busy = MutableStateFlow(false)
     val usage = MutableStateFlow<StorageUsage?>(null)
-    val fonts = MutableStateFlow<List<File>>(emptyList())
+    val fonts = app.yomu.core.common.BookFonts.list
     val logs = MutableStateFlow<List<File>>(emptyList())
     val shelves = MutableStateFlow<List<app.yomu.domain.model.BookCollection>>(emptyList())
 
@@ -161,7 +161,6 @@ class SettingsViewModel(
     fun loadShelves() = viewModelScope.launch(ScreenErrors) {
         shelves.value = runCatching { tabs.observe().first() }.getOrDefault(emptyList())
     }
-    private val fontsDir get() = File(context.filesDir, "fonts").apply { mkdirs() }
 
     /**
      * Saves a setting. A secret whose encryption failed reports the reason and leaves the previous value: the
@@ -643,25 +642,18 @@ class SettingsViewModel(
 
     // Fonts
 
-    fun loadFonts() { fonts.value = fontsDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase() }.orEmpty() }
+    fun loadFonts() = viewModelScope.launch(ScreenErrors) { app.yomu.core.common.BookFonts.refresh(context) }
 
     fun importFont(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatchingApp {
-            withContext(Dispatchers.IO) {
-                val name = Files.sanitize(Files.displayName(context, uri) ?: "font.ttf")
-                val ext = name.substringAfterLast('.', "").lowercase()
-                if (ext !in setOf("ttf", "otf", "woff", "woff2")) error("Not a font file: $name")
-                Files.copy(context, uri, File(fontsDir, name))
-            }
+            app.yomu.core.common.BookFonts.import(context, uri)
         }.onSuccess { _events.send(SettingsEvent.Message(R.string.set_font_added)) }
             .onFailure { _events.send(SettingsEvent.Failure(it)) }
-        loadFonts()
     }
 
     fun deleteFont(file: File) = viewModelScope.launch(ScreenErrors) {
-        withContext(Dispatchers.IO) { file.delete() }
+        app.yomu.core.common.BookFonts.remove(context, file.name)
         if (settings.textSettings.get().fontFamily == file.name) settings.textSettings.update { it.copy(fontFamily = "serif") }
-        loadFonts()
     }
 
     // Error log

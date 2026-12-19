@@ -151,6 +151,9 @@ class BackupCategoriesTest {
             val sources = SourceManager(ctx, db, AppSettings(ctx), extensions, mockk<YouTubeClient>())
             val address = "https://fixture.invalid/feed"
             val id = sources.addOpds("Public", address, null, null)
+            assertEquals(id, sources.existingOpds("$address/"))
+            assertEquals(id, sources.addOpds("Duplicate", address, null, null, preserveExisting = true))
+            assertEquals("Public", db.sources().get(id)?.name)
             val error = runCatching { sources.addOpds("Private", address, "user", "private-secret") }.exceptionOrNull()
             assertTrue(error is IOException)
             assertEquals("Public", db.sources().get(id)?.name)

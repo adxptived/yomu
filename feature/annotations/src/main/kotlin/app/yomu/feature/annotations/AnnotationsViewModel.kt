@@ -84,7 +84,7 @@ sealed interface AnnotationsEvent {
     data class Deleted(val entry: AnnotationEntry) : AnnotationsEvent
     data class Imported(val added: Int, val skipped: Int) : AnnotationsEvent
     data object Exported : AnnotationsEvent
-    data class Failed(val error: Throwable) : AnnotationsEvent
+    data class Failed(val error: Throwable, val importing: Boolean = false) : AnnotationsEvent
 }
 
 /** Annotations of one book ([bookId] >= 0) or of the whole library ([bookId] < 0). */
@@ -254,36 +254,34 @@ class AnnotationsViewModel(
     fun importReadwise(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching {
             withContext(Dispatchers.IO) {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: throw java.io.IOException("Unable to open input stream for $uri")
-                val csv = input.use { it.readBytes().decodeToString() }
-                val rows = AnnotationExporter.parseReadwiseCsv(csv)
                 val library = books.observeBooks(LibraryQuery()).first()
                 val byTitle = library.associateBy { it.title.trim().lowercase() }
-                var added = 0
-                var skipped = 0
-                val existing = mutableMapOf<Long, Set<String>>()
-                rows.forEach { r ->
-                    val book = byTitle[r.title.trim().lowercase()]
-                    if (book == null) {
-                        skipped++
-                        return@forEach
+                app.yomu.domain.export.withCsvImport(context.cacheDir, { context.contentResolver.openInputStream(uri) }) { reader ->
+                    val rows = AnnotationExporter.parseReadwiseCsv(reader)
+                    repo.importTransaction {
+                        var added = 0
+                        var skipped = 0
+                        for (batch in rows.chunked(64)) {
+                            val matches = batch.mapNotNull { r ->
+                                val book = byTitle[r.title.trim().lowercase()]
+                                if (book == null) {
+                                    skipped++
+                                    return@mapNotNull null
+                                }
+                                Highlight(
+                                    bookId = book.id,
+                                    locator = Locator(totalProgression = r.location.coerceIn(0f, 1f), text = r.text),
+                                    text = r.text,
+                                    note = r.note,
+                                )
+                            }
+                            added += repo.importHighlights(matches)
+                        }
+                        added to skipped
                     }
-                    val known = existing.getOrPut(book.id) { repo.observeHighlights(book.id).first().map { it.text }.toSet() }
-                    if (r.text in known) return@forEach
-                    repo.saveHighlight(
-                        Highlight(
-                            bookId = book.id,
-                            locator = Locator(totalProgression = r.location.coerceIn(0f, 1f), text = r.text),
-                            text = r.text,
-                            note = r.note,
-                        ),
-                    )
-                    added++
                 }
-                added to skipped
             }
         }.onSuccess { (a, s) -> events.send(AnnotationsEvent.Imported(a, s)) }
-            .onFailure { events.send(AnnotationsEvent.Failed(it)) }
+            .onFailure { events.send(AnnotationsEvent.Failed(it, importing = true)) }
     }
 }

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
@@ -295,7 +296,9 @@ class CloudAndKotatsuUiTest {
         assertEquals(half, skip.getUnclippedBoundsInRoot().let { it.right - it.left })
         val height = next.getUnclippedBoundsInRoot().let { it.bottom - it.top }
         assertEquals(height, skip.getUnclippedBoundsInRoot().let { it.bottom - it.top })
-        compose.onNodeWithText("Learn a language").performScrollTo().performClick()
+        // The final goal should be discoverable without scrolling past appearance controls.
+        compose.onNodeWithText("Learn a language").assertIsDisplayed().performScrollTo().performClick()
+        compose.onNodeWithText("Learn a language").assertIsSelected()
         next.performClick()
         compose.awaitText("Import from Kotatsu")
         next.performClick()

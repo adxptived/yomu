@@ -494,7 +494,7 @@ class ReaderViewModel(
     private var saveJob: Job? = null
 
     /** The position waiting for [scheduleSave]'s debounce; written right away when the reader is left. */
-    private val pendingProgress = PendingReaderProgress()
+    private val pendingProgress = PendingReaderProgress(args.bookId)
     private val progressWriteMutex = Mutex()
     private val openBookMutex = Mutex()
 
@@ -1757,12 +1757,22 @@ class ReaderViewModel(
         }
         viewModelScope.launch(ScreenErrors) {
             val context = pageContext(target.first, target.second) ?: return@launch
-            if (current() == content) pageMenu.value = PageMenuRequest(context, Offset.Unspecified)
+            if (current() === content) openPageMenu(context, Offset.Unspecified, fromToolbar = true)
         }
     }
 
-    private fun openPageMenu(context: PageContext, windowPosition: Offset) {
-        if (pageMenuStyle.value == QuickMenuStyle.OFF || !windowPosition.isSpecified) {
+    private var mangaMenuGuard: ((PageContext) -> Boolean)? = null
+
+    private fun openPageMenu(context: PageContext, windowPosition: Offset, fromToolbar: Boolean = false) {
+        val controller = (current() as? ReaderContent.Manga)?.controller
+        val anchor = controller?.chapter?.id
+        val window = java.lang.ref.WeakReference(controller)
+        mangaMenuGuard = { candidate ->
+            candidate === context && window.get()?.let { owner ->
+                owner === (current() as? ReaderContent.Manga)?.controller && owner.chapter?.id == anchor
+            } == true
+        }
+        if (!fromToolbar && (pageMenuStyle.value == QuickMenuStyle.OFF || !windowPosition.isSpecified)) {
             runPageAction(context, defaultPageAction(context))
         } else {
             pageMenu.value = PageMenuRequest(context, windowPosition)
@@ -1863,7 +1873,9 @@ class ReaderViewModel(
     private fun isCurrentPage(context: PageContext): Boolean = when (val content = current()) {
         is ReaderContent.Pdf -> context.engine == PageEngine.PDF && content.controller.page == context.page
         is ReaderContent.Manga -> context.engine == PageEngine.MANGA &&
-            content.controller.globalIndex(context.chapterId, context.page) == content.controller.page
+            content.controller.globalIndex(context.chapterId, context.page)?.let { index ->
+                mangaMenuGuard?.invoke(context) == true && content.controller.canActOn(index)
+            } == true
         else -> false
     }
 
@@ -2197,12 +2209,13 @@ class ReaderViewModel(
     private suspend fun flushProgress() = progressWriteMutex.withLock {
         val pending = pendingProgress.take() ?: return@withLock
         withContext(NonCancellable) {
-            if (!recordsReading() || !pendingProgress.isCurrent(pending.generation)) return@withContext
-            val locator = pending.locator
-            books.saveProgress(args.bookId, locator)
-            // Text books remember each chapter separately.
-            if (current() is ReaderContent.Text && locator.offset != null && recordsReading() && pendingProgress.isCurrent(pending.generation)) {
-                books.saveChapterProgress(args.bookId, locator.chapter, locator)
+            val allowed: suspend () -> Boolean = { recordsReading() && pendingProgress.isCurrent(pending.generation) }
+            ReaderWrites.commit(args.bookId, pending.version, allowed) {
+                val locator = pending.locator
+                books.saveProgress(args.bookId, locator)
+                if (current() is ReaderContent.Text && locator.offset != null && allowed()) {
+                    books.saveChapterProgress(args.bookId, locator.chapter, locator)
+                }
             }
         }
     }
@@ -2210,8 +2223,7 @@ class ReaderViewModel(
     private fun markFinishedQuietly() {
         if (args.bookId <= 0) return
         // App-lifetime: finishing the last page and backing out at once must still mark the book.
-        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+        ReaderWrites.scope.launch {
             // Incognito: reading a book to the end must not change its status behind the user's back.
             if (!recordsReading()) return@launch
             runCatching { books.setStatus(listOf(args.bookId), ReadingStatus.FINISHED) }
@@ -2228,8 +2240,7 @@ class ReaderViewModel(
         // In a pocket the auto scroll would keep turning pages and the position would drift while the app is away.
         if (autoScroll.value) stopAutoScroll()
         // Home or the recents screen may be followed by the process being killed: save before that can happen.
-        @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) { runCatching { flushProgress() } }
+        ReaderWrites.scope.launch { runCatching { flushProgress() } }
         viewModelScope.launch(ScreenErrors) { flushStats() }
     }
 
@@ -2970,8 +2981,7 @@ class ReaderViewModel(
 
     /** Removes an imported font; the current font and saved presets that use it fall back to the serif face. */
     fun deleteFont(name: String) = viewModelScope.launch(ScreenErrors) {
-        val dir = File(context.filesDir, "fonts")
-        File(dir, name).delete()
+        app.yomu.core.common.BookFonts.remove(context, name)
         if (textSettings.value.fontFamily == name) writeText(textSettings.value.copy(fontFamily = "serif"))
         val presets = presets.value.map { p ->
             if (p.settings.fontFamily == name) p.copy(settings = p.settings.copy(fontFamily = "serif")) else p
@@ -3553,7 +3563,6 @@ class ReaderViewModel(
         return out
     }
 
-    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
     override fun onCleared() {
         pdfTextLayerCache.clear()
         inputRouter.dispose()
@@ -3568,7 +3577,7 @@ class ReaderViewModel(
         autoScrollJob?.cancel()
         val c = current()
         saveJob?.cancel()
-        kotlinx.coroutines.GlobalScope.launch(Dispatchers.IO) {
+        ReaderWrites.scope.launch {
             try {
                 runCatching { flushProgress() }
                 runCatching { flushStatsBlocking() }

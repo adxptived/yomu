@@ -339,7 +339,6 @@ fun ReaderScreen(
     // Opening the diagram from the menu bypasses the one-time hint.
     var tapZonesForced by rememberSaveable { mutableStateOf(false) }
     var jumpMode by rememberSaveable { mutableStateOf<JumpMode?>(null) }
-    var readyTimedOut by remember { mutableStateOf(false) }
     var einkFlash by remember { mutableStateOf(false) }
     var lastFlashPage by remember { mutableIntStateOf(-1) }
     var lastInteraction by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -540,7 +539,7 @@ fun ReaderScreen(
     var resumeFrom by remember { mutableStateOf<Int?>(null) }
     var resumeChecked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(data, textReady, position.bookPage, resumeChecked) {
-        if (resumeChecked || data == null) return@LaunchedEffect
+        if (resumeChecked || data == null || (data is ReaderContent.Text && !textReady)) return@LaunchedEffect
         val saved = viewModel.book?.progress ?: 0f
         if (saved < 0.02f) {
             resumeChecked = true
@@ -927,7 +926,18 @@ fun ReaderScreen(
                 }
                 when (val c = s.value) {
                     is ReaderContent.Text -> key(c.controller) {
-                        EpubReaderView(c.controller, onAttached = { viewModel.onWebViewAttached(c.controller) })
+                        EpubReaderView(
+                            c.controller,
+                            overlay = {
+                                TextLayoutWait(
+                                    textReady,
+                                    Color(readerText.background),
+                                    Color(readerText.foreground),
+                                    c.controller::retryLayout,
+                                )
+                            },
+                            onAttached = { viewModel.onWebViewAttached(c.controller) },
+                        )
                     }
                     is ReaderContent.Pdf -> PdfReaderView(c.controller, viewModel, readerText, landscape)
                     is ReaderContent.Manga -> key(c.controller) {
@@ -942,31 +952,6 @@ fun ReaderScreen(
                             verticalChapterNavigator = verticalChapterNavigator,
                         )
                     }
-                }
-            }
-        }
-
-        // A WebView that cannot be created reports its own error instead of the page: after a few seconds it must show.
-        LaunchedEffect(data, textReady) {
-            readyTimedOut = false
-            if (data is ReaderContent.Text && !textReady) {
-                delay(5_000)
-                readyTimedOut = true
-            }
-        }
-        // The first page of chapter 0 is laid out before the WebView can jump to the restored page: hide that moment.
-        if (data is ReaderContent.Text && !textReady && !readyTimedOut) {
-            Box(
-                Modifier.fillMaxSize().background(Color(readerText.background)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator()
-                    Text(
-                        stringResource(R.string.reader_preparing_pages),
-                        color = Color(readerText.foreground),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
                 }
             }
         }
@@ -1015,7 +1000,9 @@ fun ReaderScreen(
                 "manga_gestures", stringResource(R.string.hint_manga_gestures),
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = Dimens.xl).widthIn(max = 420.dp),
             )
-        } else if (data != null && data !is ReaderContent.Manga && !chrome && sheet == ReaderSheet.NONE && resumeFrom == null) {
+        } else if (data != null && data !is ReaderContent.Manga && (data !is ReaderContent.Text || textReady) &&
+            !chrome && sheet == ReaderSheet.NONE && resumeFrom == null
+        ) {
             // Order: tap-zone diagram, then selection/menu text hint, then edge gestures.
             if (!tapZonesDone) {
                 ReaderTapZonesHint(
@@ -1040,7 +1027,7 @@ fun ReaderScreen(
         }
 
         // Status line while reading: page, progress, chapter, clock.
-        if (data != null && common.footer && sheet == ReaderSheet.NONE && (data is ReaderContent.Text || data is ReaderContent.Pdf)) {
+        if (common.footer && sheet == ReaderSheet.NONE && ((data is ReaderContent.Text && textReady) || data is ReaderContent.Pdf)) {
             AnimatedVisibility(
                 visible = !chrome,
                 enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(240, easing = GlassEase)),
@@ -1613,15 +1600,21 @@ private fun ReaderTopBar(
     onBookmark: () -> Unit,
 ) {
     ReaderBarSurface(backdrop, transparent, paper, preview) {
+        // Cover the status bar and the entire row, including when the blur fallback is transparent.
+        val onImage = transparent && backdrop != null
+        val light = paper.luminance() > 0.18f
+        val scrim = if (light) Color.White else Color.Black
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(top = Dimens.xs)
+            Modifier.fillMaxWidth()
+                .background(if (onImage) scrim.copy(alpha = 0.84f) else Color.Transparent)
+                .statusBarsPadding().padding(top = Dimens.xs)
                 .heightIn(min = Dimens.touch).padding(horizontal = Dimens.m),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) }
-            val titleColor = if (transparent && backdrop == null) {
-                if (paper.luminance() > 0.18f) Color.Black else Color.White
+            val titleColor = if (transparent) {
+                if (light) Color.Black else Color.White
             } else MaterialTheme.colorScheme.onSurface
             Column(
                 Modifier.weight(1f).padding(horizontal = Dimens.xs),
@@ -2120,6 +2113,36 @@ private fun MiniPill(modifier: Modifier = Modifier, content: @Composable () -> U
             modifier = Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).padding(horizontal = Dimens.s, vertical = Dimens.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) { content() }
+    }
+}
+
+@Composable
+fun TextLayoutWait(ready: Boolean, background: Color, foreground: Color, onRetry: () -> Unit) {
+    if (ready) return
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(slow) {
+        if (!slow) {
+            delay(5_000)
+            slow = true
+        }
+    }
+    Box(
+        Modifier.fillMaxSize().background(background)
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            CircularProgressIndicator(color = foreground)
+            Text(stringResource(R.string.reader_preparing_pages), color = foreground, style = MaterialTheme.typography.bodyMedium)
+            if (slow) {
+                ReaderControlsTheme(onPaper = true, light = background.luminance() > 0.18f) {
+                    app.yomu.core.ui.components.YomuSecondaryButton(onClick = {
+                        slow = false
+                        onRetry()
+                    }) { Text(stringResource(CoreR.string.retry)) }
+                }
+            }
+        }
     }
 }
 

@@ -562,8 +562,8 @@ class EditorViewModel(
 
     private suspend fun readImage(uri: Uri): Pair<ByteArray, String>? = withContext(Dispatchers.IO) {
         runCatchingCancellable {
-            val bytes = Files.open(context, uri).use { it.readBytes() }
-            if (!ImageOps.isImage(bytes)) throw AppError.UnsupportedFormat(Files.displayName(context, uri) ?: "image")
+            val bytes = ImageOps.importImage(context.cacheDir) { Files.open(context, uri) }
+                ?: throw AppError.UnsupportedFormat(Files.displayName(context, uri) ?: "image")
             val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") }
                 ?: MediaTypes.of(Files.displayName(context, uri) ?: "x.jpg")
             bytes to mime
@@ -720,8 +720,8 @@ class EditorViewModel(
 
     fun insertPages(at: Int, uris: List<Uri>) = edit(R.string.editor_step_insert_pages, { pagesFile }) {
         val names = uris.mapNotNull { uri ->
-            val bytes = Files.open(context, uri).use { it.readBytes() }
-            if (!ImageOps.isImage(bytes)) return@mapNotNull null
+            val bytes = ImageOps.importImage(context.cacheDir) { Files.open(context, uri) }
+                ?: throw AppError.UnsupportedFormat(Files.displayName(context, uri) ?: "image")
             val mime = context.contentResolver.getType(uri) ?: MediaTypes.of(Files.displayName(context, uri) ?: "x.jpg")
             val name = mws.newImageName(MediaTypes.extensionOf(mime))
             File(workDir, name).apply { parentFile?.mkdirs() }.writeBytes(bytes)

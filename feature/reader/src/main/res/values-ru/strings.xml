@@ -240,8 +240,8 @@
     <string name="rs_manga_direction">Направление чтения</string>
     <string name="rs_dir_ltr">Слева направо</string>
     <string name="rs_dir_rtl">Справа налево</string>
-    <string name="rs_dir_vertical">Вертикально</string>
-    <string name="rs_dir_webtoon">Вебтун</string>
+    <string name="rs_dir_vertical">По страницам</string>
+    <string name="rs_dir_webtoon">Лента</string>
     <string name="rs_manga_scale">Масштаб</string>
     <string name="rs_scale_screen">По экрану</string>
     <string name="rs_scale_width">По ширине</string>
@@ -610,4 +610,7 @@
     <string name="rs_overscroll_pull_summary">Потяните в начале или конце главы, чтобы открыть соседнюю</string>
     <string name="reader_release_next_chapter">Отпустите для следующей главы</string>
     <string name="reader_release_previous_chapter">Отпустите для предыдущей главы</string>
+    <string name="stats_heatmap_description">Время чтения с %1$s по %2$s. Дней с чтением: %3$d</string>
+    <string name="stats_show_days">Показать время чтения по дням</string>
+    <string name="stats_hide_days">Скрыть список дней</string>
 </resources>

@@ -163,6 +163,7 @@ fun FloatingNavBar(
     onPress: (Int) -> Unit = {},
     backdrop: HazeState? = null,
     resume: NavResumeAction? = null,
+    translucentFallback: Boolean = false,
 ) {
     BoxWithConstraints(
         modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(top = Dimens.xs, bottom = Dimens.m),
@@ -191,7 +192,8 @@ fun FloatingNavBar(
                     modifier = Modifier.glassFinish(
                         GlassFinishRole.Dock,
                         CircleShape,
-                        backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid,
+                        backdrop?.let { GlassBackdrop.Capture(it) }
+                            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
                     )
                         .height(FloatingNavBarDefaults.pillHeight(showLabels))
                         .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
@@ -217,7 +219,14 @@ fun FloatingNavBar(
                         shrinkHorizontally(tween(180, easing = GlassEase), shrinkTowards = Alignment.End)
                 },
             ) {
-                lastResume?.let { NavResumeButton(it, backdrop = backdrop, diameter = FloatingNavBarDefaults.pillHeight(showLabels)) }
+                lastResume?.let {
+                    NavResumeButton(
+                        it,
+                        backdrop = backdrop,
+                        diameter = FloatingNavBarDefaults.pillHeight(showLabels),
+                        translucentFallback = translucentFallback,
+                    )
+                }
             }
         }
     }
@@ -229,6 +238,7 @@ private fun NavResumeButton(
     action: NavResumeAction,
     backdrop: HazeState? = null,
     diameter: androidx.compose.ui.unit.Dp = 48.dp,
+    translucentFallback: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
@@ -248,7 +258,8 @@ private fun NavResumeButton(
                     .glassFinish(
                         GlassFinishRole.Dock,
                         shape,
-                        backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid,
+                        backdrop?.let { GlassBackdrop.Capture(it) }
+                            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
                     )
                     .combinedClickable(
                         interactionSource = interaction,
@@ -384,7 +395,8 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
                             item.label,
                             style = labelStyle,
                             color = colors.onSurface,
-                            maxLines = 1,
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
                                 val s = pressScales[i].value

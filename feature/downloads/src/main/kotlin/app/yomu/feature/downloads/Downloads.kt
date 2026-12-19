@@ -186,6 +186,26 @@ data class DownloadSections(
     }
 }
 
+internal class QueueTitles(private val lookup: suspend (Collection<Long>) -> Map<Long, String>) {
+    private val titles = MutableStateFlow<Map<Long, String>>(emptyMap())
+    val state: StateFlow<Map<Long, String>> = titles
+
+    suspend fun load(list: List<DownloadItem>) {
+        val known = titles.value
+        val missing = list.mapNotNullTo(HashSet()) { it.entryId }.filterNot { it in known }
+        if (missing.isEmpty()) return
+        val found = try {
+            lookup(missing)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Only a successful lookup can establish that a title is missing.
+            return
+        }
+        titles.update { it + missing.associateWith { id -> found[id].orEmpty() } }
+    }
+}
+
 class DownloadsViewModel(
     private val context: Context,
     private val repo: DownloadRepository,
@@ -193,15 +213,15 @@ class DownloadsViewModel(
     overview: DownloadOverview,
     private val audioDownloader: AudiobookDownloader,
 ) : ViewModel() {
-    private val titles = MutableStateFlow<Map<Long, String>>(emptyMap())
+    private val titles = QueueTitles(repo::entryTitles)
     private var lastUsageRefreshMs = 0L
     private var usageJob: kotlinx.coroutines.Job? = null
 
     /** Titles of the catalog entries in the queue, by entry id ("" when the entry is gone). */
-    val entryTitles: StateFlow<Map<Long, String>> = titles
+    val entryTitles: StateFlow<Map<Long, String>> = titles.state
     val sections: StateFlow<DownloadSections?> = repo.observe()
         .map { list ->
-            loadTitles(list)
+            titles.load(list)
             DownloadSections.of(list)
         }
         .flowOn(Dispatchers.Default)
@@ -215,14 +235,6 @@ class DownloadsViewModel(
     val events: SharedFlow<DownloadsEvent> = _events.asSharedFlow()
 
     init { refreshUsage(force = true) }
-
-    private suspend fun loadTitles(list: List<DownloadItem>) {
-        val known = titles.value
-        val missing = list.mapNotNullTo(HashSet()) { it.entryId }.filterNot { it in known }
-        if (missing.isEmpty()) return
-        val found = runCatching { repo.entryTitles(missing) }.getOrDefault(emptyMap())
-        titles.update { it + missing.associateWith { id -> found[id].orEmpty() } }
-    }
 
     fun refreshUsage(force: Boolean = false) {
         val now = android.os.SystemClock.elapsedRealtime()

@@ -272,6 +272,9 @@ interface ProgressDao {
 
 @Dao
 interface AnnotationDao {
+    @Query("SELECT DISTINCT text FROM highlights WHERE bookId = :bookId AND text IN (:texts)")
+    suspend fun existingTexts(bookId: Long, texts: List<String>): List<String>
+
     @Query("SELECT * FROM highlights WHERE bookId = :bookId ORDER BY chapter, createdAt")
     fun observeHighlights(bookId: Long): Flow<List<HighlightEntity>>
 

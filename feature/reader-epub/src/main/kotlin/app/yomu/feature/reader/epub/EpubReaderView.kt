@@ -9,12 +9,18 @@ import app.yomu.core.ui.components.WebViewLocaleFix
 
 /** Hosts the WebView of [controller]; the first chapter is opened by the caller after [onAttached]. */
 @Composable
-fun EpubReaderView(controller: EpubController, modifier: Modifier = Modifier, onAttached: () -> Unit) {
+fun EpubReaderView(
+    controller: EpubController,
+    modifier: Modifier = Modifier,
+    overlay: @Composable () -> Unit = {},
+    onAttached: () -> Unit,
+) {
     RequireWebView(modifier) {
         AndroidView(
             factory = { ctx -> WebViewLocaleFix.guardLocale(ctx) { EpubWebView(ctx) }.also { controller.attach(it); onAttached() } },
             onRelease = { controller.detach(it) },
             modifier = modifier.fillMaxSize(),
         )
+        overlay()
     }
 }

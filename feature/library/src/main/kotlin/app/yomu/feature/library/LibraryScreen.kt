@@ -913,6 +913,8 @@ fun LibraryScreen(
                                     listState = listState,
                                     books = items,
                                     showBooks = showBooks,
+                                    // Newest-first inserts otherwise keep restarting placement animations.
+                                    batchImport = progress.running && progress.total > 1,
                                     grid = grid,
                                     columns = columns,
                                     topInset = topInset,
@@ -1769,6 +1771,7 @@ private fun LibraryGrid(
     listState: LazyListState,
     books: LazyPagingItems<Book>,
     showBooks: Boolean,
+    batchImport: Boolean,
     grid: Boolean,
     columns: Int,
     topInset: Dp,
@@ -1868,7 +1871,7 @@ private fun LibraryGrid(
                         // neither tap reaches.
                         readLabel = stringResource(R.string.library_details),
                         infoLabel = stringResource(R.string.library_details),
-                        modifier = motionItem().then(bookDrag(book)),
+                        modifier = (if (batchImport) Modifier else motionItem()).then(bookDrag(book)),
                     )
                 }
                 item(key = "footer", span = { GridItemSpan(maxLineSpan) }, contentType = "footer") { Column { footer() } }
@@ -1923,7 +1926,7 @@ private fun LibraryGrid(
                     if (book == null) return@items
                     val finished = book.status == ReadingStatus.FINISHED
                     SwipeActionsBox(
-                        modifier = motionItem().then(bookDrag(book)),
+                        modifier = (if (batchImport) Modifier else motionItem()).then(bookDrag(book)),
                         enabled = swipeEnabled,
                         start = SwipeAction.neutral(
                             if (finished) Icons.Outlined.AutoStories else Icons.Default.DoneAll,

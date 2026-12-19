@@ -58,6 +58,7 @@ fun NavShell(
     onSelect: (Int) -> Unit,
     onPress: (Int) -> Unit = {},
     resume: NavResumeAction? = null,
+    captureContent: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val horizontal = type == NavigationSuiteType.NavigationRail || type == NavigationSuiteType.NavigationDrawer
@@ -85,7 +86,17 @@ fun NavShell(
                 YomuNavRail(items, selected, onSelect, slide, onPress = onPress, resume = resume)
             } else if (type == NavigationSuiteType.NavigationBar) {
                 // No scrim and no reserved strip: the pill floats over the page, exactly like on the tabs.
-                FloatingNavBar(items, selected, showLabels, onSelect, slide, onPress = onPress, backdrop = backdrop, resume = resume)
+                FloatingNavBar(
+                    items,
+                    selected,
+                    showLabels,
+                    onSelect,
+                    slide,
+                    onPress = onPress,
+                    backdrop = backdrop.takeIf { captureContent },
+                    resume = resume,
+                    translucentFallback = !captureContent,
+                )
             }
         }
     }
@@ -97,10 +108,10 @@ fun NavShell(
     }
     Layout(
         contents = listOf(bar, {
-            val capture = if (type == NavigationSuiteType.NavigationBar && (visible || onScreen)) Modifier.hazeSource(backdrop) else Modifier
+            val capture = if (captureContent && type == NavigationSuiteType.NavigationBar && (visible || onScreen)) Modifier.hazeSource(backdrop) else Modifier
             Box(Modifier.consumeWindowInsets(consumed).then(capture)) { content() }
         }, {
-            if (type == NavigationSuiteType.NavigationBar && (visible || onScreen)) {
+            if (captureContent && type == NavigationSuiteType.NavigationBar && (visible || onScreen)) {
                 Box(Modifier.graphicsLayer { alpha = shown.value }.navEdgeBackdrop(backdrop))
             }
         }),

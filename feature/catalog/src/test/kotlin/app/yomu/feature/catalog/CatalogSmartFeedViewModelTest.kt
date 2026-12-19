@@ -561,7 +561,86 @@ class CatalogSmartFeedViewModelTest {
         incogVm.clearAndAwaitForTest()
     }
 
+    private suspend fun CatalogSmartFeedViewModel.awaitShowcase(
+        stage: String,
+        requests: () -> Int,
+        matches: (List<HeroSlide>) -> Boolean,
+    ): List<HeroSlide> = kotlinx.coroutines.withContext(Dispatchers.Default) {
+        kotlinx.coroutines.withTimeoutOrNull(5000) { heroSlides.first(matches) }
+            ?: error("$stage generation=$showcaseGeneration requests=${requests()} ids=${heroSlides.value.map { it.item.url }}")
+    }
+
+    @org.junit.jupiter.api.RepeatedTest(3)
+    fun `late shelves join the spotlight in either order and errors keep the healthy source`(
+        repetition: org.junit.jupiter.api.RepetitionInfo,
+    ) = runTest(dispatcher) {
+        val ids = if (repetition.currentRepetition == 2) listOf(81L, 80L) else listOf(80L, 81L)
+        val failSecond = repetition.currentRepetition == 3
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val gates = ids.associateWith { kotlinx.coroutines.CompletableDeferred<ItemsPage>() }
+        infosFlow.value = ids.sorted().map {
+            sourceInfo(it, "Source$it", pinned = true).copy(capabilities = SourceCapabilities(popular = false, latest = true))
+        }
+        every { catalog.observeBySource(any(), any()) } returns MutableStateFlow(emptyList())
+        gates.forEach { (id, gate) ->
+            coEvery { catalog.browsePreview(id, CatalogRepository.BrowseMode.LATEST) } coAnswers {
+                calls.incrementAndGet()
+                gate.await()
+            }
+        }
+        fun answer(id: Long) = gates.getValue(id).complete(ItemsPage((1..6).map {
+            SItem(url = "/$id/$it", title = "Title $id $it", thumbnailUrl = "https://img/$id/$it.jpg")
+        }, false))
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        try {
+            answer(ids.first())
+            vm.awaitShowcase("first", calls::get) { slides -> slides.size == 6 && slides.all { it.source.id == ids.first() } }
+            if (failSecond) {
+                gates.getValue(ids.last()).completeExceptionally(java.io.IOException("offline"))
+                vm.sourceHubSections.first { sections -> sections.any { it.source.id == ids.last() && it.error != null } }
+                assertTrue(vm.heroSlides.value.all { it.source.id == ids.first() })
+            } else {
+                answer(ids.last())
+                vm.awaitShowcase("both", calls::get) { slides -> slides.map { it.source.id }.toSet() == ids.toSet() }
+                infosFlow.value = infosFlow.value.filter { it.id == ids.last() }
+                vm.awaitShowcase("removed", calls::get) { slides -> slides.size == 6 && slides.all { it.source.id == ids.last() } }
+            }
+            assertEquals(2, calls.get())
+        } finally {
+            collector.cancel()
+            vm.clearAndAwaitForTest()
+        }
+    }
+
     @Test
+    fun `refresh while a preview is pending requests a new generation`() = runTest(dispatcher) {
+        infosFlow.value = listOf(
+            sourceInfo(82L, "Pending", pinned = true).copy(capabilities = SourceCapabilities(popular = false, latest = true)),
+        )
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { catalog.browsePreview(82L, CatalogRepository.BrowseMode.LATEST) } coAnswers {
+            if (requests.incrementAndGet() == 1) {
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            ItemsPage(listOf(SItem(url = "/new", title = "New", thumbnailUrl = "https://img/new.jpg")), false)
+        }
+        val vm = createVm()
+        val collector = backgroundScope.launch { vm.sourceHubSections.collect {} }
+        try {
+            started.await()
+            vm.refreshHub()
+            vm.awaitShowcase("manual refresh", requests::get) { it.singleOrNull()?.item?.url == "/new" }
+            assertEquals(2, requests.get())
+        } finally {
+            collector.cancel()
+            vm.clearAndAwaitForTest()
+        }
+    }
+
+    @org.junit.jupiter.api.RepeatedTest(20)
     fun `onHubVisible rotates spotlight after two-hour window and reloads stale cache`() = runTest(dispatcher) {
         nowMs = 139L * 7_200_000L
         val src = sourceInfo(63L, "TimedSource", pinned = true)
@@ -583,24 +662,26 @@ class CatalogSmartFeedViewModelTest {
         val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
-        val firstSlides = vm.heroSlides.first { it.size == 6 }
-        val firstUrls = firstSlides.map { it.item.url }.toSet()
+        try {
+            val firstSlides = vm.awaitShowcase("initial", { fetchCall }) { it.size == 6 }
+            val firstUrls = firstSlides.map { it.item.url }.toSet()
 
-        // Same 2h window and fresh cache -> no rotation or refetch.
-        nowMs += 2L * 60_000L
-        vm.onHubVisible()
-        assertEquals(firstUrls, vm.heroSlides.value.map { it.item.url }.toSet())
-        assertEquals(1, fetchCall)
+            // Same 2h window and fresh cache -> no rotation or refetch.
+            nowMs += 2L * 60_000L
+            vm.onHubVisible()
+            assertEquals(firstUrls, vm.heroSlides.value.map { it.item.url }.toSet())
+            assertEquals(1, fetchCall)
 
-        // Advance >= 2h -> reloads stale cache and rotates spotlight.
-        nowMs += 2L * 3_600_000L
-        vm.onHubVisible()
-        val refreshed = vm.heroSlides.first { slides -> slides.any { it.item.url.startsWith("/b2/") } }
-        assertTrue(refreshed.all { it.item.url.startsWith("/b2/") })
-
-        heroCollector.cancel()
-        secCollector.cancel()
-        vm.clearAndAwaitForTest()
+            // Advance >= 2h -> reloads stale cache and rotates spotlight.
+            nowMs += 2L * 3_600_000L
+            vm.onHubVisible()
+            val refreshed = vm.awaitShowcase("rotated", { fetchCall }) { slides -> slides.any { it.item.url.startsWith("/b2/") } }
+            assertTrue(refreshed.all { it.item.url.startsWith("/b2/") })
+        } finally {
+            heroCollector.cancel()
+            secCollector.cancel()
+            vm.clearAndAwaitForTest()
+        }
     }
 
     @Test

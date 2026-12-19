@@ -10,6 +10,7 @@ import app.yomu.source.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -43,14 +44,15 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
             .build()
         var url = rawUrl.trim()
         // Credentials belong to the server the user typed. A redirect to another scheme, host or port must not get them.
-        val credentialOrigin = runCatching { origin(java.net.URI(rawUrl.trim())) }.getOrNull()
+        val original = url.toHttpUrlOrNull() ?: return@withContext ProbeResult.InvalidUrl("invalid address")
         var followedRedirects = false
         var hops = 0
         try {
             while (true) {
-                val sameOrigin = runCatching { origin(java.net.URI(url)) }.getOrNull() == credentialOrigin
+                val target = url.toHttpUrlOrNull() ?: return@withContext ProbeResult.InvalidUrl("invalid address")
+                val sameOrigin = target.scheme == original.scheme && target.host == original.host && target.port == original.port
                 val request = Request.Builder()
-                    .url(url)
+                    .url(target)
                     .header("Accept", "application/atom+xml, application/xml, text/xml, application/rss+xml, application/json;q=0.9, */*;q=0.8")
                     .apply {
                         if (!username.isNullOrBlank() && sameOrigin) {
@@ -116,14 +118,6 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
         } catch (_: IllegalArgumentException) {
             ProbeResult.InvalidUrl("malformed address")
         }
-    }
-
-    /** Scheme, host and effective port: the origin that may receive the typed server's credentials. */
-    private fun origin(uri: java.net.URI): String? {
-        val scheme = uri.scheme?.lowercase() ?: return null
-        val host = uri.host?.lowercase() ?: return null
-        val port = if (uri.port > 0) uri.port else if (scheme == "https") 443 else 80
-        return "$scheme://$host:$port"
     }
 
     /** The first `<title>` of a feed or catalogue, trimmed; null when the document has none. */

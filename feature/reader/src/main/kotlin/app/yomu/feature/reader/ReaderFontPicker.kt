@@ -33,12 +33,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import app.yomu.core.common.Files
+import app.yomu.core.common.BookFonts
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.reader.epub.ReaderCss
-import java.io.File
 import app.yomu.core.ui.R as CoreR
 
 /** Font family for the sample in the picker: imported faces cannot be loaded by Compose, so they use the default. */
@@ -56,28 +57,26 @@ internal fun previewFamily(name: String): FontFamily = when (name) {
 @Composable
 internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val fontsDir = remember { File(context.filesDir, "fonts").apply { mkdirs() } }
-    var custom by remember { mutableStateOf(fontsDir.listFiles()?.map { it.name }?.sorted().orEmpty()) }
+    val fonts by BookFonts.list.collectAsStateWithLifecycle()
+    val custom = remember(fonts) { fonts.map { it.name } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(context) { BookFonts.refresh(context) }
     var query by remember { mutableStateOf("") }
     // A message as a string resource (and an optional format argument), resolved by Compose at render time.
     var message by remember { mutableStateOf<Pair<Int, String?>?>(null) }
     val sample = stringResource(R.string.rs_font_sample)
     val importFont = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val name = Files.sanitize(Files.displayName(context, uri) ?: "font.ttf")
-        val target = File(fontsDir, name)
-        val ok = runCatching {
-            Files.copy(context, uri, target)
-            // A tiny file is almost never a usable face; a real one is at least a few kilobytes.
-            if (target.length() < 1024) error("too small")
-        }.isSuccess
-        if (ok) {
-            custom = fontsDir.listFiles()?.map { it.name }?.sorted().orEmpty()
-            vm.updateText { it.copy(fontFamily = name) }
-            message = R.string.rs_font_imported to name
-        } else {
-            target.delete()
-            message = R.string.rs_font_import_failed to null
+        scope.launch {
+            try {
+                val name = BookFonts.import(context, uri)
+                vm.updateText { it.copy(fontFamily = name) }
+                message = R.string.rs_font_imported to name
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                message = R.string.rs_font_import_failed to null
+            }
         }
     }
     val all = ReaderCss.BUILT_IN_FONTS + custom
@@ -112,7 +111,6 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                                 val deleteLabel = stringResource(R.string.rs_font_delete, fontLabelText(name))
                                 GlassIconButton(onClick = {
                                     vm.deleteFont(name)
-                                    custom = custom - name
                                     message = R.string.rs_font_deleted to null
                                 }) { Icon(Icons.Default.Delete, deleteLabel, tint = MaterialTheme.colorScheme.error) }
                             }

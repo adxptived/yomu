@@ -322,7 +322,11 @@ class AppSmokeTest {
     @Test
     fun wordWithBookSpecificScrollingOpensInTheTextReader() {
         openWordFromJournal(TextReaderSettings(paged = false))
-        awaitText("Got it")
+        // Robolectric does not run reader.js. The text reader must keep covering the
+        // unrestored page, even after the retry button appears.
+        awaitText("Retry")
+        compose.onNode(hasText("Laying out the pages…")).assertExists()
+        compose.onNode(hasText("Got it")).assertDoesNotExist()
         compose.onNode(hasText("Page layout")).assertDoesNotExist()
     }
 
@@ -554,7 +558,7 @@ class AppSmokeTest {
         val addSource = hasText("Link / OPDS") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).performClick()
-        awaitText("Link (URL)")
+        awaitText("Source link")
         shot("25_add_source")
         back()
         awaitText("Internet Archive")
@@ -605,9 +609,13 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
 
         clickTab("Repositories")
-        // Adding a repository is an inline card in the tab now: the field is right there, no dialog to open.
+        // Adding a repository opens from the top button so connected repositories remain visible first.
+        val addRepo = hasText("+ Add repository") and hasClickAction()
+        compose.awaitNode(addRepo)
+        compose.onNode(addRepo).performClick()
         compose.awaitNode(hasText("Repository address"))
         shot("22_add_repository")
+        dialogBack()
         back()
 
         // Manga: a generated CBZ opens left to right; since 1.8.0 without the tap zones (they are opt-in again).

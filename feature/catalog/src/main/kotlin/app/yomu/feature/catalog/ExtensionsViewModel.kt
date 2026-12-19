@@ -27,6 +27,9 @@ import app.yomu.data.source.lnreader.LnPluginManifest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -66,10 +69,18 @@ class ExtensionsViewModel(
     private val settings: AppSettings,
     private val sources: SourceManager,
     private val lnPlugins: LnPluginManager? = null,
+    private val batches: ExtensionUpdates = ExtensionUpdates(extensions, app.yomu.core.common.AppScope()),
 ) : ViewModel() {
     val lnInstalled: StateFlow<List<LnPlugin>> = lnPlugins?.plugins ?: MutableStateFlow(emptyList())
     val lnRepos: StateFlow<Set<String>> = settings.lnReaderRepos.flow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val pausedLn = settings.pausedLnRepos.flow.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    private val activeLn = combine(settings.lnReaderRepos.flow, settings.pausedLnRepos.flow) { repos, paused ->
+        repos - paused
+    }.distinctUntilChanged()
+    data class IndexStatus(val count: Int? = null, val syncedAt: Long? = null, val failed: Boolean = false)
+    private val _lnStatus = MutableStateFlow<Map<String, IndexStatus>>(emptyMap())
+    val lnStatus = _lnStatus.asStateFlow()
     val lnConcurrency: StateFlow<Int> = settings.lnReaderConcurrency.stateIn(viewModelScope)
     val lnDelayMs: StateFlow<Long> = settings.lnReaderDelayMs.stateIn(viewModelScope)
 
@@ -91,7 +102,7 @@ class ExtensionsViewModel(
         lnPreviewJob = viewModelScope.launch(ScreenErrors) {
             _lnRepoPreview.value = try {
                 val plugins = manager.fetchRepositoryIndex(url)
-                _lnRepoCatalogs.update { it + (url to plugins) }
+                ensureActive()
                 LnRepoPreview.Ready(url, plugins)
             } catch (e: CancellationException) {
                 throw e
@@ -108,21 +119,46 @@ class ExtensionsViewModel(
 
     fun saveLnRepository(input: String) = viewModelScope.launch(ScreenErrors) {
         val url = input.trim()
-        if (url.isEmpty()) return@launch
+        val checked = lnRepoPreview.value as? LnRepoPreview.Ready ?: return@launch
+        if (url != checked.url || checked.plugins.isEmpty()) return@launch
+        _lnRepoPreview.value = null
         runCatchingApp {
             LnHttpBridge.validateUrl(url)
-            settings.lnReaderRepos.update { it + url }
-            if (url !in _lnRepoCatalogs.value) {
-                lnPlugins?.fetchRepositoryIndex(url)?.let { plugins ->
-                    _lnRepoCatalogs.update { it + (url to plugins) }
-                }
+            // The activeLn collector may run before the DataStore update resumes.
+            // Stage the checked index first. lnAvailable only exposes saved URLs.
+            _lnRepoCatalogs.update { it + (url to checked.plugins) }
+            try {
+                settings.lnReaderRepos.update { it + url }
+            } catch (failure: Exception) {
+                _lnRepoCatalogs.update { if (it[url] === checked.plugins) it - url else it }
+                throw failure
             }
+            _lnStatus.update { it + (url to IndexStatus(checked.plugins.size, System.currentTimeMillis())) }
+            connected.value = url
+            dismissLnPreview()
         }.onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 
     fun removeLnRepository(url: String) = viewModelScope.launch(ScreenErrors) {
         settings.lnReaderRepos.update { it - url }
+        settings.pausedLnRepos.update { it - url }
+        _lnStatus.update { it - url }
         _lnRepoCatalogs.update { it - url }
+    }
+
+    fun setPaused(url: String, novel: Boolean, paused: Boolean) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp {
+            if (novel) {
+                settings.pausedLnRepos.update { if (paused) it + url else it - url }
+                if (paused) _lnRepoCatalogs.update { it - url }
+            } else extensions.setStorePaused(url, paused)
+        }.onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun refreshRepository(url: String, novel: Boolean) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp {
+            if (novel) refreshLnRepos(listOf(url)) else extensions.refreshStores(url)
+        }.onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 
     fun installLnPlugin(manifest: LnPluginManifest) = viewModelScope.launch(ScreenErrors) {
@@ -182,11 +218,21 @@ class ExtensionsViewModel(
     val events = _events.receiveAsFlow()
 
     val query = MutableStateFlow("")
+    val availableQuery = MutableStateFlow("")
+    // Draft URLs can include query tokens. Keep them only for this ViewModel's lifetime.
+    val repositoryDraft = MutableStateFlow("")
+    val provider = MutableStateFlow<String?>(null)
+    val compatibleOnly = MutableStateFlow(false)
+    val safeOnly = MutableStateFlow(false)
+    val connected = MutableStateFlow<String?>(null)
+    val repositoryQuery = MutableStateFlow("")
+    val views = settings.sourceViews.flow
+
 
     /** Adult extensions are hidden under [ContentPreference.SAFE]; the old switch is replaced by that preference. */
     val showNsfw: StateFlow<Boolean> = settings.contentPreference.flow
         .map { it != app.yomu.domain.catalog.ContentPreference.SAFE }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val installing: StateFlow<Map<String, Float?>> = extensions.installing
     val refreshing: StateFlow<Boolean> = extensions.refreshing
     val stores: StateFlow<List<StoreState>> = extensions.stores
@@ -199,9 +245,9 @@ class ExtensionsViewModel(
 
     val installed: StateFlow<List<InstalledExtension>> = combine(extensions.installed, query) { list, q ->
         val term = q.trim()
-        list.filter { term.isBlank() || it.name.contains(term, true) || it.pkg.contains(term, true) }
+        list.filter { term.isBlank() || it.name.contains(term, true) || it.pkg.contains(term, true) || it.storeName.orEmpty().contains(term, true) || it.sources.any { src -> src.name.contains(term, true) } }
             .sortedWith(compareBy<InstalledExtension> { it.status != ExtensionStatus.UNTRUSTED }.thenBy { it.name.lowercase() })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val lnFilteredInstalled: StateFlow<List<LnPlugin>> = combine(lnInstalled, query) { list, q ->
         val term = q.trim()
@@ -211,61 +257,51 @@ class ExtensionsViewModel(
                 it.manifest.id.contains(term, true) ||
                 it.manifest.language.contains(term, true)
         }.sortedBy { it.manifest.name.lowercase() }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val lnAvailable: StateFlow<List<LnPluginManifest>> = combine(
         _lnRepoCatalogs,
-        lnRepoPreview,
+        activeLn,
         lnInstalled,
-        query,
-    ) { catalogs, currentPreview, installedList, q ->
+        availableQuery,
+        provider,
+    ) { catalogs, repositories, installedList, q, store ->
         val installedIds = installedList.mapTo(HashSet()) { it.manifest.id }
         val term = q.trim()
-        val combined = buildList {
-            catalogs.values.forEach { addAll(it) }
-            if (currentPreview is LnRepoPreview.Ready) {
-                addAll(currentPreview.plugins)
-            }
-        }
-        combined.asSequence()
+        catalogs.asSequence()
+            .filter { it.key in repositories && (store == null || it.key == store) }
+            .flatMap { (url, plugins) -> plugins.asSequence().map { it.copy(repoUrl = url) } }
             .filter { it.id !in installedIds && it.url.isNotBlank() }
-            .distinctBy { it.id }
+            .distinctBy { it.repoUrl to it.id }
             .filter {
                 term.isBlank() ||
                     it.name.contains(term, true) ||
                     it.id.contains(term, true) ||
                     it.language.contains(term, true) ||
-                    it.site.contains(term, true)
+                    it.site.contains(term, true) || it.repoUrl.contains(term, true)
             }
             .sortedBy { it.name.lowercase() }
             .toList()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Every language that any store offers, for the language picker. */
     val allLanguages: StateFlow<List<String>> = extensions.available.map { list ->
         list.map { it.lang }.distinct().sortedWith(languageOrder())
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val available: StateFlow<List<ExtensionGroup>> = combine(
-        extensions.available,
-        extensions.installed,
-        query,
-        showNsfw,
-        languages,
-    ) { all, installed, q, nsfw, langs ->
-        val installedPkgs = installed.map { it.pkg }.toSet()
-        val term = q.trim()
-        all.asSequence()
-            .filter { it.pkg !in installedPkgs }
-            .filter { nsfw || !it.isNsfw }
-            .filter { term.isNotEmpty() || it.lang in langs || it.languages.any { l -> l in langs } }
-            .filter { term.isEmpty() || it.name.contains(term, true) || it.sources.any { s -> s.name.contains(term, true) } }
-            .distinctBy { it.pkg + "|" + it.storeUrl }
-            .groupBy { it.lang }
-            .map { (lang, items) -> ExtensionGroup(lang, items.sortedBy { it.name.lowercase() }) }
-            .sortedWith(compareBy(languageOrder()) { it.lang })
-            .toList()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val filters = combine(views, provider, compatibleOnly, safeOnly, languages) { prefs, url, supported, safe, langs ->
+        PackageFilters(langs, prefs.appearance(1).grouped, url, supported, safe)
+    }
+
+    val available = combine(
+        extensions.available, extensions.installed, availableQuery, showNsfw, filters,
+    ) { all, installed, q, nsfw, options ->
+        options.select(all, installed.mapTo(hashSetOf()) { it.pkg }, q, nsfw)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val installedTotal = combine(extensions.installed, lnInstalled) { packages, plugins ->
+        packages.size + plugins.size
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _preview = MutableStateFlow<StorePreview?>(null)
     val preview: StateFlow<StorePreview?> = _preview.asStateFlow()
@@ -277,7 +313,7 @@ class ExtensionsViewModel(
             if (System.currentTimeMillis() - extensions.lastStoreRefreshAt > STORE_REFRESH_MS) refreshStores()
         }
         viewModelScope.launch(ScreenErrors) {
-            settings.lnReaderRepos.flow.distinctUntilChanged().collect { urls ->
+            activeLn.collect { urls ->
                 val missing = urls.filter { it !in _lnRepoCatalogs.value }
                 if (missing.isNotEmpty()) refreshLnRepos(missing)
             }
@@ -287,15 +323,23 @@ class ExtensionsViewModel(
     fun refresh() = viewModelScope.launch(ScreenErrors) {
         runCatchingApp { extensions.reload() }
         refreshStores()
-        val savedLn = lnRepos.value
+        val savedLn = lnRepos.value - pausedLn.value
         if (savedLn.isNotEmpty()) refreshLnRepos(savedLn)
     }
 
     private suspend fun refreshLnRepos(urls: Collection<String>) {
         val manager = lnPlugins ?: return
         urls.forEach { url ->
-            runCatchingApp { manager.fetchRepositoryIndex(url) }
-                .onSuccess { plugins -> _lnRepoCatalogs.update { it + (url to plugins) } }
+            if (url in settings.pausedLnRepos.get() || url !in settings.lnReaderRepos.get()) return@forEach
+            val result = runCatchingApp { manager.fetchRepositoryIndex(url) }
+            if (url in settings.pausedLnRepos.get() || url !in settings.lnReaderRepos.get()) return@forEach
+            result.onSuccess { plugins ->
+                _lnRepoCatalogs.update { it + (url to plugins) }
+                _lnStatus.update { it + (url to IndexStatus(plugins.size, System.currentTimeMillis())) }
+            }.onFailure {
+                _lnStatus.update { states -> states + (url to (states[url] ?: IndexStatus()).copy(failed = true)) }
+                _events.send(CatalogEvent.Failure(it))
+            }
         }
     }
 
@@ -312,22 +356,9 @@ class ExtensionsViewModel(
             ?.let { _events.send(CatalogEvent.Message(R.string.ext_updated, update.installed.name)) }
     }
 
-    fun updateAll() = viewModelScope.launch(ScreenErrors) {
-        val list = updates.value
-        if (list.isEmpty()) return@launch
-        val report = runCatchingApp { extensions.updateAll(list) }.getOrElse {
-            _events.send(CatalogEvent.Failure(it))
-            return@launch
-        }
-        // A batch is reported by both numbers: "updated 3 of 5" is not "all updated".
-        _events.send(
-            when {
-                report.failed.isEmpty() -> CatalogEvent.Message(R.string.ext_updated_count, report.updated.size.toString())
-                report.updated.isEmpty() -> CatalogEvent.Message(R.string.ext_update_all_failed, report.failed.size.toString())
-                else -> CatalogEvent.Message(R.string.ext_update_all_partial, "${report.updated.size}/${report.attempted}")
-            },
-        )
-    }
+    internal val queue get() = batches.queue
+
+    fun updateSelected(selected: List<ExtensionUpdate>) = batches.start(selected)
 
     /** Removes the trust of an extension; it stops loading until trusted again, nothing is deleted. */
     fun untrust(ext: InstalledExtension) = viewModelScope.launch(ScreenErrors) {
@@ -403,6 +434,7 @@ class ExtensionsViewModel(
         previewJob = viewModelScope.launch(ScreenErrors) {
             _preview.value = try {
                 val (info, list) = extensions.preview(text)
+                ensureActive()
                 StorePreview.Ready(text, info, list.size, list.count { it.isNsfw })
             } catch (e: CancellationException) {
                 throw e
@@ -426,7 +458,10 @@ class ExtensionsViewModel(
     fun confirmStore() = viewModelScope.launch(ScreenErrors) {
         val p = _preview.value as? StorePreview.Ready ?: return@launch
         _preview.value = null
-        run(null) { extensions.addStore(p.input) }?.let { _events.send(CatalogEvent.Message(R.string.ext_store_added, it.name)) }
+        run(null) { extensions.addStore(p.input) }?.let {
+            connected.value = it.url
+            _events.send(CatalogEvent.Message(R.string.ext_store_added, it.name))
+        }
     }
 
     fun removeStore(url: String) = viewModelScope.launch(ScreenErrors) { extensions.removeStore(url) }

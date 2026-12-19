@@ -154,18 +154,21 @@ object AnnotationExporter {
 
     data class ImportedHighlight(val title: String, val author: String, val text: String, val note: String?, val location: Float)
 
-    fun parseReadwiseCsv(csv: String): List<ImportedHighlight> {
-        val rows = Csv.parse(csv)
-        if (rows.isEmpty()) return emptyList()
-        val header = rows.first().map { it.trim().lowercase() }
+    fun parseReadwiseCsv(csv: String): List<ImportedHighlight> = parseReadwiseCsv(csv.reader()).toList()
+
+    fun parseReadwiseCsv(input: java.io.Reader): Sequence<ImportedHighlight> {
+        val rows = Csv.rows(input).iterator()
+        if (!rows.hasNext()) return emptySequence()
+        val first = rows.next()
+        val header = first.map { it.trim().lowercase() }
         fun idx(name: String) = header.indexOf(name)
         val hi = idx("highlight")
         val ti = idx("title")
         val ai = idx("author")
         val ni = idx("note")
         val li = idx("location")
-        if (hi < 0 || ti < 0) return emptyList()
-        return rows.drop(1).filter { it.size > hi }.map { r ->
+        if (hi < 0 || ti < 0) return emptySequence()
+        return rows.asSequence().filter { it.size > hi }.map { r ->
             ImportedHighlight(
                 title = r.getOrElse(ti) { "" },
                 author = if (ai >= 0) r.getOrElse(ai) { "" } else "",
@@ -286,10 +289,13 @@ object WordExporter {
         }
     }
 
-    fun importCsv(csv: String): List<Word> {
-        val rows = Csv.parse(csv)
-        if (rows.isEmpty()) return emptyList()
-        val header = rows.first().map { it.trim().lowercase() }
+    fun importCsv(csv: String): List<Word> = importCsv(csv.reader()).toList()
+
+    fun importCsv(input: java.io.Reader): Sequence<Word> {
+        val rows = Csv.rows(input).iterator()
+        if (!rows.hasNext()) return emptySequence()
+        val first = rows.next()
+        val header = first.map { it.trim().lowercase() }
         val hasHeader = "word" in header || "term" in header
         val wi = if (hasHeader) header.indexOfFirst { it == "word" || it == "term" } else 0
         val ti = if (hasHeader) header.indexOf("translation") else 1
@@ -297,7 +303,8 @@ object WordExporter {
         val ci = if (hasHeader) header.indexOf("context") else 2
         val li = if (hasHeader) header.indexOf("language") else -1
         val gi = if (hasHeader) header.indexOf("tags") else -1
-        return rows.drop(if (hasHeader) 1 else 0).mapNotNull { r ->
+        val data = if (hasHeader) rows.asSequence() else sequenceOf(first) + rows.asSequence()
+        return data.mapNotNull { r ->
             val term = r.getOrNull(wi)?.trim().orEmpty()
             if (term.isEmpty()) return@mapNotNull null
             Word(
@@ -316,33 +323,51 @@ object WordExporter {
 object Csv {
     fun quote(s: String): String = if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
 
-    fun parse(text: String): List<List<String>> {
-        val rows = mutableListOf<List<String>>()
+    fun parse(text: String): List<List<String>> = rows(text.reader()).toList()
+
+    /** The caller owns the reader and must consume the sequence before closing it. */
+    fun rows(input: java.io.Reader): Sequence<List<String>> = sequence {
+        val reader = java.io.PushbackReader(input.buffered())
         var row = mutableListOf<String>()
         val cell = StringBuilder()
-        var inQuotes = false
-        var i = 0
-        val t = text.removePrefix("\uFEFF")
-        while (i < t.length) {
-            val c = t[i]
+        var quoted = false
+        var first = true
+        var length = 0
+        while (true) {
+            val value = reader.read()
+            if (value < 0) break
+            val c = value.toChar()
+            if (first) {
+                first = false
+                if (c == '\uFEFF') continue
+            }
+            if (++length > 262_144 || row.size >= 1024) throw InvalidCsv("CSV record too large")
             when {
-                inQuotes && c == '"' && i + 1 < t.length && t[i + 1] == '"' -> { cell.append('"'); i++ }
-                c == '"' -> inQuotes = !inQuotes
-                !inQuotes && c == ',' -> { row.add(cell.toString()); cell.clear() }
-                !inQuotes && (c == '\n' || c == '\r') -> {
-                    if (c == '\r' && i + 1 < t.length && t[i + 1] == '\n') i++
-                    row.add(cell.toString()); cell.clear()
-                    if (row.any { it.isNotEmpty() }) rows.add(row)
+                c == '"' && quoted -> {
+                    val next = reader.read()
+                    if (next == '"'.code) cell.append('"') else {
+                        quoted = false
+                        if (next >= 0) reader.unread(next)
+                    }
+                }
+                c == '"' -> quoted = true
+                !quoted && c == ',' -> {
+                    row.add(cell.toString())
+                    cell.clear()
+                }
+                !quoted && (c == '\r' || c == '\n') -> {
+                    row.add(cell.toString())
+                    cell.clear()
+                    if (row.any { it.isNotEmpty() }) yield(row)
                     row = mutableListOf()
+                    length = 0
                 }
                 else -> cell.append(c)
             }
-            i++
         }
-        if (cell.isNotEmpty() || row.isNotEmpty()) {
-            row.add(cell.toString())
-            if (row.any { it.isNotEmpty() }) rows.add(row)
-        }
-        return rows
+        if (quoted) throw InvalidCsv("Truncated CSV record")
+        row.add(cell.toString())
+        if (row.any { it.isNotEmpty() }) yield(row)
     }
+
 }

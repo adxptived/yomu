@@ -300,6 +300,11 @@ class EpubController(
         }
     }.toString()
 
+    /** A partial layout may still report offset zero. Retry the original request. */
+    fun retryLayout() {
+        if (loading) open(chapter, pendingTarget)
+    }
+
     /** Loads [index] and positions it at [target]. */
     fun open(index: Int, target: EpubTarget? = null) {
         val view = webView ?: return

@@ -238,12 +238,16 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
     fun importCsv(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching {
             withContext(Dispatchers.IO) {
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: throw java.io.IOException("Unable to open input stream for $uri")
-                val text = input.use { it.readBytes().decodeToString() }
-                val list = WordExporter.importCsv(text)
-                list.forEach { words.save(it) }
-                list.size
+                app.yomu.domain.export.withCsvImport(context.cacheDir, { context.contentResolver.openInputStream(uri) }) { reader ->
+                    words.importTransaction {
+                        var count = 0
+                        WordExporter.importCsv(reader).chunked(64).forEach { batch ->
+                            batch.forEach { words.save(it) }
+                            count += batch.size
+                        }
+                        count
+                    }
+                }
             }
         }.onSuccess { events.send(WordsEvent.Imported(it)) }.onFailure { events.send(WordsEvent.Failed(it)) }
     }

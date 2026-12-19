@@ -190,7 +190,10 @@ fun AnnotationsScreen(
                 }
                 is AnnotationsEvent.Imported -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.annotations_imported, e.added, e.skipped)) }
                 AnnotationsEvent.Exported -> scope.launch { snackbar.showSnackbar(exportedMsg) }
-                is AnnotationsEvent.Failed -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.annotations_export_failed, errorMessage(context, e.error))) }
+                is AnnotationsEvent.Failed -> scope.launch {
+                    val label = if (e.importing) R.string.annotations_import_failed else R.string.annotations_export_failed
+                    snackbar.showSnackbar(resources.getString(label, errorMessage(context, e.error)))
+                }
             }
         }
     }

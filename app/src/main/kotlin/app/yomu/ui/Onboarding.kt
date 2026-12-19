@@ -1,6 +1,5 @@
 package app.yomu.ui
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,9 +74,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.documentfile.provider.DocumentFile
+import app.yomu.data.library.prepareStorageAccess
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.R
 import app.yomu.core.common.ScreenErrors
@@ -133,27 +133,47 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
         if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(460, easing = GlassEase))
     }
 
+    var importing by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf(false) }
+    val busy = importing || restoring
+
+    fun importSelection(action: suspend () -> Unit) {
+        if (importing || restoring) return
+        importing = true
+        importFailed = false
+        scope.launch(ScreenErrors) {
+            try {
+                action()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                importFailed = true
+            } finally {
+                importing = false
+            }
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        }.recoverCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        folderName = DocumentFile.fromTreeUri(context, uri)?.name ?: uri.lastPathSegment
-        scope.launch(ScreenErrors) {
+        importSelection {
+            val name = prepareStorageAccess(context, listOf(uri), directory = true)
             settings.scanFolders.update { it + uri.toString() }
+            folderName = name
             LibraryScanWorker.runNow(context)
         }
     }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(ScreenErrors) {
+        importSelection {
             val outcome = imports.import(listOf(uri)).firstOrNull()
             importedName = outcome?.takeIf { it !is ImportOutcome.Failed }?.name
-            importFailed = outcome is ImportOutcome.Failed
+            importFailed = outcome == null || outcome is ImportOutcome.Failed
         }
     }
 
     fun finish(openCatalog: Boolean = false) {
+        if (importing || restoring) return
         scope.launch(ScreenErrors) {
             settings.targetLang.set(language)
             onDone(openCatalog)
@@ -164,7 +184,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
         val previous = (pager.currentPage - 1).coerceAtLeast(0)
         scope.launch { moveToPage(previous) }
     }
-    BackHandler(enabled = pager.currentPage > 0, onBack = goBack)
+    BackHandler(enabled = busy || pager.currentPage > 0) { if (!busy) goBack() }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp)) {
             androidx.compose.animation.AnimatedVisibility(
@@ -180,17 +200,17 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                     fadeOut(tween(150, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
                 },
             ) {
-                GlassIconButton(onClick = goBack) {
+                GlassIconButton(onClick = goBack, enabled = !busy) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.onboarding_back))
                 }
             }
         }
-        HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
+        HorizontalPager(state = pager, userScrollEnabled = !busy, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (page == 0) 10.dp else 16.dp),
                 ) {
                     when (page) {
                         0 -> {
@@ -198,13 +218,6 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 Icons.AutoMirrored.Outlined.MenuBook,
                                 stringResource(R.string.onboarding_welcome_title),
                                 stringResource(R.string.onboarding_goal_title),
-                            )
-                            OnboardingAppearance(settings)
-                            Text(
-                                stringResource(R.string.onboarding_goal_text),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
                             )
                             GoalOption(Icons.AutoMirrored.Outlined.MenuBook, R.string.onboarding_goal_read, goal == StartGoal.READ) { goal = StartGoal.READ }
                             GoalOption(Icons.Outlined.PhotoLibrary, R.string.onboarding_goal_manga, goal == StartGoal.MANGA) { goal = StartGoal.MANGA }
@@ -216,6 +229,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
+                            OnboardingAppearance(settings)
                         }
                         1 -> {
                             PageHeader(
@@ -255,8 +269,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 )
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                YomuSecondaryButton(onClick = { folderPicker.launch(null) }) { Text(stringResource(R.string.onboarding_folder_pick)) }
-                                YomuSecondaryButton(onClick = { filePicker.launch(arrayOf("*/*")) }) { Text(stringResource(R.string.onboarding_file_pick)) }
+                                YomuSecondaryButton(onClick = { folderPicker.launch(null) }, enabled = !busy) { Text(stringResource(R.string.onboarding_folder_pick)) }
+                                YomuSecondaryButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = !busy) { Text(stringResource(R.string.onboarding_file_pick)) }
                             }
                             Text(
                                 stringResource(R.string.onboarding_folder_hint),
@@ -264,8 +278,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center,
                             )
-                            OnboardingRestore()
-                            TextButton(onClick = { finish(openCatalog = true) }) {
+                            OnboardingRestore(busy) { restoring = it }
+                            TextButton(onClick = { finish(openCatalog = true) }, enabled = !busy) {
                                 Text(stringResource(R.string.onboarding_open_catalog))
                             }
                         }
@@ -286,6 +300,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 }
             }
         }
+        if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
         Row(
             Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -325,7 +340,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                         .clipToBounds()
                         .graphicsLayer { alpha = ((skipFraction - 0.25f) / 0.75f).coerceIn(0f, 1f) },
                 ) {
-                    GlassButton(onClick = { finish() }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+                    GlassButton(onClick = { finish() }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                         Text(
                             stringResource(R.string.onboarding_skip),
                             style = MaterialTheme.typography.labelLarge,
@@ -338,7 +353,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
             }
             GlassButton(
                 accent = true,
-                modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                enabled = !busy,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 onClick = {
                     if (last) finish() else {
                         val next = pager.currentPage + 1
@@ -370,7 +386,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
  * before anything is written, and the step can be skipped like every other one.
  */
 @Composable
-private fun OnboardingRestore() {
+private fun OnboardingRestore(busy: Boolean, onBusy: (Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val backup: BackupManager = koinInject()
@@ -378,62 +394,51 @@ private fun OnboardingRestore() {
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var restored by remember { mutableStateOf<RestoreResult?>(null) }
     var kotatsuReport by remember { mutableStateOf<KotatsuBackupReport?>(null) }
-    var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+
+    fun restoreOperation(action: suspend () -> Unit) {
+        if (busy) return
+        scope.launch(ScreenErrors) {
+            onBusy(true)
+            failed = false
+            try {
+                action()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                onBusy(false)
+            }
+        }
+    }
 
     fun apply(uri: Uri, fingerprint: String?) {
         preview = null
-        scope.launch(ScreenErrors) {
-            busy = true
-            failed = false
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.restore(it, expectedFingerprint = fingerprint) }
-                        ?: error("Cannot read the file")
-                }
-            }.onSuccess { result ->
-                restored = result
-                LibraryScanWorker.runNow(context)
-            }.onFailure {
-                failed = true
+        restoreOperation {
+            restored = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { backup.restore(it, expectedFingerprint = fingerprint) }
+                    ?: error("Cannot read the file")
             }
-            busy = false
+            LibraryScanWorker.runNow(context)
         }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(ScreenErrors) {
-            busy = true
-            failed = false
-            runCatching {
-                withContext(Dispatchers.IO) { backup.preview(uri) }
-            }.onSuccess { manifest ->
-                selected = uri
-                preview = manifest
-            }.onFailure {
-                failed = true
-            }
-            busy = false
+        restoreOperation {
+            preview = withContext(Dispatchers.IO) { backup.preview(uri) }
+            selected = uri
         }
     }
 
     val kotatsuPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch(ScreenErrors) {
-            busy = true
-            failed = false
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { backup.importKotatsuAndApply(it) }
-                        ?: error("Cannot read the file")
-                }
-            }.onSuccess { report ->
-                kotatsuReport = report
-            }.onFailure {
-                failed = true
+        restoreOperation {
+            kotatsuReport = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { backup.importKotatsuAndApply(it) }
+                    ?: error("Cannot read the file")
             }
-            busy = false
         }
     }
 
@@ -575,7 +580,7 @@ private fun OnboardingAppearance(settings: AppSettings) {
 private fun GoalOption(icon: ImageVector, label: Int, selected: Boolean, onClick: () -> Unit) {
     YomuSecondaryButton(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().semantics { this.selected = selected },
         border = androidx.compose.foundation.BorderStroke(
             if (selected) 2.dp else 1.dp,
             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,

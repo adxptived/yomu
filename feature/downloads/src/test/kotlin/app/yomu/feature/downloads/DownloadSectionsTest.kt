@@ -9,6 +9,22 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class DownloadSectionsTest {
+    @Test
+    fun `queue retries errors and caches missing titles only after a successful lookup`() = kotlinx.coroutines.test.runTest {
+        var calls = 0
+        val titles = QueueTitles {
+            if (++calls == 1) throw java.io.IOException("unavailable")
+            mapOf(10L to "Restored")
+        }
+        val entries = listOf(item(1, DownloadStatus.RUNNING, 10), item(2, DownloadStatus.QUEUED, 20))
+        titles.load(entries)
+        assertTrue(titles.state.value.isEmpty())
+        titles.load(entries)
+        assertEquals(mapOf(10L to "Restored", 20L to ""), titles.state.value)
+        titles.load(entries)
+        assertEquals(2, calls)
+    }
+
     private fun item(id: Long, status: DownloadStatus, entryId: Long? = null, title: String = "T$id", updatedAt: Long = id) =
         DownloadItem(id = id, kind = if (entryId != null) DownloadKind.CHAPTER else DownloadKind.BOOK, title = title, url = "u$id",
             status = status, entryId = entryId, createdAt = id, updatedAt = updatedAt)

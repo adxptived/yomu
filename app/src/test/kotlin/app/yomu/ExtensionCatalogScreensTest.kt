@@ -130,6 +130,11 @@ class ExtensionCatalogScreensTest {
 
     @OptIn(ExperimentalTestApi::class)
     private fun runExtensionScreens(dark: Boolean, catalogShot: String, browseShot: String, extensionsShot: String) {
+        // CatalogRepository checks connectivity before delegating to the in-memory source.
+        val connectivity = checkNotNull(compose.activity.getSystemService(android.net.ConnectivityManager::class.java))
+        val capabilities = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance()
+        org.robolectric.Shadows.shadowOf(capabilities).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        org.robolectric.Shadows.shadowOf(connectivity).setNetworkCapabilities(checkNotNull(connectivity.activeNetwork), capabilities)
         val settings = GlobalContext.get().get<AppSettings>()
         val manager = GlobalContext.get().get<ExtensionManager>()
         runBlocking {

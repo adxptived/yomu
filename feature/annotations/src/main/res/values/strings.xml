@@ -71,6 +71,7 @@
     <string name="annotations_position">%1$s · %2$d%%</string>
     <string name="annotations_count">%1$d items</string>
     <string name="annotations_export_failed">Export failed: %1$s</string>
+    <string name="annotations_import_failed">Import failed: %1$s</string>
     <string name="annotations_rename_bookmark">Rename bookmark</string>
 
     <string name="note_title">Note</string>

@@ -3,6 +3,7 @@ package app.yomu
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.webkit.WebView
 import androidx.activity.BackEventCompat
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performImeAction
+import androidx.core.view.descendants
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
@@ -99,7 +101,7 @@ class NavigationUxScreensTest {
         val addSource = hasText("Link / OPDS") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).performClick()
-        awaitText("Link (URL)")
+        awaitText("Source link")
         val invalid = "ftp://example.test/episode.mp3"
         compose.onNode(hasSetTextAction()).performTextInput(invalid)
         compose.onNode(hasSetTextAction()).performImeAction()
@@ -147,7 +149,7 @@ class NavigationUxScreensTest {
         val addSource = hasText("Link / OPDS") and hasClickAction()
         compose.awaitNode(addSource)
         compose.onNode(addSource).assertIsDisplayed().performClick()
-        awaitText("Link (URL)")
+        awaitText("Source link")
         shot("ui_audit_${scenario}_catalog")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.awaitNode(sources)
@@ -293,6 +295,19 @@ class NavigationUxScreensTest {
         awaitText("Read")
         // The card's read action is the wide "Read" button (the tile itself opens the card, not the reader).
         compose.onAllNodesWithText("Read")[0].performClick()
+        // Robolectric does not execute reader.js. Drive its actual ready callback
+        // only after checking that the layout overlay covers the unrestored book.
+        awaitText("Laying out the pages…")
+        compose.runOnIdle {
+            val root = compose.activity.window.decorView as android.view.ViewGroup
+            val bridge = root.descendants.filterIsInstance<WebView>()
+                .mapNotNull { org.robolectric.Shadows.shadowOf(it).getJavascriptInterface("YomuBridge") }
+                .single()
+            bridge.javaClass.getDeclaredMethod("onReady", String::class.java).apply {
+                isAccessible = true
+                invoke(bridge, """{"pages":1,"starts":[0]}""")
+            }
+        }
         awaitText("Next page")
         shot("324_reader_tap_zones")
         compose.onAllNodesWithText("Got it")[0].performClick()

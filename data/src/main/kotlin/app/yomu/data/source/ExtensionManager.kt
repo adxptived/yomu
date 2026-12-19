@@ -107,6 +107,8 @@ data class StoreState(
     val addedAt: Long,
     val extensionCount: Int?,
     val error: String?,
+    val paused: Boolean = false,
+    val lastSync: Long? = null,
 )
 
 /** Why an install or store operation was refused; the UI turns the reason into a message. */
@@ -166,6 +168,7 @@ class ExtensionManager(
     private val storeCache = java.util.concurrent.ConcurrentHashMap<String, Pair<StoreInfo, List<AvailableExtension>>>()
     private val previewCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<StoreInfo, List<AvailableExtension>>>>()
     private val storeErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val syncedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val installMutex = Mutex()
     private var bundledChecked = false
 
@@ -452,6 +455,7 @@ class ExtensionManager(
         }
         db.sources().upsertRepo(ExtensionRepoEntity(info.url, info.name, System.currentTimeMillis(), info.signingKey, info.website, info.badge))
         storeCache[info.url] = info to list
+        syncedAt[info.url] = System.currentTimeMillis()
         storeErrors.remove(info.url)
         publishStores()
         reload()
@@ -460,21 +464,30 @@ class ExtensionManager(
 
     suspend fun removeStore(url: String) {
         db.sources().deleteRepo(url)
+        settings.pausedApkRepos.update { it - url }
+        syncedAt.remove(url)
         storeCache.remove(url)
         storeErrors.remove(url)
         publishStores()
         reload()
     }
 
-    /** Fetches every store index in parallel (bounded concurrency). */
-    suspend fun refreshStores() = withContext(Dispatchers.IO) {
+    suspend fun setStorePaused(url: String, paused: Boolean) {
+        settings.pausedApkRepos.update { if (paused) it + url else it - url }
+        publishStores()
+        if (!paused) refreshStores(url)
+    }
+
+    /** Pausing an index stops discovery and updates without revoking installed packages. */
+    suspend fun refreshStores(only: String? = null) = withContext(Dispatchers.IO) {
         _refreshing.value = true
         try {
             val repos = db.sources().repos()
+            val paused = settings.pausedApkRepos.get()
             storeCache.keys.retainAll(repos.map { it.url }.toSet())
             val semaphore = kotlinx.coroutines.sync.Semaphore(4)
             kotlinx.coroutines.coroutineScope {
-                repos.map { repo ->
+                repos.filter { it.url !in paused && (only == null || only == it.url) }.map { repo ->
                     launch {
                         semaphore.acquire()
                         try {
@@ -487,6 +500,7 @@ class ExtensionManager(
                             } else {
                                 storeErrors.remove(repo.url)
                                 storeCache[repo.url] = info to list
+                                syncedAt[repo.url] = System.currentTimeMillis()
                                 if (pinned == null && fresh != null || repo.name != info.name) {
                                     db.sources().upsertRepo(repo.copy(name = info.name, signingKey = pinned ?: fresh, website = info.website, badge = info.badge))
                                 }
@@ -494,15 +508,15 @@ class ExtensionManager(
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Throwable) {
-                            Timber.w(e, "Store ${repo.url}")
-                            storeErrors[repo.url] = e.message ?: e.javaClass.simpleName
+                            Timber.w("Store refresh failed (%s)", e.javaClass.simpleName)
+                            storeErrors[repo.url] = e.javaClass.simpleName
                         } finally {
                             semaphore.release()
                         }
                     }
                 }.forEach { it.join() }
             }
-            lastStoreRefreshAt = System.currentTimeMillis()
+            if (only == null) lastStoreRefreshAt = System.currentTimeMillis()
             publishStores()
             // Store keys may have changed what is trusted.
             reload()
@@ -512,6 +526,7 @@ class ExtensionManager(
     }
 
     private suspend fun publishStores() {
+        val paused = settings.pausedApkRepos.get()
         val repos = db.sources().repos().sortedBy { it.addedAt }
         _stores.value = repos.map { r ->
             val cached = storeCache[r.url]
@@ -519,9 +534,10 @@ class ExtensionManager(
                 url = r.url, name = cached?.first?.name ?: r.name, badge = cached?.first?.badge ?: r.badge,
                 signingKey = r.signingKey, website = cached?.first?.website ?: r.website, addedAt = r.addedAt,
                 extensionCount = cached?.second?.size, error = storeErrors[r.url],
+                paused = r.url in paused, lastSync = syncedAt[r.url],
             )
         }
-        _available.value = repos.flatMap { storeCache[it.url]?.second.orEmpty() }
+        _available.value = repos.filterNot { it.url in paused }.flatMap { storeCache[it.url]?.second.orEmpty() }
         computeUpdates()
     }
 
@@ -545,6 +561,7 @@ class ExtensionManager(
 
     /** Downloads [ext] from its store and keeps it privately (no system installer needed). */
     suspend fun install(ext: AvailableExtension) = withContext(Dispatchers.IO) {
+        if (ext.storeUrl in settings.pausedApkRepos.get()) throw ExtensionException(ExtensionException.Reason.STORE_INVALID)
         if (!ext.isSupported) throw ExtensionException(ExtensionException.Reason.UNSUPPORTED_LIB, ext.libVersion?.toString())
         // The package name comes from a remote index: it must never take part in a file path unvalidated.
         if (!PACKAGE.matches(ext.pkg)) throw ExtensionException(ExtensionException.Reason.STORE_INVALID, ext.pkg)

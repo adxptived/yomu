@@ -424,7 +424,15 @@ class GlassInteractionsTest {
     }
 
     @Test
-    fun radialHostSingleGestureHoldDragReleaseRunsHoveredAction() {
+    fun radialHostSingleGestureHoldDragReleaseRunsHoveredAction() = radialDrag("release", "Top")
+
+    @Test
+    fun cancellingRadialDragDoesNotChooseHoveredAction() = radialDrag("cancel", null)
+
+    @Test
+    fun secondPointerCancelsRadialDrag() = radialDrag("second", null)
+
+    private fun radialDrag(end: String, expected: String?) {
         var chosen by mutableStateOf<String?>(null)
         compose.setContent {
             YomuTheme {
@@ -459,11 +467,19 @@ class GlassInteractionsTest {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200L)
             moveBy(Offset(0f, -220f))
-            up()
+            when (end) {
+                "cancel" -> cancel()
+                "second" -> {
+                    down(1, center)
+                    up(1)
+                    up(0)
+                }
+                else -> up()
+            }
         }
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
-        assertEquals("Top", chosen)
+        assertEquals(expected, chosen)
     }
 
     @Test

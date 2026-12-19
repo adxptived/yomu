@@ -25,7 +25,8 @@ val catalogModule = module {
             get(),
         )
     }
-    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get(), getOrNull()) }
+    single { ExtensionUpdates(get(), get()) }
+    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get(), getOrNull(), get()) }
     viewModel { SourceConnectionViewModel(androidContext(), get(), get(), get(), get(), get()) }
     viewModel { UpcomingViewModel(androidContext(), get(), get()) }
 }

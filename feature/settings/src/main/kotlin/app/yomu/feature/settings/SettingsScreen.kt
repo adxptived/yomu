@@ -451,7 +451,7 @@ private fun SettingsRoot(
                         SettingsIcon(Icons.Outlined.VisibilityOff, active = incognito)
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(CoreR.string.incognito_mode), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(CoreR.string.incognito_mode_sum), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(CoreR.string.incognito_mode_sum), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         YomuSwitch(checked = incognito, onCheckedChange = null)
                     }
@@ -612,7 +612,7 @@ private fun SettingsRow(icon: ImageVector, title: String, summary: String, onCli
         SettingsIcon(icon)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

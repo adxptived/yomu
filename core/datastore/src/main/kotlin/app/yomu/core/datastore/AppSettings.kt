@@ -191,6 +191,8 @@ class AppSettings(
     val lnReaderConcurrency = int("ln_reader_concurrency", 2)
     val lnReaderDelayMs = long("ln_reader_delay_ms", 250)
     val lnReaderRepos = stringSet("ln_reader_repos")
+    val pausedLnRepos = stringSet("paused_ln_repos")
+    val pausedApkRepos = stringSet("paused_apk_repos")
 
     /** Open a Word document in the printed-page layout instead of the reflowable reader. */
     val docxPageLayout = bool("docx_page_layout", false)
@@ -326,6 +328,7 @@ class AppSettings(
     val catalogSourcesGrid = bool("catalog_sources_grid", false)
 
     /** Preferred display mode on the Sources tab (list, compact rows, 2-column cards, icon grid). */
+    val sourceViews = json("source_views", SourceViews(), SourceViews.serializer())
     val catalogSourcesLayout = enum("catalog_sources_layout", SourcesListLayout.LIST)
 
     /** Preferred layout for Genres and tags in catalog search filters (groups, grid, chips, list). */

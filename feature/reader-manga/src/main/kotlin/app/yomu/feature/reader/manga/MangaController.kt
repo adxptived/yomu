@@ -49,6 +49,10 @@ class MangaController(
     /** The flat page the pager shows: inside the session for online chapters, inside the file for a local book. */
     var page by mutableIntStateOf(0)
 
+    // A strip may show several actionable images independently of the progress anchor.
+    internal var visibleImage: ((Int) -> Boolean)? = null
+    fun canActOn(index: Int): Boolean = visibleImage?.invoke(index) ?: (index == page)
+
     internal var initialViewport = MangaViewport()
     internal var viewport by mutableStateOf<() -> MangaViewport>({ MangaViewport() })
 

@@ -10,6 +10,8 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,6 +38,37 @@ class ExtensionTrustMigrationTest {
     fun tearDown() {
         db.close()
         runBlocking { AppSettings(context).resetAll() }
+    }
+
+    @Test
+    fun pausedStoreSurvivesReloadAndDoesNotReceiveRefreshes() = runBlocking {
+        val settings = AppSettings(context)
+        settings.resetAll()
+        MockWebServer().use { server ->
+            fun index() {
+                server.enqueue(MockResponse().setBody("""[{"name":"Test","pkg":"test.reader","apk":"test.apk"}]"""))
+                server.enqueue(MockResponse().setResponseCode(404))
+            }
+            index()
+            index()
+            val url = server.url("/index.min.json").toString()
+            val manager = ExtensionManager(context, db, settings) { OkHttpClient() }
+            manager.addStore(url)
+            assertEquals("test.reader", manager.available.value.single().pkg)
+            manager.setStorePaused(url, true)
+            assertTrue(manager.available.value.isEmpty())
+            val restored = ExtensionManager(context, db, AppSettings(context)) { OkHttpClient() }
+            restored.refreshStores()
+            assertEquals(2, server.requestCount)
+            assertTrue(restored.stores.value.single().paused)
+            restored.setStorePaused(url, false)
+            assertEquals(4, server.requestCount)
+            assertEquals("test.reader", restored.available.value.single().pkg)
+            restored.setStorePaused(url, true)
+            restored.removeStore(url)
+            assertTrue(settings.pausedApkRepos.get().isEmpty())
+            assertTrue(restored.stores.value.isEmpty())
+        }
     }
 
     @Test

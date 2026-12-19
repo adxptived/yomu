@@ -20,6 +20,7 @@ dependencyResolutionManagement {
 rootProject.name = "Yomu"
 
 include(":app")
+if (providers.gradleProperty("yomuAudit").isPresent) include(":benchmark")
 include(":core:common", ":core:ui", ":core:database", ":core:datastore", ":core:network")
 include(":domain", ":data")
 include(

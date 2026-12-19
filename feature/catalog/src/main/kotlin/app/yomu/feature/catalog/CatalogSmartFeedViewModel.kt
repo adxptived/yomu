@@ -740,6 +740,7 @@ class CatalogSmartFeedViewModel(
     private val heroEnrichmentVersion = MutableStateFlow(0)
     private val heroEnrichSemaphore = Semaphore(2)
     private val heroRotationSeed = MutableStateFlow(clockMs() / HERO_ROTATION_WINDOW_MS)
+    internal val showcaseGeneration get() = heroRotationSeed.value
     @Volatile
     private var lastRotationBucket = clockMs() / HERO_ROTATION_WINDOW_MS
     private val recentlyShownHeroKeys = AtomicReference<List<String>>(emptyList())
@@ -812,7 +813,8 @@ class CatalogSmartFeedViewModel(
     )
 
     private var lastShowcaseSeed: Long = Long.MIN_VALUE
-    private var stableShelves: Set<ShelfKey> = emptySet()
+    private var stableShelves: Map<ShelfKey, List<SItem>> = emptyMap()
+    @Volatile
     private var stableHero: List<HeroSlide> = emptyList()
     private var stableFresh: List<HeroSlide> = emptyList()
 
@@ -824,10 +826,8 @@ class CatalogSmartFeedViewModel(
         // Freeze ordering only while the same shelves and their featured books are still present.
         // A slow source may finish after the first six covers, or a refresh may replace a whole shelf.
         val populated = sections.filter { it.items.isNotEmpty() }
-        val shelves = populated.mapTo(mutableSetOf()) { ShelfKey(it.source.id, it.browseTab) }
-        val rebuild = seed != lastShowcaseSeed || shelves != stableShelves || stableHero.any { slide ->
-            populated.none { it.source.id == slide.source.id && it.items.any { item -> item.url == slide.item.url } }
-        }
+        val shelves = populated.associate { ShelfKey(it.source.id, it.browseTab) to it.items }
+        val rebuild = seed != lastShowcaseSeed || shelves != stableShelves
         val hero = if (rebuild || stableHero.isEmpty()) {
             stableShelves = shelves
             lastShowcaseSeed = seed
@@ -1048,19 +1048,16 @@ class CatalogSmartFeedViewModel(
             combine(
                 hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),
                 hubReloadNonce,
-            ) { targets, _ -> targets }
-                .collect { targets ->
+            ) { targets, nonce -> targets to nonce }
+                .collect { (targets, nonce) ->
                     val now = clockMs()
                     val jobs = targets.mapNotNull { key ->
                         val cached = hubSectionCache[key]
                         val fresh = cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
                         if (fresh) null else scheduleHubSectionLoad(key)
                     }
-                    if (_hubRefreshing.value && jobs.isEmpty()) _hubRefreshing.value = false
-                    if (jobs.isNotEmpty()) {
-                        jobs.forEach { it.join() }
-                        _hubRefreshing.value = false
-                    }
+                    jobs.forEach { it.join() }
+                    if (hubReloadNonce.value == nonce) _hubRefreshing.value = false
                 }
         }
         viewModelScope.launch {
@@ -1370,6 +1367,8 @@ class CatalogSmartFeedViewModel(
         recordCurrentHeroAsShown()
         heroRotationSeed.update { it + 1L }
         _hubRefreshing.value = true
+        hubLoadJobs.values.forEach { it.cancel() }
+        hubLoadJobs.clear()
         hubSectionCache.clear()
         hubReloadNonce.update { it + 1 }
         if (!uiState.value.isOnlineLibraryEmpty && uiState.value.isOnline) {
@@ -2134,8 +2133,11 @@ class CatalogSmartFeedViewModel(
                     }
                 },
             )
-            hubSectionCache[key] = entry
-            hubSectionCacheVersion.update { it + 1 }
+            // Serialize publication with refreshHub. A cancelled provider may still deliver a response.
+            withContext(Dispatchers.Main.immediate) {
+                hubSectionCache[key] = entry
+                hubSectionCacheVersion.update { it + 1 }
+            }
         }
         hubLoadJobs[key] = job
         return job

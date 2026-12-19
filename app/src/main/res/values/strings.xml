@@ -9,7 +9,6 @@
     <string name="onboarding_next">Next</string>
     <string name="onboarding_start">Get started</string>
     <string name="onboarding_goal_title">What do you want to do?</string>
-    <string name="onboarding_goal_text">This only picks the shortest first step. Every part of Yomu stays available afterwards.</string>
     <string name="onboarding_goal_read">Read books</string>
     <string name="onboarding_goal_manga">Read manga and comics</string>
     <string name="onboarding_goal_audio">Listen to audiobooks</string>

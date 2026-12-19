@@ -93,15 +93,35 @@ data class SourceConnectionState(
     val content: ConnectionContent? = null,
     val method: ConnectionMethod? = null,
     val address: String = "",
+    val preparing: Boolean = false,
+    val loginAddress: String? = null,
     val username: String = "",
     val password: String = "",
     /** The address whose preview is shown; saving repeats exactly this one. */
     val checkedAddress: String = "",
     val checkedTitle: String? = null,
+    val existingCatalog: Long? = null,
     /** The document the address answered with; kept so Back from a save returns to its preview. */
     val checked: ProbeResult.Recognised? = null,
     val saveError: ConnectionFailure? = null,
-)
+) {
+    val loginEnabled: Boolean
+        get() = method == ConnectionMethod.OPDS && loginAddress != null && loginAddress == address
+
+    private fun allowsLogin(url: String): Boolean =
+        loginEnabled && username.isNotBlank() && url == (webAddress(address) ?: address.trim())
+
+    fun loginFor(url: String) = takeIf { allowsLogin(url) }
+
+    fun normalized(url: String): SourceConnectionState {
+        val form = if (allowsLogin(url)) copy(loginAddress = url) else withoutLogin()
+        return form.copy(address = url, checkedAddress = url)
+    }
+
+    fun withoutLogin() = copy(loginAddress = null, username = "", password = "")
+
+    override fun toString() = "SourceConnectionState(method=$method)"
+}
 
 /**
  * The transitions of the wizard.
@@ -113,20 +133,28 @@ object SourceConnectionFlow {
     val initial = SourceConnectionState()
 
     fun chooseContent(state: SourceConnectionState, content: ConnectionContent): SourceConnectionState =
-        state.copy(step = ConnectionStep.Method, content = content, method = null)
+        state.withoutLogin().copy(step = ConnectionStep.Method, content = content, method = null)
 
-    fun chooseMethod(state: SourceConnectionState, method: ConnectionMethod): SourceConnectionState = state.copy(
+    fun chooseMethod(state: SourceConnectionState, method: ConnectionMethod): SourceConnectionState = state.withoutLogin().copy(
         step = if (method.implemented) ConnectionStep.Address(method) else ConnectionStep.HandOff(method),
         method = method,
         saveError = null,
     )
+
+    fun setLogin(state: SourceConnectionState, enabled: Boolean): SourceConnectionState =
+        if (enabled && state.method == ConnectionMethod.OPDS) state.copy(loginAddress = state.address)
+        else state.withoutLogin()
 
     fun editAddress(
         state: SourceConnectionState,
         address: String = state.address,
         username: String = state.username,
         password: String = state.password,
-    ): SourceConnectionState = state.copy(address = address, username = username, password = password, saveError = null)
+    ): SourceConnectionState = if (state.loginEnabled && state.address == address) {
+        state.copy(username = username, password = password, saveError = null)
+    } else {
+        state.withoutLogin().copy(address = address, saveError = null)
+    }
 
     /**
      * The address is checked only when it can be: a blank field or a non-http address never reaches the network. The
@@ -147,7 +175,7 @@ object SourceConnectionFlow {
      * "Paste a link" on the first screen: the type is not chosen by the reader, so the method stays open until the
      * document itself says what it is. The caller probes with every supported kind.
      */
-    fun startPastedLink(state: SourceConnectionState, address: String): SourceConnectionState = state.copy(
+    fun startPastedLink(state: SourceConnectionState, address: String): SourceConnectionState = state.withoutLogin().copy(
         address = address.trim(),
         method = null,
         content = null,
@@ -214,7 +242,7 @@ object SourceConnectionFlow {
         else -> state.copy(step = ConnectionStep.Saving, saveError = null)
     }
 
-    fun saved(state: SourceConnectionState): SourceConnectionState = state.copy(step = ConnectionStep.Done)
+    fun saved(state: SourceConnectionState): SourceConnectionState = state.withoutLogin().copy(step = ConnectionStep.Done)
 
     /** A picked file set or folder starts importing; the report replaces the step when it finishes. */
     fun importing(state: SourceConnectionState): SourceConnectionState = state.copy(step = ConnectionStep.Importing)
@@ -245,16 +273,16 @@ object SourceConnectionFlow {
         // A link pasted on the first screen never chose a content type: Back returns to that screen instead of an
         // empty method list.
         is ConnectionStep.Address -> if (state.content == null) {
-            state.copy(step = ConnectionStep.Content, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
         } else {
-            state.copy(step = ConnectionStep.Method, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Method, method = null)
         }
         is ConnectionStep.HandOff -> if (state.content == null) {
-            state.copy(step = ConnectionStep.Content, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
         } else {
-            state.copy(step = ConnectionStep.Method, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Method, method = null)
         }
-        is ConnectionStep.ExtensionRepo -> state.copy(step = ConnectionStep.Content, method = null)
+        is ConnectionStep.ExtensionRepo -> state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
         is ConnectionStep.LocalConfigured -> state.copy(step = ConnectionStep.HandOff(ConnectionMethod.FOLDER))
         is ConnectionStep.Probing, is ConnectionStep.Preview, is ConnectionStep.Failed ->
             state.copy(step = ConnectionStep.Address(state.method))

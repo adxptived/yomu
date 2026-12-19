@@ -9,6 +9,29 @@ import org.junit.jupiter.api.Test
 
 class PendingReaderProgressTest {
     @Test
+    fun retryRespectsReopenAndPrivacy() = kotlinx.coroutines.runBlocking {
+        val book = 71001L
+        val first = ReaderWrites.next(book)
+        var attempts = 0
+        ReaderWrites.commit(book, first, { true }) {
+            if (++attempts == 1) throw java.io.IOException()
+        }
+        assertEquals(2, attempts)
+        val old = ReaderWrites.next(book)
+        val fresh = ReaderWrites.next(book)
+        ReaderWrites.commit(book, fresh, { true }) { attempts++ }
+        ReaderWrites.commit(book, old, { true }) { error("Stale write") }
+        assertEquals(3, attempts)
+        var allowed = true
+        ReaderWrites.commit(book, ReaderWrites.next(book), { allowed }) {
+            check(allowed)
+            allowed = false
+            throw java.io.IOException()
+        }
+        assertFalse(allowed)
+    }
+
+    @Test
     fun privateIntervalInvalidatesQueuedAndClaimedPositions() {
         val progress = PendingReaderProgress()
         progress.setIncognito(false)

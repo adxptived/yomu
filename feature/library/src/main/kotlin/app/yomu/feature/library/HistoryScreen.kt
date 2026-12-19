@@ -466,6 +466,7 @@ private fun HistoryRow(
         add(time)
         if (item.durationMs >= 60_000) add(formatDuration(item.durationMs))
         if (item.bookId != null) {
+            item.format?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
             if (item.finished) add(stringResource(R.string.history_finished))
             else item.progress?.takeIf { it > 0f }?.let { add("${(it * 100).toInt()}%") }
         } else {

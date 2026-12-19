@@ -85,7 +85,10 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         ErrorLog.install(this, BuildConfig.VERSION_NAME)
         if (BuildConfig.DEBUG && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
-        cacheDir.resolve("images").deleteRecursively()
+        appScope.launch(Dispatchers.IO) {
+            runCatching { cacheDir.resolve("images").deleteRecursively() }
+                .onFailure { Timber.w(it, "Old image cache cleanup failed") }
+        }
 
         HostHeaders.onUpdated = { CoverCache.notifyHeadersChanged() }
 
@@ -131,14 +134,13 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appLock.start()
         get<AppLauncherIcons>().start()
         get<AutoSync>().start()
-        // The "Continue reading" widget follows the reading progress while the app runs (when it is on the home screen).
-        ContinueWidgets.start(this)
-        // The "New chapters" widget follows the local new-chapter projection; no network request is made for it.
-        NewChaptersWidgets.start(this)
-        // The "Reading streak" widget follows the reading sessions; its periodic system update also rolls "today" over.
-        StreakWidgets.start(this)
-        // The "Shelf" widget follows the chosen shelf and its titles; 0 shows the whole online library.
-        ShelfWidgets.start(this)
+        // Each start queries AppWidgetManager synchronously, even on devices without widgets.
+        appScope.launch(Dispatchers.IO) {
+            ContinueWidgets.start(this@YomuApp)
+            NewChaptersWidgets.start(this@YomuApp)
+            StreakWidgets.start(this@YomuApp)
+            ShelfWidgets.start(this@YomuApp)
+        }
         get<PdfAnnotationStore>().start(appScope)
 
         val settings = get<AppSettings>()
@@ -270,6 +272,8 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
     }
 
     private fun mapError(t: Throwable): AppError? = when (t) {
+        is app.yomu.domain.export.ImportLimitExceeded -> AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, t.bytes.toLong())
+        is app.yomu.domain.export.InvalidCsv -> AppError.CorruptedFile(cause = t)
         is WebViewRequiredException -> AppError.NeedsWebView(t.url)
         is HttpStatusException -> AppError.Http(t.code, t.message)
         is SourceException -> t.cause?.let(AppError::from)

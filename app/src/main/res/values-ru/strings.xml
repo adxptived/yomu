@@ -8,7 +8,6 @@
     <string name="onboarding_next">Далее</string>
     <string name="onboarding_start">Начать</string>
     <string name="onboarding_goal_title">Что вы хотите делать?</string>
-    <string name="onboarding_goal_text">Этот выбор только подсказывает самый короткий первый шаг. Все возможности Yomu остаются доступны.</string>
     <string name="onboarding_goal_read">Читать книги</string>
     <string name="onboarding_goal_manga">Читать мангу и комиксы</string>
     <string name="onboarding_goal_audio">Слушать аудиокниги</string>

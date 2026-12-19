@@ -63,7 +63,7 @@ fun <T> OptionTiles(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs)) {
-        val minTileWidth = 68.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val minTileWidth = 88.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val capacity = ((maxWidth + Dimens.s) / (minTileWidth + Dimens.s)).toInt().coerceAtLeast(1)
         val rows = ((options.size + capacity - 1) / capacity).coerceAtLeast(1)
         val columns = ((options.size + rows - 1) / rows).coerceAtLeast(1)

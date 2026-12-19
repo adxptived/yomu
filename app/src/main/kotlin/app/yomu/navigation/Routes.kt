@@ -53,20 +53,17 @@ import kotlinx.serialization.Serializable
 /** C3: the public page of a tracker title (service = [app.yomu.domain.tracking.TrackService.id]). */
 @Serializable data class TrackerTitleRoute(val service: Int, val remoteId: Long)
 
-@Serializable data class ExtensionsRoute(val addStore: String? = null, val repositories: Boolean = false)
+@Serializable data class ExtensionsRoute(val addStore: String? = null, val repositories: Boolean = false, val available: Boolean = false, val adding: Boolean = false)
 
-/**
- * The connection wizard: what the catalog's "Add" and the library's import sheet lead to (S01). [link] is a shared
- * address that opens the wizard with the check already running.
- */
-@Serializable data class SourceConnectionRoute(val link: String? = null)
+/** Shared links stay in the wizard entry's ViewModel and out of saved navigation state. */
+@Serializable data object SourceConnectionRoute
 
 /** The plan of the next automatic checks (U02). */
 @Serializable data object UpcomingRoute
 
 @Serializable data class SourceSettingsRoute(val sourceId: Long)
 
-@Serializable data class WebViewRoute(val url: String)
+@Serializable data object WebViewRoute
 
 @Serializable data object DownloadsRoute
 

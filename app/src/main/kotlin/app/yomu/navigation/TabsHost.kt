@@ -146,7 +146,6 @@ fun TabsHost(
     var onTop by remember { mutableStateOf(selected) }
     var leaving by remember { mutableStateOf<TopLevel?>(null) }
     val progress = remember { Animatable(1f) }
-    var leavingStartAlpha by remember { mutableFloatStateOf(1f) }
     var leavingStartOffset by remember { mutableFloatStateOf(0f) }
     // Predictive back: the start tab shows under the current one while the gesture is on; [back] is its progress.
     var peek by remember { mutableStateOf<TopLevel?>(null) }
@@ -161,7 +160,6 @@ fun TabsHost(
         if (selected == onTop) {
             if (reduceMotion) {
                 leaving = null
-                leavingStartAlpha = 1f
                 leavingStartOffset = 0f
                 peek = null
                 progress.snapTo(1f)
@@ -179,7 +177,6 @@ fun TabsHost(
             peek = null
             back.snapTo(0f)
             leaving = null
-            leavingStartAlpha = 1f
             leavingStartOffset = 0f
             progress.snapTo(1f)
             return@LaunchedEffect
@@ -188,7 +185,6 @@ fun TabsHost(
         val prevFromIndex = leaving?.let(tabOrder::indexOf) ?: -1
         val oldIndex = tabOrder.indexOf(from)
         val prevDirection = if ((oldIndex > prevFromIndex) != rtl) 1f else -1f
-        leavingStartAlpha = if (leaving != null) ((p - 0.20f) / 0.72f).coerceIn(0f, 1f) else 1f
         leavingStartOffset = if (slideTransition && leaving != null) {
             prevDirection * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
         } else {
@@ -200,7 +196,6 @@ fun TabsHost(
         progress.animateTo(1f, tween(YomuMotion.TAB_SWITCH_MS, easing = YomuMotion.ScreenEase))
         if (leaving == from) {
             leaving = null
-            leavingStartAlpha = 1f
             leavingStartOffset = 0f
         }
     }
@@ -225,6 +220,7 @@ fun TabsHost(
                         backOwner = backOwner,
                         modifier = Modifier
                             .layoutId(tab)
+                            .background(MaterialTheme.colorScheme.background)
                             .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
                             // The tab on top takes every touch in its bounds, so none reaches the one fading out below.
                             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
@@ -286,7 +282,8 @@ fun TabsHost(
                     scaleX = s
                     scaleY = s
                 } else {
-                    alpha = leavingStartAlpha * (1f - (p / 0.38f).coerceIn(0f, 1f))
+                    // Keep a solid layer under the entering screen, even if the previous fade was interrupted.
+                    alpha = 1f
                     if (slide) translationX = leavingStartOffset + (-direction * exitShift * (p / 0.45f).coerceIn(0f, 1f))
                 }
             }
@@ -300,7 +297,7 @@ fun TabsHost(
                     alpha = 1f - back.value
                     return@placeWithLayer
                 }
-                alpha = ((p - 0.20f) / 0.72f).coerceIn(0f, 1f)
+                alpha = p
                 if (slide) translationX = direction * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
             }
         }

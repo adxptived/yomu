@@ -59,7 +59,7 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (providers.gradleProperty("yomuAudit").isPresent) ".audit19debug" else ".debug"
             versionNameSuffix = "-debug"
             if (sharedDebugKey != null) signingConfig = signingConfigs.getByName("sharedDebug")
         }
@@ -83,7 +83,7 @@ android {
         // Isolated build for plan acceptance on a device with the user's main app and library.
         create("planQa") {
             initWith(getByName("fast"))
-            applicationIdSuffix = ".acceptance"
+            applicationIdSuffix = if (providers.gradleProperty("yomuAudit").isPresent) ".audit19r8" else ".acceptance"
             versionNameSuffix = "-planqa"
             matchingFallbacks += "fast"
         }

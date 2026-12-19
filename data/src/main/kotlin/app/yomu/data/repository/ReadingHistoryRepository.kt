@@ -37,6 +37,7 @@ data class ReadingHistoryItem(
     val sourceName: String? = null,
     val isManga: Boolean = false,
     val isAudio: Boolean = false,
+    val format: String? = null,
 )
 
 /**
@@ -71,6 +72,7 @@ class ReadingHistoryRepository(private val db: YomuDatabase, private val sources
                         finished = b.status == "FINISHED",
                         isManga = b.isManga,
                         isAudio = b.format == BookFormat.AUDIO.name,
+                        format = b.format,
                     )
                 }
 

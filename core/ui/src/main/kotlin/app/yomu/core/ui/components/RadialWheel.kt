@@ -342,7 +342,7 @@ fun RadialMenu(
     }
     val wedgeColor by animateColorAsState(
         targetValue = targetWedgeColor,
-        animationSpec = motionSpec(tween(110, easing = GlassEase)),
+        animationSpec = motionSpec(tween(80, easing = GlassEase)),
         label = "radial-wedge-color",
     )
     val wedgeAlpha = remember { Animatable(0f) }
@@ -356,11 +356,11 @@ fun RadialMenu(
             } else {
                 val raw = ((target - wedgeAngleDeg.value) % 360f + 360f) % 360f
                 val delta = if (raw > 180f) raw - 360f else raw
-                launch { wedgeAngleDeg.animateTo(wedgeAngleDeg.value + delta, YomuMotion.fastSpatialSpring()) }
+                launch { wedgeAngleDeg.animateTo(wedgeAngleDeg.value + delta, tween(80, easing = GlassEase)) }
             }
-            if (reduce) wedgeAlpha.snapTo(1f) else wedgeAlpha.animateTo(1f, tween(120, easing = GlassEase))
+            if (reduce) wedgeAlpha.snapTo(1f) else wedgeAlpha.animateTo(1f, tween(80, easing = GlassEase))
         } else {
-            if (reduce) wedgeAlpha.snapTo(0f) else wedgeAlpha.animateTo(0f, tween(110, easing = GlassEase))
+            wedgeAlpha.snapTo(0f)
         }
     }
     val dismissLatest by rememberUpdatedState(onDismiss)
@@ -396,7 +396,7 @@ fun RadialMenu(
                 // Steering on the open wheel: preview a sector on press, drag to steer seamlessly, or lift without
                 // moving to trigger the sector/button under the finger (tapping scrim outside closes). While the long-press
                 // gesture that opened the wheel owns the stream, this stays inactive ([wheelGesture] steers instead).
-                .pointerInput(state, tappable, showList, count, base, insetLeftPx, insetTopPx, insetRightPx, insetBottomPx) {
+                .pointerInput(state, tappable, showList, count, base, window, density, insetLeftPx, insetTopPx, insetRightPx, insetBottomPx) {
                     if (!tappable) return@pointerInput
                     // Once "More" is open the ring is gone. Keep the scrim as a plain dismiss target instead of
                     // steering the hidden sectors behind the overflow list.
@@ -431,7 +431,11 @@ fun RadialMenu(
                         try {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                val change = event.changes.singleOrNull { it.id == down.id }
+                                if (event.changes.size != 1 || change == null || change.isConsumed) {
+                                    event.changes.forEach { it.consume() }
+                                    break
+                                }
                                 if (!change.pressed) {
                                     when {
                                         steering -> {
@@ -462,7 +466,6 @@ fun RadialMenu(
                                             val consumed = finalEvent.changes.firstOrNull { it.id == down.id }?.isConsumed == true
                                             if (!consumed) {
                                                 if (downSector != null) {
-                                                    haptic.perform()
                                                     if (WheelLayout.isMore(actions.size, downSector)) {
                                                         state.active = null
                                                         state.overflow = true
@@ -495,6 +498,7 @@ fun RadialMenu(
                             }
                         } finally {
                             state.steering = false
+                            state.active = null
                         }
                     }
                 },
@@ -860,7 +864,7 @@ fun Modifier.radialHost(
 
     return this
         .onGloballyPositioned { if (it.isAttached) controller.rootCoords.set(it) }
-        .pointerInput(controller, enabled) {
+        .pointerInput(controller, enabled, window, density, insetLeft, insetTop, insetRight, insetBottom) {
             if (!enabled) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -870,7 +874,8 @@ fun Modifier.radialHost(
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val change = event.changes.singleOrNull() ?: break
+                        if (change.id != down.id || change.isConsumed) break
                         val w = currentWheel()
                         if (!change.pressed) {
                             controller.fingerDown.set(false)
@@ -878,6 +883,7 @@ fun Modifier.radialHost(
                                 change.consume()
                                 if (w != null) {
                                     (latestOnEnd ?: ::defaultEnd)(w)
+                                    w.dragging = false
                                 }
                             }
                             break
@@ -894,6 +900,10 @@ fun Modifier.radialHost(
                     }
                 } finally {
                     controller.fingerDown.set(false)
+                    currentWheel()?.takeIf { it.dragging }?.let {
+                        it.active = null
+                        it.dragging = false
+                    }
                 }
             }
         }

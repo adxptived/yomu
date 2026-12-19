@@ -61,6 +61,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
@@ -227,10 +230,13 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                 is MainEvent.Lookup -> nav.navigate(LookupRoute(e.text))
                 is MainEvent.AddExtensionStore -> nav.navigate(ExtensionsRoute(addStore = e.url))
                 MainEvent.OpenDownloads -> nav.navigate(DownloadsRoute) { launchSingleTop = true }
-                MainEvent.OpenCatalog -> tabsState.select(TopLevel.CATALOG)
+                MainEvent.OpenCatalog -> {
+                    nav.returnHome()
+                    tabsState.select(TopLevel.CATALOG)
+                }
                 is MainEvent.OpenChapter -> nav.navigate(ReaderRoute(chapterId = e.chapterId)) { launchSingleTop = true }
                 is MainEvent.OpenTitle -> nav.navigate(TitleRoute(e.entryId)) { launchSingleTop = true }
-                is MainEvent.AddSource -> nav.navigate(SourceConnectionRoute(e.url))
+                is MainEvent.AddSource -> nav.openSourceWizard(e.url)
                 is MainEvent.Imported -> {
                     val text = when {
                         e.error != null && e.added == 0 -> errorMessage(context, e.error)
@@ -362,7 +368,11 @@ private fun Shell(
     tabSlide: Boolean,
     resume: NavResumeAction?,
 ) {
+    val destination by nav.currentBackStackEntryAsState()
     NavShell(
+        // Replaying a live WebView into the dock's blur layer
+        // can leave the actual page blank on alternating frames.
+        captureContent = destination?.destination?.hasRoute<WebViewRoute>() != true,
         type = adaptive,
         visible = barVisible,
         items = items,
@@ -373,7 +383,7 @@ private fun Shell(
             shown.getOrNull(index)?.let { target ->
                 // From a detail screen the tab goes back to the tabs: switching the hidden tab alone would leave the
                 // same screen on top and make the tap look dead.
-                if (!onHome) nav.popBackStack(HomeRoute, inclusive = false)
+                nav.returnHome()
                 if (onHome && selectedTab == target) tabsState.reselect(target) else tabsState.select(target)
             }
         },
@@ -430,7 +440,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
             onOpenDownloads = { nav.navigate(DownloadsRoute) },
             onOpenStats = { nav.navigate(StatsRoute) },
-            onOpenYouTubeLogin = { nav.navigate(WebViewRoute(YouTubeAuth.SIGN_IN_URL)) },
+            onOpenYouTubeLogin = { nav.openBrowser(YouTubeAuth.SIGN_IN_URL) },
         )
         screen<HomeRoute>(reduceState) {
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
@@ -478,9 +488,9 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 onOpenRepositories = { nav.navigate(ExtensionsRoute(repositories = true)) },
                                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                                 onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
-                                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                                onOpenWebView = { nav.openBrowser(it) },
                                 onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
-                                onAddSource = { nav.navigate(SourceConnectionRoute()) },
+                                onAddSource = { nav.openSourceWizard() },
                                 onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
                                 onOpenDiscoverTitle = { id ->
                                     nav.navigate(TrackerTitleRoute(app.yomu.domain.tracking.TrackService.ANILIST.id, id))
@@ -564,7 +574,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 isAudio == true -> AudioPlayerScreen(
                     koinViewModel { parametersOf(r.bookId) },
                     back,
-                    onYouTubeSignIn = { nav.navigate(WebViewRoute(YouTubeAuth.SIGN_IN_URL)) },
+                    onYouTubeSignIn = { nav.openBrowser(YouTubeAuth.SIGN_IN_URL) },
                     onOpenLinked = { nav.navigate(ReaderRoute(bookId = it)) { launchSingleTop = true } },
                 )
                 docxPages == true -> DocxLayoutScreen(
@@ -661,7 +671,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                         onBack = back,
                         onOpenTitle = { if (twoPane) paneTitle = it else nav.navigate(TitleRoute(it)) },
                         onOpenNavigation = { sourceId, url, title -> nav.navigate(SourceRoute(sourceId, navUrl = url, navTitle = title)) },
-                        onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                        onOpenWebView = { nav.openBrowser(it) },
                         // Another language of the source takes the place of this one: Back still leads to the catalog.
                         onSwitchSource = { sourceId, query, tab ->
                             nav.navigate(SourceRoute(sourceId, query = query, tab = tab)) { popUpTo<SourceRoute> { inclusive = true } }
@@ -696,7 +706,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                             onOpenSavedEdition = { paneTitle = it },
                                             onReplaceSavedEdition = { from, to -> nav.navigate(GlobalSearchRoute(migrateFrom = from, migrateTo = to)) },
                                             onMigrate = { id, title -> nav.navigate(GlobalSearchRoute(query = title, migrateFrom = id)) },
-                                            onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                                            onOpenWebView = { nav.openBrowser(it) },
                                             onOpenDownloads = { nav.navigate(DownloadsRoute) },
                                             inPane = true,
                                             onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
@@ -739,7 +749,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenSource = { sourceId, query -> nav.navigate(SourceRoute(sourceId, query = query)) },
                 focusSearchOnOpen = r.migrateTo <= 0,
                 onOpenDiscoverTitle = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
-                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                onOpenWebView = { nav.openBrowser(it) },
             )
         }
         screen<TitleRoute>(reduceState) { entry ->
@@ -752,7 +762,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenSavedEdition = { nav.navigate(TitleRoute(it)) },
                 onReplaceSavedEdition = { from, to -> nav.navigate(GlobalSearchRoute(migrateFrom = from, migrateTo = to)) },
                 onMigrate = { id, title -> nav.navigate(GlobalSearchRoute(query = title, migrateFrom = id)) },
-                onOpenWebView = { nav.navigate(WebViewRoute(it)) },
+                onOpenWebView = { nav.openBrowser(it) },
                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
@@ -782,7 +792,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenLocalBook = { nav.navigate(BookDetailsRoute(it)) },
                 onOpenTrackerTitle = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                 onFindSource = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
-                onOpenWeb = { nav.navigate(WebViewRoute(it)) },
+                onOpenWeb = { nav.openBrowser(it) },
             )
         }
         screen<ExtensionsRoute>(reduceState) { entry ->
@@ -793,6 +803,9 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
                 addStoreUrl = r.addStore,
                 openRepositories = r.repositories,
+                openAvailable = r.available,
+                adding = r.adding,
+                onAddSource = { nav.openSourceWizard() },
                 onOpenSource = { nav.navigate(SourceRoute(it)) },
             )
         }
@@ -800,9 +813,15 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             SourceConnectionScreen(
                 viewModel = koinViewModel(),
                 onBack = back,
-                onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
-                onOpenBrowser = { url -> nav.navigate(WebViewRoute(url)) },
-                initialLink = entry.toRoute<SourceConnectionRoute>().link,
+                onOpenExtensions = { nav.navigate(ExtensionsRoute(available = true)) { launchSingleTop = true } },
+                onAddRepository = { nav.navigate(ExtensionsRoute(repositories = true, adding = true)) { launchSingleTop = true } },
+                onOpenExtensionsRepo = { nav.navigate(ExtensionsRoute(repositories = true, adding = true)) { launchSingleTop = true } },
+                onOpenBrowser = { url -> nav.openBrowser(url) },
+                initialLink = ViewModelProvider(entry)[WizardLink::class.java].pending.value,
+                onLinkConsumed = { link ->
+                    val pending = ViewModelProvider(entry)[WizardLink::class.java].pending
+                    if (pending.value == link) pending.value = null
+                },
                 onSaved = { saved ->
                     // The wizard's own result is the target: the new catalogue opens, an audio link goes straight to
                     // the player, and a subscription opens the book it created. No guessing from the title.
@@ -828,7 +847,25 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             )
         }
         screen<SourceSettingsRoute>(reduceState) { entry -> SourceSettingsScreen(entry.toRoute<SourceSettingsRoute>().sourceId, back) }
-        screen<WebViewRoute>(reduceState, ScreenTransitionStyle.MODAL) { entry -> WebViewScreen(entry.toRoute<WebViewRoute>().url, back) }
+        // Moving the AndroidView with a modal transition shifts the page during first paint.
+        composable<WebViewRoute>(
+            enterTransition = { EnterTransition.None },
+            exitTransition = { ExitTransition.None },
+            popEnterTransition = { EnterTransition.None },
+            popExitTransition = { ExitTransition.None },
+        ) { entry ->
+            val address = ViewModelProvider(entry)[BrowserAddress::class.java].url
+            if (address != null) {
+                WebViewScreen(address) {
+                    if (nav.currentBackStackEntry == entry) back()
+                }
+            } else {
+                // Process recreation drops the address, which may include a temporary sign-in token.
+                LaunchedEffect(entry) {
+                    if (nav.currentBackStackEntry == entry) back()
+                }
+            }
+        }
         screen<DownloadsRoute>(reduceState) { DownloadsScreen(koinViewModel(), back, onOpenTitle = { nav.navigate(TitleRoute(it)) }) }
     }
 }
@@ -920,7 +957,7 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
                 onOpenTitle = openTitle,
                 onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
-                onAddSource = { nav.navigate(SourceConnectionRoute()) },
+                onAddSource = { nav.openSourceWizard() },
                 onOpenSources = { nav.navigate(ExtensionsRoute()) },
                 online = online,
                 // The pane keeps the list on screen: the book it shows is marked in the list.
@@ -965,6 +1002,46 @@ private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
                     }
                 }
             }
+        }
+    }
+}
+
+internal class BrowserAddress : ViewModel() {
+    var url: String? = null
+}
+
+internal fun NavHostController.openBrowser(url: String) {
+    if (currentDestination?.hasRoute<WebViewRoute>() == true) return
+    navigate(WebViewRoute)
+    val browser = getBackStackEntry<WebViewRoute>()
+    ViewModelProvider(browser)[BrowserAddress::class.java].url = url
+}
+
+// Keep incoming URLs out of the saved navigation arguments.
+internal class WizardLink : ViewModel() {
+    val pending = mutableStateOf<String?>(null)
+}
+
+internal fun NavHostController.openSourceWizard(link: String? = null) {
+    val current = currentBackStackEntry ?: return
+    if (link == null && current.lifecycle.currentState != Lifecycle.State.RESUMED) return
+    if (!current.destination.hasRoute<SourceConnectionRoute>()) {
+        if (!popBackStack<SourceConnectionRoute>(inclusive = false)) {
+            navigate(SourceConnectionRoute) { launchSingleTop = true }
+        }
+    }
+    if (link != null) {
+        val wizard = getBackStackEntry<SourceConnectionRoute>()
+        ViewModelProvider(wizard)[WizardLink::class.java].pending.value = link
+    }
+}
+
+internal fun NavHostController.returnHome() {
+    if (currentDestination?.hasRoute<HomeRoute>() == true) return
+    if (!popBackStack(HomeRoute, inclusive = false)) {
+        navigate(HomeRoute) {
+            popUpTo(graph.id) { inclusive = true }
+            launchSingleTop = true
         }
     }
 }

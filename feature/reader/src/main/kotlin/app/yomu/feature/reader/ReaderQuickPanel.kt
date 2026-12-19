@@ -217,7 +217,13 @@ private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
     )
     Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
         Text(
-            stringResource(if (s.direction == MangaDirection.WEBTOON) R.string.rs_manga_strip_hint else R.string.rs_manga_paged_hint),
+            stringResource(
+                when (s.direction) {
+                    MangaDirection.WEBTOON -> R.string.rs_manga_strip_hint
+                    MangaDirection.VERTICAL -> app.yomu.feature.reader.manga.R.string.mr_dir_vertical_sum
+                    else -> R.string.rs_manga_paged_hint
+                },
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),

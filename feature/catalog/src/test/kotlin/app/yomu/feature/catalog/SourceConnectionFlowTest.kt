@@ -9,6 +9,28 @@ import org.junit.jupiter.api.Test
 
 /** The wizard's steps and every way back: a connection is saved only after a check, and Back never saves. */
 class SourceConnectionFlowTest {
+    @Test
+    fun `leaving OPDS or changing its endpoint discards both login fields`() {
+        val form = SourceConnectionFlow.editAddress(
+            SourceConnectionFlow.setLogin(atAddress(), true), username = "reader", password = "fixture",
+        )
+        assertTrue(form.loginEnabled)
+        assertTrue("reader" !in form.toString() && "fixture" !in form.toString())
+        val back = SourceConnectionFlow.back(form)
+        for (state in listOf(
+            back,
+            SourceConnectionFlow.chooseMethod(back, ConnectionMethod.RSS),
+            SourceConnectionFlow.chooseMethod(back, ConnectionMethod.AUDIO_LINK),
+            SourceConnectionFlow.editAddress(form, "https://elsewhere.example/opds"),
+            SourceConnectionFlow.editAddress(form, "https://example.org:444/opds"),
+            SourceConnectionFlow.startPastedLink(form, form.address),
+        )) {
+            assertEquals("", state.username)
+            assertEquals("", state.password)
+            assertNull(state.loginAddress)
+        }
+    }
+
     private val opds = ProbeResult.Recognised(ConnectionKind.OPDS, title = "My catalogue", sampleItems = 3)
 
     private fun atAddress(method: ConnectionMethod = ConnectionMethod.OPDS, url: String = "https://example.org/opds") =

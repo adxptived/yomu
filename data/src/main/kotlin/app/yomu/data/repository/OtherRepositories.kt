@@ -1,5 +1,7 @@
 package app.yomu.data.repository
 
+import androidx.room.withTransaction
+
 import app.yomu.core.database.ReadingSessionEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.domain.model.BookAnnotations
@@ -20,6 +22,19 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationRepository {
+    suspend fun <T> importTransaction(block: suspend () -> T): T = db.withTransaction { block() }
+
+    /** Called inside importTransaction. Keep only the current batch of duplicate keys in memory. */
+    suspend fun importHighlights(batch: List<Highlight>): Int {
+        val additions = batch.groupBy { it.bookId }.flatMap { (book, rows) ->
+            val unique = rows.distinctBy { it.text }
+            val known = dao.existingTexts(book, unique.map { it.text }).toHashSet()
+            unique.filterNot { it.text in known }.map { it.toEntity() }
+        }
+        if (additions.isNotEmpty()) dao.insertHighlights(additions)
+        return additions.size
+    }
+
     private val dao = db.annotations()
 
     override fun observeHighlights(bookId: Long): Flow<List<Highlight>> = dao.observeHighlights(bookId).map { l -> l.map { it.toDomain() } }
@@ -82,6 +97,8 @@ class AnnotationRepositoryImpl(private val db: YomuDatabase) : AnnotationReposit
 }
 
 class WordRepositoryImpl(private val db: YomuDatabase) : WordRepository {
+    suspend fun <T> importTransaction(block: suspend () -> T): T = db.withTransaction { block() }
+
     private val dao = db.words()
 
     override fun observeWords(search: String, bookId: Long?, tag: String?, maxLevel: Int?): Flow<List<Word>> =
