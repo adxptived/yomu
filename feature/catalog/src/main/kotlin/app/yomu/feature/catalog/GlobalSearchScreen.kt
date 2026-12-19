@@ -31,6 +31,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.topLevelContentInsets
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -155,70 +165,89 @@ fun GlobalSearchScreen(
     val wheelBrowserShort = stringResource(R.string.catalog_wheel_browser_short)
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
 
+    val topBarBackdrop = rememberHazeState()
     Box(Modifier.fillMaxSize().radialHost(wheel, enabled = viewModel.migrateFrom == null)) {
     Scaffold(
+        contentWindowInsets = topLevelContentInsets(),
         topBar = {
-            Column(Modifier.background(MaterialTheme.colorScheme.background)) {
-                TopAppBar(
-                    colors = glassTopBarColors(),
-                    title = { Text(stringResource(if (viewModel.migrateFrom != null) R.string.migrate_title else R.string.global_search)) },
-                    navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
-                )
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                ) {
-                    SearchField(
-                        query = query,
-                        onQueryChange = { viewModel.query.value = it },
-                        placeholder = stringResource(R.string.global_search_hint),
-                        modifier = Modifier.weight(1f),
-                        onSearch = { viewModel.submit() },
-                        focusRequester = focus,
+            GlassTopBarBackground(topBarBackdrop) {
+                Column(Modifier.fillMaxWidth()) {
+                    TopAppBar(
+                        colors = glassTopBarColors(),
+                        title = { Text(stringResource(if (viewModel.migrateFrom != null) R.string.migrate_title else R.string.global_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = { GlassIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(CoreR.string.back)) } },
                     )
-                    CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
-                        openOptions = false
-                        showAllGenres = true
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = Dimens.xxs, bottom = Dimens.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    ) {
+                        SearchField(
+                            query = query,
+                            onQueryChange = { viewModel.query.value = it },
+                            placeholder = stringResource(R.string.global_search_hint),
+                            modifier = Modifier.weight(1f),
+                            onSearch = { viewModel.submit() },
+                            focusRequester = focus,
+                        )
+                        CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
+                            openOptions = false
+                            showAllGenres = true
+                        }
                     }
-                }
-                if (viewModel.migrateFrom == null) {
-                    YomuSegmentedTabs(
-                        tabs = listOf(
-                            YomuSegmentedTab(GlobalSearchMode.SOURCES.name, stringResource(R.string.global_search_mode_sources)),
-                            YomuSegmentedTab(GlobalSearchMode.DISCOVER.name, stringResource(R.string.global_search_mode_discover)),
-                        ),
-                        selectedKey = mode.name,
-                        onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
-                    )
-                }
-                val sourceMode = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES
-                GenreFilterRow(
-                    leadingFilter = {
-                        if (sourceMode) {
-                            ActiveSearchFilters(content, CatalogResultFilters(strictTags = strictTags), onlyWithResults) {
-                                openOptions = true
-                                showAllGenres = true
+                    if (viewModel.migrateFrom == null) {
+                        YomuSegmentedTabs(
+                            tabs = listOf(
+                                YomuSegmentedTab(GlobalSearchMode.SOURCES.name, stringResource(R.string.global_search_mode_sources)),
+                                YomuSegmentedTab(GlobalSearchMode.DISCOVER.name, stringResource(R.string.global_search_mode_discover)),
+                            ),
+                            selectedKey = mode.name,
+                            onSelect = { viewModel.setMode(GlobalSearchMode.valueOf(it)) },
+                        )
+                    }
+                    val sourceMode = viewModel.migrateFrom != null || mode == GlobalSearchMode.SOURCES
+                    GenreFilterRow(
+                        leadingFilter = {
+                            if (sourceMode) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                                        GlassPill(onClick = { showLanguages = true }) {
+                                            Row(
+                                                Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(Icons.Filled.Translate, null, Modifier.size(16.dp))
+                                                Text(
+                                                    languagesSummary(languages),
+                                                    Modifier.widthIn(max = 140.dp),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    ActiveSearchFilters(content, CatalogResultFilters(strictTags = strictTags), onlyWithResults) {
+                                        openOptions = true
+                                        showAllGenres = true
+                                    }
+                                }
                             }
-                        }
-                    },
-                    favorites = favoriteTags,
-                    onFavorite = viewModel.tagFavorites::toggle,
-                    selectedGenres = if (viewModel.migrateFrom == null) selectedGenres.visibleSearchTags(hideAdult || conceal) else emptySet(),
-                    onToggleGenre = { viewModel.applyGenres(selectedGenres - it) },
-                    onExclude = { viewModel.applyGenres(toggleNormalizedTag(it, selectedGenres, true)) },
-                )
-                ExpandVisibility(visible = sourceMode) {
-                    Column {
-                        TextButton(
-                            onClick = { showLanguages = true },
-                            modifier = Modifier.padding(horizontal = Dimens.s),
-                        ) {
-                            Text(stringResource(R.string.global_search_languages, languagesSummary(languages)), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        },
+                        favorites = favoriteTags,
+                        onFavorite = viewModel.tagFavorites::toggle,
+                        selectedGenres = if (viewModel.migrateFrom == null) selectedGenres.visibleSearchTags(hideAdult || conceal) else emptySet(),
+                        onToggleGenre = { viewModel.applyGenres(selectedGenres - it) },
+                        onExclude = { viewModel.applyGenres(toggleNormalizedTag(it, selectedGenres, true)) },
+                    )
+                    if (sourceMode) {
                         val all = results.orEmpty()
                         val answered = all.count { !it.loading }
-                        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).height(4.dp)) {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).height(3.dp)) {
                             when {
                                 migrating -> LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                                 answered < all.size -> LinearProgressIndicator(
@@ -239,6 +268,7 @@ fun GlobalSearchScreen(
             end = padding.calculateEndPadding(direction),
         )
         val activePane = if (viewModel.migrateFrom == null && mode == GlobalSearchMode.DISCOVER) 1 else 0
+        Box(Modifier.fillMaxSize().hazeSource(topBarBackdrop)) {
         TabCrossfade(activePane) { pane ->
             if (pane == 1) {
                 when (val dState = discoverResults) {
@@ -356,7 +386,12 @@ fun GlobalSearchScreen(
                         }
                         items(shown, key = { it.sourceId }) { r ->
                             Column(Modifier.fillMaxWidth().padding(vertical = Dimens.s)) {
-                                Row(Modifier.fillMaxWidth().padding(start = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clickable { onOpenSource(r.sourceId, activeQuery) }
+                                        .padding(start = Dimens.l, end = Dimens.s, top = Dimens.xxs, bottom = Dimens.xxs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     infos[r.sourceId]?.let { info -> SourceIcon(info, Modifier.padding(end = Dimens.m), size = 32.dp) }
                                     Column(Modifier.weight(1f)) {
                                         Text(r.sourceName, style = MaterialTheme.typography.titleSmall)
@@ -449,6 +484,7 @@ fun GlobalSearchScreen(
                     }
                 }
             }
+        }
         }
     }
 

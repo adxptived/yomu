@@ -48,7 +48,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Stable
-internal class CatalogHeaderState(private val threshold: Float) : NestedScrollConnection {
+internal class CatalogHeaderState(
+    private val collapseThreshold: Float,
+    private val expandThreshold: Float = collapseThreshold * 5f,
+) : NestedScrollConnection {
     var compact by mutableStateOf(false)
         private set
     private var distance = 0f
@@ -64,9 +67,12 @@ internal class CatalogHeaderState(private val threshold: Float) : NestedScrollCo
             expand()
         } else if (consumed.y != 0f) {
             distance = if (distance * consumed.y < 0f) consumed.y else distance + consumed.y
-            if (abs(distance) >= threshold) {
-                compact = distance < 0f
+            if (!compact && distance <= -collapseThreshold) {
+                compact = true
                 distance = 0f
+            } else if (compact && distance >= expandThreshold) {
+                // Require a deliberate upward drag to reveal the full topbar mid-list.
+                expand()
             }
         }
         return Offset.Zero
@@ -75,8 +81,12 @@ internal class CatalogHeaderState(private val threshold: Float) : NestedScrollCo
 
 @Composable
 internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState {
-    val threshold = with(LocalDensity.current) { 20.dp.toPx() }
-    return remember(key, threshold) { CatalogHeaderState(threshold) }
+    val density = LocalDensity.current
+    val collapseThreshold = with(density) { 24.dp.toPx() }
+    val expandThreshold = with(density) { 140.dp.toPx() }
+    return remember(key, collapseThreshold, expandThreshold) {
+        CatalogHeaderState(collapseThreshold, expandThreshold)
+    }
 }
 
 private class TabSwipe(val managing: Boolean, val switch: () -> Unit)
@@ -175,7 +185,7 @@ internal fun CatalogHeaderRows(
     val collapsed by remember(progress) { derivedStateOf { progress.value >= 0.7f } }
     // Narrow the field before lifting it past the tab labels. Read the animation
     // during layout so typing state and menus aren't recomposed on every frame.
-    val buttons = if (managing) 156.dp else 102.dp
+    val buttons = if (managing) 164.dp else 112.dp
     Box(Modifier.fillMaxWidth()) {
         if (showTabs) {
             val tabGestures = if (swipeEnabled) Modifier.catalogTabSwipe(managing, onSwitch, allowConsumed = true) else Modifier
@@ -191,7 +201,7 @@ internal fun CatalogHeaderRows(
         Box(Modifier.layout { measurable, constraints ->
             val t = progress.value
             val lift = smoothStep((t - 0.38f) / 0.62f)
-            val top = if (showTabs) (48.dp.toPx() * (1f - lift)).roundToInt() else 0
+            val top = if (showTabs) (46.dp.toPx() * (1f - lift)).roundToInt() else 0
             val start = 16.dp.roundToPx().coerceAtMost(constraints.maxWidth)
             val inset = start + ((constraints.maxWidth - start - buttons.roundToPx()).coerceAtLeast(0) *
                 smoothStep(t / 0.7f)).roundToInt()

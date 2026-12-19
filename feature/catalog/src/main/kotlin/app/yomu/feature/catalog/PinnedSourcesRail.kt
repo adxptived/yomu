@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,9 +55,10 @@ internal fun PinnedSourcesRail(
     onLongClickSource: ((GroupedSource) -> Unit)? = null,
 ) {
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
     LazyRow(
         modifier = modifier.fillMaxWidth().testTag("pinned-sources-rail"),
-        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 2.dp),
+        contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -106,6 +109,7 @@ internal fun PinnedSourcesRail(
                 }
             }
         }
+    }
     }
 }
 

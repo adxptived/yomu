@@ -56,6 +56,9 @@ import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.GlassPill
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -576,8 +579,10 @@ private fun SearchPage(
             } else {
                 Text(stringResource(R.string.filters), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = Dimens.m))
             }
-            if (filters.isNotEmpty() && results != null) {
-                CatalogFilterButton(active.size) { editing = !editing }
+            if (filters.isNotEmpty()) {
+                CatalogFilterButton(active.size) {
+                    if (results == null) run() else editing = !editing
+                }
             }
         }
         AnimatedContent(
@@ -743,16 +748,25 @@ private fun SearchPanel(
             }
         }
         if (canSubmit) {
-            FloatingActionButton(
+            GlassPill(
                 onClick = onSearch,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.l).size(actionSize)
-                    .glassFinish(GlassFinishRole.Tool, CircleShape),
-                shape = CircleShape,
-                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-                containerColor = Color.Transparent,
+                selected = true,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(Dimens.l),
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.browse_show_results))
+                Row(
+                    Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, Modifier.size(20.dp))
+                    Text(
+                        stringResource(R.string.browse_show_results),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -798,9 +812,20 @@ private fun LanguageSwitch(variants: List<SourceVariant>, current: Long, onPick:
     val code = if (SourceVariants.isMultiLang(lang)) stringResource(R.string.source_lang_all_short) else lang.uppercase()
     val description = stringResource(R.string.source_language, langLabel(lang, single = true))
     Box {
-        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = description }) {
-            Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(code, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+            GlassPill(
+                onClick = { open = true },
+                modifier = Modifier.semantics { contentDescription = description },
+            ) {
+                Row(
+                    Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Filled.Translate, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(code, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
         }
         YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             variants.forEach { v ->

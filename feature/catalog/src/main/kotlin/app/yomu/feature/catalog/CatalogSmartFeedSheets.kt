@@ -11,6 +11,15 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.VisibilityOff
+import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.ExpandVisibility
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -362,7 +371,8 @@ internal fun SourcesManagerContent(
                         }
                     }
                     item(key = "source-visibility") {
-                        Column {
+                        var showAdultControls by rememberSaveable { mutableStateOf(false) }
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                             SourceExcludedNoticeRow(
                                 listing = listingCompat,
                                 searching = query.isNotBlank(),
@@ -370,35 +380,81 @@ internal fun SourcesManagerContent(
                             )
 
                             if (!editing && state.allowAdultSearch) {
+                                val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = Dimens.touch)
-                                        .clickable { viewModel.setHideNsfwInFeed(!state.hideNsfwInFeed) }
-                                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                        .heightIn(min = 40.dp)
+                                        .clickable { showAdultControls = !showAdultControls }
+                                        .padding(horizontal = Dimens.l, vertical = Dimens.xxs),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                                 ) {
+                                    Icon(
+                                        Icons.Outlined.VisibilityOff,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                     Text(
-                                        text = stringResource(R.string.catalog_hide_nsfw_in_feed),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = stringResource(R.string.ext_nsfw),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    YomuSwitch(
-                                        checked = state.hideNsfwInFeed,
-                                        onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
+                                    Text(
+                                        text = if (state.hideNsfwInFeed) {
+                                            stringResource(R.string.source_hidden)
+                                        } else {
+                                            stringResource(R.string.source_show_all)
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                    Icon(
+                                        if (showAdultControls) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                if (state.hideNsfwInFeed) {
-                                    val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
-                                    Row(
-                                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                                            .clickable { viewModel.setConcealAdultTags(!conceal) }
-                                            .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f).padding(end = Dimens.m), style = MaterialTheme.typography.bodyMedium)
-                                        YomuSwitch(checked = conceal, onCheckedChange = { viewModel.setConcealAdultTags(it) })
+                                ExpandVisibility(showAdultControls) {
+                                    Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xxs)) {
+                                        YomuCard(Modifier.fillMaxWidth()) {
+                                            Column {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .heightIn(min = Dimens.touch)
+                                                        .clickable { viewModel.setHideNsfwInFeed(!state.hideNsfwInFeed) }
+                                                        .padding(horizontal = Dimens.m, vertical = Dimens.xs),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.catalog_hide_nsfw_in_feed),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    YomuSwitch(
+                                                        checked = state.hideNsfwInFeed,
+                                                        onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
+                                                    )
+                                                }
+                                                if (state.hideNsfwInFeed) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                                                            .clickable { viewModel.setConcealAdultTags(!conceal) }
+                                                            .padding(horizontal = Dimens.m, vertical = Dimens.xs),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f).padding(end = Dimens.m), style = MaterialTheme.typography.bodyMedium)
+                                                        YomuSwitch(checked = conceal, onCheckedChange = { viewModel.setConcealAdultTags(it) })
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -826,37 +882,44 @@ private fun SourceActions(
     onOpenRepositories: () -> Unit,
     onPickFolder: () -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+    val extLabel = stringResource(R.string.ext_title)
+    LazyRow(
+        Modifier.fillMaxWidth().padding(vertical = Dimens.xxs),
+        contentPadding = PaddingValues(horizontal = Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            SourceAction(Icons.Filled.Add, stringResource(R.string.sources_quick_add_link), onAddLink, Modifier.weight(1f))
-            SourceAction(Icons.Outlined.Public, stringResource(R.string.ext_repos_tab), onOpenRepositories, Modifier.weight(1f))
+        item(key = "add-link") {
+            SourceAction(Icons.Filled.Add, stringResource(R.string.sources_quick_add_link), onAddLink)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            val label = stringResource(R.string.ext_title)
+        item(key = "extensions") {
             SourceAction(
                 Icons.Filled.Extension,
-                if (extensionUpdates > 0) "$label · $extensionUpdates" else label,
+                if (extensionUpdates > 0) "$extLabel · $extensionUpdates" else extLabel,
                 onOpenExtensions,
-                Modifier.weight(1f),
             )
-            SourceAction(Icons.Filled.Folder, stringResource(R.string.sources_quick_add_folder), onPickFolder, Modifier.weight(1f))
+        }
+        item(key = "repos") {
+            SourceAction(Icons.Outlined.Public, stringResource(R.string.ext_repos_tab), onOpenRepositories)
+        }
+        item(key = "folder") {
+            SourceAction(Icons.Filled.Folder, stringResource(R.string.sources_quick_add_folder), onPickFolder)
         }
     }
 }
 
 @Composable
-private fun SourceAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier) {
-    GlassPill(onClick = onClick, modifier = modifier) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Dimens.m, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun SourceAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        GlassPill(onClick = onClick, modifier = modifier) {
+            Row(
+                Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

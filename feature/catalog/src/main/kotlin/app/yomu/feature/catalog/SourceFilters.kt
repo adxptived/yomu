@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -153,7 +155,7 @@ fun SourceFiltersContent(
     }
 }
 
-/** "Filters" with the active ones as removable chips, shown above the search results. */
+/** "Filters" with the active ones as removable glass pills, shown above the search results. */
 @Composable
 fun ActiveFiltersRow(
     active: List<ActiveFilter>,
@@ -169,29 +171,30 @@ fun ActiveFiltersRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item(key = "edit") {
-            YomuAssistChip(
-                onClick = onEdit,
-                label = { Text(stringResource(R.string.filters)) },
-                leadingIcon = { Icon(Icons.Outlined.FilterList, null, Modifier.size(FilterChipDefaults.IconSize)) },
-            )
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                ToolbarPill(
+                    icon = Icons.Outlined.FilterList,
+                    label = stringResource(R.string.filters),
+                    onClick = onEdit,
+                    badge = active.size,
+                )
+            }
         }
         items(active, key = { "f" + it.path.joinToString(".") }) { a ->
             val exclude = a.kind == ActiveFilter.Kind.EXCLUDE
-            YomuInputChip(
-                selected = true,
-                onClick = { onRemove(a) },
-                label = { Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
-                leadingIcon = { Icon(kindIcon(a.kind), null, Modifier.size(InputChipDefaults.IconSize)) },
-                trailingIcon = { Icon(Icons.Filled.Close, stringResource(R.string.filters_remove), Modifier.size(InputChipDefaults.IconSize)) },
-                colors = if (exclude) excludeInputColors() else null,
-                modifier = motionItem(),
-            )
+            Box(Modifier.widthIn(max = 220.dp).then(motionItem())) {
+                TagPill(
+                    label = a.label,
+                    selected = true,
+                    excluded = exclude,
+                    removable = true,
+                    onClick = { onRemove(a) },
+                )
+            }
         }
         if (active.size > 1) item(key = "clear") {
-            TextButton(onClick = onClear, modifier = motionItem()) {
-                Icon(Icons.Outlined.FilterAltOff, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(Dimens.xs))
-                Text(stringResource(R.string.filters_reset_all))
+            GlassIconButton(onClick = onClear, modifier = motionItem()) {
+                Icon(Icons.Outlined.FilterAltOff, stringResource(R.string.filters_reset_all), Modifier.size(18.dp))
             }
         }
     }
@@ -206,11 +209,12 @@ fun SearchHistoryRow(
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
         LazyRow(
             Modifier.weight(1f),
-            contentPadding = PaddingValues(horizontal = Dimens.l),
+            contentPadding = PaddingValues(start = Dimens.l, end = Dimens.xs),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             items(history, key = { "h$it" }) { q ->
                 SourceSavedPill(q, stringResource(R.string.catalog_remove_query, q), { onPick(q) }, { onRemove(q) })
@@ -222,11 +226,26 @@ fun SearchHistoryRow(
 
 @Composable
 internal fun SourceSavedPill(label: String, removeLabel: String, onPick: () -> Unit, onRemove: () -> Unit) {
-    GlassPill(onClick = onPick) {
-        Row(Modifier.padding(start = Dimens.m), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.widthIn(max = 164.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Box(Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onRemove), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        GlassPill(onClick = onPick) {
+            Row(
+                Modifier.heightIn(min = 36.dp).padding(start = Dimens.m, end = Dimens.xxs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
+            ) {
+                Text(
+                    label,
+                    Modifier.widthIn(max = 164.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }

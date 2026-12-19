@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,6 +50,8 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -205,6 +208,7 @@ internal fun SourceScopeToolbar(
     onSwitchLanguage: (groupKey: String, variant: SourceInfo) -> Unit,
     onCycleViewLayout: () -> Unit,
     onClearSearch: () -> Unit,
+    onSearchOtherSources: (() -> Unit)? = null,
 ) {
     val schema = state.sourceSchema
     val activeGroup = state.activeGroup
@@ -217,9 +221,10 @@ internal fun SourceScopeToolbar(
     }
 
     // Keep actions stationary even when the tag strip has been scrolled to its end.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val searching = state.searchQuery.isNotBlank() || activeFilters.isNotEmpty()
@@ -245,6 +250,22 @@ internal fun SourceScopeToolbar(
                     onSelectBrowseMode = onSelectSortMode,
                     onSelectFilterSort = onSelectFilterSort,
                 )
+            } else if (state.searchQuery.isNotBlank() && onSearchOtherSources != null) {
+                GlassPill(onClick = onSearchOtherSources) {
+                    Row(
+                        Modifier.heightIn(min = 36.dp).padding(horizontal = Dimens.m, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
+                        Text(
+                            stringResource(R.string.catalog_search_scope_global),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
         if (languages) {
@@ -256,9 +277,12 @@ internal fun SourceScopeToolbar(
             SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
             SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
         }
-        GlassIconButton(onClick = onCycleViewLayout) {
-            Icon(icon, contentDescription = stringResource(cdRes))
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+            GlassIconButton(onClick = onCycleViewLayout) {
+                Icon(icon, contentDescription = stringResource(cdRes))
+            }
         }
+    }
     }
     if (state.filtersPausedForSearch) FiltersPausedBanner(onClearSearch)
     if (activeFilters.isEmpty() && quickTags.isEmpty()) return
@@ -327,7 +351,7 @@ private fun InlineSortPill(
 
     Box {
         GlassPill(onClick = { expanded = true }) {
-            Row(Modifier.padding(start = Dimens.m, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 36.dp).padding(start = Dimens.m, end = Dimens.s, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(18.dp))
             }
@@ -391,7 +415,7 @@ private fun InlineLanguagePill(
     val code = shortLanguageCode(activeSource.lang)
     Box {
         GlassPill(onClick = { open = true }) {
-            Row(Modifier.padding(start = Dimens.s, end = Dimens.xs), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.heightIn(min = 36.dp).padding(start = Dimens.s, end = Dimens.xs, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(code, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
             }

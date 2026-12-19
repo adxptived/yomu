@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test
 class CatalogHeaderStateTest {
     @Test
     fun tabsFollowDeliberateVerticalDragsWithoutConsumingScroll() {
-        val header = CatalogHeaderState(20f)
+        val header = CatalogHeaderState(collapseThreshold = 20f, expandThreshold = 100f)
         fun drag(y: Float) {
             assertEquals(Offset.Zero, header.onPostScroll(Offset(0f, y), Offset.Zero, NestedScrollSource.UserInput))
         }
@@ -22,7 +22,12 @@ class CatalogHeaderStateTest {
         assertTrue(header.compact)
         drag(4f)
         assertTrue(header.compact)
+        // Small upward scroll mid-list keeps the header compact; deliberate upward drag expands it.
         drag(18f)
+        assertTrue(header.compact)
+        drag(40f)
+        assertTrue(header.compact)
+        drag(42f)
         assertFalse(header.compact)
         drag(-30f)
         assertTrue(header.compact)

@@ -77,6 +77,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.R as CoreR
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.PulseClickable
 import app.yomu.core.ui.components.YomuAssistChip
@@ -396,12 +399,18 @@ internal fun GroupedSourceRow(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (group.variants.size > 1) {
-                        Box {
-                            YomuAssistChip(
-                                onClick = { langMenuOpen = true },
-                                label = { Text(shortLanguageCode(s.lang), maxLines = 1) },
-                                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
-                            )
+                        Box(Modifier.padding(end = Dimens.xxs)) {
+                            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
+                                GlassPill(onClick = { langMenuOpen = true }) {
+                                    Row(
+                                        Modifier.padding(start = Dimens.s, end = Dimens.xxs, top = 4.dp, bottom = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(shortLanguageCode(s.lang), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                        Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
+                                    }
+                                }
+                            }
                             YomuDropdownMenu(expanded = langMenuOpen, onDismissRequest = { langMenuOpen = false }) {
                                 group.variants.forEach { variant ->
                                     val isSelected = variant.id == s.id

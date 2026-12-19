@@ -78,6 +78,8 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -897,8 +899,8 @@ fun CatalogSmartFeedScreen(
                         GlassTopBarBackground(topBarBackdrop, Modifier.align(Alignment.TopCenter)) {
                             Column(
                                 Modifier.fillMaxWidth()
-                                    // Extend the blur past the buttons without pushing the first shelf down.
-                                    .padding(bottom = 20.dp),
+                                    // Extend the blur past the buttons without washing out the first shelf of covers.
+                                    .padding(bottom = 12.dp),
                             ) {
                                 val placeholder = when (state.mode) {
                                     CatalogMode.Discover -> stringResource(R.string.catalog_search_hint)
@@ -1044,6 +1046,11 @@ fun CatalogSmartFeedScreen(
                                                 focusManager.clearFocus()
                                                 keyboard?.hide()
                                                 viewModel.clearSearch()
+                                            },
+                                            onSearchOtherSources = {
+                                                focusManager.clearFocus()
+                                                keyboard?.hide()
+                                                viewModel.submitGlobalSearch(state.searchQuery)
                                             },
                                         )
                                     }
@@ -1808,9 +1815,9 @@ private fun CatalogCompactTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(end = Dimens.xs, top = 2.dp, bottom = 2.dp),
+            .padding(end = Dimens.m, top = 2.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
         if (compact) {
             GlassIconButton(onClick = onFocusSearch) {
@@ -1878,17 +1885,21 @@ private fun CatalogCompactTopBar(
         }
 
         if (searchActive || query.isNotEmpty()) {
-            GlassIconButton(onClick = onCloseSearch) {
-                Icon(
-                    Icons.Filled.Close, stringResource(CoreR.string.close), Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                GlassIconButton(onClick = onCloseSearch) {
+                    Icon(
+                        Icons.Filled.Close, stringResource(CoreR.string.close), Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
             return@Row
         }
         Box {
-            GlassIconButton(onClick = { onToggleMenu(true) }) {
-                Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                GlassIconButton(onClick = { onToggleMenu(true) }) {
+                    Icon(Icons.Filled.MoreVert, stringResource(CoreR.string.more))
+                }
             }
             YomuDropdownMenu(expanded = showMenu, onDismissRequest = { onToggleMenu(false) }) {
                 YomuMenuItem(
