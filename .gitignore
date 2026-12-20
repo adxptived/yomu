@@ -7,3 +7,27 @@ local.properties
 # Python tooling
 __pycache__/
 *.py[cod]
+
+# Personal AI assistant and local planning docs
+AGENTS.md
+CLAUDE.md
+DESIGN.md
+GEMINI.md
+.claude/
+.cursor/
+.devdocs/
+
+# IDE and OS junk
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Local keys, archives, build outputs and logs
+keystore/
+*.jks
+*.keystore
+dist/
+/*.zip
+docs/audit-2012/evidence.zip
+*.log
