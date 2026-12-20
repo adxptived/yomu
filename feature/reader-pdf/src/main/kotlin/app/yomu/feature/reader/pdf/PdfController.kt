@@ -1,5 +1,6 @@
 package app.yomu.feature.reader.pdf
 
+import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.graphics.RectF
 import android.util.LruCache
@@ -63,8 +64,8 @@ class PdfController(val pdf: PdfSource) {
     private val cache = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
-    private val margins = HashMap<Int, RectF>()
-    private val linkCache = HashMap<Int, List<PdfLink>>()
+    private val margins = LruCache<Int, RectF>(256)
+    private val linkCache = LruCache<Int, List<PdfLink>>(128)
     private val renderLock = Mutex()
 
     fun goTo(index: Int) {
@@ -90,7 +91,7 @@ class PdfController(val pdf: PdfSource) {
     /** Crop applied to [index]: manual margins or detected ones in auto mode. */
     suspend fun crop(index: Int): RectF {
         val s = settings
-        if (s.autoCrop) return margins[index] ?: runCatching { pdf.detectMargins(index) }.getOrDefault(RectF()).also { margins[index] = it }
+        if (s.autoCrop) return margins.get(index) ?: runCatching { pdf.detectMargins(index) }.getOrDefault(RectF()).also { margins.put(index, it) }
         val m = s.manualCrop
         return RectF(m.left, m.top, m.right, m.bottom)
     }
@@ -122,12 +123,21 @@ class PdfController(val pdf: PdfSource) {
         }
     }
 
-    suspend fun links(index: Int): List<PdfLink> = linkCache[index] ?: runCatching { pdf.links(index) }.getOrDefault(emptyList()).also { linkCache[index] = it }
+    suspend fun links(index: Int): List<PdfLink> = linkCache.get(index) ?: runCatching { pdf.links(index) }.getOrDefault(emptyList()).also { linkCache.put(index, it) }
 
     fun clearCache() {
         cache.evictAll()
-        margins.clear()
-        linkCache.clear()
+        margins.evictAll()
+        linkCache.evictAll()
+    }
+
+    /** Clears or trims caches in response to system memory pressure. */
+    fun onTrimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            clearCache()
+        } else if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) {
+            cache.trimToSize(maxBytes / 2)
+        }
     }
 
     /** Converts a point inside the rendered (cropped) page of size [w]x[h] px to page points. */
@@ -190,7 +200,7 @@ class PdfController(val pdf: PdfSource) {
     }
 
     fun close() {
-        cache.evictAll()
+        clearCache()
         pdf.close()
     }
 

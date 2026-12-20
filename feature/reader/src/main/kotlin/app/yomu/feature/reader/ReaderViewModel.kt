@@ -3605,7 +3605,10 @@ class ReaderViewModel(
                 runCatching { flushProgress() }
                 runCatching { flushStatsBlocking() }
                 when (c) {
-                    is ReaderContent.Text -> runCatching { c.controller.document.close() }
+                    is ReaderContent.Text -> {
+                        runCatching { c.controller.close() }
+                        runCatching { c.controller.document.close() }
+                    }
                     is ReaderContent.Pdf -> {
                         runCatching { c.controller.close() }
                         runCatching { PdfAnnotationWorker.enqueue(context, bookId) }

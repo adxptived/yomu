@@ -1,5 +1,9 @@
 package app.yomu.feature.catalog
 
+import app.yomu.domain.model.ReadingStatus
+import app.yomu.data.source.SourceInfo
+import app.yomu.core.ui.components.FilterSheetBody
+import app.yomu.core.ui.components.RatingStars
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.MyLocation
@@ -235,6 +239,7 @@ fun TitleScreen(
     onReplaceSavedEdition: ((Long, Long) -> Unit)? = null,
     /** C3: opens the tracking service's own page for a linked title. */
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
+    onOpenSource: ((Long) -> Unit)? = null,
     onFindInSources: ((String) -> Unit)? = null,
     onSearchTags: ((Set<String>) -> Unit)? = null,
     onOpenMetadataMatch: (() -> Unit)? = null,
@@ -255,6 +260,7 @@ fun TitleScreen(
             onOpenSavedEdition = onOpenSavedEdition,
             onReplaceSavedEdition = onReplaceSavedEdition,
             onOpenTrackerPage = onOpenTrackerPage,
+            onOpenSource = onOpenSource,
             onFindInSources = onFindInSources,
             onSearchTags = onSearchTags,
             onOpenMetadataMatch = onOpenMetadataMatch,
@@ -277,6 +283,7 @@ private fun TitleContent(
     onOpenSavedEdition: ((Long) -> Unit)?,
     onReplaceSavedEdition: ((Long, Long) -> Unit)?,
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
+    onOpenSource: ((Long) -> Unit)? = null,
     onFindInSources: ((String) -> Unit)? = null,
     onSearchTags: ((Set<String>) -> Unit)? = null,
     onOpenMetadataMatch: (() -> Unit)? = null,
@@ -305,6 +312,7 @@ private fun TitleContent(
     val total by viewModel.totalChapters.collectAsStateWithLifecycle()
     val missing by viewModel.missingChapters.collectAsStateWithLifecycle()
     val scanlators by viewModel.scanlators.collectAsStateWithLifecycle()
+    val sourceInfo by viewModel.sourceInfo.collectAsStateWithLifecycle()
     val sourceName by viewModel.sourceName.collectAsStateWithLifecycle()
     val sourceMissing by viewModel.sourceMissing.collectAsStateWithLifecycle()
     val pending by viewModel.downloadStates.collectAsStateWithLifecycle()
@@ -648,6 +656,9 @@ private fun TitleContent(
                         inPane = inPane,
                         coverUrl = displayCover,
                         topInset = padding.calculateTopPadding(),
+                        sourceInfo = sourceInfo,
+                        onOpenSource = if (sourceMissing) null else onOpenSource,
+                        onAuthor = onFindInSources,
                     )
                 }
                 if (!selecting) {
@@ -685,27 +696,35 @@ private fun TitleContent(
                     }
                 }
                 if (sourceMissing) item(key = "missing") { MissingSourceCard(onMigrate = { onMigrate(e.id, e.title) }) }
-                item(key = "actions") {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                if (!selecting) {
+                    item(key = "personal-mark") { TitleMarkRow(e, viewModel) }
+                    item(key = "actions") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
                             ToolbarPill(
                                 icon = if (e.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                 label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
                                 onClick = { toggleFavorite(e) },
                                 modifier = Modifier.weight(1f),
                             )
-                            if (!isBook) ToolbarPill(
-                                Icons.Outlined.TrackChanges,
-                                if (tracks.isEmpty()) stringResource(R.string.track_button) else stringResource(R.string.track_button_n, tracks.size),
-                                { showTracking = true }, Modifier.weight(1f),
-                            )
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            if (!isBook) GlassIconButton(onClick = { showTracking = true }) {
+                                Icon(
+                                    Icons.Outlined.TrackChanges,
+                                    if (tracks.isEmpty()) stringResource(R.string.track_button) else stringResource(R.string.track_button_n, tracks.size),
+                                )
+                            }
                             viewModel.webUrl()?.let { url ->
-                                ToolbarPill(Icons.Filled.Public, stringResource(R.string.title_open_webview), { onOpenWebView(url) }, Modifier.weight(1f))
+                                GlassIconButton(onClick = { onOpenWebView(url) }) {
+                                    Icon(Icons.Filled.Public, stringResource(R.string.title_open_webview))
+                                }
                             }
                             if (!isBook && onOpenMetadataMatch != null) {
-                                ToolbarPill(ActionIcons.Search, stringResource(R.string.metadata_find), onOpenMetadataMatch, Modifier.weight(1f))
+                                GlassIconButton(onClick = onOpenMetadataMatch) {
+                                    Icon(ActionIcons.Search, stringResource(R.string.metadata_find))
+                                }
                             }
                         }
                     }
@@ -1223,8 +1242,12 @@ private fun ChapterDisplaySheet(
     onDismiss: () -> Unit,
 ) {
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            SheetTitle(stringResource(R.string.sort_and_filter))
+        FilterSheetBody(stringResource(R.string.chapter_display_for_all), onUseForAll) {
+            SheetTitle(stringResource(R.string.sort_and_filter), trailing = {
+                TextButton(onClick = onReset, enabled = display.isFiltered) {
+                    Text(stringResource(R.string.filters_reset))
+                }
+            })
             SheetSectionHeader(stringResource(R.string.chapter_sort))
             SettingsGroup {
                 ChapterSortMode.entries.forEachIndexed { idx, mode ->
@@ -1296,25 +1319,6 @@ private fun ChapterDisplaySheet(
                     modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs),
                 )
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            ) {
-                YomuSecondaryButton(
-                    onClick = onReset,
-                    enabled = display.isFiltered,
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
-                ) {
-                    Text(stringResource(R.string.chapter_filters_reset))
-                }
-                GlassButton(
-                    accent = true,
-                    onClick = onUseForAll,
-                    modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
-                ) {
-                    Text(stringResource(R.string.chapter_display_for_all))
-                }
-            }
         }
     }
 }
@@ -1335,7 +1339,69 @@ private fun FilterRow(label: String, checked: Boolean, summary: String? = null, 
 }
 
 @Composable
-private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, coverUrl: String?, topInset: Dp) {
+private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
+    val mark by viewModel.mark.collectAsStateWithLifecycle()
+    var status by remember(entry.id) { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+        val narrow = maxWidth < 350.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+        val stars: @Composable () -> Unit = {
+            RatingStars(mark.rating, onRate = { score -> viewModel.updateMark { it.copy(rating = score) } })
+        }
+        val picker: @Composable () -> Unit = {
+            Box {
+                TextButton(onClick = { status = true }) {
+                    Text(stringResource(mark.status?.markLabel() ?: R.string.title_my_status))
+                    Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp))
+                }
+                YomuDropdownMenu(expanded = status, onDismissRequest = { status = false }) {
+                    (ReadingStatus.entries + listOf<ReadingStatus?>(null)).forEach { option ->
+                        YomuMenuItem(
+                            text = stringResource(option?.markLabel() ?: R.string.title_auto_status),
+                            selected = mark.status == option,
+                            onClick = {
+                                viewModel.updateMark { it.copy(status = option) }
+                                status = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (narrow) {
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                stars()
+                picker()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                stars()
+                picker()
+            }
+        }
+    }
+}
+
+private fun ReadingStatus.markLabel() = when (this) {
+    ReadingStatus.NEW -> CoreR.string.status_new
+    ReadingStatus.READING -> CoreR.string.status_reading
+    ReadingStatus.FINISHED -> CoreR.string.status_finished
+    ReadingStatus.ON_HOLD -> CoreR.string.status_on_hold
+    ReadingStatus.DROPPED -> CoreR.string.status_dropped
+    ReadingStatus.PLAN_TO_READ -> CoreR.string.status_planned
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TitleHeader(
+    e: CatalogEntry,
+    sourceName: String?,
+    inPane: Boolean,
+    coverUrl: String?,
+    topInset: Dp,
+    sourceInfo: SourceInfo?,
+    onOpenSource: ((Long) -> Unit)?,
+    onAuthor: ((String) -> Unit)?,
+) {
     val context = LocalContext.current
     val tint = app.yomu.core.ui.components.rememberCoverColor(coverUrl, app.yomu.core.ui.components.coverPlaceholderColor(e.title))
     Box(Modifier.fillMaxWidth()) {
@@ -1373,19 +1439,42 @@ private fun TitleHeader(e: CatalogEntry, sourceName: String?, inPane: Boolean, c
                 Column(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = if (poster) Alignment.CenterHorizontally else Alignment.Start,
-                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
                 ) {
                     Text(e.title, textAlign = if (poster) TextAlign.Center else TextAlign.Start, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     val people = listOfNotNull(e.author, e.artist).map { it.trim().trimEnd(',', ';').trim() }
-                        .filter { it.isNotBlank() }.distinctBy { it.lowercase() }.joinToString(", ")
-                    if (people.isNotBlank()) {
-                        MetaLine(listOf(MetaItem(Icons.Outlined.Person, people)), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                        .filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m, if (poster) Alignment.CenterHorizontally else Alignment.Start),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        people.forEach { person ->
+                            Row(
+                                Modifier.clickable(enabled = onAuthor != null) { onAuthor?.invoke(person) }
+                                    .heightIn(min = Dimens.touch),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                MetaLine(listOf(MetaItem(Icons.Outlined.Person, person)), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+                            }
+                        }
+                        if (sourceName != null) {
+                            Row(
+                                Modifier.clickable(enabled = onOpenSource != null) { onOpenSource?.invoke(e.sourceId) }
+                                    .heightIn(min = Dimens.touch),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                if (sourceInfo != null) SourceIcon(sourceInfo, size = 20.dp)
+                                else Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp))
+                                Text(sourceName, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
+                                if (onOpenSource != null) Icon(ActionIcons.Forward, null, Modifier.size(16.dp))
+                            }
+                        }
                     }
                     MetaLine(
                         listOfNotNull(
                             statusLabel(context, e.status)?.let { MetaItem(statusIcon(e.status), it) },
                             MetaItem(typeIcon(e.type), contentLabel(context, e.type)),
-                            sourceName?.let { MetaItem(Icons.Outlined.Extension, it) },
                         ),
                         maxLines = 3,
                     )

@@ -43,7 +43,12 @@ class ReaderTts(context: Context) {
 
     /** Chunks accepted by the engine and not finished or failed yet. */
     private var pending = 0
+    private var nextToQueue = 0
+    private var consecutiveErrors = 0
+    private var initEpoch = 0
+    private var cachedEngineVoices: List<Voice>? = null
 
+    private val initWaitersLock = Any()
     private val initWaiters = mutableListOf<(Boolean) -> Unit>()
 
     var onSentence: ((Int) -> Unit)? = null
@@ -62,31 +67,41 @@ class ReaderTts(context: Context) {
 
     private fun createEngine() {
         if (tts != null) return
-        tts = TextToSpeech(appContext) { status -> onInit(status == TextToSpeech.SUCCESS) }
+        val epoch = ++initEpoch
+        tts = TextToSpeech(appContext) { status -> onInit(epoch, status == TextToSpeech.SUCCESS) }
     }
 
-    private fun onInit(success: Boolean) {
-        ready = success
+    private fun onInit(epoch: Int, success: Boolean) {
         main.post {
+            if (epoch != initEpoch || tts == null) return@post
             try {
                 if (success) {
                     tts?.setOnUtteranceProgressListener(listener)
+                    ready = true
+                    cachedEngineVoices = runCatching { tts?.voices.orEmpty().toList() }.getOrNull()
                     _voices.value = queryVoices()
                     pendingStart?.let { runCatching(it) }
                 } else {
+                    ready = false
                     // A paused or stopped start must not speak; a failed engine is dropped so a later attempt can retry.
                     tts?.shutdown()
                     tts = null
+                    cachedEngineVoices = null
                     _playing.value = false
                     onError?.invoke()
                 }
             } finally {
                 pendingStart = null
-                val waiters = initWaiters.toList()
-                initWaiters.clear()
-                waiters.forEach { waiter -> runCatching { waiter(success) } }
+                drainInitWaiters(success)
             }
         }
+    }
+
+    private fun drainInitWaiters(result: Boolean) {
+        val waiters = synchronized(initWaitersLock) {
+            initWaiters.toList().also { initWaiters.clear() }
+        }
+        waiters.forEach { waiter -> runCatching { waiter(result) } }
     }
 
     /** Starts the engine and runs [onReady] once it is available (immediately when it already is). */
@@ -104,6 +119,7 @@ class ReaderTts(context: Context) {
             val id = parse(utteranceId) ?: return
             main.post {
                 if (id.generation != generation) return@post
+                consecutiveErrors = 0
                 index = id.index
                 if (!voiceSample) onSentence?.invoke(id.index)
             }
@@ -115,7 +131,10 @@ class ReaderTts(context: Context) {
                 if (id.generation != generation) return@post
                 index = id.index
                 pending = (pending - 1).coerceAtLeast(0)
-                if (pending == 0 && _playing.value) {
+                if (_playing.value && !voiceSample && nextToQueue < queue.size) {
+                    fillWindow(generation)
+                }
+                if (pending == 0 && _playing.value && (voiceSample || nextToQueue >= queue.size)) {
                     if (voiceSample) stop() else onQueueFinished?.invoke()
                 }
             }
@@ -127,8 +146,18 @@ class ReaderTts(context: Context) {
             main.post {
                 if (id.generation != generation) return@post
                 pending = (pending - 1).coerceAtLeast(0)
+                consecutiveErrors++
+                val tooManyErrors = consecutiveErrors >= MAX_CONSECUTIVE_ERRORS
                 // A failed fragment does not necessarily stop the rest of the queue, but the reader must hear about it.
                 onError?.invoke()
+                if (!_playing.value || id.generation != generation) return@post
+                if (tooManyErrors) {
+                    _playing.value = false
+                    return@post
+                }
+                if (!voiceSample && nextToQueue < queue.size) {
+                    fillWindow(generation)
+                }
                 if (pending == 0) _playing.value = false
             }
         }
@@ -139,7 +168,17 @@ class ReaderTts(context: Context) {
     private suspend fun ensureEngineReady(): Boolean {
         if (tts != null && ready) return true
         return suspendCancellableCoroutine { cont ->
-            initWaiters += { success -> if (cont.isActive) cont.resume(success) }
+            val waiter: (Boolean) -> Unit = { success -> if (cont.isActive) cont.resume(success) }
+            synchronized(initWaitersLock) {
+                if (tts != null && ready) {
+                    if (cont.isActive) cont.resume(true)
+                    return@suspendCancellableCoroutine
+                }
+                initWaiters += waiter
+            }
+            cont.invokeOnCancellation {
+                synchronized(initWaitersLock) { initWaiters.remove(waiter) }
+            }
             createEngine()
         }
     }
@@ -209,35 +248,51 @@ class ReaderTts(context: Context) {
             val loc = Locale.forLanguageTag(l)
             if (e.isLanguageAvailable(loc) >= TextToSpeech.LANG_AVAILABLE) e.language = loc
         }
-        val chosenVoice = resolveEffectiveVoice(e.voices.orEmpty())
-        chosenVoice?.let { v -> e.voices?.firstOrNull { it.name == v }?.let { e.voice = it } }
+        val voicesList = cachedEngineVoices ?: runCatching { e.voices.orEmpty().toList() }.getOrDefault(emptyList()).also {
+            cachedEngineVoices = it
+        }
+        val chosenVoice = resolveEffectiveVoice(voicesList)
+        chosenVoice?.let { v -> voicesList.firstOrNull { it.name == v }?.let { e.voice = it } }
         if (queue.isEmpty()) {
             _playing.value = false
             main.post { onQueueFinished?.invoke() }
             return
         }
         val gen = generation
-        val limit = TextToSpeech.getMaxSpeechInputLength()
         pending = 0
-        var rejected = false
-        for (i in start until queue.size) {
-            val prepared = TtsRules.apply(queue[i], ttsRules)
-            if (prepared.skipped || prepared.text.isBlank()) continue
-            chunks(prepared.text, limit).forEachIndexed { part, text ->
-                if (e.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utteranceId(gen, i, part)) == TextToSpeech.SUCCESS) {
-                    pending++
-                } else {
-                    rejected = true
-                }
-            }
-        }
+        consecutiveErrors = 0
+        nextToQueue = start.coerceIn(0, queue.size)
+        val rejected = fillWindow(gen)
         // Nothing was accepted: no callback will come, so the reader must be told right here.
-        if (pending == 0) {
+        if (pending == 0 && nextToQueue >= queue.size) {
             _playing.value = false
             if (rejected) onError?.invoke()
             else if (voiceSample) stop()
             else main.post { if (generation == gen) onQueueFinished?.invoke() }
         }
+    }
+
+    private fun fillWindow(gen: Int): Boolean {
+        val e = tts ?: return false
+        val limit = TextToSpeech.getMaxSpeechInputLength()
+        var queuedSentences = 0
+        var rejected = false
+        while (nextToQueue < queue.size && queuedSentences < QUEUE_WINDOW) {
+            val i = nextToQueue++
+            val prepared = TtsRules.apply(queue[i], ttsRules)
+            if (prepared.skipped || prepared.text.isBlank()) continue
+            var acceptedAny = false
+            chunks(prepared.text, limit).forEachIndexed { part, text ->
+                if (e.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utteranceId(gen, i, part)) == TextToSpeech.SUCCESS) {
+                    pending++
+                    acceptedAny = true
+                } else {
+                    rejected = true
+                }
+            }
+            if (acceptedAny) queuedSentences++
+        }
+        return rejected
     }
 
     fun seekSentence(delta: Int) {
@@ -282,16 +337,26 @@ class ReaderTts(context: Context) {
 
     fun shutdown() {
         generation++
+        initEpoch++
         voiceSample = false
         pendingStart = null
         pending = 0
+        nextToQueue = 0
+        consecutiveErrors = 0
         queue = emptyList()
         _playing.value = false
         tts?.stop()
         tts?.shutdown()
         tts = null
+        cachedEngineVoices = null
         ready = false
         _voices.value = emptyList()
+        drainInitWaiters(false)
+    }
+
+    private companion object {
+        const val QUEUE_WINDOW = 8
+        const val MAX_CONSECUTIVE_ERRORS = 5
     }
 
     private class Utterance(val generation: Int, val index: Int)

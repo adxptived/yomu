@@ -274,4 +274,16 @@
     <string name="history_open_short">Open</string>
     <string name="history_remove_short">Remove</string>
     <string name="library_matches">Matches: %1$d</string>
+    <string name="sort_genre">Genre or tag</string>
+    <string name="sort_rating">My rating</string>
+    <string name="library_layout">Library layout</string>
+    <string name="library_sections">Separate sections</string>
+    <string name="library_unified">One continuous grid or list</string>
+    <string name="library_carousel">Horizontal catalog row</string>
+    <string name="library_hide_finished">Hide finished</string>
+    <string name="library_format_view">Display as</string>
+    <string name="library_grid_mode">Grid</string>
+    <string name="library_list_mode">List</string>
+    <string name="library_grouping">Books and catalog titles</string>
+    <string name="library_sort_by">Sort by</string>
 </resources>

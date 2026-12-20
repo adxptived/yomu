@@ -10,6 +10,14 @@ import org.junit.jupiter.api.Test
 /** The wizard's steps and every way back: a connection is saved only after a check, and Back never saves. */
 class SourceConnectionFlowTest {
     @Test
+    fun `auto distinguishes repository indexes from ordinary source links`() {
+        assertEquals(RepoLinkKind.TACHIYOMI, SourceConnectionFlow.detectRepoLink("https://example.org/index.min.json?v=2")?.kind)
+        assertEquals(RepoLinkKind.LNREADER, SourceConnectionFlow.detectRepoLink("https://example.org/plugins.json")?.kind)
+        assertNull(SourceConnectionFlow.detectRepoLink("https://example.org/opds"))
+        assertNull(SourceConnectionFlow.detectRepoLink("https://example.org/podcast.mp3"))
+    }
+
+    @Test
     fun `leaving OPDS or changing its endpoint discards both login fields`() {
         val form = SourceConnectionFlow.editAddress(
             SourceConnectionFlow.setLogin(atAddress(), true), username = "reader", password = "fixture",

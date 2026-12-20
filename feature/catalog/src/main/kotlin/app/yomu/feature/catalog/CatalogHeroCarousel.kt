@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +73,9 @@ import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.theme.Dimens
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 
 private const val HERO_AUTO_ADVANCE_MS = 6_000L
@@ -287,8 +290,15 @@ private fun HeroSlideCard(
                     .background(Brush.linearGradient(listOf(baseTint, fallbackEnd))),
             )
             if (coverUrl != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val blurModel = remember(coverUrl, context) {
+                    coil3.request.ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .size(160, 240)
+                        .build()
+                }
                 AsyncImage(
-                    model = coverUrl,
+                    model = blurModel,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -442,10 +452,19 @@ private fun HeroSlideCard(
                     }
 
                     val rawDesc = slide.enrichment?.description ?: slide.item.description
-                    val cleanDesc = remember(rawDesc) {
-                        rawDesc?.takeIf { it.isNotBlank() }?.let {
-                            HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
-                        }.orEmpty()
+                    val cleanDesc by produceState(
+                        initialValue = rawDesc?.takeIf { it.isNotBlank() && '<' !in it && '&' !in it }?.trim().orEmpty(),
+                        key1 = rawDesc,
+                    ) {
+                        value = if (rawDesc.isNullOrBlank()) {
+                            ""
+                        } else if ('<' !in rawDesc && '&' !in rawDesc) {
+                            rawDesc.trim()
+                        } else {
+                            withContext(Dispatchers.Default) {
+                                HtmlCompat.fromHtml(rawDesc, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().trim()
+                            }
+                        }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (cleanDesc.isNotEmpty()) {

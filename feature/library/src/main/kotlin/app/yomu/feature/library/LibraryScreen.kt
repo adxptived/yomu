@@ -161,6 +161,10 @@ import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.PreferenceSwitch
+import app.yomu.core.ui.components.PreferenceItem
+import app.yomu.core.ui.components.YomuRadioButton
+import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
@@ -195,7 +199,6 @@ import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuMotion
-import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
@@ -236,7 +239,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-private fun Book.cover(): Any? = coverPath?.let { File(it) }
+@Composable
+private fun rememberCoverFile(path: String?): Any? = remember(path) { path?.let(::File) }
 
 /**
  * The online library pane, provided by the app: the library's "Online" tab (given the snackbar host and the search
@@ -281,6 +285,7 @@ fun LibraryScreen(
     val grid by viewModel.grid.collectAsStateWithLifecycle()
     val columns by viewModel.columns.collectAsStateWithLifecycle()
     val showContinue by viewModel.showContinue.collectAsStateWithLifecycle()
+    val unified by viewModel.unified.collectAsStateWithLifecycle()
     val shelfHidden by viewModel.shelfHidden.collectAsStateWithLifecycle()
     val shelfBelow by viewModel.shelfBelow.collectAsStateWithLifecycle()
     val selection by viewModel.selection.collectAsStateWithLifecycle()
@@ -316,7 +321,6 @@ fun LibraryScreen(
     var showImport by rememberSaveable { mutableStateOf(false) }
     var showAudioLink by rememberSaveable { mutableStateOf(false) }
     var showSaveShelf by rememberSaveable { mutableStateOf(false) }
-    var showFilters by rememberSaveable { mutableStateOf(false) }
     var showDisplay by rememberSaveable { mutableStateOf(false) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var newTab by remember { mutableStateOf(false) }
@@ -485,7 +489,7 @@ fun LibraryScreen(
     val inTab = filter.collectionId != null
     // "From the catalog": shown as a horizontal shelf when local books exist; when empty or hidden, online titles
     // stay in the main grid once so there is never a duplicate section and every title beyond 30 remains reachable.
-    val shelfShown = !inOnline && !inTab && !filtered && !selecting && !noBooksAtAll && onlineShown.isNotEmpty() && !shelfHidden
+    val shelfShown = !unified && !inOnline && !inTab && !filtered && !selecting && !noBooksAtAll && onlineShown.isNotEmpty() && !shelfHidden
     val shelf = shelfShown && !shelfBelow
     val shelfBottom = shelfShown && shelfBelow
     val onlineTiles = if (inOnline || shelfShown) emptyList() else onlineShown
@@ -501,10 +505,13 @@ fun LibraryScreen(
         results?.search == search && results.filter == filter && results.types == types
     ) bookCount + results.titles.size else null
     // "All" without books: a compact card offers the import instead of the full-screen empty state.
-    val noBooksCard = !inOnline && !inTab && !filtered && noBooksAtAll && onlineCount > 0
-    val fullEmpty = !inOnline && !inTab && !filtered && noBooksAtAll && onlineCount == 0
-    val loading = (booksLoading && showBooks) || total < 0 || !onlineLoaded
-    val emptyResults = bookCount == 0 && onlineTiles.isEmpty() && !shelf && !noBooksCard
+    val noBooksCard = !inOnline && !inTab && !filtered && total == 0 && onlineLoaded && onlineCount > 0
+    val fullEmpty = !inOnline && !inTab && !filtered && total == 0 && onlineLoaded && onlineCount == 0
+    // Decoupled loading: show local books immediately once Paging has data; keep loading for online-only or empty pending states.
+    val loading = (booksLoading && showBooks) ||
+        (!showBooks && !onlineLoaded) ||
+        (bookCount == 0 && (total < 0 || !onlineLoaded))
+    val emptyResults = bookCount == 0 && onlineLoaded && onlineTiles.isEmpty() && !shelf && !noBooksCard
     val drawBehindTopBar = !selecting && (inOnline || (!loading && !fullEmpty && !emptyResults))
     val toolbarBackdrop = rememberHazeState()
     val onlineGrid = rememberLazyGridState()
@@ -642,26 +649,40 @@ fun LibraryScreen(
                     inOnline -> TAB_ONLINE
                     else -> filter.collectionId?.toString() ?: TAB_ALL
                 }
-                PillTabRow(
-                    tabs = buildList {
+                val allTabLabel = stringResource(R.string.library_all)
+                val onlineTabLabel = stringResource(R.string.library_online)
+                val newCollectionLabel = stringResource(R.string.library_new_collection)
+                val tabs = remember(visibleTotal, onlineCount, onlineShownTab, onlineTotal, collections, allTabLabel, onlineTabLabel) {
+                    buildList {
                         // Shelf totals are independent of the search, type and current tab.
                         val allCount = if (visibleTotal < 0 || onlineCount < 0) null else visibleTotal + onlineCount
-                        add(PillTab(TAB_ALL, stringResource(R.string.library_all), allCount))
-                        if (onlineShownTab) add(PillTab(TAB_ONLINE, stringResource(R.string.library_online), onlineTotal, Icons.Outlined.Public))
+                        add(PillTab(TAB_ALL, allTabLabel, allCount))
+                        if (onlineShownTab) add(PillTab(TAB_ONLINE, onlineTabLabel, onlineTotal, Icons.Outlined.Public))
                         collections.forEach { add(PillTab(it.id.toString(), it.name, it.count)) }
-                    },
-                    selected = selectedKey,
-                    onSelect = { key ->
+                    }
+                }
+                val onSelectTab: (String) -> Unit = remember(viewModel) {
+                    { key ->
                         when (key) {
                             TAB_ALL -> { onlineTab = false; viewModel.setCollection(null) }
                             TAB_ONLINE -> { bulkSelect = false; viewModel.clearSelection(); onlineTab = true }
                             else -> { onlineTab = false; viewModel.setCollection(key.toLong()) }
                         }
-                    },
-                    onLongPress = { key -> key.toLongOrNull()?.let { id -> tabActions = collections.firstOrNull { it.id == id } } },
-                    addLabel = stringResource(R.string.library_new_collection),
-                    onAdd = { newTab = true },
-                    modifier = Modifier.padding(bottom = Dimens.xs).libraryTabEdges(),
+                    }
+                }
+                val onLongPressTab: (String) -> Unit = remember(collections) {
+                    { key -> key.toLongOrNull()?.let { id -> tabActions = collections.firstOrNull { it.id == id } } }
+                }
+                val onAddTab: () -> Unit = remember { { newTab = true } }
+                val pillTabModifier = remember { Modifier.padding(bottom = Dimens.xs).libraryTabEdges() }
+                PillTabRow(
+                    tabs = tabs,
+                    selected = selectedKey,
+                    onSelect = onSelectTab,
+                    onLongPress = onLongPressTab,
+                    addLabel = newCollectionLabel,
+                    onAdd = onAddTab,
+                    modifier = pillTabModifier,
                 )
                 ExpandVisibility(searching && !selecting) {
                     LibrarySearchTools(
@@ -905,7 +926,9 @@ fun LibraryScreen(
                                     selection = selection,
                                     selectionMode = selecting,
                                     highlightBookId = highlightBookId,
-                                    onlineSelection = typedSelection.keys.filterIsInstance<LibraryItemKey.OnlineEntry>().mapTo(mutableSetOf()) { it.id },
+                                    onlineSelection = remember(typedSelection) {
+                                        typedSelection.keys.filterIsInstance<LibraryItemKey.OnlineEntry>().mapTo(mutableSetOf()) { it.id }
+                                    },
                                     onlineTiles = onlineTiles,
                                     header = {
                                         if (continueRow) {
@@ -938,7 +961,7 @@ fun LibraryScreen(
                                             )
                                         }
                                     },
-                                    sectionLabels = (onlineTiles.isNotEmpty() || shelfShown) && bookCount > 0,
+                                    sectionLabels = !unified && (onlineTiles.isNotEmpty() || shelfShown) && bookCount > 0,
                                     // While selecting, an online tile toggles its own key: the same controller serves local
                                     // books and online entries, so both can be selected at once.
                                     onOpenTitle = { id -> if (selecting) { haptic.tick(); viewModel.toggleSelectOnline(id) } else onOpenTitle(id) },
@@ -1074,12 +1097,8 @@ fun LibraryScreen(
             grid = grid,
             columns = columns,
             activeFilters = activeFilters,
-            onFilters = { showFilters = true },
             onDismiss = { showDisplay = false },
         )
-    }
-    if (showFilters) {
-        FiltersSheet(viewModel, onDismiss = { showFilters = false })
     }
     tabPick?.let { pick ->
         val subtitle = pick.title ?: pluralStringResource(R.plurals.library_selected, pick.size, pick.size)
@@ -1364,76 +1383,99 @@ private fun DisplaySheet(
     grid: Boolean,
     columns: Int,
     activeFilters: Int,
-    onFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var page by rememberSaveable { mutableStateOf(0) }
+    val unified by viewModel.unified.collectAsStateWithLifecycle()
+    val shelfHidden by viewModel.shelfHidden.collectAsStateWithLifecycle()
+    val showContinue by viewModel.showContinue.collectAsStateWithLifecycle()
+    val filter by viewModel.filterState.collectAsStateWithLifecycle()
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.library_view_options))
-        Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-            SettingsGroup {
-                SheetAction(Icons.Default.FilterList, stringResource(R.string.library_filter)) {
-                    onDismiss()
-                    onFilters()
-                }
-                if (activeFilters > 0) {
-                    SheetRowDivider()
-                    SheetAction(Icons.Default.FilterList, stringResource(R.string.library_clear_filters)) { viewModel.clearFilters() }
-                }
-            }
-            SettingsGroup {
-                LibrarySort.entries.forEachIndexed { index, s ->
-                    if (index > 0) SheetRowDivider()
-                    val selected = s == sort
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent)
-                            .heightIn(min = Dimens.touch)
-                            .clickable { if (selected) viewModel.setAscending(!ascending) else viewModel.chooseSort(s) }
-                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (selected) {
-                            Icon(
-                                if (ascending) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                stringResource(if (ascending) R.string.library_sort_ascending else R.string.library_sort_descending),
-                                Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        } else {
-                            Spacer(Modifier.size(20.dp))
+        SheetTitle(stringResource(R.string.library_layout), trailing = {
+            GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
+        })
+        val filters = stringResource(R.string.library_filter)
+        YomuOptions(
+            labels = listOf(
+                stringResource(R.string.library_view),
+                stringResource(R.string.library_sort),
+                if (activeFilters > 0) "$filters · $activeFilters" else filters,
+            ),
+            selectedIndex = page,
+            onSelect = { page = it },
+            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+        )
+        // Keep the tab strip at the same height for short and long pages. The sheet
+        // constrains this viewport to the available space in landscape and split screen.
+        androidx.compose.runtime.key(page) {
+            Column(
+                Modifier.fillMaxWidth().height(560.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                when (page) {
+                    0 -> {
+                        FilterSection(stringResource(R.string.library_format_view)) {
+                            Choice(stringResource(R.string.library_grid_mode), grid) { viewModel.setGrid(true) }
+                            Choice(stringResource(R.string.library_list_mode), !grid) { viewModel.setGrid(false) }
                         }
-                        Text(
-                            stringResource(s.label()),
-                            Modifier.padding(start = Dimens.m),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
+                        if (grid) {
+                            FilterSection(stringResource(R.string.library_columns)) {
+                                listOf(0, 2, 3, 4, 5, 6).forEach { count ->
+                                    Choice(if (count == 0) stringResource(R.string.library_columns_auto) else count.toString(), columns == count) {
+                                        viewModel.setColumns(count)
+                                    }
+                                }
+                            }
+                        }
+                        SheetSectionHeader(stringResource(R.string.library_grouping))
+                        SettingsGroup {
+                            val modes = listOf(R.string.library_sections, R.string.library_unified, R.string.library_carousel)
+                            val current = if (unified) 1 else if (shelfHidden) 0 else 2
+                            modes.forEachIndexed { index, label ->
+                                if (index > 0) SheetRowDivider()
+                                PreferenceItem(
+                                    title = stringResource(label),
+                                    onClick = {
+                                        viewModel.setUnified(index == 1)
+                                        if (index != 1) viewModel.setShelfHidden(index == 0)
+                                    },
+                                    trailing = { YomuRadioButton(current == index, onClick = null) },
+                                )
+                            }
+                        }
+                        SettingsGroup {
+                            PreferenceSwitch(stringResource(R.string.library_continue), showContinue, { viewModel.setContinue(it) })
+                            SheetRowDivider()
+                            PreferenceSwitch(stringResource(R.string.library_hide_finished), filter.statuses == unfinishedStatuses, { viewModel.toggleHideFinished() })
+                        }
                     }
-                }
-            }
-            SettingsGroup {
-                SheetAction(
-                    if (grid) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                    stringResource(if (grid) R.string.library_view_list else R.string.library_view_grid),
-                ) { viewModel.setGrid(!grid) }
-                if (grid) {
-                    SheetRowDivider()
-                    Text(
-                        stringResource(R.string.library_columns),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.xs),
-                    )
-                    val columnOptions = listOf(0, 2, 3, 4, 5, 6)
-                    val columnLabels = listOf(stringResource(R.string.library_columns_auto)) + (2..6).map { "$it" }
-                    YomuOptions(
-                        labels = columnLabels,
-                        selectedIndex = columnOptions.indexOf(columns),
-                        onSelect = { idx -> columnOptions.getOrNull(idx)?.let(viewModel::setColumns) },
-                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                    )
+                    1 -> {
+                        FilterSection(stringResource(R.string.library_sort_by)) {
+                            LibrarySort.entries.forEach { option ->
+                                Choice(stringResource(option.label()), option == sort) { viewModel.chooseSort(option) }
+                            }
+                        }
+                        SheetSectionHeader(stringResource(R.string.library_sort_direction))
+                        SettingsGroup {
+                            listOf(true, false).forEach { up ->
+                                if (!up) SheetRowDivider()
+                                PreferenceItem(
+                                    title = stringResource(if (up) R.string.library_sort_ascending else R.string.library_sort_descending),
+                                    icon = if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                    onClick = { viewModel.setAscending(up) },
+                                    trailing = { YomuRadioButton(ascending == up, onClick = null) },
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        if (activeFilters > 0) {
+                            TextButton(onClick = viewModel::clearFilters, modifier = Modifier.align(Alignment.End).padding(end = Dimens.l)) {
+                                Text(stringResource(R.string.library_reset_all))
+                            }
+                        }
+                        LibraryFilterChoices(viewModel)
+                    }
                 }
             }
         }
@@ -1450,7 +1492,9 @@ private fun ActiveFilters(filter: LibraryFilter, types: Set<FormatGroup>, viewMo
     ) {
         FormatGroup.entries.filter { it in types }.forEach { g -> RemovableChip(stringResource(g.label()), onRemove = { viewModel.toggleGroup(g) }) }
         if (filter.favoritesOnly) RemovableChip(stringResource(R.string.library_favorites_only), onRemove = viewModel::toggleFavorites)
-        ReadingStatus.entries.filter { it in filter.statuses }.forEach { s -> RemovableChip(stringResource(s.label()), onRemove = { viewModel.toggleStatus(s) }) }
+        if (filter.statuses == unfinishedStatuses) {
+            RemovableChip(stringResource(R.string.library_hide_finished), onRemove = viewModel::toggleHideFinished)
+        } else ReadingStatus.entries.filter { it in filter.statuses }.forEach { s -> RemovableChip(stringResource(s.label()), onRemove = { viewModel.toggleStatus(s) }) }
         filter.tag?.let { RemovableChip("#$it", onRemove = { viewModel.setTag(null) }) }
         filter.language?.let { RemovableChip(it.uppercase(), onRemove = { viewModel.setLanguage(null) }) }
         TextButton(onClick = viewModel::clearFilters) { Text(stringResource(R.string.library_reset_all)) }
@@ -1506,7 +1550,7 @@ private fun ContinueReading(
         ) {
             Row(Modifier.padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.m), verticalAlignment = Alignment.CenterVertically) {
                 val (title, cover) = when (first) {
-                    is ContinueItem.BookItem -> first.book.title to first.book.cover()
+                    is ContinueItem.BookItem -> first.book.title to rememberCoverFile(first.book.coverPath)
                     is ContinueItem.OnlineItem -> first.entry.title to first.entry.coverUrl
                 }
                 CoverImage(cover, title, Modifier.width(56.dp).clearAndSetSemantics {})
@@ -1563,7 +1607,7 @@ private fun ContinueReading(
                         is ContinueItem.BookItem -> BookGridItem(
                             title = item.book.title,
                             subtitle = "${(item.book.progress * 100).toInt()}%",
-                            cover = item.book.cover(),
+                            cover = rememberCoverFile(item.book.coverPath),
                             progress = item.book.progress,
                             modifier = Modifier.width(Dimens.coverWidth - 14.dp),
                             onClick = { onOpenBook(item.book) },
@@ -1657,8 +1701,9 @@ private fun OnlineTile(
         title = e.title,
         subtitle = e.author,
         cover = e.coverUrl,
-        progress = 0f,
-        badge = if (e.unread > 0) e.unread.toString() else null,
+        progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
+        finished = e.readingState == ReadingStatus.FINISHED,
+        badge = if (e.readingState != ReadingStatus.FINISHED && e.unread > 0) e.unread.toString() else null,
         selected = selected,
         selectionMode = selectionMode,
         modifier = modifier,
@@ -1733,6 +1778,9 @@ private fun LibrarySort.label(): Int = when (this) {
     LibrarySort.AUTHOR -> R.string.sort_author
     LibrarySort.ADDED -> R.string.sort_added
     LibrarySort.LAST_READ -> R.string.sort_last_read
+    LibrarySort.GENRE -> R.string.sort_genre
+    LibrarySort.STATUS -> R.string.library_status
+    LibrarySort.RATING -> R.string.sort_rating
     LibrarySort.PROGRESS -> R.string.sort_progress
 }
 
@@ -1789,11 +1837,12 @@ private fun LibraryGrid(
     val bookCount = if (showBooks) books.itemCount else 0
     val leading = 1 + (if (onlineTiles.isNotEmpty()) onlineTiles.size + (if (sectionLabels) 1 else 0) else 0) + (if (sectionLabels && bookCount > 0) 1 else 0)
     val dateFormat = rememberMonthFormat()
+    val resources = LocalResources.current
     // The fast scroller asks for a label while the paging snapshot may already be empty: peek() throws on an index
     // outside it, so the live count is checked first.
     val label: (Int) -> String? = { i ->
         val index = i - leading
-        if (index >= 0 && index < books.itemCount) books.peek(index)?.fastScrollLabel(sort, dateFormat) else null
+        if (index >= 0 && index < books.itemCount) books.peek(index)?.fastScrollLabel(sort, dateFormat, resources) else null
     }
     val scrollDescription = stringResource(R.string.library_fast_scroll)
     if (grid) {
@@ -1844,7 +1893,7 @@ private fun LibraryGrid(
                     BookGridItem(
                         title = book.title,
                         subtitle = book.authorsText,
-                        cover = book.cover(),
+                        cover = rememberCoverFile(book.coverPath),
                         progress = book.progress,
                         badge = book.format.name.takeIf { it != "EPUB" },
                         selected = book.id in selection,
@@ -1889,7 +1938,8 @@ private fun LibraryGrid(
                             subtitle = e.author,
                             cover = e.coverUrl,
                             progress = e.readFraction().takeIf { e.lastReadAt > 0 } ?: 0f,
-                            meta = if (e.unread > 0) pluralStringResource(R.plurals.library_unread_chapters, e.unread, e.unread) else null,
+                            meta = e.personal.status?.let { stringResource(it.label()) }
+                                ?: if (e.unread > 0) pluralStringResource(R.plurals.library_unread_chapters, e.unread, e.unread) else null,
                             selected = selectionMode && e.id in onlineSelection,
                             selectionMode = selectionMode,
                             onClick = { onOpenTitle(e.id) },
@@ -1930,7 +1980,7 @@ private fun LibraryGrid(
                         BookListItem(
                             title = book.title,
                             subtitle = book.authorsText,
-                            cover = book.cover(),
+                            cover = rememberCoverFile(book.coverPath),
                             progress = book.progress,
                             meta = listOfNotNull(book.format.name, book.series, book.language?.uppercase()).joinToString(" · "),
                             selected = book.id in selection,
@@ -2036,42 +2086,30 @@ private fun importFailureLabel(failure: app.yomu.domain.library.ImportFailure?):
     },
 )
 
-/** Type, status, tags and language of the library in one sheet; sorting, the view and the columns live in "Display". */
+/** Filter tab shared by local books and online titles. */
 @Composable
-private fun FiltersSheet(viewModel: LibraryViewModel, onDismiss: () -> Unit) {
+private fun LibraryFilterChoices(viewModel: LibraryViewModel) {
     val tags by viewModel.tags.collectAsStateWithLifecycle()
     val languages by viewModel.languages.collectAsStateWithLifecycle()
     val filter by viewModel.filterState.collectAsStateWithLifecycle()
     val types by viewModel.typeFilter.collectAsStateWithLifecycle()
-    val active by viewModel.activeFilters.collectAsStateWithLifecycle()
-    YomuSheet(onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(end = Dimens.l), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.library_filter)) }
-            if (active > 0) TextButton(onClick = viewModel::clearFilters) { Text(stringResource(R.string.library_reset)) }
+    FilterSection(stringResource(R.string.library_type)) {
+        FormatGroup.entries.forEach { g -> Choice(stringResource(g.label()), g in types) { viewModel.toggleGroup(g) } }
+    }
+    FilterSection(stringResource(R.string.library_status)) {
+        ReadingStatus.entries.forEach { s -> Choice(stringResource(s.label()), s in filter.statuses) { viewModel.toggleStatus(s) } }
+    }
+    FilterSection(stringResource(R.string.library_favorites)) {
+        Choice(stringResource(R.string.library_favorites_only), filter.favoritesOnly) { viewModel.toggleFavorites() }
+    }
+    if (tags.isNotEmpty()) {
+        FilterSection(stringResource(R.string.library_tags)) {
+            tags.forEach { t -> Choice("#$t", filter.tag == t) { viewModel.setTag(if (filter.tag == t) null else t) } }
         }
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            FilterSection(stringResource(R.string.library_type)) {
-                FormatGroup.entries.forEach { g -> Choice(stringResource(g.label()), g in types) { viewModel.toggleGroup(g) } }
-            }
-            FilterSection(stringResource(R.string.library_status)) {
-                ReadingStatus.entries.forEach { s -> Choice(stringResource(s.label()), s in filter.statuses) { viewModel.toggleStatus(s) } }
-            }
-            FilterSection(stringResource(R.string.library_favorites)) {
-                Choice(stringResource(R.string.library_favorites_only), filter.favoritesOnly) { viewModel.toggleFavorites() }
-            }
-            if (tags.isNotEmpty()) {
-                FilterSection(stringResource(R.string.library_tags)) {
-                    tags.forEach { t -> Choice("#$t", filter.tag == t) { viewModel.setTag(if (filter.tag == t) null else t) } }
-                }
-            }
-            if (languages.isNotEmpty()) {
-                FilterSection(stringResource(R.string.library_languages)) {
-                    languages.forEach { l -> Choice(l.uppercase(), filter.language == l) { viewModel.setLanguage(if (filter.language == l) null else l) } }
-                }
-            }
-        }
-        GlassButton(accent = true, onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.xl, vertical = Dimens.m).heightIn(min = Dimens.touch)) {
-            Text(stringResource(CoreR.string.done))
+    }
+    if (languages.isNotEmpty()) {
+        FilterSection(stringResource(R.string.library_languages)) {
+            languages.forEach { l -> Choice(l.uppercase(), filter.language == l) { viewModel.setLanguage(if (filter.language == l) null else l) } }
         }
     }
 }
@@ -2079,9 +2117,9 @@ private fun FiltersSheet(viewModel: LibraryViewModel, onDismiss: () -> Unit) {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun FilterSection(title: String, content: @Composable () -> Unit) {
-    SheetSectionHeader(title, Modifier.padding(top = Dimens.s))
+    SheetSectionHeader(title)
     androidx.compose.foundation.layout.FlowRow(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.xl),
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) { content() }
 }
@@ -2097,7 +2135,7 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
         } else {
             null
         },
-        shape = CircleShape,
+        shape = MaterialTheme.shapes.small,
     )
 }
 
@@ -2111,11 +2149,14 @@ private fun rememberMonthFormat(): java.text.DateFormat {
 }
 
 /** The bubble text of the fast scroller: what the books are ordered by. */
-private fun Book.fastScrollLabel(sort: LibrarySort, months: java.text.DateFormat): String = when (sort) {
+private fun Book.fastScrollLabel(sort: LibrarySort, months: java.text.DateFormat, resources: android.content.res.Resources): String = when (sort) {
     LibrarySort.TITLE -> initialOf(title)
     LibrarySort.AUTHOR -> initialOf(authors.firstOrNull().orEmpty())
     LibrarySort.ADDED -> months.format(addedAt)
     LibrarySort.LAST_READ -> lastReadAt?.let { months.format(it) } ?: "—"
+    LibrarySort.GENRE -> tags.minOrNull().orEmpty()
+    LibrarySort.STATUS -> resources.getString(status.label())
+    LibrarySort.RATING -> rating.toString()
     LibrarySort.PROGRESS -> "${(progress * 100).toInt()}%"
 }
 

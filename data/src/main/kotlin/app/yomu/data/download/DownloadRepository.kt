@@ -43,6 +43,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
@@ -75,7 +78,17 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
-data class StorageUsage(val books: Long, val chapters: Long, val covers: Long, val cache: Long, val converted: Long) {
+data class StorageUsage(
+    val books: Long,
+    val chapters: Long,
+    val covers: Long,
+    val cache: Long,
+    val converted: Long,
+    val imageCache: Long = 0L,
+    val audioCache: Long = 0L,
+    val networkCache: Long = 0L,
+    val tempCache: Long = 0L,
+) {
     val total: Long get() = books + chapters + covers + cache + converted
 }
 
@@ -1197,13 +1210,48 @@ class DownloadRepository(
         file.parentFile?.canonicalFile == expected && file.canonicalFile == File(expected, file.name)
     }.getOrDefault(false)
 
-    fun storageUsage(): StorageUsage = StorageUsage(
-        books = Files.dirSize(File(context.filesDir, "books")) + Files.dirSize(booksDir),
-        chapters = Files.dirSize(chaptersDir),
-        covers = Files.dirSize(File(context.filesDir, "covers")),
-        cache = Files.dirSize(context.cacheDir) + ImageCache.sizeOnDisk(context),
-        converted = Files.dirSize(File(context.filesDir, "converted")),
-    )
+    private val _storageUsage = kotlinx.coroutines.flow.MutableStateFlow<StorageUsage?>(null)
+    val storageUsageState: kotlinx.coroutines.flow.StateFlow<StorageUsage?> = _storageUsage
+    private val storageMutex = Mutex()
+    @Volatile
+    private var storageMeasuredAtMs = 0L
+
+    /** Shared single-flight TTL-cached storage measurement for Profile, Downloads, and Settings. */
+    suspend fun cachedStorageUsage(force: Boolean = false, ttlMs: Long = 30_000L): StorageUsage =
+        withContext(Dispatchers.IO) {
+            val cached = _storageUsage.value
+            val now = System.currentTimeMillis()
+            if (!force && cached != null && now - storageMeasuredAtMs < ttlMs) return@withContext cached
+            storageMutex.withLock {
+                val latest = _storageUsage.value
+                val lockedNow = System.currentTimeMillis()
+                if (!force && latest != null && lockedNow - storageMeasuredAtMs < ttlMs) return@withLock latest
+                val fresh = storageUsage()
+                _storageUsage.value = fresh
+                storageMeasuredAtMs = lockedNow
+                fresh
+            }
+        }
+
+    fun storageUsage(): StorageUsage {
+        val img = ImageCache.sizeOnDisk(context)
+        val audio = Files.dirSize(File(context.cacheDir, "audio-streams"))
+        val net = Files.dirSize(File(context.cacheDir, "http")) +
+            Files.dirSize(File(context.cacheDir, "ext_network_cache"))
+        val allCacheDir = Files.dirSize(context.cacheDir)
+        val temp = (allCacheDir - audio - net).coerceAtLeast(0L)
+        return StorageUsage(
+            books = Files.dirSize(File(context.filesDir, "books")) + Files.dirSize(booksDir),
+            chapters = Files.dirSize(chaptersDir),
+            covers = Files.dirSize(File(context.filesDir, "covers")),
+            cache = allCacheDir + img,
+            converted = Files.dirSize(File(context.filesDir, "converted")),
+            imageCache = img,
+            audioCache = audio,
+            networkCache = net,
+            tempCache = temp,
+        )
+    }
 
     /** Removes converted files (editor output and converted formats); the original books stay. */
     fun clearConverted(): Int = StorageCleanup.clearDirectory(File(context.filesDir, "converted"))
@@ -1218,18 +1266,68 @@ class DownloadRepository(
         ids.size
     }
 
-    /**
-     * Frees derived data only. Deleting the whole cache directory used to pull the floor from under owners that are
-     * still working: OkHttp's DiskLruCache, Coil's image cache, a sync `.part` and an editor output being written.
-     */
-    fun clearCache() {
-        val own =
-            listOf("pages", "http", "ext_network_cache", "rar", "docx-layout", "book-html", "share", "anki", "audiozip", "images")
-        own.forEach { File(context.cacheDir, it).deleteRecursively() }
+    /** Clears only the image/cover disk and memory cache through its owner hook. */
+    fun clearImageCache() {
         // The picture cache is closed properly by its owner (deleting its folder under a running loader breaks it).
         ImageCache.clear?.invoke()
+    }
+
+    /** Clears only the audio stream cache through its owner hook (protects active and preloaded track keys). */
+    fun clearAudioCache() {
+        app.yomu.core.common.CacheHooks.clearAudioStreamCache?.invoke()
+    }
+
+    /** Evicts only HTTP/network and extension caches through their owner hooks. */
+    fun clearNetworkCache() {
+        // Evict HTTP caches through their owners instead of deleting DiskLruCache directories under live clients.
+        app.yomu.core.common.CacheHooks.evictHttpCaches()
+    }
+
+    /** Removes stale temporary directories and files older than 24 hours safely. */
+    fun clearTempCache() {
+        val staleCutoff = System.currentTimeMillis() - STALE_TEMP_AGE_MS
+        val staleTempDirs = listOf("pages", "rar", "docx-layout", "book-html", "share", "anki", "audiozip", "images", "book-sync")
+        staleTempDirs.forEach { name ->
+            val dir = File(context.cacheDir, name)
+            if (dir.isDirectory && dir.lastModified() < staleCutoff) {
+                runCatching { dir.deleteRecursively() }
+            }
+        }
         context.cacheDir.listFiles()?.forEach { f ->
-            if (f.isFile && (f.name.startsWith("dict_import_") || (f.name.startsWith("ext-") && f.name.endsWith(".tmp")))) f.delete()
+            if (f.lastModified() >= staleCutoff) return@forEach
+            if (f.name.startsWith("dict_import_") ||
+                (f.isFile && f.name.startsWith("ext-") && f.name.endsWith(".tmp")) ||
+                (f.isFile && f.name.startsWith("bundled-") && f.name.endsWith(".tmp"))
+            ) {
+                runCatching { f.deleteRecursively() }
+            }
+        }
+    }
+
+    /**
+     * Frees derived data safely through owner hooks. Active SimpleCache, OkHttp DiskLruCache,
+     * Coil image cache, active sync `.part`, and ongoing imports are never deleted out from under their owners.
+     */
+    fun clearCache() {
+        clearNetworkCache()
+        clearAudioCache()
+        clearImageCache()
+        clearTempCache()
+    }
+
+    /** Cold-start sweep for leftover crash temp files/dirs before readers or imports open. */
+    fun sweepStaleTempOnColdStart() {
+        val tempDirs = listOf("rar", "audiozip", "book-sync")
+        tempDirs.forEach { name ->
+            val dir = File(context.cacheDir, name)
+            if (dir.isDirectory) runCatching { dir.deleteRecursively() }
+        }
+        context.cacheDir.listFiles()?.forEach { f ->
+            if (f.name.startsWith("dict_import_") ||
+                (f.isFile && f.name.startsWith("bundled-") && f.name.endsWith(".tmp"))
+            ) {
+                runCatching { f.deleteRecursively() }
+            }
         }
     }
 
@@ -1243,6 +1341,7 @@ class DownloadRepository(
 
         /** Finished tasks are history; a month is enough to retry or look one up. */
         private const val FINISHED_KEEP_MS = 30L * 24 * 60 * 60 * 1000
+        private const val STALE_TEMP_AGE_MS = 24L * 60 * 60 * 1000
 
         /** Free space always kept for the app itself (database, covers, a reading session's temporary files). */
         private const val MIN_FREE_BYTES = 64L * 1024 * 1024

@@ -164,6 +164,13 @@ fun FloatingNavBar(
     resume: NavResumeAction? = null,
     translucentFallback: Boolean = false,
 ) {
+    val incognito = LocalIncognito.current
+    val incognitoLevel by animateFloatAsState(
+        targetValue = if (incognito) 1f else 0f,
+        animationSpec = motionSpec(tween(if (incognito) 260 else 180, easing = GlassEase)),
+        label = "incognito-dock",
+    )
+    val palette = incognitoPalette()
     BoxWithConstraints(
         modifier.fillMaxWidth().windowInsetsPadding(windowInsets).padding(top = Dimens.xs, bottom = Dimens.m),
         contentAlignment = Alignment.Center,
@@ -188,11 +195,14 @@ fun FloatingNavBar(
                     showLabels = showLabels,
                     onSelect = onSelect,
                     onPress = onPress,
+                    incognitoLevel = incognitoLevel,
                     modifier = Modifier.glassFinish(
                         GlassFinishRole.Dock,
                         CircleShape,
                         backdrop?.let { GlassBackdrop.Capture(it) }
                             ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
+                        tintOverlay = if (incognitoLevel > 0f) palette.dockTint.copy(alpha = palette.dockTint.alpha * incognitoLevel) else Color.Transparent,
+                        rimTint = if (incognitoLevel > 0f) palette.rim.copy(alpha = incognitoLevel) else Color.Transparent,
                     )
                         .height(FloatingNavBarDefaults.pillHeight(showLabels))
                         .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 6.dp),
@@ -312,7 +322,15 @@ private fun NavResumeButton(
 }
 
 @Composable
-private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean, onSelect: (Int) -> Unit, onPress: (Int) -> Unit, modifier: Modifier) {
+private fun NavBarItems(
+    items: List<NavItem>,
+    selected: Int,
+    showLabels: Boolean,
+    onSelect: (Int) -> Unit,
+    onPress: (Int) -> Unit,
+    modifier: Modifier,
+    incognitoLevel: Float = 0f,
+) {
     val reduce = LocalReduceMotion.current
     val configuration = LocalConfiguration.current
     val iconsOnly = configuration.screenWidthDp < 520 && configuration.fontScale >= 1.35f
@@ -347,8 +365,11 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
         }
     }
     val e: (Int) -> Float = { i -> progress[i].value.coerceIn(0f, 1f) }
-    val selection = lerp(colors.surfaceContainerHigh, colors.primary, 0.23f)
-    val selectedInk = lerp(colors.onSurface, colors.primary, 0.36f)
+    val palette = incognitoPalette()
+    val normalSelection = lerp(colors.surfaceContainerHigh, colors.primary, 0.23f)
+    val normalSelectedInk = lerp(colors.onSurface, colors.primary, 0.36f)
+    val selection = if (incognitoLevel > 0f) lerp(normalSelection, palette.selectionFill, incognitoLevel) else normalSelection
+    val selectedInk = if (incognitoLevel > 0f) lerp(normalSelectedInk, palette.selectedInk, incognitoLevel) else normalSelectedInk
     val badgeText = stringResource(R.string.nav_badge)
     val labelStyle = if (showLabels) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge
     val iconSize = FloatingNavBarDefaults.iconSize(showLabels)
@@ -650,6 +671,10 @@ fun YomuNavRail(
     resume: NavResumeAction? = null,
 ) {
     val interactions = rememberPressReports(items.size, onPress)
+    val incognito = LocalIncognito.current
+    val palette = incognitoPalette()
+    val indicatorColor = if (incognito) palette.selectionFill else MaterialTheme.colorScheme.glassSelection()
+    val selectedInk = if (incognito) palette.selectedInk else MaterialTheme.colorScheme.onSurface
     NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxHeight()) {
         Spacer(Modifier.height(Dimens.m))
         items.forEachIndexed { index, item ->
@@ -663,9 +688,9 @@ fun YomuNavRail(
                 },
                 label = { Text(item.label) },
                 colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.glassSelection(),
-                    selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = indicatorColor,
+                    selectedIconColor = selectedInk,
+                    selectedTextColor = selectedInk,
                 ),
             )
         }

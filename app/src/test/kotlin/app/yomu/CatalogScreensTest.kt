@@ -230,7 +230,7 @@ class CatalogScreensTest {
         val unread = compose.onNodeWithText("Unread only")
         unread.assertIsOff().performClick()
         compose.awaitNode(hasText("Unread only") and isOn())
-        compose.onNodeWithText("Reset filters").performScrollTo().performClick()
+        compose.onNodeWithText("Reset").performScrollTo().performClick()
         compose.awaitNode(hasText("Unread only") and isOff())
     }
 

@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -151,7 +152,6 @@ import app.yomu.core.ui.components.TabActionsSheet
 import app.yomu.core.ui.components.TabOption
 import app.yomu.core.ui.components.TabsPickerSheet
 import app.yomu.core.ui.components.TextInputDialog
-import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassPill
 import androidx.compose.foundation.layout.FlowRow
 import app.yomu.core.ui.components.ToolbarPill
@@ -1442,8 +1442,12 @@ private fun OnlineLibraryFilterSheet(display: LibraryDisplay, viewModel: Catalog
         Triple(R.string.library_filter_completed, display.completedOnly) { v -> viewModel.updateLibraryDisplay { it.copy(completedOnly = v) } },
     )
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            SheetTitle(stringResource(R.string.library_filter_short))
+        FilterSheetBody(stringResource(CoreR.string.done), onDismiss) {
+            SheetTitle(stringResource(R.string.library_filter_short), trailing = {
+                TextButton(onClick = { viewModel.updateLibraryDisplay { it.copy(unreadOnly = false, downloadedOnly = false, completedOnly = false) } }, enabled = display.isFiltered) {
+                    Text(stringResource(R.string.filters_reset))
+                }
+            })
             SettingsGroup {
                 rows.forEachIndexed { idx, (label, checked, onChange) ->
                     if (idx > 0) SheetRowDivider()
@@ -1457,25 +1461,6 @@ private fun OnlineLibraryFilterSheet(display: LibraryDisplay, viewModel: Catalog
                         Text(stringResource(label), Modifier.padding(start = Dimens.m))
                     }
                 }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        ) {
-            YomuSecondaryButton(
-                onClick = { viewModel.updateLibraryDisplay { it.copy(unreadOnly = false, downloadedOnly = false, completedOnly = false) } },
-                enabled = display.isFiltered,
-                modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
-            ) {
-                Text(stringResource(R.string.chapter_filters_reset))
-            }
-            GlassButton(
-                accent = true,
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f).heightIn(min = Dimens.touch),
-            ) {
-                Text(stringResource(CoreR.string.done))
             }
         }
     }
@@ -1657,7 +1642,12 @@ private fun UpdatesFeedPane(
     onOpenTitle: (Long) -> Unit,
     topInset: androidx.compose.ui.unit.Dp,
 ) {
-    val updates by viewModel.updates.collectAsStateWithLifecycle()
+    val loaded by viewModel.updatesLoaded.collectAsStateWithLifecycle()
+    val updates = loaded
+    if (updates == null) {
+        SkeletonList(Modifier.fillMaxSize().padding(top = topInset))
+        return
+    }
     var filter by remember { mutableStateOf(app.yomu.domain.catalog.HistoryFilter()) }
     val shown = remember(updates, filter) { updates.filter { filter.matches(it.toViewItem()) } }
     FeedTab(

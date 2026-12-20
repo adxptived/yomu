@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.datastore.stateIn
@@ -131,7 +132,7 @@ class GlossaryViewModel(
 
     /** Exports glossary entries (scoped by current [bookFilter] when selected) to [uri]. */
     fun exportTo(format: GlossaryExportFormat, uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             val content = withContext(Dispatchers.IO) {
                 when (format) {
                     GlossaryExportFormat.JSON -> {
@@ -193,7 +194,7 @@ class GlossaryViewModel(
     fun confirmImport(preview: GlossaryRepository.Preview) {
         if (!pending.compareAndSet(preview, null)) return
         viewModelScope.launch(ScreenErrors) {
-            runCatching { glossary.confirm(preview) }
+            runCatchingApp { glossary.confirm(preview) }
                 .onSuccess {
                     reloadBooks()
                     events.send(GlossaryEvent.Imported(it.added, it.merged, it.skipped + preview.rejected))

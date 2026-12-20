@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,9 +43,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.R as CoreR
-import app.yomu.core.ui.components.GlassActionRow
-import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.RemovableChip
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SettingsGroup
@@ -52,10 +55,8 @@ import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.ToolbarPill
-import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuFilterChip
-import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
@@ -117,16 +118,34 @@ internal fun SourceFilterBar(
     onOpenLanguages: () -> Unit,
     onUpdate: ((SourceListFilter) -> SourceListFilter) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    quickAction: (@Composable () -> Unit)? = null,
+    layoutAction: (@Composable () -> Unit)? = null,
 ) {
     val allLanguages = SourceManager.ALL_LANGUAGES in langs
     Column(modifier.fillMaxWidth()) {
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        Row(
+            Modifier.fillMaxWidth().padding(start = Dimens.l, end = if (layoutAction == null) Dimens.l else Dimens.m),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            ToolbarPill(Icons.Filled.FilterList, stringResource(R.string.source_filters), onClick = onOpenFilters, badge = filter.activeCount)
-            ToolbarPill(Icons.Filled.Translate, languagesSummary(langs), onClick = onOpenLanguages, badge = if (allLanguages) 0 else langs.size)
+            FlowRow(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            ) {
+                quickAction?.invoke()
+                if (!compact) ToolbarPill(Icons.Filled.FilterList, stringResource(R.string.source_filters), onClick = onOpenFilters, badge = filter.activeCount)
+                ToolbarPill(Icons.Filled.Translate, languagesSummary(langs), onClick = onOpenLanguages, badge = if (allLanguages || langs.size == 1) 0 else langs.size)
+                if (compact && (listing.excludedCount > 0 || listing.showingExcluded)) {
+                    ToolbarPill(
+                        icon = if (listing.showingExcluded) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        label = stringResource(if (listing.showingExcluded) R.string.source_apply_filters else R.string.source_show_all),
+                        onClick = onToggleExcluded,
+                        badge = if (listing.showingExcluded) 0 else listing.excludedCount,
+                    )
+                }
+            }
+            layoutAction?.invoke()
         }
         SourceActiveFilterChips(
             filter = filter,
@@ -134,7 +153,7 @@ internal fun SourceFilterBar(
             includeContent = true,
             onUpdate = onUpdate,
         )
-        SourceExcludedNoticeRow(
+        if (!compact) SourceExcludedNoticeRow(
             listing = listing,
             searching = searching,
             onToggleExcluded = onToggleExcluded,
@@ -235,17 +254,28 @@ internal fun SourceExcludedNoticeRow(
 
 @Composable
 private fun SheetLabel(text: String) {
-    SheetSectionHeader(text, Modifier.padding(top = Dimens.s))
+    SheetSectionHeader(text)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FilterChipCard(content: @Composable () -> Unit) {
-    YomuCard(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+private fun <T : Enum<T>> SourceChoices(
+    options: List<T>,
+    selected: Set<String>,
+    label: @Composable (T) -> String,
+    onToggle: (String) -> Unit,
+) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.m, vertical = Dimens.s)) {
-            content()
+        options.forEach { option ->
+            YomuFilterChip(
+                selected = option.name in selected,
+                onClick = { onToggle(option.name) },
+                label = { Text(label(option)) },
+                shape = MaterialTheme.shapes.small,
+            )
         }
     }
 }
@@ -271,7 +301,7 @@ private fun ActiveCountBadge(count: Int) {
 }
 
 @Composable
-private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
@@ -284,7 +314,6 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 }
 
 /** Sort and filters of the source list (everything but the languages, which have a sheet of their own). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceFilterSheet(
     filter: SourceListFilter,
@@ -295,112 +324,47 @@ internal fun SourceFilterSheet(
     onUnhideAll: (() -> Unit)? = null,
     layout: SourcesListLayout? = null,
     onLayout: ((SourcesListLayout) -> Unit)? = null,
+    visibilityOptions: @Composable () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     YomuSheet(onDismiss = onDismiss) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        FilterSheetBody(stringResource(CoreR.string.done), onDismiss) {
             SheetTitle(
                 text = stringResource(R.string.source_filters_title),
-                trailing = { ActiveCountBadge(filter.activeCount) },
+                trailing = {
+                    ActiveCountBadge(filter.activeCount)
+                    TextButton(onClick = onReset, enabled = filter.isActive) {
+                        Text(stringResource(R.string.filters_reset))
+                    }
+                },
             )
             if (layout != null && onLayout != null) {
                 SheetLabel(stringResource(R.string.sources_layout_title))
-                FilterChipCard {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        SourcesListLayout.entries.forEach { mode ->
-                            YomuFilterChip(
-                                selected = mode == layout,
-                                onClick = { onLayout(mode) },
-                                leadingIcon = {
-                                    androidx.compose.material3.Icon(
-                                        imageVector = mode.icon(),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                },
-                                label = { Text(stringResource(mode.labelRes())) },
-                                modifier = Modifier.heightIn(min = Dimens.touch),
-                            )
-                        }
-                    }
-                }
+                SourcesLayoutSwitcher(layout, onLayout)
             }
             SheetLabel(stringResource(R.string.source_sort))
-            FilterChipCard {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    SourceSortMode.entries.forEach { mode ->
-                        YomuFilterChip(
-                            selected = mode == sort,
-                            onClick = { onSort(mode) },
-                            label = { Text(sourceSortLabel(mode)) },
-                            modifier = Modifier.heightIn(min = Dimens.touch),
-                        )
-                    }
-                }
-            }
+            YomuSegmentedTabs(
+                tabs = SourceSortMode.entries.map { YomuSegmentedTab(it.name, sourceSortLabel(it)) },
+                selectedKey = sort.name,
+                onSelect = { onSort(SourceSortMode.valueOf(it)) },
+            )
             SheetLabel(stringResource(R.string.source_filter_content))
-            FilterChipCard {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    SourceContent.entries.forEach { c ->
-                        YomuFilterChip(
-                            selected = c.name in filter.content,
-                            onClick = { onUpdate { it.copy(content = it.content.toggled(c.name)) } },
-                            label = { Text(contentLabel(context, c)) },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = Dimens.touch),
-                        )
-                    }
-                }
+            SourceChoices(SourceContent.entries, filter.content, { contentLabel(context, it) }) { name ->
+                onUpdate { it.copy(content = it.content.toggled(name)) }
             }
             SheetLabel(stringResource(R.string.source_filter_kind))
-            FilterChipCard {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    listOf(SourceInfo.Kind.EXTENSION, SourceInfo.Kind.BUILT_IN, SourceInfo.Kind.OPDS, SourceInfo.Kind.LOCAL).forEach { k ->
-                        YomuFilterChip(
-                            selected = k.name in filter.kinds,
-                            onClick = { onUpdate { it.copy(kinds = it.kinds.toggled(k.name)) } },
-                            label = { Text(kindLabel(k)) },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = Dimens.touch),
-                        )
-                    }
-                }
-            }
+            SourceChoices(
+                listOf(SourceInfo.Kind.EXTENSION, SourceInfo.Kind.BUILT_IN, SourceInfo.Kind.OPDS, SourceInfo.Kind.LOCAL),
+                filter.kinds,
+                { kindLabel(it) },
+            ) { name -> onUpdate { it.copy(kinds = it.kinds.toggled(name)) } }
             SheetLabel(stringResource(R.string.source_filter_nsfw))
-            FilterChipCard {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    NsfwFilter.entries.forEach { mode ->
-                        YomuFilterChip(
-                            selected = filter.nsfw == mode,
-                            onClick = { onUpdate { it.copy(nsfw = mode) } },
-                            label = { Text(nsfwLabel(mode)) },
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = Dimens.touch),
-                        )
-                    }
-                }
-            }
+            YomuSegmentedTabs(
+                tabs = NsfwFilter.entries.map { YomuSegmentedTab(it.name, nsfwLabel(it)) },
+                selectedKey = filter.nsfw.name,
+                onSelect = { name -> onUpdate { it.copy(nsfw = NsfwFilter.valueOf(name)) } },
+            )
             SheetLabel(stringResource(R.string.source_filter_show))
             SettingsGroup {
                 CheckRow(stringResource(R.string.source_filter_pinned), filter.pinnedOnly) { v -> onUpdate { it.copy(pinnedOnly = v) } }
@@ -410,6 +374,7 @@ internal fun SourceFilterSheet(
                 CheckRow(stringResource(R.string.source_filter_hide_unstable), filter.hideUnstable) { v -> onUpdate { it.copy(hideUnstable = v) } }
                 SheetRowDivider()
                 CheckRow(stringResource(R.string.source_filter_show_hidden), filter.showHidden) { v -> onUpdate { it.copy(showHidden = v) } }
+                visibilityOptions()
             }
             if (onUnhideAll != null) {
                 TextButton(
@@ -420,26 +385,6 @@ internal fun SourceFilterSheet(
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
-            GlassActionRow(
-                secondary = {
-                    YomuSecondaryButton(
-                        onClick = onReset,
-                        enabled = filter.isActive,
-                    ) {
-                        Text(stringResource(R.string.chapter_filters_reset))
-                    }
-                },
-                primary = {
-                    GlassButton(
-                        accent = true,
-                        onClick = onDismiss,
-                    ) {
-                        Text(stringResource(CoreR.string.done))
-                    }
-                },
-            )
-        }
     }
 }
 
@@ -447,6 +392,7 @@ internal fun SourceFilterSheet(
  * Languages of the source list: a searchable list with the number of sources of each language. Built lazily, so a
  * repository with a hundred language variants opens at once.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SourceLanguagesSheet(
     all: List<String>,
@@ -479,7 +425,7 @@ internal fun SourceLanguagesSheet(
                 modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
             )
         }
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
@@ -487,15 +433,13 @@ internal fun SourceLanguagesSheet(
                 selected = everything,
                 onClick = onAll,
                 label = { Text(stringResource(R.string.catalog_all_languages)) },
-                shape = CircleShape,
-                modifier = Modifier.heightIn(min = Dimens.touch),
+                shape = MaterialTheme.shapes.small,
             )
             YomuFilterChip(
                 selected = false,
                 onClick = onDefault,
                 label = { Text(stringResource(R.string.source_filter_languages_default)) },
-                shape = CircleShape,
-                modifier = Modifier.heightIn(min = Dimens.touch),
+                shape = MaterialTheme.shapes.small,
             )
         }
         SheetListCard(Modifier.weight(1f, fill = false).padding(top = Dimens.xs)) {

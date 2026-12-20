@@ -290,6 +290,10 @@
 
     <string name="ext_title">Extensions</string>
     <string name="ext_hint">Mihon/Tachiyomi-compatible sources, updates and repositories</string>
+    <string name="source_updates_no_repos">Add an APK repository to check for extension updates</string>
+    <string name="source_updates_paused">All APK repositories are paused</string>
+    <string name="source_updates_incomplete">Some repositories could not be checked</string>
+    <string name="source_updates_current">All extensions are up to date</string>
     <string name="ext_refresh">Check for updates</string>
     <string name="ext_show_nsfw">Show 18+ extensions</string>
     <string name="ext_installed_tab">Installed</string>
@@ -494,6 +498,7 @@
     <string name="sources_search_hint">Find a source by name or language</string>
     <string name="sources_show_grid">Show sources as a grid</string>
     <string name="sources_show_list">Show sources as a list</string>
+    <string name="sources_change_layout">Change source layout</string>
     <string name="sources_layout_title">View</string>
     <string name="sources_layout_list">List</string>
     <string name="sources_layout_compact">Compact</string>
@@ -1037,4 +1042,9 @@
     <string name="ext_filters">Filters</string>
     <string name="ext_compatible">Compatible packages only</string>
     <string name="title_jump_to_current">Jump to current chapter</string>
+    <string name="sources_add_repo">Add repository</string>
+    <string name="sources_add_source">Add source</string>
+    <string name="title_my_status">My status</string>
+    <string name="title_auto_status">Use reading progress</string>
+    <string name="source_auto_detect">Auto</string>
 </resources>

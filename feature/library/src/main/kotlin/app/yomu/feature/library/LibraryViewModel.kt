@@ -89,6 +89,9 @@ private fun LibrarySort.toSpecKey(): LibrarySortKey = when (this) {
     LibrarySort.AUTHOR -> LibrarySortKey.AUTHOR
     LibrarySort.ADDED -> LibrarySortKey.ADDED
     LibrarySort.LAST_READ -> LibrarySortKey.LAST_OPENED
+    LibrarySort.GENRE -> LibrarySortKey.GENRE
+    LibrarySort.STATUS -> LibrarySortKey.STATUS
+    LibrarySort.RATING -> LibrarySortKey.RATING
     LibrarySort.PROGRESS -> LibrarySortKey.PROGRESS
 }
 
@@ -97,6 +100,9 @@ private fun LibrarySortKey.toLibrarySort(): LibrarySort = when (this) {
     LibrarySortKey.AUTHOR -> LibrarySort.AUTHOR
     LibrarySortKey.ADDED, LibrarySortKey.UPDATED -> LibrarySort.ADDED
     LibrarySortKey.LAST_OPENED, LibrarySortKey.UNREAD -> LibrarySort.LAST_READ
+    LibrarySortKey.GENRE -> LibrarySort.GENRE
+    LibrarySortKey.STATUS -> LibrarySort.STATUS
+    LibrarySortKey.RATING -> LibrarySort.RATING
     LibrarySortKey.PROGRESS -> LibrarySort.PROGRESS
 }
 
@@ -152,11 +158,9 @@ data class TabPick(val books: Set<Long> = emptySet(), val online: Long? = null, 
 }
 
 /** Reading state of an online title in the library's status filter. */
-internal fun CatalogEntry.readingStatus(): ReadingStatus = when {
-    lastReadAt <= 0 -> ReadingStatus.NEW
-    unread > 0 -> ReadingStatus.READING
-    else -> ReadingStatus.FINISHED
-}
+internal fun CatalogEntry.readingStatus(): ReadingStatus = readingState
+
+internal val unfinishedStatuses = ReadingStatus.entries.toSet() - ReadingStatus.FINISHED
 
 /** The text as typed and the tree it parsed to; the two always change together. */
 private data class SearchSnapshot(val raw: String, val query: LibrarySearchQuery)
@@ -326,12 +330,19 @@ class LibraryViewModel(
             }
             launch { filter.collect { settings.libraryFilter.set(it) } }
             launch { types.collect { settings.libraryTypes.set(it.map { group -> group.name }.toSet()) } }
-        }
-        // Every change of the query is written as one versioned spec, which is what a smart shelf saves.
-        viewModelScope.launch(ScreenErrors) {
-            combine(search.debounce(200), filter, types, settings.librarySort.flow, settings.libraryAscending.flow) { _, _, _, _, _ ->
-                currentSpec()
-            }.collect { settings.libraryQuerySpec.set(LibraryQuerySpecData.from(it)) }
+            // Only start persisting querySpec AFTER storedSpec hydration completes,
+            // otherwise the default empty spec would overwrite saved filters on cold start.
+            launch {
+                combine(
+                    search.debounce { if (it.isEmpty()) 0L else 200L },
+                    filter,
+                    types,
+                    settings.librarySort.flow,
+                    settings.libraryAscending.flow,
+                ) { _, _, _, _, _ ->
+                    currentSpec()
+                }.distinctUntilChanged().collect { settings.libraryQuerySpec.set(LibraryQuerySpecData.from(it)) }
+            }
         }
     }
 
@@ -402,6 +413,12 @@ class LibraryViewModel(
     val showContinue = settings.showContinueReading.stateIn(viewModelScope)
 
     /** The "From the catalog" row: hidden by the user, and whether it sits under the books. */
+    val unified = settings.libraryUnified.stateIn(viewModelScope)
+    fun setUnified(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.libraryUnified.set(value) }
+    fun setContinue(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.showContinueReading.set(value) }
+    fun toggleHideFinished() = filter.update {
+        it.copy(statuses = if (it.statuses == unfinishedStatuses) emptySet() else unfinishedStatuses)
+    }
     val shelfHidden = settings.libraryShelfHidden.stateIn(viewModelScope)
     val shelfBelow = settings.libraryShelfBelow.stateIn(viewModelScope)
 
@@ -416,9 +433,10 @@ class LibraryViewModel(
     val importProgress = importer.progress
     val downloadSummary: StateFlow<DownloadSummary> = downloads.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
 
-    private val parsedSearch: StateFlow<SearchSnapshot> = search.debounce(200)
+    private val parsedSearch: StateFlow<SearchSnapshot> = search.debounce { if (it.isEmpty()) 0L else 200L }
+        .distinctUntilChanged()
         .map { SearchSnapshot(it, LibrarySearchQuery.parse(it)) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchSnapshot("", LibrarySearchQuery.parse("")))
+        .stateIn(viewModelScope, SharingStarted.Lazily, SearchSnapshot("", LibrarySearchQuery.parse("")))
     private val sourceNames: StateFlow<Map<Long, String>> = sources.sources
         .map { list -> list.associate { it.id to it.name } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -452,48 +470,56 @@ class LibraryViewModel(
             LibraryQuery(s, so, asc, f)
         }
 
-    val paged: Flow<PagingData<Book>> = query.combine(pendingDelete) { query, pending -> query to pending }
-        .flatMapLatest { (query, pending) ->
-            books.pagedBooks(query).map { data -> data.filter { it.id !in pending } }
-        }
+    val paged: Flow<PagingData<Book>> = query
+        .flatMapLatest { q -> books.pagedBooks(q) }
         .cachedIn(viewModelScope)
+        .combine(pendingDelete) { data, pending ->
+            if (pending.isEmpty()) data else data.filter { it.id !in pending }
+        }
         .combine(combine(parsedSearch, bookNotes, ::Pair)) { data, (snapshot, notes) ->
             if (snapshot.query.usesAdvanced) data.filter { snapshot.query.expression.matches(it.toSearchFields(notes[it.id])) } else data
         }
 
     val continueReading = books.observeContinueReading(12)
         .combine(pendingDelete) { l, p -> l.filter { it.id !in p } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val collections = books.observeCollections().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val tags = books.observeTags().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val languages = books.observeLanguages().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    val total: StateFlow<Int> = books.observeCount().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val collections = books.observeCollections().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val languages = books.observeLanguages().stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val total: StateFlow<Int> = books.observeCount().stateIn(viewModelScope, SharingStarted.Lazily, -1)
 
     /** What the "All" tab counts: the books on the screen (a deletion pending its undo is out of the list). */
-    val visibleTotal: StateFlow<Int> = books.observeCount()
-        .combine(pendingDelete) { count, pending -> count - pending.size }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    val visibleTotal: StateFlow<Int> = total
+        .combine(pendingDelete) { count, pending -> if (count < 0) count else count - pending.size }
+        .stateIn(viewModelScope, SharingStarted.Lazily, -1)
 
     /** The "Type" filter (book formats and online titles); empty shows everything. */
     val typeFilter: StateFlow<Set<FormatGroup>> = types
 
     /** False when the type filter leaves only the online titles. */
     val showBooks: StateFlow<Boolean> = types.map { it.includesLocalBooks() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(viewModelScope, SharingStarted.Lazily, true)
 
     /** Number of active filters (type, status, tag, language), for the badge of the filter button. */
     val activeFilters: StateFlow<Int> = combine(filter, types) { f, t ->
-        t.size + f.statuses.size + (if (f.tag != null) 1 else 0) + (if (f.language != null) 1 else 0) + (if (f.favoritesOnly) 1 else 0)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+        t.size + (if (f.statuses == unfinishedStatuses) 1 else f.statuses.size) + (if (f.tag != null) 1 else 0) + (if (f.language != null) 1 else 0) + (if (f.favoritesOnly) 1 else 0)
+    }.stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     // ---- online titles (added with the heart in the catalog) ----
-    private val onlineAll: StateFlow<List<CatalogEntry>?> = catalog.observeFavorites().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val onlineAll: StateFlow<List<CatalogEntry>?> = catalog.observeFavorites()
+        .combine(settings.personalMarks.flow) { entries, marks ->
+            entries.map { entry -> marks[entry.personalKey]?.let { entry.copy(personal = it) } ?: entry }
+        }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    val tags = combine(books.observeTags(), onlineAll) { local, online ->
+        (local + online.orEmpty().flatMap { it.genres }).distinct().sorted()
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Tabs of every online title: title id → tab ids. */
-    val onlineTabs: StateFlow<Map<Long, Set<Long>>> = tabs.observeOnline().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val onlineTabs: StateFlow<Map<Long, Set<Long>>> = tabs.observeOnline().stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     /** Number of online titles; -1 until they are loaded. */
-    val onlineCount: StateFlow<Int> = onlineAll.map { it?.size ?: -1 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    val onlineCount: StateFlow<Int> = onlineAll.map { it?.size ?: -1 }.stateIn(viewModelScope, SharingStarted.Lazily, -1)
 
     /** Online titles of the current tab that pass the search and the filters. */
     internal data class OnlineResults(
@@ -511,27 +537,25 @@ class LibraryViewModel(
         // Filtering and ordering are a pass over the user's online library: it runs on a worker, never on the thread
         // that composes the grid.
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     /**
      * The saved place of every "Continue" book, so the card can say "Chapter 12 · 34%" instead of only a percentage.
-     * The query is small (a handful of books) and reads only the progress table.
+     * Loaded in a single batched query instead of one query per card.
      */
     val continuePositions: StateFlow<Map<Long, Locator>> = continueReading
         .map { list ->
-            list.mapNotNull { book ->
-                runCatching { books.getProgress(book.id) }.getOrNull()?.let { book.id to it }
-            }.toMap()
+            if (list.isEmpty()) emptyMap() else runCatching { books.getProgressMap(list.map { it.id }) }.getOrDefault(emptyMap())
         }
         .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     /** Books and online titles in progress, the most recent first. */
     val continueItems: StateFlow<List<ContinueItem>> = combine(continueReading, onlineAll.map { it.orEmpty() }) { b, o ->
-        (b.map { ContinueItem.BookItem(it) } + o.filter { it.lastReadAt > 0 && it.unread > 0 }.map { ContinueItem.OnlineItem(it) })
+        (b.map { ContinueItem.BookItem(it) } + o.filter { it.lastReadAt > 0 && it.unread > 0 && it.readingState == ReadingStatus.READING }.map { ContinueItem.OnlineItem(it) })
             .sortedByDescending { it.time }
             .take(CONTINUE_MAX)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** The open tab picker, if any. */
     val tabPick: StateFlow<TabPick?> = _pick

@@ -12,23 +12,22 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +83,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.core.ui.components.GlassEase
-import app.yomu.core.ui.components.IncognitoBanner
+import app.yomu.core.ui.components.IncognitoIndicator
 import app.yomu.core.ui.components.LocalNavAnimatedScope
 import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
@@ -126,6 +125,7 @@ import app.yomu.feature.audio.NowPlayingBar
 import app.yomu.feature.catalog.BrowseArgs
 import app.yomu.feature.catalog.CatalogHomeViewModel
 import app.yomu.feature.catalog.CatalogSmartFeedScreen
+import app.yomu.feature.catalog.CatalogSmartFeedViewModel
 import app.yomu.feature.catalog.ExtensionsScreen
 import app.yomu.feature.catalog.GlobalSearchScreen
 import app.yomu.feature.catalog.MetadataMatchScreen
@@ -134,6 +134,8 @@ import app.yomu.feature.catalog.SearchArgs
 import app.yomu.feature.catalog.SourceBrowseScreen
 import app.yomu.feature.catalog.SourceBrowseViewModel
 import app.yomu.feature.catalog.SourceConnectionScreen
+import app.yomu.feature.catalog.SourceConnectionViewModel
+import app.yomu.feature.catalog.ConnectionMethod
 import app.yomu.feature.catalog.SourceSettingsScreen
 import app.yomu.feature.catalog.TitleScreen
 import app.yomu.feature.catalog.TitleViewModel
@@ -159,6 +161,8 @@ import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.translator.LanguagePacksScreen
 import app.yomu.profile.ProfileScreen
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.rememberHazeState
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -271,61 +275,87 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     }
     // On the tabs themselves, the library's own bar for selected books can replace the dock for a while.
     val barVisible = !immersive && (!onHome || !barHidden.value)
-    // Every screen but the reader, which keeps the whole screen for the text.
-    val showIncognito = incognito && entry?.destination?.hasRoute(ReaderRoute::class) != true
+    val showIncognito = incognito && barVisible && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val navBackdrop = rememberHazeState()
+    // Replaying a live WebView into the dock's blur layer
+    // can leave the actual page blank on alternating frames.
+    val captureBackdrop = entry?.destination?.let {
+        it.hasRoute<WebViewRoute>() || it.hasRoute<DocxLayoutRoute>() || it.hasRoute<ReaderRoute>()
+    } != true
     // Playing audio has a mini player unless the current destination needs the whole work area.
     val audio: AudioController = koinInject()
     // The position is not part of this state (it changes every second): the bar reads it on its own, so only the bar
     // recomposes while the numbers move.
     val nowPlaying by audio.nowPlaying.collectAsStateWithLifecycle(null)
     val playing = nowPlaying?.takeIf { !onMetadataMatch && entry?.destination?.hasRoute(ReaderRoute::class) != true }
-    Column(Modifier.fillMaxSize()) {
-        if (showIncognito) IncognitoBanner(onTurnOff = { main.setIncognito(false) })
-        val topTaken = showIncognito
-        Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(if (topTaken) WindowInsets.statusBars else WindowInsets(0, 0, 0, 0))) {
-            // The mini player floats above the navigation bar; the screens leave room for it in their lists.
-            val density = LocalDensity.current
-            var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
-            var lastPlaying by remember { mutableStateOf(playing) }
-            var miniSwipedAway by remember { mutableStateOf(false) }
-            var wasPlaying by remember { mutableStateOf(playing != null) }
-            if (playing != null && !wasPlaying) {
-                miniSwipedAway = false
+    Box(Modifier.fillMaxSize()) {
+        // The mini player floats above the navigation bar; the screens leave room for it in their lists.
+        val density = LocalDensity.current
+        var miniHeight by remember(density) { mutableStateOf(MINI_PLAYER_ROOM) }
+        var lastPlaying by remember { mutableStateOf(playing) }
+        var miniSwipedAway by remember { mutableStateOf(false) }
+        var wasPlaying by remember { mutableStateOf(playing != null) }
+        if (playing != null && !wasPlaying) {
+            miniSwipedAway = false
+        }
+        wasPlaying = playing != null
+        if (playing != null) lastPlaying = playing
+        val miniVisible = playing != null && !miniSwipedAway
+        val dock = if (adaptive == NavigationSuiteType.NavigationBar && (barVisible || onHome)) barInset else navBarsBottom
+        val playerRoom = if (miniVisible) miniHeight else 0.dp
+        var indicatorHeight by remember(density) { mutableStateOf(52.dp) }
+        val indicatorRoom = if (showIncognito) indicatorHeight else 0.dp
+        Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, tabSlide, resume, navBackdrop, captureBackdrop)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = miniVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
+                // Above the bar; a tab with its own bottom bar (library selection) keeps the same room, so
+                // the mini player never sits on top of those actions.
+                bottom = dock,
+            ).onSizeChanged { if (it.height > 0) miniHeight = with(density) { it.height.toDp() } },
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                slideInVertically(tween(240, easing = GlassEase)) { it / 2 } + fadeIn(tween(220, easing = GlassEase))
+            },
+            exit = if (reduceMotion || miniSwipedAway) {
+                ExitTransition.None
+            } else {
+                slideOutVertically(tween(200, easing = GlassEase)) { it / 2 } + fadeOut(tween(180, easing = GlassEase))
+            },
+        ) {
+            lastPlaying?.let { np ->
+                MiniPlayer(
+                    audio, np,
+                    onOpen = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
+                    onSwipeUp = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
+                    onSwipeDown = {
+                        miniSwipedAway = true
+                        audio.stop()
+                    },
+                )
             }
-            wasPlaying = playing != null
-            if (playing != null) lastPlaying = playing
-            val miniVisible = playing != null && !miniSwipedAway
-            Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + if (miniVisible) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
-            androidx.compose.animation.AnimatedVisibility(
-                visible = miniVisible,
-                modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
-                    // Above the bar; a tab with its own bottom bar (library selection) keeps the same room, so
-                    // the mini player never sits on top of those actions.
-                    bottom = if (adaptive == NavigationSuiteType.NavigationBar && (barVisible || onHome)) barInset else navBarsBottom,
-                ).onSizeChanged { if (it.height > 0) miniHeight = with(density) { it.height.toDp() } },
-                enter = if (reduceMotion) {
-                    EnterTransition.None
-                } else {
-                    slideInVertically(tween(240, easing = GlassEase)) { it / 2 } + fadeIn(tween(220, easing = GlassEase))
-                },
-                exit = if (reduceMotion || miniSwipedAway) {
-                    ExitTransition.None
-                } else {
-                    slideOutVertically(tween(200, easing = GlassEase)) { it / 2 } + fadeOut(tween(180, easing = GlassEase))
-                },
-            ) {
-                lastPlaying?.let { np ->
-                    MiniPlayer(
-                        audio, np,
-                        onOpen = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
-                        onSwipeUp = { nav.navigate(ReaderRoute(bookId = np.bookId)) { launchSingleTop = true } },
-                        onSwipeDown = {
-                            miniSwipedAway = true
-                            audio.stop()
-                        },
-                    )
-                }
-            }
+        }
+        AnimatedVisibility(
+            visible = showIncognito,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dock + playerRoom),
+            enter = if (reduceMotion) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(240, easing = GlassEase)) + scaleIn(tween(240, easing = GlassEase), initialScale = 0.85f)
+            },
+            exit = if (reduceMotion) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(180, easing = GlassEase)) + scaleOut(tween(180, easing = GlassEase), targetScale = 0.85f)
+            },
+        ) {
+            IncognitoIndicator(
+                onTurnOff = { main.setIncognito(false) },
+                backdrop = navBackdrop.takeIf { captureBackdrop && adaptive == NavigationSuiteType.NavigationBar && barVisible },
+                translucentFallback = !captureBackdrop || !barVisible,
+                modifier = Modifier.onSizeChanged { if (it.height > 0) indicatorHeight = with(density) { it.height.toDp() } },
+            )
         }
     }
 }
@@ -372,14 +402,12 @@ private fun Shell(
     main: MainViewModel,
     tabSlide: Boolean,
     resume: NavResumeAction?,
+    backdrop: HazeState,
+    captureContent: Boolean,
 ) {
-    val destination by nav.currentBackStackEntryAsState()
     NavShell(
-        // Replaying a live WebView into the dock's blur layer
-        // can leave the actual page blank on alternating frames.
-        captureContent = destination?.destination?.let {
-            it.hasRoute<WebViewRoute>() || it.hasRoute<DocxLayoutRoute>() || it.hasRoute<ReaderRoute>()
-        } != true,
+        captureContent = captureContent,
+        backdrop = backdrop,
         type = adaptive,
         visible = barVisible,
         items = items,
@@ -492,8 +520,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                 },
                                 onOpenTitle = { nav.navigate(TitleRoute(it)) },
                                 onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
-                                onOpenExtensions = { nav.navigate(ExtensionsRoute()) },
-                                onOpenRepositories = { nav.navigate(ExtensionsRoute(repositories = true)) },
+                                onConnect = { link, method -> nav.openSourceWizard(link, method) },
                                 onOpenDownloads = { nav.navigate(DownloadsRoute) },
                                 onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
                                 onOpenWebView = { nav.openBrowser(it) },
@@ -555,28 +582,28 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             val r = entry.toRoute<ReaderRoute>()
             // Audiobooks open in the player; everything else in the reader.
             val books: BookRepository = koinInject()
-            val isAudio by produceState<Boolean?>(if (r.bookId < 0) false else null, r.bookId) {
-                if (r.bookId >= 0) value = runCatching { books.getBook(r.bookId)?.format?.isAudio == true }.getOrDefault(false)
-            }
-            // A Word document can open directly in the printed-page layout (Settings → Reader), unless the reading
-            // mode chosen for the book is a continuous one: "scroll" and "long strip" are promises the page layout
-            // cannot keep, so they win over the default view.
             val appSettings: AppSettings = koinInject()
             val checkLayout = r.bookId >= 0 && !r.textMode && r.locator == null && r.positionReference == null && r.chapterId < 0
-            val docxPages by produceState<Boolean?>(if (checkLayout) null else false, r) {
-                if (checkLayout) {
-                    val book = runCatching { books.getBook(r.bookId) }.getOrNull()
-                    value = if (book?.format == BookFormat.DOCX) {
-                        val bookText = book.readerSettingsJson?.let { json ->
-                            runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), json) }.getOrNull()?.text
-                        }
-                        val text = bookText ?: runCatching { appSettings.textSettings.get() }.getOrDefault(TextReaderSettings())
-                        text.paged && !text.longStrip && runCatching { appSettings.docxPageLayout.get() }.getOrDefault(false)
-                    } else {
-                        false
+            val routeDecision by produceState<Pair<Boolean, Boolean>?>(
+                initialValue = if (r.bookId < 0) false to false else null,
+                key1 = r,
+            ) {
+                if (r.bookId < 0) return@produceState
+                val book = runCatching { books.getBook(r.bookId) }.getOrNull()
+                val audio = book?.format?.isAudio == true
+                val docx = if (checkLayout && !audio && book?.format == BookFormat.DOCX) {
+                    val bookText = book.readerSettingsJson?.let { json ->
+                        runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), json) }.getOrNull()?.text
                     }
+                    val text = bookText ?: runCatching { appSettings.textSettings.get() }.getOrDefault(TextReaderSettings())
+                    text.paged && !text.longStrip && runCatching { appSettings.docxPageLayout.get() }.getOrDefault(false)
+                } else {
+                    false
                 }
+                value = audio to docx
             }
+            val isAudio = routeDecision?.first
+            val docxPages = routeDecision?.second
             when {
                 isAudio == null || docxPages == null -> Unit
                 isAudio == true -> AudioPlayerScreen(
@@ -674,7 +701,34 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             val reduce = LocalReduceMotion.current
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxSize()) {
-                    SourceBrowseScreen(
+                    // OPDS folders have their own navigation URL. Ordinary sources share the Catalog feed.
+                    val feed = if (r.navUrl == null) {
+                        koinViewModel<CatalogSmartFeedViewModel> { org.koin.core.parameter.parametersOf(true) }
+                    } else {
+                        null
+                    }
+                    var opened by remember(feed) { mutableStateOf<Boolean?>(if (feed == null) false else null) }
+                    LaunchedEffect(feed) {
+                        if (feed != null) opened = feed.openSourceRoute(r.sourceId, r.query, r.tab)
+                    }
+                    if (opened == null) {
+                        SkeletonList(Modifier.fillMaxSize())
+                    } else if (opened == true && feed != null) {
+                        CatalogSmartFeedScreen(
+                            viewModel = feed,
+                            onExitSource = back,
+                            onOpenTitle = { if (twoPane) paneTitle = it else nav.navigate(TitleRoute(it)) },
+                            onOpenNavigation = { id, url, title -> nav.navigate(SourceRoute(id, navUrl = url, navTitle = title)) },
+                            onReadChapter = { nav.navigate(ReaderRoute(chapterId = it)) },
+                            onConnect = { link, method -> nav.openSourceWizard(link, method) },
+                            onAddSource = { nav.openSourceWizard() },
+                            onOpenDownloads = { nav.navigate(DownloadsRoute) },
+                            onOpenLibrary = { tabs.select(TopLevel.LIBRARY); nav.returnHome() },
+                            onOpenWebView = { nav.openBrowser(it) },
+                            onOpenSourceSettings = { nav.navigate(SourceSettingsRoute(it)) },
+                            onOpenUpdatesPlan = { nav.navigate(UpcomingRoute) },
+                        )
+                    } else SourceBrowseScreen(
                         viewModel = koinViewModel<SourceBrowseViewModel> { parametersOf(BrowseArgs(r.sourceId, r.query, r.navUrl, r.navTitle, r.tab)) },
                         onBack = back,
                         onOpenTitle = { if (twoPane) paneTitle = it else nav.navigate(TitleRoute(it)) },
@@ -720,6 +774,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                                             onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                                             onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                                             onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                                            onOpenSource = { nav.navigate(SourceRoute(it)) },
                                             onSearchTags = { tags -> nav.navigate(GlobalSearchRoute(tags = tags.toList())) },
                                             onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(pane, fromPane = true)) { launchSingleTop = true } },
                                         )
@@ -775,6 +830,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 onOpenBook = { nav.navigate(ReaderRoute(bookId = it)) },
                 onOpenTrackerPage = { service, id -> nav.navigate(TrackerTitleRoute(service.id, id)) },
                 onFindInSources = { title -> nav.navigate(GlobalSearchRoute(query = title)) },
+                onOpenSource = { nav.navigate(SourceRoute(it)) },
                 onSearchTags = { tags -> nav.navigate(GlobalSearchRoute(tags = tags.toList())) },
                 onOpenMetadataMatch = { nav.navigate(MetadataMatchRoute(r.entryId)) { launchSingleTop = true } },
             )
@@ -813,13 +869,29 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                 openRepositories = r.repositories,
                 openAvailable = r.available,
                 adding = r.adding,
+                installFile = r.installFile,
+                openInstalled = r.installed,
                 onAddSource = { nav.openSourceWizard() },
                 onOpenSource = { nav.navigate(SourceRoute(it)) },
             )
         }
         screen<SourceConnectionRoute>(reduceState, ScreenTransitionStyle.MODAL) { entry ->
+            val model = koinViewModel<SourceConnectionViewModel>()
+            val wizard = ViewModelProvider(entry)[WizardLink::class.java]
+            LaunchedEffect(wizard.method.value) {
+                wizard.method.value?.let { method ->
+                    model.chooseMethod(method)
+                    wizard.address?.let { address ->
+                        model.editAddress(address)
+                        model.check()
+                        wizard.address = null
+                    }
+                }
+                wizard.method.value = null
+            }
             SourceConnectionScreen(
-                viewModel = koinViewModel(),
+                viewModel = model,
+                direct = wizard.direct,
                 onBack = back,
                 onOpenExtensions = { nav.navigate(ExtensionsRoute(available = true)) { launchSingleTop = true } },
                 onAddRepository = { nav.navigate(ExtensionsRoute(repositories = true, adding = true)) { launchSingleTop = true } },
@@ -1028,9 +1100,12 @@ internal fun NavHostController.openBrowser(url: String) {
 // Keep incoming URLs out of the saved navigation arguments.
 internal class WizardLink : ViewModel() {
     val pending = mutableStateOf<String?>(null)
+    val method = mutableStateOf<ConnectionMethod?>(null)
+    var direct = false
+    var address: String? = null
 }
 
-internal fun NavHostController.openSourceWizard(link: String? = null) {
+internal fun NavHostController.openSourceWizard(link: String? = null, method: ConnectionMethod? = null) {
     val current = currentBackStackEntry ?: return
     if (link == null && current.lifecycle.currentState != Lifecycle.State.RESUMED) return
     if (!current.destination.hasRoute<SourceConnectionRoute>()) {
@@ -1038,7 +1113,12 @@ internal fun NavHostController.openSourceWizard(link: String? = null) {
             navigate(SourceConnectionRoute) { launchSingleTop = true }
         }
     }
-    if (link != null) {
+    if (method != null) {
+        val wizard = ViewModelProvider(getBackStackEntry<SourceConnectionRoute>())[WizardLink::class.java]
+        wizard.direct = true
+        wizard.address = link
+        wizard.method.value = method
+    } else if (link != null) {
         val wizard = getBackStackEntry<SourceConnectionRoute>()
         ViewModelProvider(wizard)[WizardLink::class.java].pending.value = link
     }

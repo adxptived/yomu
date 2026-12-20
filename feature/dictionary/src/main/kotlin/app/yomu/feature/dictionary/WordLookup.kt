@@ -44,6 +44,7 @@ import androidx.lifecycle.viewModelScope
 import app.yomu.core.common.AppError
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.UiState
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SettingsJson
 import app.yomu.core.ui.components.ActionIcons
@@ -138,7 +139,7 @@ class WordLookupViewModel(
             } else null
             val saved = words.find(request.word, request.lang)
             _state.update { it.copy(savedId = saved?.id) }
-            val r = runCatching { dict.lookup(request.word, request.lang, allowOnline = online, record = online) }
+            val r = runCatchingApp { dict.lookup(request.word, request.lang, allowOnline = online, record = online) }
             _state.update { s ->
                 s.copy(result = r.fold({ if (it.entries.isEmpty()) UiState.Empty else UiState.Data(it) }, { UiState.Error(AppError.from(it)) }))
             }
@@ -186,7 +187,7 @@ class WordLookupViewModel(
         viewModelScope.launch(ScreenErrors) {
             translation.approve(request, privacy)
             _state.update { it.copy(pendingConsent = null) }
-            val translated = runCatching {
+            val translated = runCatchingApp {
                 val shield = shieldFor(req.bookId)
                 translation.translate(req.word, req.lang, null, shield = shield).translated
             }.getOrNull()

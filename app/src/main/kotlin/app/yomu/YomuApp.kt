@@ -82,6 +82,23 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build(),
+            )
+            android.os.StrictMode.setVmPolicy(
+                android.os.StrictMode.VmPolicy.Builder()
+                    .detectLeakedClosableObjects()
+                    .detectLeakedSqlLiteObjects()
+                    .penaltyLog()
+                    .build(),
+            )
+        }
         ErrorLog.install(this, BuildConfig.VERSION_NAME)
         if (BuildConfig.DEBUG && Timber.treeCount == 0) Timber.plant(Timber.DebugTree())
         // Pictures moved out of the cache directory (they are kept across starts now): the old copy is dead weight.
@@ -157,6 +174,9 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appScope.launch { runCatching { settings.migrate() }.onFailure { Timber.w(it, "Settings migration failed") } }
         // A process killed during a dictionary import leaves it half-written: nothing can be importing at start.
         appScope.launch { runCatching { get<app.yomu.data.dictionary.DictionaryRepository>().removeUnfinished() } }
+        // Clean leftover crash temp files/dirs on cold start before readers or imports open.
+        app.yomu.core.common.CacheHooks.registerHttpEvictor { TachiyomiCompat.evictCacheIfInitialized() }
+        appScope.launch(Dispatchers.IO) { runCatching { get<app.yomu.data.download.DownloadRepository>().sweepStaleTempOnColdStart() } }
         // A download that was running when the process died has no process behind it: put it back in the queue.
         appScope.launch { runCatching { get<app.yomu.data.download.DownloadRepository>().resumePending() }.onFailure { Timber.w(it, "Restoring the download queue failed") } }
         // The network and image layers read the traffic limits without suspending.
@@ -221,18 +241,25 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
         val clients = get<NetworkClients>()
+        // Avoid double disk caching (Coil 256 MB + OkHttp 64 MB) for shared client requests.
+        val imageHttpClient = clients.client.newBuilder().cache(null).build()
         val delegatingFactory = okhttp3.Call.Factory { request ->
             val url = request.url.toString()
-            val factory = SourceImageRegistry.clientFor(request.url.host) ?: clients.client
-            val extra = HostHeaders.forUrl(url)
-            val enriched = if (extra.isNullOrEmpty()) {
-                request
+            val extFactory = SourceImageRegistry.clientFor(request.url.host)
+            if (extFactory == null) {
+                // Shared client already runs HostHeadersInterceptor.
+                imageHttpClient.newCall(request)
             } else {
-                request.newBuilder().apply {
-                    extra.forEach { (k, v) -> if (request.header(k) == null) header(k, v) }
-                }.build()
+                val extra = HostHeaders.forUrl(url)
+                val enriched = if (extra.isNullOrEmpty()) {
+                    request
+                } else {
+                    request.newBuilder().apply {
+                        extra.forEach { (k, v) -> if (request.header(k) == null) header(k, v) }
+                    }.build()
+                }
+                extFactory.newCall(enriched)
             }
-            factory.newCall(enriched)
         }
         return ImageLoader.Builder(context)
             .components {

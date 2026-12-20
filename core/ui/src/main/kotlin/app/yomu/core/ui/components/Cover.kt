@@ -105,11 +105,15 @@ fun CoverImage(
         aspect.coerceAtLeast(0.1f)
     }
     val reduceMotion = LocalReduceMotion.current
-    val effectiveAspect by animateFloatAsState(
-        targetValue = targetAspect,
-        animationSpec = if (reduceMotion) snap() else tween(200),
-        label = "cover-aspect",
-    )
+    val effectiveAspect = if (adaptiveAspect) {
+        animateFloatAsState(
+            targetValue = targetAspect,
+            animationSpec = if (reduceMotion) snap() else tween(200),
+            label = "cover-aspect",
+        ).value
+    } else {
+        targetAspect
+    }
     val revision = if (isRemote) CoverCache.revision else 0
     val headers = if (isRemote) CoverCache.headersRevision else 0
     var blocked by remember(model, revision, headers) {

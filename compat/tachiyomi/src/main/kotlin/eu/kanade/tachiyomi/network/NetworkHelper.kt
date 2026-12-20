@@ -27,17 +27,26 @@ class NetworkHelper(private val context: Context) {
         .cache(
             Cache(
                 directory = File(context.cacheDir, "ext_network_cache"),
-                maxSize = 5L * 1024 * 1024, // 5 MiB
+                maxSize = 24L * 1024 * 1024, // 24 MiB
             ),
         )
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
         .also { TachiyomiCompat.clientCustomizer?.invoke(it) }
 
+    @Volatile
+    private var initializedClient: OkHttpClient? = null
+
     val client: OkHttpClient by lazy {
         clientBuilder()
             .addInterceptor(CloudflareInterceptor(context, cookieJar, ::defaultUserAgentProvider))
             .build()
+            .also { initializedClient = it }
+    }
+
+    /** Evicts OkHttp disk cache without forcing lazy initialization of [client]. */
+    fun evictCacheIfInitialized() {
+        initializedClient?.cache?.evictAll()
     }
 
     /**

@@ -100,10 +100,13 @@ fun Modifier.glassFinish(
     role: GlassFinishRole,
     shape: Shape,
     backdrop: GlassBackdrop = GlassBackdrop.Solid,
+    tintOverlay: Color = Color.Transparent,
+    rimTint: Color = Color.Transparent,
 ): Modifier {
     val scheme = MaterialTheme.colorScheme
     val dark = isDarkScheme()
-    val base = role.base(scheme.background, scheme.surfaceContainerHigh, dark)
+    val neutral = role.base(scheme.background, scheme.surfaceContainerHigh, dark)
+    val base = if (tintOverlay == Color.Transparent) neutral else tintOverlay.compositeOver(neutral)
     val tint = if (backdrop == GlassBackdrop.AlreadyBlurred && (role == GlassFinishRole.Tool || role == GlassFinishRole.Search)) {
         base.copy(alpha = if (dark) 0.72f else 0.76f)
     } else {
@@ -140,12 +143,19 @@ fun Modifier.glassFinish(
         GlassBackdrop.Solid -> Modifier.background(base)
     }
     val material = if (shape == RectangleShape) then(fill) else clip(shape).then(fill)
-    return if (role == GlassFinishRole.TopBar) material else material.glassReflection(role, shape, dark)
+    return if (role == GlassFinishRole.TopBar) material else material.glassReflection(role, shape, dark, rimTint)
 }
 
 /** A narrow reflection along the shape: two bright arcs, almost no light on the sides, and a darker centre. */
-private fun Modifier.glassReflection(role: GlassFinishRole, shape: Shape, dark: Boolean): Modifier = drawWithCache {
+private fun Modifier.glassReflection(
+    role: GlassFinishRole,
+    shape: Shape,
+    dark: Boolean,
+    rimTint: Color = Color.Transparent,
+): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
+    val strength = rimTint.alpha.coerceIn(0f, 1f)
+    val neutralScale = 1f - 0.55f * strength
     val rim = Brush.verticalGradient(
         0f to Color.White.copy(alpha = role.upperRim * if (dark) 1f else 1.6f),
         0.23f to Color.White.copy(alpha = role.upperRim * 0.22f),
@@ -164,11 +174,45 @@ private fun Modifier.glassReflection(role: GlassFinishRole, shape: Shape, dark: 
     val glow = Stroke(width = 5.dp.toPx())
     val bevel = Stroke(width = 2.dp.toPx())
     val contour = Stroke(width = 2f) // The shape clips the outer half, leaving one physical pixel.
+    val accentRim = if (strength > 0f) {
+        val hue = rimTint.copy(alpha = 1f)
+        Brush.verticalGradient(
+            0f to hue.copy(alpha = (if (dark) 0.85f else 0.68f) * strength),
+            0.28f to hue.copy(alpha = (if (dark) 0.40f else 0.30f) * strength),
+            0.55f to hue.copy(alpha = (if (dark) 0.28f else 0.22f) * strength),
+            0.82f to hue.copy(alpha = (if (dark) 0.46f else 0.34f) * strength),
+            1f to hue.copy(alpha = (if (dark) 0.70f else 0.48f) * strength),
+        )
+    } else {
+        null
+    }
+    val accentSheen = if (strength > 0f) {
+        val hue = rimTint.copy(alpha = 1f)
+        Brush.verticalGradient(
+            0f to hue.copy(alpha = (if (dark) 0.14f else 0.08f) * strength),
+            0.28f to Color.Transparent,
+            0.76f to Color.Transparent,
+            1f to hue.copy(alpha = (if (dark) 0.11f else 0.06f) * strength),
+        )
+    } else {
+        null
+    }
+    val accentHaloOuter = Stroke(width = 10.dp.toPx())
+    val accentHaloMid = Stroke(width = 6.dp.toPx())
+    val accentHaloInner = Stroke(width = 3.dp.toPx())
+    val accentContour = Stroke(width = 2.2f)
     onDrawBehind {
         drawRect(reflection)
-        drawOutline(outline, rim, alpha = 0.16f, style = glow)
-        drawOutline(outline, rim, alpha = 0.22f, style = bevel)
-        drawOutline(outline, rim, style = contour)
+        drawOutline(outline, rim, alpha = 0.16f * neutralScale, style = glow)
+        drawOutline(outline, rim, alpha = 0.22f * neutralScale, style = bevel)
+        drawOutline(outline, rim, alpha = neutralScale, style = contour)
+        if (accentRim != null && accentSheen != null) {
+            drawRect(accentSheen)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.08f else 0.06f, style = accentHaloOuter)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.15f else 0.11f, style = accentHaloMid)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.30f else 0.22f, style = accentHaloInner)
+            drawOutline(outline, accentRim, alpha = 0.90f, style = accentContour)
+        }
     }
 }
 
@@ -183,7 +227,7 @@ fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier =
     glassTinted(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError, shape)
 
 @Composable
-private fun Modifier.glassTinted(base: Color, contentColor: Color, shape: Shape): Modifier {
+internal fun Modifier.glassTinted(base: Color, contentColor: Color, shape: Shape): Modifier {
     val dark = isDarkScheme()
     val fill = Brush.verticalGradient(
         0f to lerp(base, Color.White, if (dark) 0.32f else 0.13f),

@@ -204,7 +204,7 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
     }
 
     fun export(format: WordFormat, uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             withContext(Dispatchers.IO) {
                 val list = selectedOrAll()
                 val out = context.contentResolver.openOutputStream(uri, "wt")
@@ -219,7 +219,7 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
 
     /** Sends an Anki TSV file to AnkiDroid (or any app that accepts text files) through the share sheet. */
     fun sendToAnkiDroid() = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             val file = withContext(Dispatchers.IO) {
                 File(Share.shareDir(context), "yomu-words.txt").also { it.writeText(WordExporter.export(selectedOrAll(), WordFormat.ANKI_TSV)) }
             }
@@ -236,7 +236,7 @@ class WordsViewModel(private val context: Context, private val words: WordReposi
     }
 
     fun importCsv(uri: Uri) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
+        runCatchingApp {
             withContext(Dispatchers.IO) {
                 app.yomu.domain.export.withCsvImport(context.cacheDir, { context.contentResolver.openInputStream(uri) }) { reader ->
                     words.importTransaction {

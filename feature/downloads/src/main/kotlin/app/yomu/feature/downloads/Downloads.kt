@@ -174,14 +174,11 @@ class DownloadsViewModel(
     init { refreshUsage(force = true) }
 
     fun refreshUsage(force: Boolean = false) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && (usageJob?.isActive == true || usage.value != null && now - lastUsageRefreshMs < USAGE_CACHE_MS)) return
         val previous = usageJob
         previous?.cancel()
         usageJob = viewModelScope.launch(ScreenErrors) {
-            // A forced refresh after clearing the cache supersedes any ongoing directory walk.
             previous?.join()
-            usage.value = withContext(Dispatchers.IO) { repo.storageUsage() }
+            usage.value = repo.cachedStorageUsage(force = force)
             lastUsageRefreshMs = android.os.SystemClock.elapsedRealtime()
         }
     }

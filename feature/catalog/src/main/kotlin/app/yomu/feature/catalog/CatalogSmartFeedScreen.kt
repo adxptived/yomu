@@ -4,6 +4,8 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.YomuSheet
+import org.koin.androidx.compose.koinViewModel
 import app.yomu.core.ui.components.CountedIcon
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
@@ -201,13 +203,13 @@ fun CatalogSmartFeedScreen(
     onOpenNavigation: (sourceId: Long, url: String, title: String) -> Unit,
     onOpenTitle: (Long) -> Unit,
     onReadChapter: (Long) -> Unit,
-    onOpenExtensions: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenWebView: (String) -> Unit = {},
     onOpenSourceSettings: (Long) -> Unit = {},
     onAddSource: () -> Unit = {},
-    onOpenRepositories: () -> Unit = onOpenExtensions,
+    onExitSource: (() -> Unit)? = null,
+    onConnect: (String?, ConnectionMethod?) -> Unit = { _, _ -> onAddSource() },
     onOpenUpdatesPlan: () -> Unit = {},
     updateBanner: (@Composable () -> Unit)? = null,
     tabSelected: Boolean = true,
@@ -220,6 +222,20 @@ fun CatalogSmartFeedScreen(
     val reduceMotion = LocalReduceMotion.current
     val feedSlot by viewModel.sourceFeed.collectAsStateWithLifecycle()
     val inLibrary by viewModel.inLibraryForActiveSource.collectAsStateWithLifecycle()
+    val scopeId = (state.mode as? CatalogMode.SourceScope)?.sourceId
+    var libraryRule by rememberSaveable(scopeId) { mutableStateOf(SearchRule.OFF) }
+    var coverRule by rememberSaveable(scopeId) { mutableStateOf(SearchRule.OFF) }
+    val resultRules = CatalogResultFilters(libraryRule, coverRule, SearchRule.OFF, false)
+    val savedOnly = resultRules.libraryOnly && state.searchQuery.isBlank() &&
+        (state.sourceSchema?.activeCount ?: 0) == 0
+    val savedFeed = remember(scopeId, savedOnly, resultRules) {
+        if (savedOnly && scopeId != null) viewModel.savedSourceFeed(scopeId, resultRules) else null
+    }
+    fun clearScopeFilters() {
+        libraryRule = SearchRule.OFF
+        coverRule = SearchRule.OFF
+        viewModel.resetAllAppliedFilters()
+    }
     val cachedForSource by viewModel.cachedForActiveSource.collectAsStateWithLifecycle()
     val enrichedItems by viewModel.enrichedItems.collectAsStateWithLifecycle()
     val favsBySource by viewModel.favoriteUrlsBySource.collectAsStateWithLifecycle()
@@ -250,7 +266,6 @@ fun CatalogSmartFeedScreen(
     val searchTagsLayout by viewModel.searchTagsLayout.collectAsStateWithLifecycle()
     val sourceQuery by viewModel.sourceQuery.collectAsStateWithLifecycle()
     val sourceFilter by viewModel.sourceFilter.collectAsStateWithLifecycle()
-    val sourcesLayout by viewModel.sourcesLayout.collectAsStateWithLifecycle()
 
     val snackbar = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
@@ -569,7 +584,7 @@ fun CatalogSmartFeedScreen(
                 keyboard?.hide()
                 viewModel.clearSearch()
             }
-            state.mode is CatalogMode.SourceScope -> viewModel.returnToDiscover()
+            state.mode is CatalogMode.SourceScope -> onExitSource?.invoke() ?: viewModel.returnToDiscover()
         }
     }
 
@@ -586,6 +601,42 @@ fun CatalogSmartFeedScreen(
         }
     }
 
+    var addRepository by remember { mutableStateOf(false) }
+    var tools by rememberSaveable(managingSources) { mutableStateOf<String?>(null) }
+    if (managingSources && tools != null) {
+        YomuSheet(onDismiss = { tools = null }) {
+            Box(Modifier.fillMaxWidth().height(LocalConfiguration.current.screenHeightDp.dp * 0.82f)) {
+                ExtensionsScreen(
+                    viewModel = koinViewModel(key = "source-tools"),
+                    embedded = true,
+                    openInstalled = tools == "installed",
+                    openAvailable = tools == "available",
+                    openRepositories = tools == "repositories",
+                    installFile = tools == "file",
+                    onBack = { tools = null },
+                    onAddSource = {
+                        tools = null
+                        sourcesEditing = false
+                        viewModel.sourceQuery.value = ""
+                        header.expand()
+                        addRepository = true
+                    },
+                    onOpenSourceSettings = onOpenSourceSettings,
+                    onOpenSource = { id -> tools = null; viewModel.selectSourceById(id) },
+                )
+            }
+        }
+    }
+    var reviewUpdates by rememberSaveable { mutableStateOf(false) }
+    var updatePackage by rememberSaveable { mutableStateOf<String?>(null) }
+    if (managingSources && reviewUpdates) {
+        val pending by viewModel.pendingExtensions.collectAsStateWithLifecycle()
+        ExtensionUpdateDialog(
+            batches = org.koin.compose.koinInject(),
+            visibleUpdates = pending.filter { updatePackage == null || it.installed.pkg == updatePackage },
+            onDismiss = { reviewUpdates = false },
+        )
+    }
     val discoverSearch = !managingSources && state.mode == CatalogMode.Discover && hasActiveSearch
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val canSwipe = if (managingSources) {
@@ -807,10 +858,16 @@ fun CatalogSmartFeedScreen(
                                         onShowLanguages = { sourcesShowLanguages = it },
                                         onAtTopChanged = { atTop -> if (atTop && managingSources) header.expand() },
                                         onSelectGroup = viewModel::selectSource,
-                                        onAddSource = onAddSource,
+                                        onConnect = onConnect,
+                                        snackbar = snackbar,
                                         onPickFolder = { pickFolder.launch(null) },
-                                        onOpenExtensions = onOpenExtensions,
-                                        onOpenRepositories = onOpenRepositories,
+                                        onReviewUpdates = { pkg ->
+                                            updatePackage = pkg
+                                            reviewUpdates = true
+                                        },
+                                        addRepository = addRepository,
+                                        onRepositoryShown = { addRepository = false },
+                                        onOpenExtensions = { tools = "available" },
                                         onOpenWebView = onOpenWebView,
                                         onOpenSourceSettings = onOpenSourceSettings,
                                         onDismiss = viewModel::closeSheet,
@@ -932,15 +989,16 @@ fun CatalogSmartFeedScreen(
                                                     val scopeName = state.activeSource?.name ?: state.activeGroup?.title.orEmpty()
                                                     SourceScopeContent(
                                                         state = state,
-                                                        feedSlot = feedSlot,
+                                                        feedSlot = savedFeed ?: feedSlot,
                                                         inLibrary = inLibrary,
+                                                        resultRules = resultRules,
                                                         topInset = sourceScopeTopInset,
                                                         resetScrollTrigger = sourceScrollResetTick,
                                                         cachedItems = cachedForSource,
                                                         enrichedItems = enrichedItems,
                                                         sourceWebUrl = state.activeSource?.webUrl,
                                                         sourceName = scopeName,
-                                                        onResetAllFilters = viewModel::resetAllAppliedFilters,
+                                                        onResetAllFilters = ::clearScopeFilters,
                                                         onClearSearch = {
                                                             focusManager.clearFocus()
                                                             keyboard?.hide()
@@ -980,7 +1038,7 @@ fun CatalogSmartFeedScreen(
                                 val schema = state.sourceSchema
                                 schema?.activeFilters.orEmpty().toolbarFilters(schema?.primarySort?.path).size
                             }
-                            val hasSourceFilters = state.mode is CatalogMode.SourceScope && state.sourceSchema?.hasFilters == true
+                            val hasSourceFilters = state.mode is CatalogMode.SourceScope
                             val showFilterInCollapsed = managingSources || hasSourceFilters
                             val collapsedButtonsWidth = if (showFilterInCollapsed) 144.dp else 100.dp
                             val filterActionVisible = managingSources || (hasSourceFilters && headerCompact)
@@ -1039,7 +1097,7 @@ fun CatalogSmartFeedScreen(
                                             launchSearch = !managingSources && state.mode == CatalogMode.Discover,
                                             searchFocusRequester = if (managingSources) sourceSearchFocus else scopeSearchFocus,
                                             showFilterButton = filterActionVisible,
-                                            filterCount = if (managingSources) sourceFilter.activeCount else activeSourceFilterCount,
+                                            filterCount = if (managingSources) sourceFilter.activeCount else activeSourceFilterCount + resultRules.count,
                                             onFilterClick = {
                                                 if (managingSources) {
                                                     viewModel.showExcludedSources(false)
@@ -1052,13 +1110,22 @@ fun CatalogSmartFeedScreen(
                                             showMenu = showMenu,
                                             onToggleMenu = { showMenu = it },
                                             sourcesEditing = sourcesEditing,
-                                            sourcesShowMenu = sourcesShowMenu,
-                                            sourcesLayout = sourcesLayout,
-                                            sourcesNotEmpty = state.allGroups.isNotEmpty(),
                                             onToggleSourcesMenu = { sourcesShowMenu = it },
+                                            sourcesMenu = {
+                                                SourcesMenu(
+                                                    expanded = sourcesShowMenu,
+                                                    onInstalled = { tools = "installed" },
+                                                    onAvailable = { tools = "available" },
+                                                    onRepositories = { tools = "repositories" },
+                                                    onInstallFile = { tools = "file" },
+                                                    onEdit = if (state.allGroups.isEmpty()) null else ({ sourcesEditing = true }),
+                                                    onLanguages = { sourcesShowLanguages = true },
+                                                    onDisplay = { sourcesShowFilters = true },
+                                                    onRefresh = { viewModel.refreshSources() },
+                                                    onDismiss = { sourcesShowMenu = false },
+                                                )
+                                            },
                                             onSetSourcesEditing = { sourcesEditing = it },
-                                            onSelectSourcesLayout = { sourcesShowMenu = false; viewModel.setSourcesLayout(it) },
-                                            onOpenSourcesLanguages = { sourcesShowMenu = false; sourcesShowLanguages = true },
                                             onQueryChange = {
                                                 if (managingSources) viewModel.sourceQuery.value = it
                                                 else viewModel.setSearchQuery(it)
@@ -1188,9 +1255,10 @@ fun CatalogSmartFeedScreen(
                                             SourceScopeToolbar(
                                                 state = state,
                                                 onOpenFilters = viewModel::openFilterSheet,
+                                                resultCount = resultRules.count,
                                                 onCycleQuickTag = viewModel::cycleQuickTag,
                                                 onRemoveActiveFilter = viewModel::removeActiveFilter,
-                                                onResetAllFilters = viewModel::resetAllAppliedFilters,
+                                                onResetAllFilters = ::clearScopeFilters,
                                                 onSelectSortMode = viewModel::setBrowseMode,
                                                 onSelectFilterSort = viewModel::selectFilterSort,
                                                 onSwitchLanguage = viewModel::switchGroupLanguage,
@@ -1256,7 +1324,13 @@ fun CatalogSmartFeedScreen(
             onDraftChanged = viewModel::onDraftFilterChanged,
             onResetDraft = viewModel::resetDraftFilters,
             onReloadDraft = viewModel::reloadDraftFilters,
-            onApply = viewModel::applyDraftFilters,
+            libraryRule = libraryRule,
+            coverRule = coverRule,
+            onApply = { library, covers ->
+                libraryRule = library
+                coverRule = covers
+                if (draftFilters.isEmpty()) viewModel.closeSheet() else viewModel.applyDraftFilters()
+            },
             onSaveTemplate = viewModel::saveFilterTemplate,
             onApplyTemplate = viewModel::applyFilterTemplate,
             onDeleteTemplate = viewModel::deleteFilterTemplate,
@@ -1976,13 +2050,9 @@ private fun CatalogCompactTopBar(
     showMenu: Boolean,
     onToggleMenu: (Boolean) -> Unit,
     sourcesEditing: Boolean,
-    sourcesShowMenu: Boolean,
-    sourcesLayout: app.yomu.domain.catalog.SourcesListLayout,
-    sourcesNotEmpty: Boolean,
     onToggleSourcesMenu: (Boolean) -> Unit,
+    sourcesMenu: @Composable () -> Unit,
     onSetSourcesEditing: (Boolean) -> Unit,
-    onSelectSourcesLayout: (app.yomu.domain.catalog.SourcesListLayout) -> Unit,
-    onOpenSourcesLanguages: () -> Unit,
     onQueryChange: (String) -> Unit,
     onFocusSearch: () -> Unit,
     onSubmitSearch: () -> Unit,
@@ -2151,6 +2221,7 @@ private fun CatalogCompactTopBar(
                     }
                 }
             }
+            if (managingSources) sourcesMenu()
             YomuDropdownMenu(expanded = !managingSources && showMenu, onDismissRequest = { onToggleMenu(false) }) {
                 YomuMenuItem(
                     text = stringResource(R.string.catalog_tab_history),
@@ -2194,29 +2265,7 @@ private fun CatalogCompactTopBar(
                     onClick = onOpenUpdatesPlan,
                 )
             }
-            YomuDropdownMenu(expanded = managingSources && sourcesShowMenu, onDismissRequest = { onToggleSourcesMenu(false) }) {
-                app.yomu.domain.catalog.SourcesListLayout.entries.forEach { mode ->
-                    YomuMenuItem(
-                        text = stringResource(mode.labelRes()),
-                        icon = mode.icon(),
-                        selected = sourcesLayout == mode,
-                        onClick = { onSelectSourcesLayout(mode) },
-                    )
-                }
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                if (sourcesNotEmpty) {
-                    YomuMenuItem(
-                        text = stringResource(R.string.source_bulk_edit),
-                        icon = ActionIcons.Edit,
-                        onClick = { onToggleSourcesMenu(false); onSetSourcesEditing(true) },
-                    )
-                }
-                YomuMenuItem(
-                    text = stringResource(R.string.sources_languages_chip),
-                    icon = Icons.Filled.Translate,
-                    onClick = onOpenSourcesLanguages,
-                )
-            }
+
         }
     }
 }

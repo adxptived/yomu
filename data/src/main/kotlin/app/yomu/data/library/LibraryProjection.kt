@@ -92,6 +92,24 @@ object LibraryProjection {
             LibrarySort.ADDED -> compareBy { it.addedAt }
             LibrarySort.LAST_READ -> compareBy { it.openedAt }
             LibrarySort.PROGRESS -> compareBy { it.progress }
+            LibrarySort.GENRE -> compareBy(NaturalOrder) {
+                when (it) {
+                    is LibraryProjectionItem.Local -> it.book.tags.minOrNull().orEmpty()
+                    is LibraryProjectionItem.Online -> it.entry.genres.minOrNull().orEmpty()
+                }
+            }
+            LibrarySort.STATUS -> compareBy {
+                when (it) {
+                    is LibraryProjectionItem.Local -> it.book.status.name
+                    is LibraryProjectionItem.Online -> it.entry.readingState.name
+                }
+            }
+            LibrarySort.RATING -> compareBy {
+                when (it) {
+                    is LibraryProjectionItem.Local -> it.book.rating
+                    is LibraryProjectionItem.Online -> it.entry.personal.rating
+                }
+            }
         }
         val directed = if (ascending) primary else primary.reversed()
         // Ties always resolve ascending by namespace, then id: whichever direction the main key takes.

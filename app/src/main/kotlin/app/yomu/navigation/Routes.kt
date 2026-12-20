@@ -53,7 +53,14 @@ import kotlinx.serialization.Serializable
 /** C3: the public page of a tracker title (service = [app.yomu.domain.tracking.TrackService.id]). */
 @Serializable data class TrackerTitleRoute(val service: Int, val remoteId: Long)
 
-@Serializable data class ExtensionsRoute(val addStore: String? = null, val repositories: Boolean = false, val available: Boolean = false, val adding: Boolean = false)
+@Serializable data class ExtensionsRoute(
+    val addStore: String? = null,
+    val repositories: Boolean = false,
+    val available: Boolean = false,
+    val adding: Boolean = false,
+    val installFile: Boolean = false,
+    val installed: Boolean = false,
+)
 
 /** Shared links stay in the wizard entry's ViewModel and out of saved navigation state. */
 @Serializable data object SourceConnectionRoute

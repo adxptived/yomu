@@ -22,14 +22,17 @@ internal data class CatalogResultFilters(
         hide == SearchRule.INVERSE, covers == SearchRule.INVERSE, sort == SearchRule.INVERSE,
     )
 
+    fun accepts(url: String, cover: String?, saved: Set<String>): Boolean =
+        (!hideLibrary || url !in saved) && (!libraryOnly || url in saved) &&
+            (!coversOnly || !cover.isNullOrBlank()) && (!withoutCover || cover.isNullOrBlank())
+
     private fun selection(tags: Set<String>) =
         if (strictTags && tags.isNotEmpty()) GenreMatcher.Selection(tags) else null
 
     private fun filter(row: GlobalSearchResult, saved: Set<String>, selection: GenreMatcher.Selection?): GlobalSearchResult {
         if (row.items.isEmpty()) return row
         val matches = row.items.filter { item ->
-            (!hideLibrary || item.url !in saved) && (!libraryOnly || item.url in saved) &&
-                (!coversOnly || !item.thumbnailUrl.isNullOrBlank()) && (!withoutCover || item.thumbnailUrl.isNullOrBlank()) &&
+            accepts(item.url, item.thumbnailUrl, saved) &&
                 (selection == null || selection.matches(item.genres))
         }
         return row.copy(items = when {

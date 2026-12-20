@@ -1,134 +1,139 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
+import dev.chrisbanes.haze.HazeState
 
 /** Whether incognito mode is currently active (provided at the app root). */
 val LocalIncognito = compositionLocalOf { false }
 
-/**
- * The strip shown above every screen while incognito mode is on. It covers the status bar itself, so the screen under
- * it must consume the status bar insets.
- */
+@Immutable
+internal data class IncognitoPalette(
+    val rim: Color,
+    val dockTint: Color,
+    val indicatorTint: Color,
+    val selectionFill: Color,
+    val selectedInk: Color,
+    val indicatorInk: Color,
+)
+
+// Clean ruby/crimson optical glass tokens that stay crisp without muddying into burgundy.
 @Composable
-fun IncognitoBanner(onTurnOff: () -> Unit, modifier: Modifier = Modifier) {
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.96f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.fillMaxWidth(),
+internal fun incognitoPalette(): IncognitoPalette {
+    val colors = MaterialTheme.colorScheme
+    val ruby = Color(0xFFE02442)
+    return if (isDarkScheme()) {
+        IncognitoPalette(
+            rim = Color(0xFFFF4D67),
+            dockTint = ruby.copy(alpha = 0.075f),
+            indicatorTint = ruby.copy(alpha = 0.22f),
+            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.28f),
+            selectedInk = Color(0xFFFF9AA8),
+            indicatorInk = Color(0xFFFFDCE2),
+        )
+    } else {
+        IncognitoPalette(
+            rim = Color(0xFFDC2442),
+            dockTint = ruby.copy(alpha = 0.055f),
+            indicatorTint = ruby.copy(alpha = 0.14f),
+            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.17f),
+            selectedInk = Color(0xFFA61730),
+            indicatorInk = Color(0xFFB51632),
+        )
+    }
+}
+
+/** Keep the exit control aligned with the right edge of the floating navigation bar. */
+@Composable
+fun IncognitoIndicator(
+    onTurnOff: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    translucentFallback: Boolean = false,
+) {
+    val hint = stringResource(R.string.incognito_banner)
+    val name = stringResource(R.string.incognito_mode)
+    val turnOff = stringResource(R.string.incognito_turn_off)
+    val palette = incognitoPalette()
+    val interaction = remember { MutableInteractionSource() }
+    val haptic = rememberHaptic()
+    Box(
+        modifier.fillMaxWidth().padding(horizontal = Dimens.l).padding(bottom = Dimens.xs),
+        contentAlignment = Alignment.Center,
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .statusBarsPadding()
-                    .heightIn(min = 34.dp)
-                    .padding(horizontal = Dimens.m, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        Box(
+            Modifier.widthIn(max = FloatingNavBarDefaults.maxWidth).fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = Color.Transparent,
+                contentColor = palette.indicatorInk,
             ) {
-                Surface(
-                    color = tertiary.copy(alpha = 0.14f),
-                    contentColor = tertiary,
-                    shape = CircleShape,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.VisibilityOff,
-                            contentDescription = null,
-                            tint = tertiary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.incognito_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tertiary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.incognito_banner),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
                 Box(
-                    modifier = Modifier
-                        .heightIn(min = 32.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onTurnOff)
-                        .padding(vertical = 2.dp),
+                    Modifier
+                        .size(Dimens.touch)
+                        .glassPress(interaction)
+                        .glassFinish(
+                            GlassFinishRole.Dock,
+                            CircleShape,
+                            backdrop?.let { GlassBackdrop.Capture(it) }
+                                ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
+                            tintOverlay = palette.indicatorTint,
+                            rimTint = palette.rim,
+                        )
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = LocalIndication.current,
+                            role = Role.Button,
+                            onClick = {
+                                haptic.perform()
+                                onTurnOff()
+                            },
+                        )
+                        .semantics {
+                            contentDescription = "$name, $turnOff"
+                            stateDescription = hint
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.incognito_turn_off),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
+                    Icon(
+                        Icons.Outlined.VisibilityOff,
+                        null,
+                        Modifier.size(22.dp),
+                        tint = palette.indicatorInk,
+                    )
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(1.5.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                tertiary.copy(alpha = 0.55f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-            )
         }
     }
 }

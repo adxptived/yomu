@@ -34,6 +34,7 @@ import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import timber.log.Timber
 import java.io.File
 import java.util.zip.ZipOutputStream
 
@@ -265,9 +266,13 @@ class BookTranslationWorker(context: Context, params: WorkerParameters) : Corout
     }
 
     private suspend fun showProgress(title: String, progress: Float) {
-        runCatching {
+        try {
             setForeground(Notifications.foreground(applicationContext, Notifications.ID_TRANSLATION, Notifications.TASKS, title, progress))
-        }.onFailure { if (it is CancellationException) throw it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to set foreground notification for book translation")
+        }
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo =

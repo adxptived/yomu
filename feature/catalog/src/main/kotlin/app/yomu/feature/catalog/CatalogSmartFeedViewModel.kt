@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
+import androidx.paging.LoadState
+import androidx.paging.LoadStates
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import app.yomu.core.common.ScreenErrors
@@ -20,6 +22,9 @@ import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.catalog.CatalogRepository.BrowseMode
 import app.yomu.data.catalog.GlobalSearchResult
 import app.yomu.data.catalog.HistoryEntry
+import app.yomu.data.catalog.HubFeedCache
+import app.yomu.data.catalog.HubShelfKey
+import app.yomu.data.catalog.HubShowcaseKey
 import app.yomu.data.catalog.MetadataRepository
 import app.yomu.data.catalog.SearchTagItem
 import app.yomu.data.catalog.SearchTagSnapshot
@@ -134,6 +139,7 @@ data class SourceFeedSlot(
     val key: Int,
     val sourceId: Long,
     val flow: Flow<PagingData<SItem>>,
+    val locallyFiltered: Boolean = false,
 )
 
 /** One enabled source feed preview rendered on the Source Hub tab. */
@@ -254,9 +260,11 @@ class CatalogSmartFeedViewModel(
     private val metadata: MetadataRepository,
     private val settings: AppSettings,
     private val downloads: DownloadRepository,
-    extensions: ExtensionManager,
+    private val extensions: ExtensionManager,
     private val network: NetworkMonitor,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val hubFeedCache: HubFeedCache? = null,
+    private val startInSourceScope: Boolean = false,
 ) : ViewModel() {
 
     private val _events = Channel<CatalogEvent>(Channel.BUFFERED)
@@ -395,7 +403,10 @@ class CatalogSmartFeedViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val newCount: StateFlow<Int> = catalog.observeNewCount()
         .stateIn(viewModelScope, SharingStarted.Lazily, 0)
-    private val extensionUpdatesFlow: StateFlow<Int> = extensions.updates
+    internal val pendingExtensions = extensions.updates
+        .map { updates -> updates.filter { it.installed.status != ExtensionStatus.UNTRUSTED } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    private val extensionUpdatesFlow: StateFlow<Int> = pendingExtensions
         .map { it.size }
         .stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
@@ -406,13 +417,16 @@ class CatalogSmartFeedViewModel(
         .map { map -> map.filterValues { it.unstable }.keys }
         .distinctUntilChanged()
 
+    private val snapshotSources = MutableStateFlow<List<SourceInfo>>(emptyList())
     private val allUnfilteredGroups: StateFlow<List<GroupedSource>> = combine(
         sources.infos,
+        snapshotSources,
         settings.catalogGroupLanguages.flow,
-    ) { infos, preferredLangs ->
-        groupSourceInfos(infos, preferredLangs)
+    ) { liveInfos, cachedInfos, preferredLangs ->
+        val effective = liveInfos.ifEmpty { cachedInfos }
+        groupSourceInfos(effective, preferredLangs)
     }
-        .onEach { sourceListLoaded.value = true }
+        .onEach { if (sources.infos.value.isNotEmpty() || snapshotSources.value.isNotEmpty()) sourceListLoaded.value = true }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
@@ -729,9 +743,11 @@ class CatalogSmartFeedViewModel(
     val hubContentFilter: StateFlow<SourceContent?> = _hubContentFilter.asStateFlow()
     private val _hubRefreshing = MutableStateFlow(false)
     val hubRefreshing: StateFlow<Boolean> = _hubRefreshing.asStateFlow()
+    private data class HubReloadRequest(val nonce: Int = 0, val force: Boolean = false)
+
     private val hubSectionCache = ConcurrentHashMap<ShelfKey, HubCacheEntry>()
     private val hubSectionCacheVersion = MutableStateFlow(0)
-    private val hubReloadNonce = MutableStateFlow(0)
+    private val hubReloadNonce = MutableStateFlow(HubReloadRequest())
     private val hubLoadSemaphore = Semaphore(HUB_LOAD_CONCURRENCY)
     private val hubLoadJobs = ConcurrentHashMap<ShelfKey, Job>()
 
@@ -786,7 +802,7 @@ class CatalogSmartFeedViewModel(
 
     val sourceHubSections: StateFlow<List<SourceFeedSection>> = combine(
         hubTargetGroups,
-        hubSectionCacheVersion,
+        hubSectionCacheVersion.debounce { if (it == 0) 0L else HUB_SECTION_DEBOUNCE_MS },
     ) { targets, _ ->
         targets.flatMap { group ->
             group.shelfKeys().map { key ->
@@ -823,15 +839,29 @@ class CatalogSmartFeedViewModel(
         favoriteUrlsBySource,
         heroRotationSeed,
     ) { sections, favs, seed ->
-        // Freeze ordering only while the same shelves and their featured books are still present.
-        // A slow source may finish after the first six covers, or a refresh may replace a whole shelf.
+        // Late sources may change the selection. Preserve the opening card until an
+        // explicit shuffle/refresh, and drop it immediately if its source or item disappears.
         val populated = sections.filter { it.items.isNotEmpty() }
         val shelves = populated.associate { ShelfKey(it.source.id, it.browseTab) to it.items }
         val rebuild = seed != lastShowcaseSeed || shelves != stableShelves
         val hero = if (rebuild || stableHero.isEmpty()) {
+            val first = stableHero.firstOrNull()?.takeIf { seed == lastShowcaseSeed }
+            val anchor = first?.let { previous ->
+                populated.firstNotNullOfOrNull { section ->
+                    if (section.source.id != previous.source.id) return@firstNotNullOfOrNull null
+                    section.items.firstOrNull { it.url == previous.item.url }?.let {
+                        HeroSlide(section.source, section.group, it, browseTab = section.browseTab)
+                    }
+                }
+            }
             stableShelves = shelves
             lastShowcaseSeed = seed
-            buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet()).also { stableHero = it }
+            val picks = buildHeroSlides(sections, favs, seed, recentlyShownHeroKeys.get().toSet())
+            stableHero = if (anchor == null) picks else {
+                val rest = picks.filterNot { it.source.id == anchor.source.id && it.item.url == anchor.item.url }
+                listOf(anchor) + rest.take(HERO_MAX_SLIDES - 1)
+            }
+            stableHero
         } else {
             stableHero
         }
@@ -1056,22 +1086,79 @@ class CatalogSmartFeedViewModel(
                 wasOffline = !connected
             }
         }
-        viewModelScope.launch {
-            sources.ready.first { it }
-            combine(
-                hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),
-                hubReloadNonce,
-            ) { targets, nonce -> targets to nonce }
-                .collect { (targets, nonce) ->
-                    val now = clockMs()
-                    val jobs = targets.mapNotNull { key ->
-                        val cached = hubSectionCache[key]
-                        val fresh = cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
-                        if (fresh) null else scheduleHubSectionLoad(key)
-                    }
-                    jobs.forEach { it.join() }
-                    if (hubReloadNonce.value == nonce) _hubRefreshing.value = false
+        if (!startInSourceScope) {
+            // Instant frame-1 hydration from persistent Room cache and source metadata snapshot.
+            viewModelScope.launch {
+                val cache = hubFeedCache ?: return@launch
+                val cachedSources = cache.loadSourceSnapshot()
+                if (cachedSources.isNotEmpty() && sources.infos.value.isEmpty()) {
+                    snapshotSources.value = cachedSources
                 }
+                val loaded = cache.hydrateFromDisk()
+                if (loaded > 0) {
+                    val effectiveSources = sources.infos.value.ifEmpty { cachedSources }
+                    var hydratedAny = false
+                    for (info in effectiveSources) {
+                        for (tab in listOf(BrowseTab.POPULAR, BrowseTab.LATEST)) {
+                            val diskKey = HubShelfKey(info.id, tab.name)
+                            val mem = cache.getMemory(diskKey) ?: continue
+                            val shelfKey = ShelfKey(info.id, tab)
+                            if (hubSectionCache.putIfAbsent(
+                                    shelfKey,
+                                    HubCacheEntry(mem.items, tab, mem.fetchedAtMs, error = null, fromCache = mem.fromCache),
+                                ) == null
+                            ) {
+                                hydratedAny = true
+                            }
+                        }
+                    }
+                    if (hydratedAny) hubSectionCacheVersion.update { it + 1 }
+                }
+            }
+            viewModelScope.launch {
+                combine(
+                    sources.infos,
+                    prefsSnapshot,
+                    catalogLanguagesFlow,
+                    _hubContentFilter,
+                ) { infos, prefs, langs, filter ->
+                    val hideNsfw = prefs.contentPreference == ContentPreference.SAFE || prefs.hideNsfwInFeed
+                    Triple(
+                        infos,
+                        prefs.isIncognito,
+                        HubShowcaseKey(
+                            contentPreference = prefs.contentPreference.name,
+                            hideNsfwEffective = hideNsfw,
+                            languages = langs.sorted(),
+                            hubContentFilter = filter?.name,
+                        ),
+                    )
+                }.collect { (infos, incognito, key) ->
+                    if (infos.isNotEmpty() && !incognito) {
+                        hubFeedCache?.saveSourceSnapshot(key, infos, clockMs(), incognito = false)
+                    }
+                }
+            }
+            viewModelScope.launch {
+                sources.ready.first { it }
+                combine(
+                    hubTargetGroups.map { list ->
+                        list.flatMap { it.shelfKeys() }.sortedBy { if (it.tab == BrowseTab.POPULAR) 0 else 1 }
+                    }.distinctUntilChanged(),
+                    hubReloadNonce,
+                ) { targets, request -> targets to request }
+                    .collect { (targets, request) ->
+                        val now = clockMs()
+                        val jobs = targets.mapNotNull { key ->
+                            val cached = hubSectionCache[key]
+                            val fresh = !request.force &&
+                                cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
+                            if (fresh) null else scheduleHubSectionLoad(key)
+                        }
+                        jobs.forEach { it.join() }
+                        if (hubReloadNonce.value.nonce == request.nonce) _hubRefreshing.value = false
+                    }
+            }
         }
         viewModelScope.launch {
             heroSlidesBase.collect { slides ->
@@ -1165,6 +1252,18 @@ class CatalogSmartFeedViewModel(
         } else {
             rebuildActiveSourcePager(targetInfo.id, committedSourceSearch)
         }
+    }
+
+    /** A title or extension can open this screen before the catalog has any subscribers. */
+    fun openSourceRoute(sourceId: Long, query: String?, tab: String?): Boolean {
+        if (_mode.value is CatalogMode.SourceScope) return true
+        hubLoadJobs.values.forEach { it.cancel() }
+        hubLoadJobs.clear()
+        val info = sources.infos.value.firstOrNull { it.id == sourceId } ?: return false
+        if (info.kind == SourceInfo.Kind.LOCAL && !localConfigured) return false
+        val group = groupSourceInfos(listOf(info), emptyMap()).firstOrNull() ?: return false
+        selectSource(group, sourceId, query, BrowseTab.entries.firstOrNull { it.name == tab })
+        return true
     }
 
     fun selectSourceById(sourceId: Long, initialQuery: String? = null) {
@@ -1339,9 +1438,8 @@ class CatalogSmartFeedViewModel(
 
     fun retryHubSection(section: SourceFeedSection) {
         val key = ShelfKey(section.source.id, section.browseTab)
-        hubSectionCache.remove(key)
-        hubSectionCacheVersion.update { it + 1 }
-        scheduleHubSectionLoad(key)
+        // Keep existing cached items visible while retrying instead of flashing a skeleton.
+        scheduleHubSectionLoad(key, force = true)
     }
 
     fun onHubVisible() {
@@ -1358,7 +1456,7 @@ class CatalogSmartFeedViewModel(
             cached != null && now - cached.fetchedAtMs >= HUB_CACHE_TTL_MS
         }
         if (hasStale) {
-            hubReloadNonce.update { it + 1 }
+            hubReloadNonce.update { HubReloadRequest(it.nonce + 1, force = false) }
         }
     }
 
@@ -1382,8 +1480,8 @@ class CatalogSmartFeedViewModel(
         _hubRefreshing.value = true
         hubLoadJobs.values.forEach { it.cancel() }
         hubLoadJobs.clear()
-        hubSectionCache.clear()
-        hubReloadNonce.update { it + 1 }
+        // Keep existing cached items on screen while fetching fresh data.
+        hubReloadNonce.update { HubReloadRequest(it.nonce + 1, force = true) }
         if (!uiState.value.isOnlineLibraryEmpty && uiState.value.isOnline) {
             checkUpdates(showMessage = false)
         }
@@ -1739,7 +1837,20 @@ class CatalogSmartFeedViewModel(
     fun refreshSources() = viewModelScope.launch(ScreenErrors) {
         if (!_refreshingSources.compareAndSet(expect = false, update = true)) return@launch
         try {
-            runCatchingApp { sources.refreshExtensions() }
+            runCatchingApp {
+                sources.refreshExtensions()
+                extensions.refreshStores()
+                val stores = extensions.stores.value
+                val active = stores.filterNot { it.paused }
+                val message = when {
+                    stores.isEmpty() -> R.string.source_updates_no_repos
+                    active.isEmpty() -> R.string.source_updates_paused
+                    active.any { it.error != null } -> R.string.source_updates_incomplete
+                    extensions.updates.value.any { it.installed.status != ExtensionStatus.UNTRUSTED } -> R.string.ext_updates_header
+                    else -> R.string.source_updates_current
+                }
+                _events.send(CatalogEvent.Message(message))
+            }
                 .onFailure { _events.send(CatalogEvent.Failure(it)) }
         } finally {
             _refreshingSources.value = false
@@ -2120,9 +2231,26 @@ class CatalogSmartFeedViewModel(
 
     // endregion
 
-    private fun scheduleHubSectionLoad(key: ShelfKey): Job? {
+    private fun scheduleHubSectionLoad(key: ShelfKey, force: Boolean = false): Job? {
         val (sourceId, browseTab) = key
-        if (hubLoadJobs[key]?.isActive == true) return hubLoadJobs[key]
+        if (!force && hubLoadJobs[key]?.isActive == true) return hubLoadJobs[key]
+        if (force) hubLoadJobs[key]?.cancel()
+        val existing = hubSectionCache[key]
+        val healthState = catalog.health.value[sourceId]
+        val nowMs = clockMs()
+        if (!force && healthState != null && healthState.isCircuitOpen(nowMs)) {
+            if (existing?.items.isNullOrEmpty()) {
+                hubSectionCache[key] = HubCacheEntry(
+                    items = emptyList(),
+                    browseTab = browseTab,
+                    fetchedAtMs = nowMs,
+                    error = healthState.lastError,
+                    fromCache = false,
+                )
+                hubSectionCacheVersion.update { it + 1 }
+            }
+            return null
+        }
         val job = viewModelScope.launch(Dispatchers.IO) {
             val browseMode = if (browseTab == BrowseTab.LATEST) BrowseMode.LATEST else BrowseMode.POPULAR
             val result = hubLoadSemaphore.withPermit {
@@ -2132,17 +2260,30 @@ class CatalogSmartFeedViewModel(
             val entry = result.fold(
                 onSuccess = { page ->
                     val items = page.items.distinctBy { it.url }.take(HUB_SECTION_ITEMS)
+                    val incognito = runCatching { settings.incognito.get() }.getOrDefault(false)
+                    hubFeedCache?.persistShelf(
+                        key = HubShelfKey(sourceId, browseTab.name),
+                        items = items,
+                        fetchedAtMs = now,
+                        incognito = incognito,
+                    )
                     HubCacheEntry(items = items, browseTab = browseTab, fetchedAtMs = now, error = null, fromCache = false)
                 },
                 onFailure = { err ->
                     if (err is CancellationException) throw err
-                    val cachedDb = runCatching { catalog.observeBySource(sourceId, HUB_SECTION_ITEMS).first() }
-                        .getOrDefault(emptyList())
-                        .map { it.toHubSItem() }
-                    if (cachedDb.isNotEmpty()) {
-                        HubCacheEntry(items = cachedDb, browseTab = browseTab, fetchedAtMs = now, error = null, fromCache = true)
+                    // Preserve existing cached items on refresh failure instead of replacing with an error or DB fallback.
+                    val prior = existing?.takeIf { it.items.isNotEmpty() }
+                    if (prior != null) {
+                        prior.copy(fetchedAtMs = now)
                     } else {
-                        HubCacheEntry(items = emptyList(), browseTab = browseTab, fetchedAtMs = now, error = err, fromCache = false)
+                        val cachedDb = runCatching { catalog.observeBySource(sourceId, HUB_SECTION_ITEMS).first() }
+                            .getOrDefault(emptyList())
+                            .map { it.toHubSItem() }
+                        if (cachedDb.isNotEmpty()) {
+                            HubCacheEntry(items = cachedDb, browseTab = browseTab, fetchedAtMs = now, error = null, fromCache = true)
+                        } else {
+                            HubCacheEntry(items = emptyList(), browseTab = browseTab, fetchedAtMs = now, error = err, fromCache = false)
+                        }
                     }
                 },
             )
@@ -2266,6 +2407,19 @@ class CatalogSmartFeedViewModel(
 
     private fun heroKey(sourceId: Long, url: String) = "$sourceId:$url"
 
+    /** Avoid draining the remote pager looking for a handful of saved titles. */
+    internal fun savedSourceFeed(sourceId: Long, rules: CatalogResultFilters): SourceFeedSlot {
+        val end = LoadState.NotLoading(endOfPaginationReached = true)
+        val states = LoadStates(LoadState.NotLoading(false), end, end)
+        val pages = favorites.map { entries ->
+            val saved = entries.filter { it.sourceId == sourceId }
+            val urls = saved.mapTo(hashSetOf()) { it.url }
+            val items = saved.filter { rules.accepts(it.url, it.coverUrl, urls) }.map { it.toHubSItem() }
+            PagingData.from(items, states)
+        }.flowOn(Dispatchers.Default)
+        return SourceFeedSlot(-1, sourceId, pages, locallyFiltered = true)
+    }
+
     private fun CatalogEntry.toHubSItem() = SItem(
         url = url,
         title = title,
@@ -2306,6 +2460,7 @@ class CatalogSmartFeedViewModel(
         private const val HUB_MAX_SECTIONS = 8
         private const val HUB_SECTION_ITEMS = 20
         private const val HUB_LOAD_CONCURRENCY = 4
+        private const val HUB_SECTION_DEBOUNCE_MS = 80L
         private const val HUB_CACHE_TTL_MS = 300_000L
         private const val HERO_MAX_SLIDES = 6
         private const val HERO_ROTATION_WINDOW_MS = 2L * 3_600_000L

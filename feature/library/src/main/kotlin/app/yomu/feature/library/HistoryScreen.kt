@@ -118,9 +118,9 @@ class HistoryViewModel(
     val query = MutableStateFlow("")
     private val entries = history.observe().shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    val recent: StateFlow<List<ReadingHistoryItem>> = entries.map { items ->
-        items.asSequence().distinctBy { it.bookId to it.catalogItemId }.take(8).toList()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    /** null while loading so callers never flash empty/start cards before the first DB answer. */
+    val recent: StateFlow<List<ReadingHistoryItem>?> = history.observeRecent(8)
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     /** null while loading. */
     val days: StateFlow<List<HistoryDay>?> = combine(entries, query) { items, q ->

@@ -160,10 +160,33 @@ class Release150ScreensTest {
         awaitText("Solo Leveling")
         compose.onNode(hasContentDescription("Filters, sorting and layout")).performClick()
         compose.mainClock.advanceTimeBy(1_000)
+        val sort = compose.onNode(hasText("Sort"))
+        val initialTop = sort.fetchSemanticsNode().boundsInRoot.top
+        shotScreen("library_layout_view")
+        sort.performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        awaitText("Genre or tag")
+        org.junit.Assert.assertEquals(initialTop, sort.fetchSemanticsNode().boundsInRoot.top, 1f)
+        shotScreen("library_layout_sort")
         compose.onAllNodesWithText("Filter")[0].performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText("Status")
+        org.junit.Assert.assertEquals(initialTop, sort.fetchSemanticsNode().boundsInRoot.top, 1f)
         shotScreen("52_library_filters")
+    }
+
+    @Test
+    fun localRatingReturnsTappedScore() {
+        var score = 0
+        compose.setContent {
+            YomuTheme(dark) {
+                app.yomu.feature.library.RatingDialog("Solo Leveling", 0, onRate = { score = it }, onDismiss = {})
+            }
+        }
+        val star = compose.onNode(hasContentDescription("Rate 4 of 5"))
+        shotScreen("library_rating_center")
+        star.performClick()
+        org.junit.Assert.assertEquals(4, score)
     }
 
     @Test

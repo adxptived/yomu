@@ -2,6 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import app.yomu.core.ui.components.FilterActionOverlay
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.clickable
@@ -204,37 +205,46 @@ private fun TitleTagsSheet(
                 placeholder = stringResource(R.string.title_tags_search),
                 modifier = Modifier.padding(horizontal = Dimens.l),
             )
-            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                if (filtered.isEmpty()) item {
-                    Text(stringResource(R.string.title_tags_empty), modifier = Modifier.padding(Dimens.xl))
-                }
-                items(filtered, key = { it }) { tag ->
-                    val key = tagKey(tag)
-                    TagChoice(
-                        label = tag,
-                        active = key in selection,
-                        excluded = false,
-                        saved = favoriteId(key) in saved,
-                        onClick = {
-                            if (onSearchTags != null) {
-                                selection = if (key in selection) selection - key else selection + key
-                            } else if (onTagClick != null) {
-                                close()
-                                onTagClick(tag)
-                            }
-                        },
-                        onFavorite = onFavorite?.let { toggle -> { toggle(key) } },
-                    )
-                }
-            }
-            if (onSearchTags != null) {
-                GlassButton(
-                    onClick = { onDismiss(); onSearchTags(selection) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                    accent = true, enabled = selection.isNotEmpty(),
+            FilterActionOverlay(
+                modifier = Modifier.weight(1f),
+                action = {
+                    if (onSearchTags != null) {
+                        GlassButton(
+                            onClick = { onDismiss(); onSearchTags(selection) },
+                            modifier = Modifier.fillMaxWidth(),
+                            accent = true, enabled = selection.isNotEmpty(),
+                        ) {
+                            Icon(ActionIcons.Search, null, Modifier.size(20.dp))
+                            Text(stringResource(R.string.tag_search_count, selection.size), Modifier.padding(start = Dimens.s))
+                        }
+                    }
+                },
+            ) { bottom ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottom),
                 ) {
-                    Icon(ActionIcons.Search, null, Modifier.size(20.dp))
-                    Text(stringResource(R.string.tag_search_count, selection.size), Modifier.padding(start = Dimens.s))
+                    if (filtered.isEmpty()) item {
+                        Text(stringResource(R.string.title_tags_empty), modifier = Modifier.padding(Dimens.xl))
+                    }
+                    items(filtered, key = { it }) { tag ->
+                        val key = tagKey(tag)
+                        TagChoice(
+                            label = tag,
+                            active = key in selection,
+                            excluded = false,
+                            saved = favoriteId(key) in saved,
+                            onClick = {
+                                if (onSearchTags != null) {
+                                    selection = if (key in selection) selection - key else selection + key
+                                } else if (onTagClick != null) {
+                                    close()
+                                    onTagClick(tag)
+                                }
+                            },
+                            onFavorite = onFavorite?.let { toggle -> { toggle(key) } },
+                        )
+                    }
                 }
             }
         }

@@ -69,7 +69,7 @@ class ExtensionsViewModel(
     private val settings: AppSettings,
     private val sources: SourceManager,
     private val lnPlugins: LnPluginManager? = null,
-    private val batches: ExtensionUpdates = ExtensionUpdates(extensions, app.yomu.core.common.AppScope()),
+    internal val batches: ExtensionUpdates = ExtensionUpdates(extensions, app.yomu.core.common.AppScope()),
 ) : ViewModel() {
     val lnInstalled: StateFlow<List<LnPlugin>> = lnPlugins?.plugins ?: MutableStateFlow(emptyList())
     val lnRepos: StateFlow<Set<String>> = settings.lnReaderRepos.flow
@@ -357,8 +357,6 @@ class ExtensionsViewModel(
     }
 
     internal val queue get() = batches.queue
-
-    fun updateSelected(selected: List<ExtensionUpdate>) = batches.start(selected)
 
     /** Removes the trust of an extension; it stops loading until trusted again, nothing is deleted. */
     fun untrust(ext: InstalledExtension) = viewModelScope.launch(ScreenErrors) {

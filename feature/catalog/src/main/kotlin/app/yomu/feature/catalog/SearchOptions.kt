@@ -28,7 +28,6 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.GlassPill
-import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.source.SourceContent
@@ -80,7 +79,7 @@ internal fun SearchTypeOptions(selected: SearchFormats, onSelect: (SearchFormats
 
 @Composable
 internal fun SearchRuleTabs(label: Int, neutral: Int, positive: Int, inverse: Int, rule: SearchRule, onChange: (SearchRule) -> Unit) {
-    Text(stringResource(label), Modifier.padding(start = Dimens.l, top = Dimens.m, bottom = Dimens.xs),
+    Text(stringResource(label), Modifier.padding(start = Dimens.xs, top = Dimens.xs),
         style = MaterialTheme.typography.bodyMedium)
     YomuSegmentedTabs(
         tabs = listOf(
@@ -89,7 +88,7 @@ internal fun SearchRuleTabs(label: Int, neutral: Int, positive: Int, inverse: In
             YomuSegmentedTab(SearchRule.INVERSE.name, stringResource(inverse)),
         ),
         selectedKey = rule.name, onSelect = { onChange(SearchRule.valueOf(it)) },
-        contentPadding = PaddingValues(horizontal = Dimens.m),
+        contentPadding = PaddingValues(0.dp),
     )
 }
 
@@ -149,15 +148,13 @@ internal fun ActiveSearchFilters(
 @Composable
 internal fun SearchGroup(label: Int, content: @Composable ColumnScope.() -> Unit) {
     SearchHeading(stringResource(label))
-    YomuCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = Dimens.xs), content = content)
-    }
+    Column(Modifier.fillMaxWidth(), content = content)
 }
 
 @Composable
 internal fun SearchLanguages(summary: String, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = onClick).padding(horizontal = Dimens.l),
+        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(onClick = onClick).padding(horizontal = Dimens.xs),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         Icon(Icons.Outlined.Translate, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -176,7 +173,7 @@ internal fun SearchCheck(label: Int, icon: ImageVector, checked: Boolean, hint: 
     Row(
         Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
             .toggleable(checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+            .padding(horizontal = Dimens.xs, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
         Icon(icon, null, Modifier.size(20.dp),

@@ -93,4 +93,13 @@
     <string name="nav_open_details">Open details</string>
     <string name="nav_continue_action">Continue reading</string>
     <string name="invalid_input">Invalid input</string>
+    <string name="library_rating_text">Your score for this book</string>
+    <string name="library_rate_n">Rate %1$d of 5</string>
+    <string name="library_rating_clear">Clear the score</string>
+    <string name="status_new">New</string>
+    <string name="status_reading">Reading</string>
+    <string name="status_finished">Finished</string>
+    <string name="status_on_hold">On hold</string>
+    <string name="status_dropped">Dropped</string>
+    <string name="status_planned">Plan to read</string>
 </resources>

@@ -117,8 +117,6 @@ class AudioPlaybackService : MediaSessionService() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var player: ExoPlayer
-    /** Shared disk cache for progressive streams; it never replaces the explicit offline downloader. */
-    private var streamCache: SimpleCache? = null
 
     /**
      * The player the session exposes. Every manual seek (screen, notification, headset, Bluetooth, car kit) goes
@@ -150,7 +148,6 @@ class AudioPlaybackService : MediaSessionService() {
     /** Volume left by the sleep fade, kept apart so a track change does not undo it. */
     private var sleepVolume = 1f
     private val historyStore by lazy { AudioHistoryStore(this) }
-    private val historyWrites = Mutex()
 
     /** The last manual jumps of the open book; published to the player screen and saved to a file per book. */
     private var recent = emptyList<AudioPositionEvent>()
@@ -188,15 +185,19 @@ class AudioPlaybackService : MediaSessionService() {
         }
         // Progressive playback must start immediately, while already-read ranges survive a short network drop.
         // The explicit offline action remains the durable, whole-track copy and is not evicted by this cache.
-        streamCache = SimpleCache(
-            File(cacheDir, STREAM_CACHE_DIR).also { it.mkdirs() },
-            LeastRecentlyUsedCacheEvictor(STREAM_CACHE_BYTES),
-            StandaloneDatabaseProvider(this),
-        )
-        val cachedSource = CacheDataSource.Factory()
-            .setCache(streamCache!!)
-            .setUpstreamDataSourceFactory(resolvingSource)
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // Wrapped in a lazy DataSource.Factory so SimpleCache + SQLite are opened on ExoPlayer's IO thread, never on Main.
+        val appCtx = applicationContext
+        val cachedSource = androidx.media3.datasource.DataSource.Factory {
+            val cache = getOrCreateStreamCache(appCtx)
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(resolvingSource)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .createDataSource()
+        }
+        app.yomu.core.common.CacheHooks.clearAudioStreamCache = {
+            clearInactiveStreamCache(activeService?.get()?.protectedCacheKeys().orEmpty())
+        }
         // Speech is a few kB per second: buffer minutes ahead to ride out mobile dead zones, and keep the last
         // half minute so "back 10 s" does not download it again. The byte target (from the audio track) caps memory.
         val loadControl = DefaultLoadControl.Builder()
@@ -320,13 +321,9 @@ class AudioPlaybackService : MediaSessionService() {
         }
         boundVideoView?.get()?.let { if (::player.isInitialized) player.clearVideoTextureView(it) }
         boundVideoView = null
-        session?.run {
-            player.release()
-            release()
-        }
-        streamCache?.release()
-        streamCache = null
+        session?.release()
         session = null
+        if (::player.isInitialized) player.release()
         AudioWidgetContract.clear(this)
         sendBroadcast(AudioWidgetContract.updateIntent(this))
         super.onDestroy()
@@ -335,7 +332,7 @@ class AudioPlaybackService : MediaSessionService() {
     /** Routes video and HLS items through [resolvingSource] directly, keeping them out of the 256 MB audio cache. */
     private fun createMediaSourceFactory(
         resolvingSource: ResolvingDataSource.Factory,
-        cachedSource: CacheDataSource.Factory,
+        cachedSource: androidx.media3.datasource.DataSource.Factory,
     ): MediaSource.Factory {
         val defaultPolicy = DefaultLoadErrorHandlingPolicy(LOAD_RETRIES)
         val defaultFactory = DefaultMediaSourceFactory(cachedSource).setLoadErrorHandlingPolicy(defaultPolicy)
@@ -1100,9 +1097,26 @@ class AudioPlaybackService : MediaSessionService() {
         // CacheDataSource keys remote media by the resolved stream URI. For sources such as
         // YouTube, `playable` remains the provider URI while the player holds the resolved URL.
         // Use the current media item URI so cached ranges are reported correctly.
-        val cacheKey = player.currentMediaItem?.localConfiguration?.uri?.toString() ?: playable
-        val hasCachedRange = runCatching { streamCache?.getCachedSpans(cacheKey)?.isNotEmpty() == true }.getOrDefault(false)
+        val cacheKey = player.currentMediaItem?.localConfiguration?.let { cfg ->
+            cfg.customCacheKey ?: cfg.uri.toString()
+        } ?: playable
+        val cache = sharedStreamCache
+        val hasCachedRange = cache != null && runCatching { cache.getCachedSpans(cacheKey).isNotEmpty() }.getOrDefault(false)
         return if (hasCachedRange) AudioPlaybackSource.CACHED else AudioPlaybackSource.STREAMING
+    }
+
+    private fun protectedCacheKeys(): Set<String> {
+        if (!::player.isInitialized) return emptySet()
+        val keys = HashSet<String>(4)
+        val currentIdx = player.currentMediaItemIndex
+        for (idx in listOf(currentIdx, currentIdx + 1)) {
+            if (idx in 0 until player.mediaItemCount) {
+                val cfg = player.getMediaItemAt(idx).localConfiguration ?: continue
+                cfg.customCacheKey?.let(keys::add)
+                keys.add(cfg.uri.toString())
+            }
+        }
+        return keys
     }
 
     /** Keeps the transport widget current without redrawing it on every position tick. */
@@ -1111,24 +1125,25 @@ class AudioPlaybackService : MediaSessionService() {
         if (!incognito && now - lastWidgetPublish < WIDGET_EVERY_MS) return
         lastWidgetPublish = now
         val b = book
-        // Incognito must not leave titles in the widget preferences; clear persisted state immediately.
-        if (incognito || b == null || tracks.isEmpty()) {
-            AudioWidgetContract.clear(this)
-        } else {
+        val isIncognito = incognito
+        val snapshot = if (!isIncognito && b != null && tracks.isNotEmpty() && ::player.isInitialized) {
             val index = player.currentMediaItemIndex
-            AudioWidgetContract.save(
-                this,
-                AudioWidgetState(
-                    bookId = b.id,
-                    bookTitle = b.title,
-                    trackTitle = tracks.getOrNull(index)?.title.orEmpty(),
-                    playing = player.playWhenReady,
-                    positionMs = player.currentPosition.coerceAtLeast(0),
-                    durationMs = player.duration.takeIf { it > 0 } ?: 0,
-                ),
+            AudioWidgetState(
+                bookId = b.id,
+                bookTitle = b.title,
+                trackTitle = tracks.getOrNull(index)?.title.orEmpty(),
+                playing = player.playWhenReady,
+                positionMs = player.currentPosition.coerceAtLeast(0),
+                durationMs = player.duration.takeIf { it > 0 } ?: 0,
             )
+        } else {
+            null
         }
-        sendBroadcast(AudioWidgetContract.updateIntent(this))
+        val appCtx = applicationContext
+        persistScope.launch {
+            if (snapshot == null) AudioWidgetContract.clear(appCtx) else AudioWidgetContract.save(appCtx, snapshot)
+            appCtx.sendBroadcast(AudioWidgetContract.updateIntent(appCtx))
+        }
     }
 
     // ---------------------------------------------------------------- session
@@ -1302,6 +1317,7 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         private val pendingPositions = mutableMapOf<Long, Job>()
+        private val historyWrites = Mutex()
 
         private fun enqueuePosition(bookId: Long, write: suspend () -> Unit) {
             synchronized(pendingPositions) {
@@ -1320,6 +1336,36 @@ class AudioPlaybackService : MediaSessionService() {
         }
 
         private val persistScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+        @Volatile
+        private var sharedStreamCache: SimpleCache? = null
+        private val streamCacheLock = Any()
+
+        private fun getOrCreateStreamCache(appContext: Context): SimpleCache {
+            sharedStreamCache?.let { return it }
+            return synchronized(streamCacheLock) {
+                sharedStreamCache ?: SimpleCache(
+                    File(appContext.cacheDir, STREAM_CACHE_DIR).also { it.mkdirs() },
+                    LeastRecentlyUsedCacheEvictor(STREAM_CACHE_BYTES),
+                    StandaloneDatabaseProvider(appContext),
+                ).also { sharedStreamCache = it }
+            }
+        }
+
+        private fun clearInactiveStreamCache(protectedKeys: Set<String>): Long {
+            val cache = sharedStreamCache ?: return 0L
+            var freed = 0L
+            runCatching {
+                val keys = cache.keys.toList()
+                for (key in keys) {
+                    if (key in protectedKeys) continue
+                    val spans = cache.getCachedSpans(key).toList()
+                    for (span in spans) freed += span.length
+                    cache.removeResource(key)
+                }
+            }.onFailure { Timber.w(it, "Clearing audio stream cache failed") }
+            return freed
+        }
 
         private fun runOnMain(block: () -> Unit) {
             if (Looper.myLooper() == Looper.getMainLooper()) block()

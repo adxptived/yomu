@@ -202,6 +202,22 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
 
     private val streams = ConcurrentHashMap<Triple<String, Boolean, Boolean>, YouTubeStream>()
 
+    private fun cacheStream(key: Triple<String, Boolean, Boolean>, value: YouTubeStream) {
+        val now = System.currentTimeMillis()
+        streams.entries.removeIf {
+            expiresAt(it.value.url) <= now ||
+                (it.value.videoUrl != null && expiresAt(it.value.videoUrl!!) <= now)
+        }
+        if (!streams.containsKey(key) && streams.size >= MAX_STREAM_CACHE) {
+            val toEvict = (streams.size - MAX_STREAM_CACHE) + 1
+            streams.entries
+                .sortedBy { expiresAt(it.value.url) }
+                .take(toEvict)
+                .forEach { streams.remove(it.key) }
+        }
+        streams[key] = value
+    }
+
     /**
      * The shared client without its cookie jar: the metadata fallback when YouTube refuses the account session, and
      * the player requests of every client that is not the web player.
@@ -292,7 +308,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                 formats.filter { it.audioOnly }.firstOrNull { reachable(it) }
             }
             if (primary != null) {
-                return@withContext primary.also { streams[key] = it }
+                return@withContext primary.also { cacheStream(key, it) }
             }
             val hadPrimary = if (preferVideo) formats.any { it.hasVideo } else formats.any { it.audioOnly }
             if (hadPrimary) {
@@ -310,7 +326,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
                 videoId,
                 fallback.mimeType,
             )
-            return@withContext fallback.also { streams[key] = it }
+            return@withContext fallback.also { cacheStream(key, it) }
         }
         // Without any answer the network is the problem, not YouTube: callers retry those later.
         if (!answered && networkError != null) throw networkError
@@ -452,6 +468,7 @@ class YouTubeClient(private val client: () -> OkHttpClient) {
         // Playlists come 20 videos per page.
         private const val MAX_PAGES = 30
         private const val CACHE_MARGIN_MS = 30 * 60_000L
+        private const val MAX_STREAM_CACHE = 128
 
         private val WEB = Client(
             "WEB", 1, "2.20260708.01.00",

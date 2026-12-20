@@ -610,4 +610,6 @@
     <string name="stats_show_days">Показать время чтения по дням</string>
     <string name="stats_hide_days">Скрыть список дней</string>
     <string name="reader_end_of_book">Конец книги</string>
+    <string name="reader_unlock_zoom">Снять фиксацию</string>
+    <string name="reader_lock_zoom">Закрепить масштаб</string>
 </resources>

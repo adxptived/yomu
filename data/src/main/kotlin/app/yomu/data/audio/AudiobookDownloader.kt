@@ -42,6 +42,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -533,7 +534,13 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
         } ?: AudioOfflinePlan.All
         val fromTrack = inputData.getInt(KEY_FROM, 0)
         val title = applicationContext.getString(R.string.notif_audio_downloading, book.title)
-        runCatching { setForeground(info(title, 0f)) }
+        try {
+            setForeground(info(title, 0f))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: Exception) {
+            Timber.w(e, "Failed to set foreground notification for audiobook download")
+        }
         var lastShown = 0L
         return runCatching {
             downloader.download(book, plan, fromTrack) { fraction, track, total ->
@@ -541,7 +548,13 @@ class AudiobookDownloadWorker(context: Context, params: WorkerParameters) : Coro
                 val now = System.currentTimeMillis()
                 if (now - lastShown >= NOTIFY_MS) {
                     lastShown = now
-                    runCatching { setForeground(info(title, fraction, applicationContext.getString(R.string.notif_audio_track, track + 1, total))) }
+                    try {
+                        setForeground(info(title, fraction, applicationContext.getString(R.string.notif_audio_track, track + 1, total)))
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Timber.w(e, "Failed to update foreground notification for audiobook download")
+                    }
                 }
             }
         }.fold(

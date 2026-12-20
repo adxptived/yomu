@@ -479,3 +479,17 @@ data class AudioSubscriptionEntity(
     val createdAt: Long = 0,
     val enabled: Boolean = true,
 )
+
+/** Persistent stale-while-revalidate cache for Discover hub shelves (schema 22). */
+@Entity(
+    tableName = "hub_feed_cache",
+    primaryKeys = ["sourceId", "browseTab", "configFingerprint"],
+)
+data class HubFeedCacheEntity(
+    val sourceId: Long,
+    val browseTab: String,
+    val configFingerprint: String,
+    val itemsJson: String,
+    val fetchedAtMs: Long,
+)
+

@@ -9,4 +9,8 @@ dependencies {
     api(libs.androidx.room.ktx)
     api(libs.androidx.room.paging)
     ksp(libs.androidx.room.compiler)
+    testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 }

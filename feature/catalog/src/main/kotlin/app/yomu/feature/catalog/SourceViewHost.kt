@@ -23,6 +23,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.SourceAppearance
 import app.yomu.core.datastore.SourceViews
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -70,13 +72,15 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
                     if (metadata.isNotEmpty()) Text(metadata, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Row {
-                for (expanded in listOf(false, true)) {
-                    TextButton(onClick = { edit { copy(expanded = expanded) } }, enabled = expanded != appearance.expanded) {
-                        Text(stringResource(if (expanded) R.string.source_expanded else R.string.source_compact))
-                    }
-                }
-            }
+            YomuSegmentedTabs(
+                tabs = listOf(
+                    YomuSegmentedTab("compact", stringResource(R.string.source_compact)),
+                    YomuSegmentedTab("expanded", stringResource(R.string.source_expanded)),
+                ),
+                selectedKey = if (appearance.expanded) "expanded" else "compact",
+                onSelect = { key -> edit { copy(expanded = key == "expanded") } },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            )
             if (screen == SourceViews.WIZARD) {
                 Text(stringResource(R.string.source_view_pin))
                 views.shortcutOrder().forEach { id ->

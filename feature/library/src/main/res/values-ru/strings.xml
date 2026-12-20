@@ -300,4 +300,16 @@
     <string name="history_open_short">Открыть</string>
     <string name="history_remove_short">Удалить</string>
     <string name="library_matches">Найдено: %1$d</string>
+    <string name="sort_genre">Жанр или тег</string>
+    <string name="sort_rating">Моя оценка</string>
+    <string name="library_layout">Расположение</string>
+    <string name="library_sections">По разделам</string>
+    <string name="library_unified">Единая сетка или список</string>
+    <string name="library_carousel">Горизонтальный ряд каталога</string>
+    <string name="library_hide_finished">Скрывать прочитанное</string>
+    <string name="library_format_view">Показывать как</string>
+    <string name="library_grid_mode">Сетка</string>
+    <string name="library_list_mode">Список</string>
+    <string name="library_grouping">Книги и каталог</string>
+    <string name="library_sort_by">Сортировать по</string>
 </resources>

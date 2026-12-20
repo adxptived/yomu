@@ -4,23 +4,31 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.FloatingNavBarDefaults
+import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.item
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import app.yomu.core.datastore.AppSettings
-import app.yomu.core.ui.components.IncognitoBanner
+import app.yomu.core.ui.components.IncognitoIndicator
+import app.yomu.core.ui.components.LocalIncognito
+import androidx.compose.runtime.CompositionLocalProvider
 import app.yomu.core.ui.theme.ThemeConfig
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.YomuTheme
@@ -50,7 +58,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowStatFs
 
-/** Incognito on the settings root (with the strip shown above every screen) and GitHub sync in Settings → Sync. */
+/** Incognito on the settings root (with the floating indicator) and GitHub sync in Settings → Sync. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -80,19 +88,67 @@ class Release210ScreensTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    @Test
-    fun incognitoOnTheSettingsRoot() {
-        val vm = model()
+    private fun incognitoPreview(
+        theme: ThemeConfig,
+        vm: SettingsViewModel,
+        selected: Int,
+        showLabels: Boolean,
+        onTurnOff: () -> Unit = {},
+    ) {
         compose.setContent {
-            YomuTheme(dark) {
-                Column(Modifier.fillMaxSize()) {
-                    IncognitoBanner(onTurnOff = {})
-                    Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.statusBars)) {
-                        SettingsScreen(viewModel = vm, links = SettingsLinks())
+            YomuTheme(theme) {
+                CompositionLocalProvider(LocalIncognito provides true) {
+                    val backdrop = rememberHazeState()
+                    Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.hazeSource(backdrop)) {
+                            SettingsScreen(viewModel = vm, links = SettingsLinks())
+                        }
+                        val bottom = Modifier.align(Alignment.BottomCenter)
+                        FloatingNavBar(
+                            items = listOf(NavTab.LIBRARY, NavTab.HISTORY, NavTab.CATALOG, NavTab.SETTINGS).map { it.item() },
+                            selected = selected,
+                            showLabels = showLabels,
+                            onSelect = {},
+                            modifier = bottom,
+                            windowInsets = WindowInsets(0, 0, 0, 0),
+                            backdrop = backdrop,
+                        )
+                        IncognitoIndicator(
+                            onTurnOff = onTurnOff,
+                            backdrop = backdrop,
+                            modifier = bottom.padding(bottom = FloatingNavBarDefaults.height(showLabels)),
+                        )
                     }
                 }
             }
         }
+    }
+
+    @Test
+    fun incognitoBannerLightTheme() {
+        var turnedOff = false
+        incognitoPreview(
+            theme = ThemeConfig(mode = ThemeMode.LIGHT),
+            vm = model(),
+            selected = 3,
+            showLabels = true,
+            onTurnOff = { turnedOff = true },
+        )
+        awaitText("Incognito mode")
+        shot("220_incognito_light")
+        compose.onNodeWithContentDescription("Incognito mode, Turn off").performClick()
+        assertTrue(turnedOff)
+    }
+
+    @Test
+    fun incognitoOnTheSettingsRoot() {
+        val vm = model()
+        incognitoPreview(
+            theme = dark,
+            vm = vm,
+            selected = 3,
+            showLabels = true,
+        )
         awaitText("Incognito mode")
         // The switch on the settings root turns the mode on.
         compose.onNodeWithText("Incognito mode").performClick()
@@ -100,6 +156,43 @@ class Release210ScreensTest {
         compose.waitUntil(30_000) { runBlocking { settings.incognito.flow.first() } }
         assertTrue(runBlocking { settings.incognito.get() })
         shot("220_incognito_settings_root")
+    }
+
+    @Test
+    fun incognitoAmoledTheme() {
+        incognitoPreview(
+            theme = ThemeConfig(mode = ThemeMode.DARK, amoled = true),
+            vm = model(),
+            selected = 3,
+            showLabels = true,
+        )
+        awaitText("Incognito mode")
+        shot("220_incognito_amoled")
+    }
+
+    @Test
+    fun incognitoCapsuleModeDark() {
+        incognitoPreview(
+            theme = dark,
+            vm = model(),
+            selected = 0,
+            showLabels = false,
+        )
+        awaitText("Incognito mode")
+        shot("220_incognito_capsule_dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xxhdpi")
+    fun incognitoNarrowWidthDark() {
+        incognitoPreview(
+            theme = dark,
+            vm = model(),
+            selected = 3,
+            showLabels = true,
+        )
+        awaitText("Incognito mode")
+        shot("220_incognito_narrow_360")
     }
 
     @Test

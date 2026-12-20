@@ -282,66 +282,65 @@ fun TabsPickerSheet(
     var creating by remember { mutableStateOf(false) }
     YomuSheet(onDismiss = onDismiss) {
         val sheetDismiss = LocalSheetDismiss.current ?: onDismiss
-        SheetTitle(title)
-        subtitle?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.l).padding(bottom = Dimens.s),
-            )
-        }
-        if (tabs.isEmpty()) {
-            Text(
-                stringResource(R.string.tabs_none_yet),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-            )
-        } else {
-            Column(
-                Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
-            ) {
-                tabs.forEach { t ->
-                    val active = t.state != ToggleableState.Off
-                    val colors = MaterialTheme.colorScheme
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
-                            .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                    ) {
-                        Icon(
-                            if (active) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
-                            null, Modifier.size(22.dp),
-                            tint = if (active) colors.primary else colors.onSurfaceVariant,
-                        )
-                        Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        TabChoiceMark(t.state)
+        FilterSheetBody(
+            actionLabel = confirmLabel ?: stringResource(R.string.done),
+            onAction = { onConfirm?.invoke() ?: sheetDismiss() },
+        ) {
+            SheetTitle(title)
+            subtitle?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.l).padding(bottom = Dimens.s),
+                )
+            }
+            if (tabs.isEmpty()) {
+                Text(
+                    stringResource(R.string.tabs_none_yet),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                )
+            } else {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                ) {
+                    tabs.forEach { t ->
+                        val active = t.state != ToggleableState.Off
+                        val colors = MaterialTheme.colorScheme
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                                .clip(MaterialTheme.shapes.medium)
+                                .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
+                                .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
+                            Icon(
+                                if (active) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                                null, Modifier.size(22.dp),
+                                tint = if (active) colors.primary else colors.onSurfaceVariant,
+                            )
+                            Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            TabChoiceMark(t.state)
+                        }
                     }
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.l)
+                    .heightIn(min = Dimens.touch)
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable(role = Role.Button) { creating = true }
+                    .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                Icon(ActionIcons.Add, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.tabs_new), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = Dimens.l)
-                .heightIn(min = Dimens.touch)
-                .clip(MaterialTheme.shapes.medium)
-                .clickable(role = Role.Button) { creating = true }
-                .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-        ) {
-            Icon(ActionIcons.Add, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.tabs_new), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        GlassButton(
-            accent = true,
-            onClick = { onConfirm?.invoke() ?: sheetDismiss() },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.m).heightIn(min = Dimens.touch),
-        ) { Text(confirmLabel ?: stringResource(R.string.done)) }
     }
     if (creating) {
         TextInputDialog(

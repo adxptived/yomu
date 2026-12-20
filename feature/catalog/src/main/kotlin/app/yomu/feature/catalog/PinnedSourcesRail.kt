@@ -1,7 +1,5 @@
 package app.yomu.feature.catalog
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -62,9 +60,8 @@ import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
-import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.theme.Dimens
-import app.yomu.core.ui.theme.isDarkScheme
+import app.yomu.core.ui.components.glassAccent
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
 
@@ -197,31 +194,13 @@ private fun RailPillSurface(
     content: @Composable (contentColor: Color) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val dark = isDarkScheme()
     val source = remember { MutableInteractionSource() }
-    val fillColor by animateColorAsState(
-        targetValue = if (selected) {
-            scheme.primaryContainer.copy(alpha = if (dark) 0.56f else 0.78f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = motionSpec(),
-        label = "rail-pill-fill",
-    )
-    val rimColor by animateColorAsState(
-        targetValue = if (selected) {
-            scheme.primary.copy(alpha = if (dark) 0.58f else 0.48f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = motionSpec(),
-        label = "rail-pill-rim",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        animationSpec = motionSpec(),
-        label = "rail-pill-content",
-    )
+    val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+    val finish = if (selected) {
+        Modifier.glassAccent(CircleShape)
+    } else {
+        Modifier.glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+    }
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = source,
@@ -238,15 +217,7 @@ private fun RailPillSurface(
             .minimumInteractiveComponentSize()
             .heightIn(min = 36.dp)
             .glassPress(source)
-            .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
-            .background(fillColor)
-            .then(
-                if (selected || rimColor.alpha > 0f) {
-                    Modifier.border(BorderStroke(1.dp, rimColor), CircleShape)
-                } else {
-                    Modifier
-                },
-            )
+            .then(finish)
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {

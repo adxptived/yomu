@@ -248,9 +248,7 @@ class ProfileViewModel(
     }
 
     fun refreshStorage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
-        val now = System.currentTimeMillis()
-        if (!force && storageBytes.value != null && now - lastStorageRefreshMs < STORAGE_TTL_MS) return@launch
-        val total = withContext(Dispatchers.IO) { runCatching { downloads.storageUsage().total }.getOrNull() }
+        val total = runCatching { downloads.cachedStorageUsage(force = force).total }.getOrNull()
         if (total != null) {
             storageBytes.value = total
             lastStorageRefreshMs = System.currentTimeMillis()

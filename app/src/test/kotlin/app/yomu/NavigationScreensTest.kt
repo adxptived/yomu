@@ -134,7 +134,7 @@ class NavigationScreensTest {
         val tile = hasContentDescription("$title, Mara Ellison", substring = true) and hasClickAction()
         compose.awaitNode(tile, timeoutMillis = 20_000)
         compose.onNode(tile).performClick()
-        val details = hasText("Details", substring = false) and hasClickAction()
+        val details = hasContentDescription("Details", substring = false) and hasClickAction()
         compose.awaitNode(details, timeoutMillis = 20_000)
         compose.onAllNodes(details)[0].performClick()
         awaitText("External details")

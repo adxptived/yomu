@@ -283,6 +283,9 @@ class NetworkClients(context: Context) {
         .addInterceptor(RetryInterceptor())
         .addNetworkInterceptor(TrafficMeter.interceptor)
         .build()
+        .also { created ->
+            app.yomu.core.common.CacheHooks.registerHttpEvictor { created.cache?.evictAll() }
+        }
 
     /** Client without cache and without RetryInterceptor for large downloads (which manage their own retries). */
     val downloadClient: OkHttpClient = client.newBuilder()

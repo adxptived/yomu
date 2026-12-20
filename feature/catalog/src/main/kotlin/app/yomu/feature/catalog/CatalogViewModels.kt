@@ -31,6 +31,7 @@ import app.yomu.data.library.ImportOutcome
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.ExtensionStatus
 import app.yomu.data.source.SourceHealth
+import app.yomu.domain.model.PersonalMark
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
 import app.yomu.data.tracking.TrackerManager
@@ -331,7 +332,10 @@ class CatalogHomeViewModel(
     /** The library tabs (shared with the books) and the tabs of each online title. */
     val tabs: StateFlow<List<BookCollection>> = catalog.tabs.observe().state(this, emptyList())
     val tabMembers: StateFlow<Map<Long, Set<Long>>> = catalog.tabs.observeOnline().state(this, emptyMap())
-    val updates: StateFlow<List<HistoryEntry>> = catalog.observeUpdates().state(this, emptyList())
+    val updatesLoaded: StateFlow<List<HistoryEntry>?> = catalog.observeUpdates()
+        .map<List<HistoryEntry>, List<HistoryEntry>?> { it }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+    val updates: StateFlow<List<HistoryEntry>> = updatesLoaded.map { it.orEmpty() }.state(this, emptyList())
     val history: StateFlow<List<HistoryEntry>> = catalog.observeHistory().state(this, emptyList())
     val newCount: StateFlow<Int> = catalog.observeNewCount().state(this, 0)
     val incognito: StateFlow<Boolean> = settings.incognito.stateIn(viewModelScope)
@@ -1836,6 +1840,24 @@ class TitleViewModel(
     }
 
     /** Name of the title's source; null while it is not installed (and for a moment at start, before the sources load). */
+    val sourceInfo: StateFlow<SourceInfo?> = combine(sources.infos, entry) { list, e ->
+        list.firstOrNull { it.id == e?.sourceId }
+    }.state(this, null)
+
+    val mark = combine(settings.personalMarks.flow, entry) { marks, e ->
+        e?.let { marks[it.personalKey] } ?: PersonalMark()
+    }.state(this, PersonalMark())
+
+    fun updateMark(change: (PersonalMark) -> PersonalMark) {
+        val key = entry.value?.personalKey ?: return
+        viewModelScope.launch(ScreenErrors) {
+            settings.personalMarks.update { marks ->
+                val next = change(marks[key] ?: PersonalMark())
+                if (next == PersonalMark()) marks - key else marks + (key to next)
+            }
+        }
+    }
+
     val sourceName: StateFlow<String?> = combine(sources.sources, entry) { list, e ->
         e?.let { list.firstOrNull { s -> s.id == it.sourceId } }?.let { "${it.name} (${it.lang})" }
     }.state(this, null)

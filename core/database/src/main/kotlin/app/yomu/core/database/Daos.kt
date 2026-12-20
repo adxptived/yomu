@@ -32,10 +32,10 @@ interface ChapterProgressDao {
 
 @Dao
 interface BookDao {
-    @RawQuery(observedEntities = [BookEntity::class, BookTagCrossRef::class, BookCollectionCrossRef::class])
+    @RawQuery(observedEntities = [BookEntity::class, BookTagCrossRef::class, TagEntity::class, BookCollectionCrossRef::class])
     fun pagingSource(query: SupportSQLiteQuery): PagingSource<Int, BookEntity>
 
-    @RawQuery(observedEntities = [BookEntity::class, BookTagCrossRef::class, BookCollectionCrossRef::class])
+    @RawQuery(observedEntities = [BookEntity::class, BookTagCrossRef::class, TagEntity::class, BookCollectionCrossRef::class])
     fun observeRaw(query: SupportSQLiteQuery): Flow<List<BookEntity>>
 
     @RawQuery
@@ -61,6 +61,9 @@ interface BookDao {
 
     @Query("SELECT * FROM books WHERE fileHash = :hash LIMIT 1")
     suspend fun byHash(hash: String): BookEntity?
+
+    @Query("SELECT id, coverPath FROM books")
+    suspend fun allIdsAndCovers(): List<BookIdCoverRow>
 
     @Query("SELECT * FROM books ORDER BY id")
     suspend fun all(): List<BookEntity>
@@ -198,6 +201,10 @@ interface CollectionDao {
     suspend fun allItemRefs(): List<CatalogCollectionCrossRef>
 }
 
+data class BookIdCoverRow(val id: Long, val coverPath: String?)
+
+data class BookTagNameRow(val bookId: Long, val name: String)
+
 @Dao
 interface TagDao {
     @Query("SELECT name FROM tags ORDER BY name")
@@ -205,6 +212,9 @@ interface TagDao {
 
     @Query("SELECT t.name FROM tags t JOIN book_tags bt ON bt.tagId = t.id WHERE bt.bookId = :bookId ORDER BY t.name")
     suspend fun tagsFor(bookId: Long): List<String>
+
+    @Query("SELECT bt.bookId, t.name FROM tags t JOIN book_tags bt ON bt.tagId = t.id WHERE bt.bookId IN (:bookIds) ORDER BY bt.bookId, t.name")
+    suspend fun tagsForBooks(bookIds: Collection<Long>): List<BookTagNameRow>
 
     @Query("SELECT * FROM tags WHERE name = :name LIMIT 1")
     suspend fun byName(name: String): TagEntity?
@@ -262,6 +272,9 @@ interface ProgressDao {
 
     @Query("SELECT * FROM reading_progress WHERE bookId = :bookId")
     suspend fun get(bookId: Long): ReadingProgressEntity?
+
+    @Query("SELECT * FROM reading_progress WHERE bookId IN (:bookIds)")
+    suspend fun getAll(bookIds: Collection<Long>): List<ReadingProgressEntity>
 
     @Query("SELECT * FROM reading_progress")
     suspend fun all(): List<ReadingProgressEntity>
@@ -483,6 +496,9 @@ interface DictionaryDao {
 
     @Query("DELETE FROM lookup_history")
     suspend fun clearHistory()
+
+    @Query("DELETE FROM lookup_history WHERE `query` NOT IN (SELECT `query` FROM lookup_history ORDER BY at DESC LIMIT :maxEntries)")
+    suspend fun trimHistory(maxEntries: Int)
 }
 
 @Dao
@@ -496,11 +512,32 @@ interface TranslationCacheDao {
     @Query("DELETE FROM translation_cache WHERE at < :before")
     suspend fun trim(before: Long)
 
+    @Query("DELETE FROM translation_cache WHERE `key` NOT IN (SELECT `key` FROM translation_cache ORDER BY at DESC LIMIT :maxEntries)")
+    suspend fun trimTo(maxEntries: Int)
+
     @Query("DELETE FROM translation_cache")
     suspend fun clear()
 
     @Query("SELECT COUNT(*) FROM translation_cache")
     fun observeCount(): Flow<Int>
+}
+
+@Dao
+interface HubFeedCacheDao {
+    @Query("SELECT * FROM hub_feed_cache")
+    suspend fun all(): List<HubFeedCacheEntity>
+
+    @Query("SELECT * FROM hub_feed_cache WHERE sourceId = :sourceId AND browseTab = :browseTab AND configFingerprint = :configFingerprint LIMIT 1")
+    suspend fun get(sourceId: Long, browseTab: String, configFingerprint: String): HubFeedCacheEntity?
+
+    @Upsert
+    suspend fun upsert(entry: HubFeedCacheEntity)
+
+    @Query("DELETE FROM hub_feed_cache WHERE sourceId = :sourceId")
+    suspend fun deleteBySource(sourceId: Long)
+
+    @Query("DELETE FROM hub_feed_cache")
+    suspend fun deleteAll()
 }
 
 data class CatalogItemWithUnread(
@@ -531,6 +568,8 @@ data class NewChapterRow(
     val coverUrl: String?,
     val uploadedAt: Long,
 )
+
+data class ChapterProgressRow(val itemId: Long, val total: Int, val completed: Int)
 
 data class HistoryRow(
     @Embedded val chapter: ChapterEntity,
@@ -602,10 +641,11 @@ interface CatalogDao {
     suspend fun update(item: CatalogItemEntity)
 
     @Query(
-        "SELECT i.*, (SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id AND c.read = 0) AS unread, " +
-            "(SELECT MAX(c.uploadDate) FROM chapters c WHERE c.itemId = i.id) AS lastUploadAt, " +
-            "(SELECT MAX(c.lastReadAt) FROM chapters c WHERE c.itemId = i.id) AS lastReadAt " +
-            "FROM catalog_items i WHERE i.favorite = 1 ORDER BY i.title",
+        "SELECT i.*, COALESCE(COUNT(CASE WHEN c.read = 0 THEN 1 END), 0) AS unread, " +
+            "COALESCE(MAX(c.uploadDate), 0) AS lastUploadAt, " +
+            "MAX(c.lastReadAt) AS lastReadAt " +
+            "FROM catalog_items i LEFT JOIN chapters c ON c.itemId = i.id " +
+            "WHERE i.favorite = 1 GROUP BY i.id ORDER BY i.title",
     )
     suspend fun checkRows(): List<TitleCheckRow>
 
@@ -643,11 +683,12 @@ interface CatalogDao {
     suspend fun get(id: Long): CatalogItemEntity?
 
     @Query(
-        "SELECT i.*, (SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id AND c.read = 0) AS unread, " +
-            "(SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id AND c.downloaded = 1) AS downloadedCount, " +
-            "(SELECT MAX(c.lastReadAt) FROM chapters c WHERE c.itemId = i.id) AS lastReadAt, " +
-            "(SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id) AS chapterCount " +
-            "FROM catalog_items i WHERE i.favorite = 1 ORDER BY i.lastUpdateAt DESC, i.title",
+        "SELECT i.*, COALESCE(COUNT(CASE WHEN c.read = 0 THEN 1 END), 0) AS unread, " +
+            "COALESCE(COUNT(CASE WHEN c.downloaded = 1 THEN 1 END), 0) AS downloadedCount, " +
+            "MAX(c.lastReadAt) AS lastReadAt, " +
+            "COUNT(c.id) AS chapterCount " +
+            "FROM catalog_items i LEFT JOIN chapters c ON c.itemId = i.id " +
+            "WHERE i.favorite = 1 GROUP BY i.id ORDER BY i.lastUpdateAt DESC, i.title",
     )
     fun observeFavorites(): Flow<List<CatalogItemWithUnread>>
 
@@ -744,6 +785,9 @@ interface CatalogDao {
             "JOIN catalog_items i ON i.id = c.itemId WHERE c.lastReadAt IS NOT NULL ORDER BY c.lastReadAt DESC LIMIT 300",
     )
     fun observeHistory(): Flow<List<HistoryRow>>
+
+    @Query("SELECT itemId, COUNT(*) AS total, SUM(read) AS completed FROM chapters WHERE itemId IN (:ids) GROUP BY itemId")
+    suspend fun chapterProgress(ids: Set<Long>): List<ChapterProgressRow>
 
     @Query(
         "SELECT c.*, i.title AS itemTitle, i.coverUrl AS coverUrl, i.sourceId AS sourceId FROM chapters c " +

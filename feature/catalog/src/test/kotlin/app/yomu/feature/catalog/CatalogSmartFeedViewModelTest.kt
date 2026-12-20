@@ -207,6 +207,35 @@ class CatalogSmartFeedViewModelTest {
     }
 
     @Test
+    fun `direct source route opens catalog before first subscription and retains author query`() = runTest(dispatcher) {
+        infosFlow.value = listOf(sourceInfo(10L, "TestManga", pinned = false))
+        val src = mockk<CatalogSource>(relaxed = true) {
+            every { getFilterList() } answers { FilterList() }
+        }
+        every { sources.get(10L) } returns src
+        every { sources.capabilitiesOf(src) } returns SourceCapabilities()
+        coEvery { catalog.browse(10L, any(), any(), any(), any(), any()) } returns ItemsPage(emptyList(), false)
+        val vm = createVm()
+        assertFalse(vm.openSourceRoute(999L, null, null))
+        assertTrue(vm.openSourceRoute(10L, "DC", null))
+        val state = vm.uiState.first { it.mode is CatalogMode.SourceScope }
+        assertEquals(10L, (state.mode as CatalogMode.SourceScope).sourceId)
+        assertEquals("DC", state.searchQuery)
+    }
+
+    @Test
+    fun `source results combine library and cover rules`() {
+        val saved = setOf("saved")
+        val rules = CatalogResultFilters(SearchRule.INVERSE, SearchRule.ON, SearchRule.OFF, false)
+        assertTrue(rules.accepts("saved", "cover", saved))
+        assertFalse(rules.accepts("saved", "", saved))
+        assertFalse(rules.accepts("other", "cover", saved))
+        val reverse = CatalogResultFilters(SearchRule.ON, SearchRule.INVERSE, SearchRule.OFF, false)
+        assertTrue(reverse.accepts("other", null, saved))
+        assertFalse(reverse.accepts("saved", null, saved))
+    }
+
+    @Test
     fun `lru cache preserves source filters when switching to Discover and back`() = runTest(dispatcher) {
         val info = sourceInfo(10L, "TestManga", pinned = true)
         infosFlow.value = listOf(info)
@@ -358,15 +387,25 @@ class CatalogSmartFeedViewModelTest {
             listOf(SItem(url = "/live/1", title = "Live Hero Title", thumbnailUrl = "https://img/1.jpg")),
             hasNextPage = false,
         )
-        coEvery { catalog.browsePreview(40L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(
-            listOf(SItem(url = "/latest/1", title = "New arrival")), hasNextPage = false,
-        )
-        coEvery { catalog.browsePreview(41L, any()) } throws RuntimeException("offline")
+        // The first visible card is anchored. Make the arrival order explicit, then
+        // check that late LATEST and offline results cannot replace it.
+        val releaseLate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { catalog.browsePreview(40L, CatalogRepository.BrowseMode.LATEST) } coAnswers {
+            releaseLate.await()
+            ItemsPage(listOf(SItem(url = "/latest/1", title = "New arrival")), hasNextPage = false)
+        }
+        coEvery { catalog.browsePreview(41L, any()) } coAnswers {
+            releaseLate.await()
+            throw RuntimeException("offline")
+        }
 
         val vm = createVm()
         val collector = backgroundScope.launch { vm.sourceHubSections.collect {} }
         val heroCollector = backgroundScope.launch { vm.heroSlides.collect {} }
 
+        val first = vm.heroSlides.first { it.isNotEmpty() }
+        releaseLate.complete(Unit)
+        assertEquals("Live Hero Title", first.single().item.title)
         val sections = vm.sourceHubSections.first { list -> list.size == 3 && list.none { it.loading } }
         assertEquals(listOf("Live Hero Title"), sections[0].items.map { it.title })
         assertFalse(sections[0].fromCache)
@@ -374,7 +413,7 @@ class CatalogSmartFeedViewModelTest {
         assertEquals(listOf("Offline Stored Series"), sections[2].items.map { it.title })
         assertTrue(sections[2].fromCache)
 
-        val slides = vm.heroSlides.first { it.isNotEmpty() }
+        val slides = vm.heroSlides.first { it.size == 3 }
         assertEquals("Live Hero Title", slides.first().item.title)
 
         heroCollector.cancel()
@@ -393,7 +432,12 @@ class CatalogSmartFeedViewModelTest {
             SItem(url = "/pop/$i", title = "Popular $i", thumbnailUrl = "https://img/pop-$i.jpg")
         }
         coEvery { catalog.browsePreview(42L, CatalogRepository.BrowseMode.LATEST) } returns ItemsPage(latestItems, false)
-        coEvery { catalog.browsePreview(42L, CatalogRepository.BrowseMode.POPULAR) } returns ItemsPage(popularItems, false)
+        // This case starts on Latest. The reverse ordering is covered by the anchor test above.
+        val releasePopular = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { catalog.browsePreview(42L, CatalogRepository.BrowseMode.POPULAR) } coAnswers {
+            releasePopular.await()
+            ItemsPage(popularItems, false)
+        }
 
         val vm = createVm()
         val secCollector = backgroundScope.launch { vm.sourceHubSections.collect {} }
@@ -401,6 +445,8 @@ class CatalogSmartFeedViewModelTest {
         val freshCollector = backgroundScope.launch { vm.freshReleases.collect {} }
 
         val initialHero = vm.heroSlides.first { it.size == 6 }
+        releasePopular.complete(Unit)
+        vm.sourceHubSections.first { sections -> sections.size == 2 && sections.none { it.loading } }
         assertTrue(initialHero.all { it.browseTab == BrowseTab.LATEST })
         val initialFresh = vm.freshReleases.first { it.isNotEmpty() }
         val initialHeroUrls = initialHero.map { it.item.url }.toSet()
@@ -596,6 +642,7 @@ class CatalogSmartFeedViewModelTest {
         try {
             answer(ids.first())
             vm.awaitShowcase("first", calls::get) { slides -> slides.size == 6 && slides.all { it.source.id == ids.first() } }
+            val initial = vm.heroSlides.value.first().item.url
             if (failSecond) {
                 gates.getValue(ids.last()).completeExceptionally(java.io.IOException("offline"))
                 vm.sourceHubSections.first { sections -> sections.any { it.source.id == ids.last() && it.error != null } }
@@ -603,6 +650,7 @@ class CatalogSmartFeedViewModelTest {
             } else {
                 answer(ids.last())
                 vm.awaitShowcase("both", calls::get) { slides -> slides.map { it.source.id }.toSet() == ids.toSet() }
+                assertEquals(initial, vm.heroSlides.value.first().item.url)
                 infosFlow.value = infosFlow.value.filter { it.id == ids.last() }
                 vm.awaitShowcase("removed", calls::get) { slides -> slides.size == 6 && slides.all { it.source.id == ids.last() } }
             }

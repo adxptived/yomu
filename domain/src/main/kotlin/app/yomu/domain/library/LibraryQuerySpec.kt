@@ -35,7 +35,7 @@ enum class ContentOrigin { LOCAL, CATALOG, SERVER }
 enum class Availability { FULLY_OFFLINE, PARTIAL, ONLINE, MISSING }
 
 /** The sort keys. A key that does not apply to an item (unread chapters of a local PDF) leaves it in place. */
-enum class LibrarySortKey { TITLE, AUTHOR, ADDED, LAST_OPENED, PROGRESS, UPDATED, UNREAD }
+enum class LibrarySortKey { TITLE, AUTHOR, ADDED, LAST_OPENED, PROGRESS, UPDATED, UNREAD, GENRE, STATUS, RATING }
 
 /**
  * The one query model of the library.

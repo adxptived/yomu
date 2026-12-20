@@ -13,6 +13,8 @@ import app.yomu.data.source.SourceManager
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.data.work.WorkScheduler
 import app.yomu.domain.catalog.ChapterDisplay
+import app.yomu.domain.model.PersonalMark
+import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
 import app.yomu.domain.model.ExternalMetadata
@@ -141,6 +143,37 @@ class TitleViewModelTest {
             state.value = transform(state.value)
             state.value
         }
+    }
+
+    @Test
+    fun personalMarksSurviveReopeningWithoutAddingToLibrary() = runTest(dispatcher) {
+        val marks = MutableStateFlow(emptyMap<String, PersonalMark>())
+        every { settings.personalMarks } returns mockPref(marks)
+        entryFlow.value = sampleEntry()
+        val vm = createVm()
+        // Match the screen: keep entry and mark subscribed for the full edit.
+        val firstScreen = backgroundScope.launch { vm.mark.collect {} }
+        vm.entry.first { it != null }
+        vm.updateMark { it.copy(rating = 5) }
+        vm.updateMark { it.copy(status = ReadingStatus.DROPPED) }
+        val expected = PersonalMark(5, ReadingStatus.DROPPED)
+        // The state adapter collects on Default, outside the virtual test clock.
+        suspend fun awaitMark(model: TitleViewModel, target: PersonalMark) = kotlinx.coroutines.withContext(Dispatchers.Default) {
+            withTimeoutOrNull(5000) { model.mark.first { it == target } }
+        }
+        assertEquals(expected, awaitMark(vm, expected))
+        assertEquals(expected, marks.value[sampleEntry().personalKey])
+        firstScreen.cancel()
+        vm.clearAndAwaitForTest()
+        val reopened = createVm()
+        val secondScreen = backgroundScope.launch { reopened.mark.collect {} }
+        assertEquals(expected, awaitMark(reopened, expected))
+        assertEquals(false, reopened.entry.value?.favorite)
+        reopened.updateMark { PersonalMark() }
+        assertEquals(PersonalMark(), awaitMark(reopened, PersonalMark()))
+        assertTrue(marks.value.isEmpty(), marks.value.toString())
+        secondScreen.cancel()
+        reopened.clearAndAwaitForTest()
     }
 
     private fun sampleEntry() = CatalogEntry(

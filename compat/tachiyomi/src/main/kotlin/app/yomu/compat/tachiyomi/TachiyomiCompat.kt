@@ -50,6 +50,12 @@ object TachiyomiCompat {
 
     val isInitialized: Boolean get() = initialized.get()
 
+    /** Evicts the extensions' OkHttp disk cache if [NetworkHelper.client] has been initialized. */
+    fun evictCacheIfInitialized() {
+        if (!initialized.get()) return
+        runCatching { Injekt.get<NetworkHelper>().evictCacheIfInitialized() }
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     fun init(
         app: Application,

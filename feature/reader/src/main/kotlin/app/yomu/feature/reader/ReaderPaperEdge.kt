@@ -44,10 +44,13 @@ internal fun rememberPaperPreview(
     settings: TextReaderSettings,
     bounds: Rect,
 ): PaperPreview? {
-    val preview by produceState<ImageBitmap?>(null, view, page, chapter, settings, bounds) {
-        value = null
-        if (view == null || !view.isLaidOut || view.width == 0 || view.height == 0) return@produceState
-        // Draw on the UI thread once per page, never while the slider thumb moves.
+    val sizeKey = androidx.compose.ui.unit.IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())
+    val preview by produceState<ImageBitmap?>(null, view, page, chapter, settings, sizeKey) {
+        if (view == null || !view.isLaidOut || view.width == 0 || view.height == 0) {
+            value = null
+            return@produceState
+        }
+        // Keep the previous preview while computing the new one to avoid a flash.
         val scale = 384f / maxOf(view.width, view.height)
         val sample = createBitmap(
             (view.width * scale).roundToInt().coerceAtLeast(1),

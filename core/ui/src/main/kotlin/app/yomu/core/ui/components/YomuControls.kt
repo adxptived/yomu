@@ -60,7 +60,7 @@ fun YomuFilterChip(
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = CircleShape,
+    shape: Shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape,
     colors: SelectableChipColors? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -95,7 +95,7 @@ fun YomuInputChip(
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
-    shape: Shape = CircleShape,
+    shape: Shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape,
     colors: SelectableChipColors? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -138,7 +138,7 @@ fun YomuAssistChip(
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         interactionSource = interaction,
-        shape = CircleShape,
+        shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape,
         border = null,
         colors = AssistChipDefaults.assistChipColors(
             containerColor = scheme.onSurface.copy(alpha = 0.08f),

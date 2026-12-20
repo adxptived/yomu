@@ -607,4 +607,6 @@
     <string name="stats_show_days">Show daily reading time</string>
     <string name="stats_hide_days">Hide days</string>
     <string name="reader_end_of_book">End of book</string>
+    <string name="reader_unlock_zoom">Unlock zoom</string>
+    <string name="reader_lock_zoom">Lock zoom</string>
 </resources>

@@ -238,7 +238,7 @@ class MainViewModel(
     /** Version of a newer release found by a check: a dot on the Settings tab. */
     val updateAvailable: StateFlow<String?> = updates.available.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** Incognito mode: a strip above every screen says it is on. */
+    /** Incognito mode is indicated above the navigation dock. */
     val incognito: StateFlow<Boolean> = settings.incognito.flow.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     @OptIn(ExperimentalCoroutinesApi::class)

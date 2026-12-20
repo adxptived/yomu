@@ -24,6 +24,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
@@ -39,6 +42,8 @@ import app.yomu.core.ui.components.RADIAL_DISC_MARGIN_DP
 import app.yomu.core.ui.components.radialRadiusDp
 import app.yomu.core.ui.components.wheelCenter
 import app.yomu.core.ui.theme.YomuTheme
+import app.yomu.data.source.AvailableExtension
+import app.yomu.data.source.ExtensionUpdate
 import app.yomu.data.source.ContentWarning
 import app.yomu.data.source.ExtensionFormat
 import app.yomu.data.source.ExtensionManager
@@ -193,7 +198,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -269,7 +273,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = { openedTitles += it },
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -377,10 +380,47 @@ class CatalogSmartFeedScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun sourcesReviewExtensionUpdatesWithoutInstallingOnOpen() {
+        seedSources()
+        val manager = GlobalContext.get().get<ExtensionManager>()
+        val installed = manager.installed.value.single { it.pkg == "app.yomu.fixture.multi" }
+        val candidate = AvailableExtension(
+            storeUrl = "https://fixture.invalid/index.json", storeName = "Fixture",
+            name = installed.name, pkg = installed.pkg, apkUrl = "https://fixture.invalid/test.apk",
+            iconUrl = null, lang = "all", versionCode = 2, versionName = "2.0", libVersion = null,
+            contentWarning = ContentWarning.SAFE, sources = emptyList(),
+        )
+        @Suppress("UNCHECKED_CAST")
+        val updates = ExtensionManager::class.java.getDeclaredField("_updates").apply { isAccessible = true }
+            .get(manager) as MutableStateFlow<List<ExtensionUpdate>>
+        updates.value = listOf(ExtensionUpdate(installed, candidate))
+        compose.setContent {
+            YomuTheme(forceDark = false) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> }, onOpenTitle = {}, onReadChapter = {},
+                    onAddSource = {}, onOpenDownloads = {}, onOpenLibrary = {},
+                )
+            }
+        }
+        awaitText("Sources")
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithContentDescription("Sources").performClick()
+        awaitText("2 languages")
+        compose.mainClock.advanceTimeBy(500)
+        compose.onNodeWithText("Updates").performClick()
+        compose.awaitText("Fixture Books Ext · 2.0", timeoutMillis = 8_000)
+        compose.onNodeWithText("Update · 1").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        assertTrue(manager.installing.value.isEmpty())
+        assertEquals(1, updates.value.size)
+    }
+
+    @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun sourcesManagerDeduplicatesGroupsWithSafeContentOnly() {
         seedSources()
-        var repositoriesOpened = false
         var linkOpened = false
         compose.setContent {
             YomuTheme {
@@ -389,8 +429,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
-                    onOpenRepositories = { repositoriesOpened = true },
                     onAddSource = { linkOpened = true },
                     onOpenDownloads = {},
                     onOpenLibrary = {},
@@ -406,18 +444,6 @@ class CatalogSmartFeedScreensTest {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_tab.png")
         compose.onNodeWithText("Hide 18+ in Pinned Rail & Discover").assertDoesNotExist()
 
-        compose.onNodeWithText("Link / OPDS").performTouchInput {
-            swipe(center, center + Offset(120.dp.toPx(), 0f))
-        }
-        compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("Repositories").assertIsDisplayed().performTouchInput {
-            swipe(Offset(width * 0.1f, centerY), Offset(width * 0.9f, centerY))
-        }
-        compose.mainClock.advanceTimeBy(500)
-        assertTrue(!linkOpened && !repositoriesOpened)
-        compose.onNodeWithText("Repositories").performClick()
-        compose.onNodeWithText("Link / OPDS").performClick()
-        assertTrue(repositoriesOpened && linkOpened)
         compose.onNodeWithText("Fixture Books").performTouchInput {
             swipe(Offset(left + 40.dp.toPx(), centerY), Offset(left + 144.dp.toPx(), centerY))
         }
@@ -429,7 +455,7 @@ class CatalogSmartFeedScreensTest {
         covers[covers.fetchSemanticsNodes().lastIndex].performTouchInput {
             swipe(Offset(width * 0.9f, centerY), Offset(width * 0.9f - 80.dp.toPx(), centerY))
         }
-        compose.awaitNode(hasText("Repositories"), timeoutMillis = 8_000)
+        compose.awaitNode(hasText("Repository"), timeoutMillis = 8_000)
         compose.mainClock.advanceTimeBy(500)
         compose.onNodeWithContentDescription("Discover").performTouchInput {
             swipe(center, center + Offset(140.dp.toPx(), 0f))
@@ -439,7 +465,28 @@ class CatalogSmartFeedScreensTest {
         compose.onRoot().performTouchInput {
             swipe(Offset(width * 0.82f, height * 0.03f), Offset(width * 0.18f, height * 0.03f))
         }
-        compose.awaitNode(hasText("Repositories"), timeoutMillis = 8_000)
+        compose.awaitNode(hasText("Repository"), timeoutMillis = 8_000)
+        compose.mainClock.advanceTimeBy(500)
+        val toolbar = compose.onNodeWithText("Updates")
+        val initialTop = toolbar.getUnclippedBoundsInRoot().top
+        compose.onNodeWithText("Repository").assertIsDisplayed().performClick()
+        assertEquals(initialTop, toolbar.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("LNReader").assertDoesNotExist()
+        compose.onNodeWithText("Check").assertDoesNotExist()
+        compose.onNodeWithText("Auto").performClick()
+        compose.onNodeWithText("OPDS").performClick()
+        compose.onNodeWithContentDescription("Continue").assertIsDisplayed()
+        assertEquals(initialTop, toolbar.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("Auto").performClick()
+        assertTrue(!linkOpened)
+        compose.onNodeWithTag("sources-more-button").performClick()
+        awaitText("Repositories")
+        compose.onNodeWithText("Installed").performClick()
+        compose.awaitNode(hasText("Manga Extensions", substring = true))
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNodeWithText("Repositories").assertDoesNotExist()
+        dialogBack()
+        compose.mainClock.advanceTimeBy(600)
         assertEquals(ContentPreference.SAFE, runBlocking { settings.contentPreference.get() })
         assertTrue(runBlocking { settings.hideNsfwInCatalogFeed.get() })
     }
@@ -503,7 +550,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -686,7 +732,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = { openedCachedId = it },
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -718,7 +763,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = { openedTitleCount++ },
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -757,7 +801,7 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources").performClick()
-        awaitText("Repositories")
+        awaitText("Repository")
         awaitText("2 languages")
         compose.onNodeWithText("Fixture Books").performTouchInput {
             longClick(Offset(left + 80f, centerY))
@@ -780,7 +824,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -792,66 +835,71 @@ class CatalogSmartFeedScreensTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Sources").performClick()
         awaitText("2 languages")
-        awaitText("Fixture Books")
-
-        compose.onNodeWithText("Compact").performClick()
-        compose.waitUntil(5_000) {
-            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.COMPACT }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_compact.png")
-
-        compose.onNodeWithText("Cards").performClick()
-        compose.waitUntil(5_000) {
-            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.CARDS }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_cards.png")
-
-        compose.onNodeWithText("Grid").performClick()
-        compose.waitUntil(5_000) {
-            runBlocking {
-                settings.catalogSourcesLayout.get() == SourcesListLayout.GRID &&
-                    settings.catalogSourcesGrid.get()
+        fun selectLayout(label: String, layout: SourcesListLayout, viaMenu: Boolean = false) {
+            if (viaMenu) {
+                compose.onNodeWithTag("sources-more-button").performClick()
+                awaitText("Sort and filter sources")
+                compose.onNodeWithText("Sort and filter sources").performClick()
+            } else {
+                compose.onNodeWithContentDescription("Filters").performClick()
             }
+            awaitText("View")
+            compose.onNodeWithText(label).performClick()
+            compose.waitUntil(5_000) {
+                runBlocking {
+                    settings.catalogSourcesLayout.get() == layout &&
+                        settings.catalogSourcesGrid.get() == (layout == SourcesListLayout.GRID)
+                }
+            }
+            compose.onNodeWithText("Done").performClick()
+            compose.mainClock.advanceTimeBy(600)
+            compose.waitForIdle()
+            compose.onNodeWithText("Fixture Books", substring = true).assertIsDisplayed()
+            compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_${layout.name.lowercase()}.png")
         }
-        compose.waitForIdle()
-        compose.onNodeWithText("Fixture Books").assertIsDisplayed()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_grid.png")
-
-        // Swiping horizontally across the view switcher stays on Sources instead of switching tabs.
-        val gridBounds = compose.onNodeWithText("Grid").fetchSemanticsNode().boundsInRoot
-        val listBounds = compose.onNodeWithText("List").fetchSemanticsNode().boundsInRoot
-        compose.onRoot().performTouchInput {
-            swipe(gridBounds.center, listBounds.center)
+        val switch = compose.onNodeWithContentDescription("Change source layout")
+        for (mode in listOf(SourcesListLayout.COMPACT, SourcesListLayout.CARDS, SourcesListLayout.GRID, SourcesListLayout.LIST)) {
+            switch.assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) { runBlocking { settings.catalogSourcesLayout.get() == mode } }
+            compose.waitForIdle()
         }
-        compose.mainClock.advanceTimeBy(500)
-        compose.waitForIdle()
-        compose.onNodeWithText("Repositories").assertIsDisplayed()
-
-        // Overflow menu lists all 4 view modes.
-        compose.onNodeWithTag("sources-more-button").performClick()
-        compose.waitForIdle()
-        val menuCards = compose.onAllNodes(hasText("Cards") and hasClickAction())
-        menuCards[menuCards.fetchSemanticsNodes().lastIndex].performClick()
-        compose.waitUntil(5_000) {
-            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.CARDS }
-        }
-        compose.waitForIdle()
-
-        // Filter sheet also includes the View selector.
-        compose.onNodeWithContentDescription("Filters").performClick()
-        awaitText("View")
-        compose.onNode(hasText("List") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
-        compose.waitUntil(5_000) {
-            runBlocking { settings.catalogSourcesLayout.get() == SourcesListLayout.LIST }
-        }
-        dialogBack()
-        compose.waitForIdle()
+        selectLayout("Compact", SourcesListLayout.COMPACT)
+        selectLayout("Cards", SourcesListLayout.CARDS, viaMenu = true)
+        selectLayout("Grid", SourcesListLayout.GRID)
+        selectLayout("List", SourcesListLayout.LIST)
         compose.onNodeWithText("2 languages", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Extension").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w320dp-h740dp-xhdpi")
+    fun sourceFilterFooterClearsLastRowAtLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        seedSources()
+        compose.setContent {
+            YomuTheme(forceDark = false) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> }, onOpenTitle = {}, onReadChapter = {},
+                    onAddSource = {}, onOpenDownloads = {}, onOpenLibrary = {},
+                )
+            }
+        }
+        compose.awaitText("Источники", timeoutMillis = 10_000)
+        compose.onNodeWithContentDescription("Источники").performClick()
+        compose.mainClock.advanceTimeBy(700)
+        compose.onNodeWithContentDescription("Фильтры").performClick()
+        compose.awaitText("Готово", timeoutMillis = 10_000)
+        val done = compose.onNodeWithText("Готово").assertIsDisplayed()
+        val before = done.getUnclippedBoundsInRoot().top
+        val lastLabel = "Показать все скрытые источники"
+        val list = compose.onNode(hasScrollAction() and androidx.compose.ui.test.hasAnyDescendant(hasText(lastLabel)))
+        list.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10000f) }
+        compose.waitForIdle()
+        val last = compose.onNodeWithText(lastLabel).assertIsDisplayed()
+        assertTrue(last.getUnclippedBoundsInRoot().bottom <= done.getUnclippedBoundsInRoot().top)
+        assertEquals(before, done.getUnclippedBoundsInRoot().top)
+        done.performClick()
     }
 
     @Test
@@ -867,7 +915,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )
@@ -938,7 +985,6 @@ class CatalogSmartFeedScreensTest {
                     onOpenNavigation = { _, _, _ -> },
                     onOpenTitle = {},
                     onReadChapter = {},
-                    onOpenExtensions = {},
                     onOpenDownloads = {},
                     onOpenLibrary = {},
                 )

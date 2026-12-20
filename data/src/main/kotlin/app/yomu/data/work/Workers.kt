@@ -304,14 +304,16 @@ class LibraryScanWorker(context: Context, params: WorkerParameters) : CoroutineW
     private val scans: app.yomu.data.library.ScanReportStore by inject()
 
     override suspend fun doWork(): Result {
-        val results = settings.scanFolders.get().map { folder ->
-            importer.scanFolder(Uri.parse(folder)).result
-        }
+        val results = runWorkerStep {
+            settings.scanFolders.get().map { folder ->
+                importer.scanFolder(Uri.parse(folder)).result
+            }
+        }.onFailure { Timber.w(it, "Library scan failed") }.getOrElse { return Result.retry() }
         runWorkerStep { scans.record(app.yomu.domain.library.ScanReport(System.currentTimeMillis(), results)) }
             .onFailure { Timber.w(it, "Scan report failed") }
         // Pictures of removed books (or of an import that never finished) stay in filesDir until someone collects
-        // them; the scan already reads the whole table, so this is where the orphan set is known.
-        runWorkerStep { covers.pruneOrphans(books.rawDb().books().all().mapNotNull { it.coverPath }) }
+        // them; use lightweight id/cover projection instead of loading every full BookEntity.
+        runWorkerStep { covers.pruneOrphans(books.allIdsAndCovers().mapNotNull { it.second }) }
             .onFailure { Timber.w(it, "Cover cleanup failed") }
         return Result.success()
     }
@@ -356,7 +358,9 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val ctx = applicationContext
         val startedAt = System.currentTimeMillis()
         // The manual "check now" bypasses the interval, the prediction and the restrictions — not a broken source.
-        val result = catalog.checkUpdates(force = inputData.getBoolean(KEY_FORCE, false))
+        val result = runWorkerStep { catalog.checkUpdates(force = inputData.getBoolean(KEY_FORCE, false)) }
+            .onFailure { Timber.w(it, "Catalog update check failed") }
+            .getOrElse { return if (runAttemptCount >= 3) Result.failure() else Result.retry() }
         val queued = runWorkerStep { downloads.autoDownloadNew(result) }.onFailure { Timber.w(it, "Auto download failed") }.getOrDefault(0)
         // The result is persisted before the notification: a later screen must not depend on the notification surviving.
         runWorkerStep {
@@ -418,9 +422,18 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         throw e
     } catch (e: Exception) {
         Timber.e(e, "Auto backup failed")
-        Notifications.notify(applicationContext, Notifications.ID_BACKUP, Notifications.builder(applicationContext, Notifications.BACKUP).setContentTitle(applicationContext.getString(R.string.notif_backup_failed)).setContentText(e.message))
+        val nonRetryable = e is SecurityException ||
+            e.message?.contains("ENOSPC", ignoreCase = true) == true ||
+            e.message?.contains("No space left", ignoreCase = true) == true
+        val safeText = applicationContext.getString(R.string.notif_backup_failed)
+        Notifications.notify(
+            applicationContext,
+            Notifications.ID_BACKUP,
+            Notifications.builder(applicationContext, Notifications.BACKUP)
+                .setContentTitle(safeText),
+        )
         // A full disk or a revoked folder permission does not fix itself by retrying every few hours forever.
-        if (runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+        if (nonRetryable || runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
     }
 
     companion object {
@@ -568,6 +581,87 @@ class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWork
     }
 }
 
+/**
+ * Daily background maintenance: clears stale temporary files (>24h), orphan covers, orphan converted EPUBs
+ * (grace period 1h), and trims translation_cache / lookup_history. Independent of `autoScan`.
+ */
+class StorageMaintenanceWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params), KoinComponent {
+    private val books: app.yomu.data.repository.BookRepositoryImpl by inject()
+    private val covers: app.yomu.data.library.CoverStore by inject()
+    private val db: app.yomu.core.database.YomuDatabase by inject()
+
+    override suspend fun doWork(): Result {
+        val now = System.currentTimeMillis()
+        val staleTempCutoff = now - STALE_TEMP_MS
+        val convertedGraceCutoff = now - CONVERTED_GRACE_MS
+
+        runWorkerStep {
+            val cacheDir = applicationContext.cacheDir
+            listOf("rar", "audiozip", "share", "book-sync").forEach { name ->
+                val dir = java.io.File(cacheDir, name)
+                if (dir.isDirectory && dir.lastModified() < staleTempCutoff) dir.deleteRecursively()
+            }
+            cacheDir.listFiles()?.forEach { f ->
+                if (f.lastModified() >= staleTempCutoff) return@forEach
+                if (f.name.startsWith("dict_import_") ||
+                    (f.isFile && f.name.startsWith("bundled-") && f.name.endsWith(".tmp")) ||
+                    (f.isFile && f.name.startsWith("ext-") && f.name.endsWith(".tmp"))
+                ) {
+                    f.deleteRecursively()
+                }
+            }
+        }.onFailure { Timber.w(it, "Temp cache cleanup failed") }
+
+        val bookRows = runWorkerStep { books.allIdsAndCovers() }.getOrNull()
+        if (bookRows != null) {
+            val liveIds = bookRows.mapTo(HashSet(bookRows.size)) { it.first }
+            runWorkerStep { covers.pruneOrphans(bookRows.mapNotNull { it.second }) }
+                .onFailure { Timber.w(it, "Cover orphan cleanup failed") }
+            runWorkerStep {
+                val convertedRoot = java.io.File(applicationContext.filesDir, "converted")
+                if (convertedRoot.isDirectory) {
+                    // Legacy converted/*.epub
+                    convertedRoot.listFiles()?.forEach { f ->
+                        if (f.isFile && f.name.endsWith(".epub", ignoreCase = true) && f.lastModified() < convertedGraceCutoff) {
+                            f.delete()
+                        }
+                    }
+                    // v2/<bookId>.epub orphans with 1h grace period for in-flight non-atomic writes
+                    val v2 = java.io.File(convertedRoot, "v2")
+                    if (v2.isDirectory) {
+                        v2.listFiles()?.forEach { f ->
+                            if (!f.isFile || !f.name.endsWith(".epub", ignoreCase = true)) return@forEach
+                            if (f.lastModified() >= convertedGraceCutoff) return@forEach
+                            val id = f.nameWithoutExtension.toLongOrNull()
+                            if (id == null || id !in liveIds) f.delete()
+                        }
+                    }
+                }
+            }.onFailure { Timber.w(it, "Converted orphan cleanup failed") }
+        }
+
+        runWorkerStep {
+            db.translationCache().trim(now - TRANSLATION_MAX_AGE_MS)
+            db.translationCache().trimTo(TRANSLATION_MAX_ENTRIES)
+        }.onFailure { Timber.w(it, "Translation cache trim failed") }
+
+        runWorkerStep {
+            db.dictionaries().trimHistory(LOOKUP_HISTORY_MAX_ENTRIES)
+        }.onFailure { Timber.w(it, "Lookup history trim failed") }
+
+        return Result.success()
+    }
+
+    companion object {
+        const val NAME = "storage_maintenance"
+        private const val STALE_TEMP_MS = 24L * 60 * 60 * 1000
+        private const val CONVERTED_GRACE_MS = 60L * 60 * 1000
+        private const val TRANSLATION_MAX_AGE_MS = 90L * 24 * 60 * 60 * 1000
+        private const val TRANSLATION_MAX_ENTRIES = 5_000
+        private const val LOOKUP_HISTORY_MAX_ENTRIES = 1_000
+    }
+}
+
 /** Schedules all periodic background work according to the current settings. */
 class WorkScheduler(private val context: Context, private val settings: AppSettings, private val catalog: CatalogRepository) {
     private val wm get() = WorkManager.getInstance(context)
@@ -579,12 +673,36 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
         scheduleBackup()
         scheduleReminder()
         scheduleSync()
+        scheduleMaintenance()
     }
 
-    /** Feeds are checked once a day while the device has a connection; the worker skips a feed that answers 304. */
+    fun scheduleMaintenance() {
+        val request = PeriodicWorkRequestBuilder<StorageMaintenanceWorker>(24, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .build()
+        wm.enqueueUniquePeriodicWork(StorageMaintenanceWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+    }
+
+    /**
+     * Feeds are checked once a day while the device has a connection; the worker skips a feed that answers 304.
+     * Skips scheduling (and cancels any existing periodic run) when there are no enabled subscriptions.
+     * Call again after adding the first subscription, enabling one, or restoring a backup.
+     */
     suspend fun scheduleSubscriptions() {
+        val subscriptions = runCatching {
+            org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<app.yomu.data.audio.AudioSubscriptionRepository>()
+        }.getOrNull()
+        val hasEnabled = if (subscriptions != null) {
+            runWorkerStep { subscriptions.observe().first().any { it.enabled } }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (!hasEnabled) {
+            wm.cancelUniqueWork(AudioSubscriptionWorker.NAME)
+            return
+        }
         val request = PeriodicWorkRequestBuilder<AudioSubscriptionWorker>(24, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
             .build()
         wm.enqueueUniquePeriodicWork(AudioSubscriptionWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
@@ -595,7 +713,10 @@ class WorkScheduler(private val context: Context, private val settings: AppSetti
             return
         }
         val hours = settings.autoScanHours.get().coerceAtLeast(1).toLong()
-        wm.enqueueUniquePeriodicWork(LibraryScanWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, PeriodicWorkRequestBuilder<LibraryScanWorker>(hours, TimeUnit.HOURS).build())
+        val request = PeriodicWorkRequestBuilder<LibraryScanWorker>(hours, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
+            .build()
+        wm.enqueueUniquePeriodicWork(LibraryScanWorker.NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
     suspend fun scheduleUpdates() {

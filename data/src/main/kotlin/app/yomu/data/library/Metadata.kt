@@ -100,7 +100,23 @@ object MetadataExtractor {
         return ExtractedMeta(title = m.title.ifBlank { fallbackTitle }, authors = m.authors, description = m.description, language = m.language)
     }
 
-    private fun read(context: Context, uri: Uri): ByteArray = Files.open(context, uri).use { it.readBytes() }
+    private const val MAX_CONVERT_READ_BYTES = 48L * 1024 * 1024
+
+    private fun read(context: Context, uri: Uri): ByteArray = Files.open(context, uri).use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > MAX_CONVERT_READ_BYTES) {
+                throw java.io.IOException("File exceeds ${MAX_CONVERT_READ_BYTES / (1024 * 1024)} MiB limit")
+            }
+            out.write(buffer, 0, n)
+        }
+        out.toByteArray()
+    }
 
     private fun fromConverted(c: Converted, fallbackTitle: String): ExtractedMeta {
         val m = c.builder.meta

@@ -130,7 +130,15 @@ class BookRepositoryImpl(
 
     fun buildQuery(q: LibraryQuery): SimpleSQLiteQuery {
         val args = mutableListOf<Any>()
-        val sql = StringBuilder("SELECT books.* FROM books WHERE 1 = 1")
+        val sql = StringBuilder(
+            if (q.sort == LibrarySort.GENRE) {
+                "SELECT books.* FROM books " +
+                    "LEFT JOIN (SELECT bt.bookId, MIN(t.name) AS genre FROM book_tags bt JOIN tags t ON t.id = bt.tagId GROUP BY bt.bookId) first_tag " +
+                    "ON first_tag.bookId = books.id WHERE 1 = 1"
+            } else {
+                "SELECT books.* FROM books WHERE 1 = 1"
+            },
+        )
         val f = q.filter
         if (f.formats.isNotEmpty()) {
             sql.append(" AND books.format IN (").append(f.formats.joinToString(",") { "?" }).append(")")
@@ -186,18 +194,83 @@ class BookRepositoryImpl(
             LibrarySort.AUTHOR -> "books.authorsText COLLATE NOCASE $dir, books.seriesName, books.seriesIndex"
             LibrarySort.ADDED -> "books.addedAt $dir, books.id $dir"
             LibrarySort.LAST_READ -> "books.lastReadAt $dir, books.addedAt $dir"
+            LibrarySort.GENRE -> "COALESCE(first_tag.genre, '') $dir, books.id $dir"
+            LibrarySort.STATUS -> "books.status $dir, books.id $dir"
+            LibrarySort.RATING -> "books.rating $dir, books.id $dir"
             LibrarySort.PROGRESS -> "books.progress $dir, books.id $dir"
         }
         sql.append(" ORDER BY ").append(order)
         return SimpleSQLiteQuery(sql.toString(), args.toTypedArray())
     }
 
+    private suspend fun batchTags(ids: List<Long>): Map<Long, List<String>> {
+        if (ids.isEmpty()) return emptyMap()
+        val out = HashMap<Long, MutableList<String>>(ids.size)
+        for (chunk in ids.distinct().chunked(SQL_IN_CHUNK)) {
+            for (row in db.tags().tagsForBooks(chunk)) {
+                out.getOrPut(row.bookId) { mutableListOf() }.add(row.name)
+            }
+        }
+        return out
+    }
+
     fun pagedBooks(query: LibraryQuery): Flow<PagingData<Book>> =
-        Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, enablePlaceholders = false)) { books.pagingSource(buildQuery(query)) }
-            .flow.map { data -> data.map { it.toDomain(db.tags().tagsFor(it.id)) } }
+        Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, enablePlaceholders = false)) {
+            val delegate = books.pagingSource(buildQuery(query))
+            object : androidx.paging.PagingSource<Int, Book>() {
+                override val jumpingSupported: Boolean get() = delegate.jumpingSupported
+                override val keyReuseSupported: Boolean get() = delegate.keyReuseSupported
+                private val cb: () -> Unit = { invalidate() }
+                init {
+                    delegate.registerInvalidatedCallback(cb)
+                    registerInvalidatedCallback { delegate.unregisterInvalidatedCallback(cb); delegate.invalidate() }
+                }
+                override fun getRefreshKey(state: androidx.paging.PagingState<Int, Book>): Int? {
+                    val anchor = state.anchorPosition ?: return null
+                    return anchor
+                }
+                override suspend fun load(params: LoadParams<Int>): LoadResult<Int, Book> {
+                    return when (val r = delegate.load(params)) {
+                        is LoadResult.Page -> {
+                            val tagMap = batchTags(r.data.map { it.id })
+                            LoadResult.Page(
+                                data = r.data.map { it.toDomain(tagMap[it.id].orEmpty()) },
+                                prevKey = r.prevKey,
+                                nextKey = r.nextKey,
+                                itemsBefore = r.itemsBefore,
+                                itemsAfter = r.itemsAfter,
+                            )
+                        }
+                        is LoadResult.Error -> LoadResult.Error(r.throwable)
+                        is LoadResult.Invalid -> LoadResult.Invalid()
+                    }
+                }
+            }
+        }.flow
 
     override fun observeBooks(query: LibraryQuery): Flow<List<Book>> = books.observeRaw(buildQuery(query)).map { l ->
-        l.map { it.toDomain(db.tags().tagsFor(it.id)) }
+        val tagMap = batchTags(l.map { it.id })
+        l.map { it.toDomain(tagMap[it.id].orEmpty()) }
+    }
+
+    suspend fun getProgressMap(bookIds: Collection<Long>): Map<Long, Locator> {
+        if (bookIds.isEmpty()) return emptyMap()
+        val out = HashMap<Long, Locator>(bookIds.size)
+        for (chunk in bookIds.distinct().chunked(SQL_IN_CHUNK)) {
+            for (entity in db.progress().getAll(chunk)) {
+                runCatching { entity.locatorJson.toLocator() }.getOrNull()?.let {
+                    out[entity.bookId] = it
+                }
+            }
+        }
+        return out
+    }
+
+    suspend fun allIdsAndCovers(): List<Pair<Long, String?>> =
+        books.allIdsAndCovers().map { it.id to it.coverPath }
+
+    private companion object {
+        const val SQL_IN_CHUNK = 900
     }
 
     override fun observeContinueReading(limit: Int): Flow<List<Book>> = books.observeContinue(limit).map { l -> l.map { it.toDomain() } }

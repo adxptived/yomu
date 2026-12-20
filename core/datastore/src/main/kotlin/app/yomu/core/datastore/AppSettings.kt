@@ -6,7 +6,6 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -151,7 +150,13 @@ class AppSettings(
     val showContinueReading = bool("show_continue", true)
 
     /** The "From the catalog" row on the library home: hidden, or moved under the books. */
-    val libraryShelfHidden = bool("library_shelf_hidden", false)
+    val libraryShelfHidden = bool("library_shelf_hidden", true)
+    val libraryUnified = bool("library_unified", false)
+    val personalMarks = json(
+        "catalog_personal_marks",
+        emptyMap<String, app.yomu.domain.model.PersonalMark>(),
+        MapSerializer(String.serializer(), app.yomu.domain.model.PersonalMark.serializer()),
+    )
     val libraryShelfBelow = bool("library_shelf_below", false)
 
     /** Covers are replaced by their generated placeholder everywhere in the app (and the home-screen widget). */
@@ -285,8 +290,11 @@ class AppSettings(
      */
     suspend fun migrateContentPreference() {
         val key = stringPreferencesKey("content_preference")
-        store.edit { prefs ->
-            val legacy = prefs[booleanPreferencesKey("show_nsfw")]
+        val legacyKey = booleanPreferencesKey("show_nsfw")
+        val current = store.data.first()
+        if (key in current || current[legacyKey] == null) return
+        store.editOffMain { prefs ->
+            val legacy = prefs[legacyKey]
             if (key !in prefs && legacy != null) prefs[key] = ContentPreference.fromLegacyShowNsfw(legacy).name
         }
     }

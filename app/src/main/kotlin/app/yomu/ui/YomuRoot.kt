@@ -56,7 +56,16 @@ import app.yomu.core.ui.theme.YomuTheme
 import app.yomu.domain.model.RadialLabelStyle
 import app.yomu.feature.settings.AppLockScreen
 import app.yomu.navigation.YomuNavigation
+import kotlinx.coroutines.flow.combine
 import kotlin.math.roundToInt
+
+private data class AppUiState(
+    val incognito: Boolean = false,
+    val paperPress: Boolean = true,
+    val coverAccent: Boolean = false,
+    val radialDrag: Boolean = true,
+    val radialLabelStyle: RadialLabelStyle = RadialLabelStyle.SHORT,
+)
 
 /** Theme, global locals, onboarding, the navigation shell and the app lock overlay. */
 @Composable
@@ -66,12 +75,25 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     val whatsNew by viewModel.whatsNew.collectAsStateWithLifecycle()
     val crash by viewModel.crash.collectAsStateWithLifecycle()
     val hideCovers by viewModel.hideCovers.collectAsStateWithLifecycle()
-    val incognito by viewModel.settings.incognito.flow.collectAsStateWithLifecycle(initialValue = false)
-    val paperPress by viewModel.settings.paperPressIndicationEnabled.flow.collectAsStateWithLifecycle(initialValue = true)
-    val coverAccent by viewModel.settings.coverAccentColors.flow.collectAsStateWithLifecycle(initialValue = false)
-    val radialDrag by viewModel.settings.radialDrag.flow.collectAsStateWithLifecycle(initialValue = true)
-    val radialLabelStyle by viewModel.settings.radialLabelStyle.flow.collectAsStateWithLifecycle(initialValue = RadialLabelStyle.SHORT)
-    val radialLabelMode = when (radialLabelStyle) {
+    val uiStateFlow = remember(viewModel.settings) {
+        combine(
+            viewModel.settings.incognito.flow,
+            viewModel.settings.paperPressIndicationEnabled.flow,
+            viewModel.settings.coverAccentColors.flow,
+            viewModel.settings.radialDrag.flow,
+            viewModel.settings.radialLabelStyle.flow,
+        ) { incognito, paperPress, coverAccent, radialDrag, radialLabelStyle ->
+            AppUiState(
+                incognito = incognito,
+                paperPress = paperPress,
+                coverAccent = coverAccent,
+                radialDrag = radialDrag,
+                radialLabelStyle = radialLabelStyle,
+            )
+        }
+    }
+    val uiState by uiStateFlow.collectAsStateWithLifecycle(initialValue = AppUiState())
+    val radialLabelMode = when (uiState.radialLabelStyle) {
         RadialLabelStyle.SHORT -> RadialWheelLabelMode.SHORT
         RadialLabelStyle.ICONS_ONLY -> RadialWheelLabelMode.ICONS_ONLY
         RadialLabelStyle.FULL -> RadialWheelLabelMode.FULL
@@ -80,7 +102,7 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
     val systemReduceMotion = rememberSystemReduceMotion()
     val s = state ?: return
     val reduceMotion = s.reduceMotion || systemReduceMotion
-    YomuTheme(s.theme.copy(paperPressEnabled = paperPress), reduceMotionOverride = reduceMotion) {
+    YomuTheme(s.theme.copy(paperPressEnabled = uiState.paperPress), reduceMotionOverride = reduceMotion) {
         val view = LocalView.current
         val lightBackground = MaterialTheme.colorScheme.background.luminance() > 0.5f
         // Reapply only when the app theme changes. A reader can override the icon tone for its paper.
@@ -93,13 +115,13 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
         CompositionLocalProvider(
             LocalHapticsEnabled provides s.haptics,
             LocalHideCovers provides hideCovers,
-            LocalIncognito provides incognito,
+            LocalIncognito provides uiState.incognito,
             LocalHintStore provides hints,
             LocalLauncherIcons provides launcherIcons,
             LocalDimTopBars provides s.dimTopBars,
             LocalReduceMotion provides reduceMotion,
-            LocalCoverAccentEnabled provides coverAccent,
-            LocalRadialDrag provides radialDrag,
+            LocalCoverAccentEnabled provides uiState.coverAccent,
+            LocalRadialDrag provides uiState.radialDrag,
             LocalRadialLabelMode provides radialLabelMode,
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

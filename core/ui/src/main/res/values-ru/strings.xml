@@ -93,4 +93,13 @@
     <string name="nav_open_details">Открыть карточку</string>
     <string name="nav_continue_action">Продолжить чтение</string>
     <string name="invalid_input">Некорректное значение</string>
+    <string name="library_rating_text">Ваша оценка книги</string>
+    <string name="library_rate_n">Оценка %1$d из 5</string>
+    <string name="library_rating_clear">Сбросить оценку</string>
+    <string name="status_new">Новые</string>
+    <string name="status_reading">Читаю</string>
+    <string name="status_finished">Прочитано</string>
+    <string name="status_on_hold">Отложено</string>
+    <string name="status_dropped">Брошено</string>
+    <string name="status_planned">В планах</string>
 </resources>

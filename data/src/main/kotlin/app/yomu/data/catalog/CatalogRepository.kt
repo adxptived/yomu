@@ -74,7 +74,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.Collections
-import java.util.concurrent.ConcurrentHashMap
 import app.yomu.sources.mangadex.MangaDexSource
 import app.yomu.sources.novels.RanobeLibSource
 
@@ -127,7 +126,17 @@ class CatalogRepository(
     private val network: NetworkMonitor? = null,
 ) {
     private val dao = db.catalog()
-    private val sourceTagCache = ConcurrentHashMap<Long, List<Pair<String, String?>>>()
+    private val sourceTagCache = object : LinkedHashMap<Long, List<Pair<String, String?>>>(MAX_SOURCE_TAG_CACHE, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<Pair<String, String?>>>?): Boolean =
+            size > MAX_SOURCE_TAG_CACHE
+    }
+
+    private fun getCachedSourceTags(sourceId: Long): List<Pair<String, String?>>? =
+        synchronized(sourceTagCache) { sourceTagCache[sourceId] }
+
+    private fun cacheSourceTags(sourceId: Long, entries: List<Pair<String, String?>>) {
+        synchronized(sourceTagCache) { sourceTagCache[sourceId] = entries }
+    }
 
     /** Recent failures per source id (see [SourceHealth]). */
     val health: StateFlow<Map<Long, SourceHealth>> get() = healthTracker.state
@@ -704,7 +713,7 @@ class CatalogRepository(
                         } ?: return@withPermit
                         val entries = schema.searchTagEntries()
                         if (entries.isNotEmpty()) {
-                            sourceTagCache[info.id] = entries
+                            cacheSourceTags(info.id, entries)
                         }
                         if (schema.hasReloadHint()) {
                             lazyTargets += info
@@ -765,8 +774,8 @@ class CatalogRepository(
                             } catch (_: Throwable) {
                                 emptyList()
                             }
-                            if (entries.isNotEmpty() && entries != sourceTagCache[info.id]) {
-                                sourceTagCache[info.id] = entries
+                            if (entries.isNotEmpty() && entries != getCachedSourceTags(info.id)) {
+                                cacheSourceTags(info.id, entries)
                                 refreshed = true
                             }
                         }
@@ -800,8 +809,8 @@ class CatalogRepository(
                                             return@withPermit
                                         }
                                         val entries = schema.searchTagEntries()
-                                        if (entries.isNotEmpty() && entries != sourceTagCache[info.id]) {
-                                            sourceTagCache[info.id] = entries
+                                        if (entries.isNotEmpty() && entries != getCachedSourceTags(info.id)) {
+                                            cacheSourceTags(info.id, entries)
                                             updated = true
                                         }
                                         if (schema.hasReloadHint()) {
@@ -837,7 +846,7 @@ class CatalogRepository(
         )
         val merged = LinkedHashMap<String, Acc>()
         for (info in targets) {
-            val entries = sourceTagCache[info.id] ?: continue
+            val entries = getCachedSourceTags(info.id) ?: continue
             for ((rawLabel, groupName) in entries) {
                 val clean = rawLabel.trim()
                 if (clean.isEmpty()) continue
@@ -1371,6 +1380,7 @@ class CatalogRepository(
         private const val WARM_TAGS_TIMEOUT_MS = 2_500L
         private const val PAGE_LIST_TTL_MS = 5 * 60_000L
         private const val NOVEL_CONTENT_TTL_MS = 10 * 60_000L
+        private const val MAX_SOURCE_TAG_CACHE = 128
     }
 }
 

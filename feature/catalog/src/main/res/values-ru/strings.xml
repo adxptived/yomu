@@ -296,6 +296,10 @@
 
     <string name="ext_title">Расширения</string>
     <string name="ext_hint">Источники, совместимые с Mihon/Tachiyomi, обновления и репозитории</string>
+    <string name="source_updates_no_repos">Для проверки обновлений расширений добавьте APK-репозиторий</string>
+    <string name="source_updates_paused">Все APK-репозитории приостановлены</string>
+    <string name="source_updates_incomplete">Не удалось проверить часть репозиториев</string>
+    <string name="source_updates_current">Все расширения обновлены</string>
     <string name="ext_refresh">Проверить обновления</string>
     <string name="ext_show_nsfw">Показывать расширения 18+</string>
     <string name="ext_installed_tab">Установленные</string>
@@ -508,6 +512,7 @@
     <string name="sources_search_hint">Имя или язык источника</string>
     <string name="sources_show_grid">Показать источники сеткой</string>
     <string name="sources_show_list">Показать источники списком</string>
+    <string name="sources_change_layout">Изменить вид источников</string>
     <string name="sources_layout_title">Вид</string>
     <string name="sources_layout_list">Список</string>
     <string name="sources_layout_compact">Компактно</string>
@@ -1069,4 +1074,9 @@
     <string name="ext_filters">Фильтры</string>
     <string name="ext_compatible">Только совместимые пакеты</string>
     <string name="title_jump_to_current">К текущей главе</string>
+    <string name="sources_add_repo">Добавить репозиторий</string>
+    <string name="sources_add_source">Добавить источник</string>
+    <string name="title_my_status">Мой статус</string>
+    <string name="title_auto_status">По прогрессу чтения</string>
+    <string name="source_auto_detect">Авто</string>
 </resources>

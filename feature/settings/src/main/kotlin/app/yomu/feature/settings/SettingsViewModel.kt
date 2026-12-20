@@ -627,23 +627,62 @@ class SettingsViewModel(
 
     // Storage
 
-    fun refreshUsage() = viewModelScope.launch(ScreenErrors) { usage.value = withContext(Dispatchers.IO) { downloads.storageUsage() } }
+    fun refreshUsage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
+        usage.value = downloads.cachedStorageUsage(force = force)
+    }
 
-    fun clearCache() = viewModelScope.launch(ScreenErrors) {
-        withContext(Dispatchers.IO) { downloads.clearCache() }
-        refreshUsage()
-        _events.send(SettingsEvent.Message(R.string.set_cache_cleared))
+    fun clearCache() = clearCacheCategory(
+        readBytes = { it.cache },
+        clear = downloads::clearCache,
+    )
+
+    fun clearImageCache() = clearCacheCategory(
+        readBytes = { it.imageCache },
+        clear = downloads::clearImageCache,
+    )
+
+    fun clearAudioCache() = clearCacheCategory(
+        readBytes = { it.audioCache },
+        clear = downloads::clearAudioCache,
+    )
+
+    fun clearNetworkCache() = clearCacheCategory(
+        readBytes = { it.networkCache },
+        clear = downloads::clearNetworkCache,
+    )
+
+    fun clearTempCache() = clearCacheCategory(
+        readBytes = { it.tempCache },
+        clear = downloads::clearTempCache,
+    )
+
+    private fun clearCacheCategory(
+        readBytes: (StorageUsage) -> Long,
+        clear: () -> Unit,
+    ) = viewModelScope.launch(ScreenErrors) {
+        val before = usage.value?.let(readBytes) ?: 0L
+        withContext(Dispatchers.IO) { clear() }
+        val after = downloads.cachedStorageUsage(force = true)
+        usage.value = after
+        val freed = (before - readBytes(after)).coerceAtLeast(0L)
+        _events.send(
+            if (freed > 0L) {
+                SettingsEvent.Message(R.string.set_cache_cleared_freed, listOf(app.yomu.core.common.Files.humanSize(freed)))
+            } else {
+                SettingsEvent.Message(R.string.set_cache_cleared)
+            },
+        )
     }
 
     fun clearConverted() = viewModelScope.launch(ScreenErrors) {
         val files = withContext(Dispatchers.IO) { downloads.clearConverted() }
-        refreshUsage()
+        usage.value = downloads.cachedStorageUsage(force = true)
         _events.send(SettingsEvent.Message(R.string.set_converted_cleared, listOf(files)))
     }
 
     fun clearDownloadedChapters() = viewModelScope.launch(ScreenErrors) {
         val chapters = withContext(Dispatchers.IO) { downloads.clearDownloadedChapters() }
-        refreshUsage()
+        usage.value = downloads.cachedStorageUsage(force = true)
         _events.send(SettingsEvent.Message(R.string.set_chapters_cleared, listOf(chapters)))
     }
 

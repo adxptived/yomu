@@ -21,6 +21,7 @@ import java.io.OutputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 enum class OutFormat(val ext: String, val mime: String) { JPEG("jpg", "image/jpeg"), PNG("png", "image/png"), WEBP("webp", "image/webp") }
 
@@ -116,9 +117,12 @@ object ImageOps {
         if (format == OutFormat.JPEG && bmp.hasAlpha()) {
             // JPEG has no alpha: flatten on white.
             val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-            Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }
-            flat.compress(f, quality, out)
-            flat.recycle()
+            try {
+                Canvas(flat).apply { drawColor(Color.WHITE); drawBitmap(bmp, 0f, 0f, null) }
+                flat.compress(f, quality, out)
+            } finally {
+                flat.recycle()
+            }
         } else {
             bmp.compress(f, quality, out)
         }
@@ -142,11 +146,17 @@ object ImageOps {
     fun autoCropRect(bmp: Bitmap, tolerance: Int = 28): CropRect {
         val scale = 300f / max(bmp.width, bmp.height)
         val small = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).roundToInt().coerceAtLeast(1), (bmp.height * scale).roundToInt().coerceAtLeast(1), true) else bmp
-        val w = small.width
-        val h = small.height
-        val px = IntArray(w * h)
-        small.getPixels(px, 0, w, 0, 0, w, h)
-        if (small !== bmp) small.recycle()
+        val w: Int
+        val h: Int
+        val px: IntArray
+        try {
+            w = small.width
+            h = small.height
+            px = IntArray(w * h)
+            small.getPixels(px, 0, w, 0, 0, w, h)
+        } finally {
+            if (small !== bmp) small.recycle()
+        }
         val corners = listOf(px[0], px[w - 1], px[(h - 1) * w], px[h * w - 1])
         val bg = corners.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: px[0]
         fun close(c: Int) = abs(Color.red(c) - Color.red(bg)) <= tolerance && abs(Color.green(c) - Color.green(bg)) <= tolerance && abs(Color.blue(c) - Color.blue(bg)) <= tolerance
@@ -184,11 +194,29 @@ object ImageOps {
         return Bitmap.createBitmap(bmp, 0, 0, half, bmp.height) to Bitmap.createBitmap(bmp, half, 0, bmp.width - half, bmp.height)
     }
 
-    /** Joins two pages side by side (scaled to the same height). */
+    /** Joins two pages side by side (scaled to the same height, downscaled to stay within [MAX_PIXELS]). */
     fun join(left: Bitmap, right: Bitmap): Bitmap {
-        val h = max(left.height, right.height)
-        val lw = left.width * h / left.height
-        val rw = right.width * h / right.height
+        require(left.width > 0 && left.height > 0 && right.width > 0 && right.height > 0) {
+            "Bitmaps must have positive dimensions"
+        }
+        val maxH = max(left.height, right.height).toLong()
+        val rawLw = (left.width.toLong() * maxH) / left.height.toLong()
+        val rawRw = (right.width.toLong() * maxH) / right.height.toLong()
+        val totalPixels = (rawLw + rawRw) * maxH
+        val scale = if (totalPixels > MAX_PIXELS) sqrt(MAX_PIXELS.toDouble() / totalPixels.toDouble()) else 1.0
+        var h = (maxH * scale).roundToInt().coerceAtLeast(1)
+        var lw = (rawLw * scale).roundToInt().coerceAtLeast(1)
+        var rw = (rawRw * scale).roundToInt().coerceAtLeast(1)
+        val scaledPixels = (lw.toLong() + rw.toLong()) * h.toLong()
+        if (scaledPixels > MAX_PIXELS) {
+            val ratio = MAX_PIXELS.toDouble() / scaledPixels.toDouble()
+            if (h > 1) {
+                h = (h * ratio).toInt().coerceAtLeast(1)
+            } else {
+                lw = (lw * ratio).toInt().coerceAtLeast(1)
+                rw = (rw * ratio).toInt().coerceAtLeast(1)
+            }
+        }
         val out = Bitmap.createBitmap(lw + rw, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         c.drawColor(Color.WHITE)
@@ -202,11 +230,15 @@ object ImageOps {
     fun rendered(file: File, rotation: Int): Pair<ByteArray, String> {
         val format = formatOf(file).let { if (it == OutFormat.PNG) it else OutFormat.JPEG }
         val bmp = decode(file)
-        val rotated = rotate(bmp, rotation)
-        val bytes = encode(rotated, format, 92)
-        if (rotated !== bmp) rotated.recycle()
-        bmp.recycle()
-        return bytes to format.ext
+        var rotated: Bitmap? = null
+        try {
+            rotated = rotate(bmp, rotation)
+            val bytes = encode(rotated, format, 92)
+            return bytes to format.ext
+        } finally {
+            if (rotated != null && rotated !== bmp) rotated.recycle()
+            bmp.recycle()
+        }
     }
 }
 
@@ -219,65 +251,79 @@ object EditorExports {
         val margin = 36
         val width = pageW - margin * 2
         val doc = PdfDocument()
-        val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; color = Color.BLACK }
-        val heading = TextPaint(body).apply { textSize = 16f; typeface = Typeface.DEFAULT_BOLD }
-        var pageNo = 0
         var page: PdfDocument.Page? = null
-        var y = 0
-        fun newPage() {
-            page?.let { doc.finishPage(it) }
-            pageNo++
-            page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
-            y = margin
-        }
-        fun draw(text: String, paint: TextPaint, spacingAfter: Int) {
-            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.15f).build()
-            var line = 0
-            while (line < layout.lineCount) {
-                if (page == null || y + (layout.getLineBottom(line) - layout.getLineTop(line)) > pageH - margin) newPage()
-                // Draw as many lines as fit on the current page.
-                val startTop = layout.getLineTop(line)
-                var end = line
-                while (end < layout.lineCount && y + layout.getLineBottom(end) - startTop <= pageH - margin) end++
-                if (end == line) end = line + 1
-                val canvas = page!!.canvas
-                canvas.save()
-                canvas.translate(margin.toFloat(), (y - startTop).toFloat())
-                canvas.clipRect(0, startTop, width, layout.getLineBottom(end - 1))
-                layout.draw(canvas)
-                canvas.restore()
-                y += layout.getLineBottom(end - 1) - startTop
-                line = end
+        try {
+            val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f; color = Color.BLACK }
+            val heading = TextPaint(body).apply { textSize = 16f; typeface = Typeface.DEFAULT_BOLD }
+            var pageNo = 0
+            var y = 0
+            fun newPage() {
+                page?.let { doc.finishPage(it); page = null }
+                pageNo++
+                page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNo).create())
+                y = margin
             }
-            y += spacingAfter
-        }
-        newPage()
-        draw(title, TextPaint(heading).apply { textSize = 22f }, 24)
-        chapters.forEach { (chapterTitle, text) ->
+            fun draw(text: String, paint: TextPaint, spacingAfter: Int) {
+                val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(0f, 1.15f).build()
+                var line = 0
+                while (line < layout.lineCount) {
+                    if (page == null || y + (layout.getLineBottom(line) - layout.getLineTop(line)) > pageH - margin) newPage()
+                    // Draw as many lines as fit on the current page.
+                    val startTop = layout.getLineTop(line)
+                    var end = line
+                    while (end < layout.lineCount && y + layout.getLineBottom(end) - startTop <= pageH - margin) end++
+                    if (end == line) end = line + 1
+                    val canvas = page!!.canvas
+                    canvas.save()
+                    canvas.translate(margin.toFloat(), (y - startTop).toFloat())
+                    canvas.clipRect(0, startTop, width, layout.getLineBottom(end - 1))
+                    layout.draw(canvas)
+                    canvas.restore()
+                    y += layout.getLineBottom(end - 1) - startTop
+                    line = end
+                }
+                y += spacingAfter
+            }
             newPage()
-            if (chapterTitle.isNotBlank()) draw(chapterTitle, heading, 12)
-            text.split("\n").filter { it.isNotBlank() }.forEach { draw(it, body, 4) }
+            draw(title, TextPaint(heading).apply { textSize = 22f }, 24)
+            chapters.forEach { (chapterTitle, text) ->
+                newPage()
+                if (chapterTitle.isNotBlank()) draw(chapterTitle, heading, 12)
+                text.split("\n").filter { it.isNotBlank() }.forEach { draw(it, body, 4) }
+            }
+            page?.let { doc.finishPage(it); page = null }
+            doc.writeTo(out)
+        } finally {
+            page?.let { runCatching { doc.finishPage(it) } }
+            doc.close()
         }
-        page?.let { doc.finishPage(it) }
-        doc.writeTo(out)
-        doc.close()
     }
 
     /** One image per PDF page (pages are downscaled to 1600 px on the long side). */
     fun mangaPdf(ws: MangaWorkspace, out: OutputStream, progress: (Float) -> Unit) {
         val doc = PdfDocument()
-        ws.pages.forEachIndexed { i, p ->
-            val bmp = ImageOps.decode(ws.file(p), maxSide = 1600)
-            val rotated = ImageOps.rotate(bmp, p.rotation)
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(rotated.width, rotated.height, i + 1).create())
-            page.canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
-            doc.finishPage(page)
-            if (rotated !== bmp) rotated.recycle()
-            bmp.recycle()
-            progress((i + 1f) / ws.pages.size)
+        try {
+            ws.pages.forEachIndexed { i, p ->
+                val bmp = ImageOps.decode(ws.file(p), maxSide = 1600)
+                var rotated: Bitmap? = null
+                try {
+                    rotated = ImageOps.rotate(bmp, p.rotation)
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(rotated.width, rotated.height, i + 1).create())
+                    try {
+                        page.canvas.drawBitmap(rotated, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+                    } finally {
+                        doc.finishPage(page)
+                    }
+                } finally {
+                    if (rotated != null && rotated !== bmp) rotated.recycle()
+                    bmp.recycle()
+                }
+                progress((i + 1f) / ws.pages.size)
+            }
+            doc.writeTo(out)
+        } finally {
+            doc.close()
         }
-        doc.writeTo(out)
-        doc.close()
     }
 
     /** Image EPUB (one page per document, right-to-left when the manga flag is set). */

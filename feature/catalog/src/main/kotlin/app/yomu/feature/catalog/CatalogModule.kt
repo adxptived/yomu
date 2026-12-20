@@ -12,7 +12,20 @@ data class SearchArgs(val query: String? = null, val migrateFrom: Long? = null, 
 
 val catalogModule = module {
     viewModel { CatalogHomeViewModel(androidContext(), get(), get(), get(), get(), get()) }
-    viewModel { CatalogSmartFeedViewModel(androidContext(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { params ->
+        CatalogSmartFeedViewModel(
+            androidContext(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get(),
+            hubFeedCache = getOrNull(),
+            startInSourceScope = params.getOrNull<Boolean>() ?: false,
+        )
+    }
     viewModel { DiscoverViewModel(get(), get(), get(), get(), get()) }
     viewModel { (args: BrowseArgs) -> SourceBrowseViewModel(args.sourceId, args.query, args.navUrl, args.navTitle, args.tab, androidContext(), get(), get(), get()) }
     viewModel { (args: SearchArgs) -> GlobalSearchViewModel(args.query, args.migrateFrom, get(), get(), get(), get(), args.tags) }

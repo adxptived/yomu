@@ -234,7 +234,30 @@ class EpubController(
         view.destroy()
     }
 
-    private fun customFonts(): List<File> = fontsDir.listFiles()?.filter { it.isFile }.orEmpty()
+    private val pendingEvals = java.util.Collections.synchronizedSet(HashSet<kotlinx.coroutines.CancellableContinuation<String?>>())
+    private val footnoteDocCache = android.util.LruCache<Int, Document>(4)
+    @Volatile private var cachedFontsDirMtime: Long = -1L
+    @Volatile private var cachedFontFiles: List<File> = emptyList()
+
+    /** Releases listener, pending JS eval continuations and main-thread callbacks when the owning ViewModel clears. */
+    fun close() {
+        listener = null
+        main.removeCallbacksAndMessages(null)
+        val pending = synchronized(pendingEvals) { pendingEvals.toList().also { pendingEvals.clear() } }
+        for (cont in pending) {
+            if (cont.isActive) cont.resume(null)
+        }
+        footnoteDocCache.evictAll()
+    }
+
+    private fun customFonts(): List<File> {
+        val mtime = fontsDir.lastModified()
+        if (mtime != cachedFontsDirMtime) {
+            cachedFontsDirMtime = mtime
+            cachedFontFiles = fontsDir.listFiles()?.filter { it.isFile }.orEmpty()
+        }
+        return cachedFontFiles
+    }
 
     fun css(): String = if (document.isFixedLayout(chapter)) {
         ":root{--yomu-accent:#%06X;--yomu-blend:multiply;}".format(accent and 0xFFFFFF)
@@ -507,18 +530,31 @@ class EpubController(
 
     /** Evaluates an expression returning a string and decodes the JSON string literal produced by the WebView. */
     private suspend fun eval(expr: String): String? = suspendCancellableCoroutine { cont ->
-        main.post {
+        pendingEvals.add(cont)
+        cont.invokeOnCancellation { pendingEvals.remove(cont) }
+        val posted = main.post {
+            if (!cont.isActive) {
+                pendingEvals.remove(cont)
+                return@post
+            }
             val view = webView
             if (view == null) {
-                cont.resume(null)
+                pendingEvals.remove(cont)
+                if (cont.isActive) cont.resume(null)
                 return@post
             }
             view.evaluateJavascript("(function(){try{return window.yomu?$expr:null}catch(e){return null}})()") { raw ->
+                pendingEvals.remove(cont)
+                if (!cont.isActive) return@evaluateJavascript
                 val value = runCatching {
                     if (raw == null || raw == "null") null else json.decodeFromString<String>(raw)
                 }.getOrNull()
                 if (cont.isActive) cont.resume(value)
             }
+        }
+        if (!posted) {
+            pendingEvals.remove(cont)
+            if (cont.isActive) cont.resume(null)
         }
     }
 
@@ -557,9 +593,9 @@ class EpubController(
         return "<!DOCTYPE html>" + doc.outerHtml()
     }
 
-    /** The cached whole-book document with this load's CSP, styles, config and target injected. */
-    private fun renderBook(): String {
-        val raw = wholeBookHtml?.readText() ?: return ""
+    /** Streams the cached whole-book HTML file while replacing [BookHtml.MARKER] on the fly (no triple heap copy). */
+    private fun openBookStream(): java.io.InputStream {
+        val file = wholeBookHtml ?: return ByteArrayInputStream(ByteArray(0))
         val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
         val head = buildString {
             append("<meta http-equiv=\"Content-Security-Policy\" content=\"").append(CSP.replace(NONCE, nonce)).append("\">")
@@ -570,7 +606,91 @@ class EpubController(
                 .append(config(pendingTarget, chapter, stripChapters = false)).append(";</script>")
             append("<script nonce=\"").append(nonce).append("\" src=\"/__yomu/reader.js\"></script>")
         }
-        return raw.replace(BookHtml.MARKER, head)
+        val marker = BookHtml.MARKER.toByteArray(Charsets.UTF_8)
+        val replacement = head.toByteArray(Charsets.UTF_8)
+        return ReplacingInputStream(file.inputStream().buffered(), marker, replacement)
+    }
+
+    /** Single-pass streaming replacement of the first occurrence of [marker] without any fixed header-size limit. */
+    private class ReplacingInputStream(
+        private val source: java.io.InputStream,
+        private val marker: ByteArray,
+        private val replacement: ByteArray,
+    ) : java.io.InputStream() {
+        private var replaced = false
+        private val lookahead = ByteArray(marker.size)
+        private var laStart = 0
+        private var laCount = 0
+        private var repPos = 0
+        private var emittingRep = false
+        private var eof = false
+
+        override fun read(): Int {
+            val single = ByteArray(1)
+            val n = read(single, 0, 1)
+            return if (n <= 0) -1 else single[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            var written = 0
+            while (written < len) {
+                if (emittingRep) {
+                    val copy = minOf(len - written, replacement.size - repPos)
+                    System.arraycopy(replacement, repPos, b, off + written, copy)
+                    repPos += copy
+                    written += copy
+                    if (repPos >= replacement.size) {
+                        emittingRep = false
+                        replaced = true
+                    }
+                    continue
+                }
+                if (replaced) {
+                    val n = source.read(b, off + written, len - written)
+                    if (n == -1) return if (written == 0) -1 else written
+                    written += n
+                    continue
+                }
+                // Fill lookahead up to marker.size
+                while (!eof && laCount < marker.size) {
+                    val next = source.read()
+                    if (next == -1) {
+                        eof = true
+                    } else {
+                        lookahead[(laStart + laCount) % marker.size] = next.toByte()
+                        laCount++
+                    }
+                }
+                if (laCount == marker.size && matchesMarker()) {
+                    laStart = 0
+                    laCount = 0
+                    repPos = 0
+                    emittingRep = true
+                    continue
+                }
+                if (laCount > 0) {
+                    b[off + written] = lookahead[laStart]
+                    laStart = (laStart + 1) % marker.size
+                    laCount--
+                    written++
+                } else {
+                    return if (written == 0) -1 else written
+                }
+            }
+            return written
+        }
+
+        private fun matchesMarker(): Boolean {
+            for (i in marker.indices) {
+                if (lookahead[(laStart + i) % marker.size] != marker[i]) return false
+            }
+            return true
+        }
+
+        override fun close() {
+            source.close()
+        }
     }
 
     private fun mime(path: String): String = when (path.substringAfterLast('.').lowercase()) {
@@ -600,7 +720,7 @@ class EpubController(
         return try {
             when {
                 path == BOOK_PATH && wholeBookHtml != null -> {
-                    WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream(renderBook().toByteArray()))
+                    WebResourceResponse("text/html", "UTF-8", openBookStream())
                 }
                 path.startsWith("__yomu/") -> {
                     val name = path.removePrefix("__yomu/")
@@ -750,12 +870,15 @@ class EpubController(
         fun footnote(href: String): String = runCatching { footnoteHtml(href) }.onFailure { Timber.w(it, "Footnote $href") }.getOrDefault("")
 
         private fun footnoteHtml(href: String): String {
-            val path = EpubPaths.resolve(document.chapterPath(chapter), href)
+            val currentChapter = chapter
+            val path = EpubPaths.resolve(document.chapterPath(currentChapter), href)
             val id = href.substringAfter('#', "")
             val index = document.chapterIndexOf(path)
             if (index < 0 || id.isEmpty()) return ""
-            val raw = runBlocking(Dispatchers.IO) { document.chapterHtml(index) }
-            val doc = Jsoup.parse(raw)
+            val doc = footnoteDocCache.get(index) ?: run {
+                val raw = runBlocking(Dispatchers.IO) { document.chapterHtml(index) }
+                Jsoup.parse(raw).also { footnoteDocCache.put(index, it) }
+            }
             val el = doc.getElementById(id) ?: return ""
             val holder = if (el.tagName() == "a") el.closest("li,p,aside,div,dd") ?: el.parent() ?: el else el
             return holder.html()

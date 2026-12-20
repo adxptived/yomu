@@ -743,6 +743,15 @@ fun ReaderScreen(
     }
     val radialWheel = rememberRadialWheelController()
     val normalizedPageActions = remember(pageActions) { QuickActions.normalize(pageActions) }
+    val canLockZoom = data is ReaderContent.Pdf || data is ReaderContent.Manga
+    val zoomLocked = if (data is ReaderContent.Pdf) pdfSettings.zoomLock else mangaSettings.zoomLock
+    val zoomLabel = stringResource(if (zoomLocked) R.string.reader_zoom_lock_on else R.string.reader_zoom_lock_off)
+    val zoomAction = stringResource(if (zoomLocked) R.string.reader_unlock_zoom else R.string.reader_lock_zoom)
+    val zoomIcon = if (zoomLocked) Icons.Filled.Lock else Icons.Filled.LockOpen
+    val toggleZoom: () -> Unit = {
+        if (data is ReaderContent.Pdf) viewModel.updatePdf { it.copy(zoomLock = !it.zoomLock) }
+        else viewModel.updateManga { it.copy(zoomLock = !it.zoomLock) }
+    }
     val pageMenuEntries = pageMenu?.let { req ->
         normalizedPageActions
             .filter { it.enabled && (!incognito || it.action != PageAction.SHARE) && viewModel.isPageActionSupported(it.action, req.context) }
@@ -755,7 +764,12 @@ fun ReaderScreen(
                 ) {
                     haptic.perform(); viewModel.runPageAction(req.context, cfg.action)
                 }
-            }
+            } + if (canLockZoom) {
+                listOf(QuickMenuItem("zoom-lock", zoomIcon, zoomAction) {
+                    viewModel.pageMenu.value = null
+                    toggleZoom()
+                })
+            } else emptyList()
     }.orEmpty()
     val pageMenuWheel = pageMenu?.takeIf { pageMenuStyle == QuickMenuStyle.RADIAL && pageMenuEntries.isNotEmpty() }?.let { req ->
         val wheelTitle = stringResource(R.string.reader_page_n, req.page + 1)
@@ -960,34 +974,6 @@ fun ReaderScreen(
         }
 
         EdgeAdjustPill(edge, edgeShown, Modifier.align(Alignment.Center))
-
-        // Zoom lock: pages and comics open at the zoom of the current page. A side button, within thumb reach.
-        // Hidden while a sheet or the quick panel is open: it used to hang over their top edge like a leftover.
-        if (chrome && sheet == ReaderSheet.NONE && !quickPanel && (data is ReaderContent.Pdf || data is ReaderContent.Manga)) {
-            val locked = if (data is ReaderContent.Pdf) pdfSettings.zoomLock else mangaSettings.zoomLock
-            val label = stringResource(if (locked) R.string.reader_zoom_lock_on else R.string.reader_zoom_lock_off)
-            ReaderControlsTheme(common.transparentBars, readingLight) {
-                Surface(
-                    onClick = {
-                        if (data is ReaderContent.Pdf) viewModel.updatePdf { it.copy(zoomLock = !it.zoomLock) }
-                        else viewModel.updateManga { it.copy(zoomLock = !it.zoomLock) }
-                    },
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = Dimens.l).size(Dimens.touch)
-                        .glassFinish(GlassFinishRole.Tool, CircleShape, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            if (locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                            contentDescription = label,
-                            modifier = Modifier.size(22.dp),
-                            tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
 
         bilingual?.let { p ->
             LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
@@ -1323,44 +1309,61 @@ fun ReaderScreen(
                 }
                 val spread = pdfController?.visiblePages(position.page)?.takeIf { it.first < it.last }
                 ReaderControlsTheme(common.transparentBars, readingLight) {
-                    ReaderBottomBar(
-                        navLabels = navLabels,
-                        backdrop = backdrop,
-                        paper = readingBackground.takeIf { paperControls },
-                        preview = paperPreview,
-                        position = position,
-                        marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
-                        chapterMarks = chapterStarts,
-                        isText = data is ReaderContent.Text,
-                        pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
-                        isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
-                        spread = spread,
-                        reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
-                        canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
-                        canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
-                        cpm = cpm,
-                        onDrag = { seekDrag = it },
-                        onPanelTop = { seekPanelTop = it },
-                        onSliderBounds = { bottomSliderBounds = it },
-                        onSeek = viewModel::seekTotal,
-                        onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
-                        onGoToPage = { jumpMode = it },
-                        onPrevChapter = viewModel::prevChapter,
-                        onNextChapter = viewModel::nextChapter,
-                        bookmarked = bookmarkedHere,
-                        autoScroll = autoScroll,
-                        actions = barActions,
-                        onMore = { sheet = ReaderSheet.MORE },
-                        onBarAction = { action ->
-                            when (action) {
-                                ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
-                                ReaderBarAction.SEARCH -> { searchSeed = ""; sheet = ReaderSheet.SEARCH }
-                                ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
-                                ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
-                                ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
+                    Column(Modifier.fillMaxWidth()) {
+                        if (canLockZoom && sheet == ReaderSheet.NONE && !quickPanel) {
+                            Surface(
+                                onClick = toggleZoom,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                                modifier = Modifier.align(Alignment.End).padding(end = Dimens.l, bottom = Dimens.s)
+                                    .size(Dimens.touch)
+                                    .glassFinish(GlassFinishRole.Tool, CircleShape, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(zoomIcon, zoomLabel, Modifier.size(22.dp),
+                                        tint = if (zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
-                        },
-                    )
+                        }
+                        ReaderBottomBar(
+                            navLabels = navLabels,
+                            backdrop = backdrop,
+                            paper = readingBackground.takeIf { paperControls },
+                            preview = paperPreview,
+                            position = position,
+                            marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
+                            chapterMarks = chapterStarts,
+                            isText = data is ReaderContent.Text,
+                            pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
+                            isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
+                            spread = spread,
+                            reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
+                            canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
+                            canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
+                            cpm = cpm,
+                            onDrag = { seekDrag = it },
+                            onPanelTop = { seekPanelTop = it },
+                            onSliderBounds = { bottomSliderBounds = it },
+                            onSeek = viewModel::seekTotal,
+                            onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
+                            onGoToPage = { jumpMode = it },
+                            onPrevChapter = viewModel::prevChapter,
+                            onNextChapter = viewModel::nextChapter,
+                            bookmarked = bookmarkedHere,
+                            autoScroll = autoScroll,
+                            actions = barActions,
+                            onMore = { sheet = ReaderSheet.MORE },
+                            onBarAction = { action ->
+                                when (action) {
+                                    ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
+                                    ReaderBarAction.SEARCH -> { searchSeed = ""; sheet = ReaderSheet.SEARCH }
+                                    ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
+                                    ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
+                                    ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }

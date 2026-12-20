@@ -1,6 +1,9 @@
 package app.yomu.feature.catalog
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.outlined.FileOpen
+import app.yomu.core.ui.components.FilterSheetBody
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,15 +15,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.material.icons.outlined.ExpandLess
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.filled.Language
+import org.koin.androidx.compose.koinViewModel
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.yomu.core.ui.components.CircleIconButton
 import app.yomu.core.ui.components.ActionIcons
-import app.yomu.core.ui.components.GlassPill
-import app.yomu.core.ui.components.ExpandVisibility
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -75,7 +77,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -94,7 +95,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.RadialAction
@@ -112,7 +112,6 @@ import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
-import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
@@ -143,10 +142,13 @@ internal fun SourcesManagerContent(
     onShowLanguages: (Boolean) -> Unit,
     onAtTopChanged: (Boolean) -> Unit,
     onSelectGroup: (GroupedSource) -> Unit,
-    onAddSource: () -> Unit,
+    onConnect: (String?, ConnectionMethod?) -> Unit,
+    snackbar: SnackbarHostState,
     onPickFolder: () -> Unit,
+    onReviewUpdates: (String?) -> Unit,
+    addRepository: Boolean,
+    onRepositoryShown: () -> Unit,
     onOpenExtensions: () -> Unit,
-    onOpenRepositories: () -> Unit,
     onOpenWebView: (String) -> Unit,
     onOpenSourceSettings: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -158,6 +160,7 @@ internal fun SourcesManagerContent(
     val allLangs by viewModel.allLanguages.collectAsStateWithLifecycle()
     val languageCounts by viewModel.languageCounts.collectAsStateWithLifecycle()
     val health by viewModel.health.collectAsStateWithLifecycle()
+    val pending by viewModel.pendingExtensions.collectAsStateWithLifecycle()
     val checkingSources by viewModel.checkingSources.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshingSources.collectAsStateWithLifecycle()
     val sourcesLayout by viewModel.sourcesLayout.collectAsStateWithLifecycle()
@@ -165,6 +168,15 @@ internal fun SourcesManagerContent(
 
     var removeFor by remember { mutableStateOf<SourceInfo?>(null) }
     val listState = rememberLazyListState()
+    var linkKind by rememberSaveable { mutableStateOf("auto") }
+    var linkText by remember { mutableStateOf("") }
+    LaunchedEffect(addRepository, query, editing, state.ready) {
+        if (addRepository && query.isBlank() && !editing && state.ready) {
+            linkKind = "repo"
+            listState.scrollToItem(0)
+            onRepositoryShown()
+        }
+    }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
             .distinctUntilChanged()
@@ -249,6 +261,13 @@ internal fun SourcesManagerContent(
                     shortLabel = if (group.pinned) wheelUnpinShort else wheelPinShort,
                 ) { viewModel.setPinned(s.id, !group.pinned) },
             )
+            s.extensionPkg?.let { pkg ->
+                if (pending.any { it.installed.pkg == pkg }) {
+                    add(RadialAction(ActionIcons.Download, resources.getString(R.string.ext_update)) {
+                        onReviewUpdates(pkg)
+                    })
+                }
+            }
             if (s.hasSettings) {
                 add(
                     RadialAction(ActionIcons.Adjust, wheelSettings, shortLabel = wheelSettingsShort) {
@@ -361,119 +380,54 @@ internal fun SourcesManagerContent(
                     if (!editing && query.isBlank()) {
                         item(key = "add-sources") {
                             SourceActions(
-                                extensionUpdates = state.extensionUpdates,
-                                onAddLink = onAddSource,
+                                kind = linkKind,
+                                setKind = { linkKind = it },
+                                link = linkText,
+                                setLink = { linkText = it },
+                                onConnect = onConnect,
+                                snackbar = snackbar,
                                 onOpenExtensions = onOpenExtensions,
-                                onOpenRepositories = onOpenRepositories,
                                 onPickFolder = onPickFolder,
                             )
                         }
                     }
                     item(key = "source-visibility") {
-                        var showAdultControls by rememberSaveable { mutableStateOf(false) }
-                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                            SourceExcludedNoticeRow(
+                        if (!editing) {
+                            SourceFilterBar(
+                                filter = filter,
+                                langs = langs,
+                                onOpenFilters = { onShowFilters(true) },
+                                onOpenLanguages = { onShowLanguages(true) },
+                                onUpdate = viewModel::updateSourceFilter,
                                 listing = listingCompat,
                                 searching = query.isNotBlank(),
                                 onToggleExcluded = { viewModel.showExcludedSources(!state.showingExcludedGroups) },
-                            )
-
-                            if (!editing && state.allowAdultSearch) {
-                                val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 40.dp)
-                                        .clickable { showAdultControls = !showAdultControls }
-                                        .padding(horizontal = Dimens.l, vertical = Dimens.xxs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.VisibilityOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.ext_nsfw),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = if (state.hideNsfwInFeed) {
-                                            stringResource(R.string.source_hidden)
-                                        } else {
-                                            stringResource(R.string.source_show_all)
+                                compact = true,
+                                layoutAction = {
+                                    val current = stringResource(sourcesLayout.labelRes())
+                                    CircleIconButton(
+                                        icon = sourcesLayout.icon(),
+                                        contentDescription = stringResource(R.string.sources_change_layout),
+                                        modifier = Modifier.semantics { stateDescription = current },
+                                        size = 36.dp,
+                                        onClick = {
+                                            val modes = SourcesListLayout.entries
+                                            viewModel.setSourcesLayout(modes[(sourcesLayout.ordinal + 1) % modes.size])
                                         },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
                                     )
-                                    Icon(
-                                        if (showAdultControls) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                ExpandVisibility(showAdultControls) {
-                                    Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xxs)) {
-                                        YomuCard(Modifier.fillMaxWidth()) {
-                                            Column {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = Dimens.touch)
-                                                        .clickable { viewModel.setHideNsfwInFeed(!state.hideNsfwInFeed) }
-                                                        .padding(horizontal = Dimens.m, vertical = Dimens.xs),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                                                ) {
-                                                    Text(
-                                                        text = stringResource(R.string.catalog_hide_nsfw_in_feed),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    YomuSwitch(
-                                                        checked = state.hideNsfwInFeed,
-                                                        onCheckedChange = { viewModel.setHideNsfwInFeed(it) },
-                                                    )
-                                                }
-                                                if (state.hideNsfwInFeed) {
-                                                    Row(
-                                                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                                                            .clickable { viewModel.setConcealAdultTags(!conceal) }
-                                                            .padding(horizontal = Dimens.m, vertical = Dimens.xs),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                    ) {
-                                                        Text(stringResource(R.string.conceal_adult_search_tags), Modifier.weight(1f).padding(end = Dimens.m), style = MaterialTheme.typography.bodyMedium)
-                                                        YomuSwitch(checked = conceal, onCheckedChange = { viewModel.setConcealAdultTags(it) })
-                                                    }
-                                                }
+                                },
+                                quickAction = {
+                                    app.yomu.core.ui.components.ToolbarPill(
+                                        icon = if (state.extensionUpdates > 0) ActionIcons.Download else ActionIcons.Refresh,
+                                        label = stringResource(if (refreshing) R.string.source_check_running else R.string.catalog_tab_updates),
+                                        badge = state.extensionUpdates,
+                                        onClick = {
+                                            if (!refreshing) {
+                                                if (state.extensionUpdates > 0) onReviewUpdates(null) else viewModel.refreshSources()
                                             }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (!editing && installedAdultSourcesHidden) {
-                                TextButton(
-                                    onClick = { viewModel.showInstalledAdultSources() },
-                                    modifier = Modifier.padding(horizontal = Dimens.l),
-                                ) {
-                                    Text(stringResource(R.string.catalog_show_installed_adult))
-                                }
-                            }
-                        }
-                    }
-                    if (!editing && groups.isNotEmpty()) {
-                        item(key = "source-layout") {
-                            SourcesLayoutSwitcher(
-                                layout = sourcesLayout,
-                                onSelect = viewModel::setSourcesLayout,
-                                modifier = Modifier.padding(top = Dimens.xs),
+                                        },
+                                    )
+                                },
                             )
                         }
                     }
@@ -748,6 +702,26 @@ internal fun SourcesManagerContent(
             },
             layout = sourcesLayout,
             onLayout = viewModel::setSourcesLayout,
+            visibilityOptions = {
+                if (state.allowAdultSearch) {
+                    val conceal by viewModel.concealAdultTags.collectAsStateWithLifecycle(initialValue = true)
+                    SheetRowDivider()
+                    CheckRow(stringResource(R.string.catalog_hide_nsfw_in_feed), state.hideNsfwInFeed) {
+                        viewModel.setHideNsfwInFeed(it)
+                    }
+                    if (state.hideNsfwInFeed) {
+                        SheetRowDivider()
+                        CheckRow(stringResource(R.string.conceal_adult_search_tags), conceal) {
+                            viewModel.setConcealAdultTags(it)
+                        }
+                    }
+                }
+                if (installedAdultSourcesHidden) {
+                    TextButton(onClick = { viewModel.showInstalledAdultSources() }) {
+                        Text(stringResource(R.string.catalog_show_installed_adult))
+                    }
+                }
+            },
             onDismiss = { onShowFilters(false) },
         )
     }
@@ -787,50 +761,121 @@ internal fun SourcesManagerContent(
 
 @Composable
 private fun SourceActions(
-    extensionUpdates: Int,
-    onAddLink: () -> Unit,
+    kind: String,
+    setKind: (String) -> Unit,
+    link: String,
+    setLink: (String) -> Unit,
+    onConnect: (String?, ConnectionMethod?) -> Unit,
+    snackbar: SnackbarHostState,
     onOpenExtensions: () -> Unit,
-    onOpenRepositories: () -> Unit,
     onPickFolder: () -> Unit,
 ) {
-    val extLabel = stringResource(R.string.ext_title)
-    LazyRow(
-        Modifier.fillMaxWidth().padding(vertical = Dimens.xxs),
-        contentPadding = PaddingValues(horizontal = Dimens.l),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item(key = "add-link") {
-            SourceAction(ActionIcons.Add, stringResource(R.string.sources_quick_add_link), onAddLink)
-        }
-        item(key = "extensions") {
-            SourceAction(
-                Icons.Filled.Extension,
-                if (extensionUpdates > 0) "$extLabel · $extensionUpdates" else extLabel,
-                onOpenExtensions,
-            )
-        }
-        item(key = "repos") {
-            SourceAction(Icons.Outlined.Public, stringResource(R.string.ext_repos_tab), onOpenRepositories)
-        }
-        item(key = "folder") {
-            SourceAction(Icons.Filled.Folder, stringResource(R.string.sources_quick_add_folder), onPickFolder)
+    var novelOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val context = LocalContext.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val detected = remember(link) { SourceConnectionFlow.detectRepoLink(link) }
+    val repository = kind == "repo" || (kind == "auto" && detected != null)
+    val novel = novelOverride ?: (detected?.kind == RepoLinkKind.LNREADER)
+    val method = when (kind) {
+        "opds" -> ConnectionMethod.OPDS
+        "audio" -> ConnectionMethod.AUDIO_LINK
+        else -> null
+    }
+    var showRepository by rememberSaveable { mutableStateOf(false) }
+    val address = detected?.url ?: link.trim()
+    fun edit(value: String) {
+        setLink(value)
+        novelOverride = null
+        showRepository = false
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+        SourceLinkField(
+            link = link, onLinkChange = ::edit,
+            onPasteClipboard = { readClipboardText(context)?.let(::edit) },
+            onSubmitLink = {
+                focus.clearFocus()
+                if (repository) showRepository = true else onConnect(link.trim().ifEmpty { null }, method)
+            },
+            method = method,
+            repository = repository,
+            onPickFolder = onPickFolder,
+            typeSelector = {
+                YomuSegmentedTabs(
+                    tabs = listOf(
+                        YomuSegmentedTab("auto", stringResource(R.string.source_auto_detect)),
+                        YomuSegmentedTab("repo", stringResource(R.string.source_repo)),
+                        YomuSegmentedTab("opds", "OPDS"),
+                        YomuSegmentedTab("audio", stringResource(R.string.connection_kind_audio)),
+                    ),
+                    selectedKey = kind,
+                    onSelect = setKind,
+                    contentPadding = PaddingValues(0.dp),
+                )
+            },
+        )
+        if (showRepository && repository && address.isNotBlank()) {
+            val model = koinViewModel<ExtensionsViewModel>()
+            val connected by model.connected.collectAsStateWithLifecycle()
+            CatalogEventsEffect(model.events, snackbar)
+            LaunchedEffect(connected) {
+                if (connected != null) {
+                    model.connected.value = null
+                    edit("")
+                    setKind("auto")
+                    onOpenExtensions()
+                }
+            }
+            fun dismiss() {
+                showRepository = false
+                model.dismissPreview()
+                model.dismissLnPreview()
+            }
+            LaunchedEffect(address) {
+                if (novel) model.previewLnRepository(address) else model.previewStore(address)
+            }
+            YomuSheet(onDismiss = ::dismiss) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
+                    SheetTitle(
+                        stringResource(R.string.ext_add_repo),
+                        subtitle = android.net.Uri.parse(address).host,
+                    )
+                    Box(Modifier.padding(horizontal = Dimens.l)) {
+                        RepositoryEditor(model, novel, { novelOverride = it }, ::dismiss, address)
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SourceAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-        GlassPill(onClick = onClick, modifier = modifier) {
-            Row(
-                Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+internal fun SourcesMenu(
+    expanded: Boolean,
+    onRefresh: () -> Unit,
+    onInstalled: () -> Unit,
+    onAvailable: () -> Unit,
+    onRepositories: () -> Unit,
+    onInstallFile: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onLanguages: () -> Unit,
+    onDisplay: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    fun open(action: () -> Unit) {
+        onDismiss()
+        action()
+    }
+    YomuDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        YomuMenuItem(stringResource(R.string.ext_refresh), { open(onRefresh) }, icon = ActionIcons.Refresh)
+        YomuMenuItem(stringResource(R.string.ext_installed_tab), { open(onInstalled) }, icon = Icons.Filled.Extension)
+        YomuMenuItem(stringResource(R.string.ext_available_tab), { open(onAvailable) }, icon = ActionIcons.Download)
+        YomuMenuItem(stringResource(R.string.ext_repos_tab), { open(onRepositories) }, icon = Icons.Filled.Language)
+        YomuMenuItem(stringResource(R.string.ext_install_file), { open(onInstallFile) }, icon = Icons.Outlined.FileOpen)
+        SheetRowDivider()
+        YomuMenuItem(stringResource(R.string.source_filters_title), { open(onDisplay) }, icon = Icons.Filled.FilterList)
+        YomuMenuItem(stringResource(R.string.sources_languages_chip), { open(onLanguages) }, icon = Icons.Filled.Translate)
+        if (onEdit != null) {
+            YomuMenuItem(stringResource(R.string.source_bulk_edit), { open(onEdit) }, icon = ActionIcons.Edit)
         }
     }
 }
@@ -917,12 +962,16 @@ internal fun SourceScopeFilterSheet(
     onDraftChanged: () -> Unit,
     onResetDraft: () -> Unit,
     onReloadDraft: () -> Unit,
-    onApply: () -> Unit,
+    libraryRule: SearchRule,
+    coverRule: SearchRule,
+    onApply: (SearchRule, SearchRule) -> Unit,
     onSaveTemplate: (String) -> Unit,
     onApplyTemplate: (String) -> Unit,
     onDeleteTemplate: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var library by rememberSaveable { mutableStateOf(libraryRule) }
+    var covers by rememberSaveable { mutableStateOf(coverRule) }
     var tagQuery by rememberSaveable(draftEpoch) { mutableStateOf("") }
     val searchable = remember(draftEpoch, draftFilters) {
         SourceFilterSchemaMapper.matchingTagPaths(draftFilters, "").size > 1
@@ -940,11 +989,15 @@ internal fun SourceScopeFilterSheet(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
                 Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.filters)) }
-                TextButton(onClick = onResetDraft) {
+                TextButton(onClick = {
+                    library = SearchRule.OFF
+                    covers = SearchRule.OFF
+                    if (draftFilters.isNotEmpty()) onResetDraft()
+                }) {
                     Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
                     Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
                 }
-                GlassIconButton(onClick = { savingTemplate = true }) {
+                if (draftFilters.isNotEmpty()) GlassIconButton(onClick = { savingTemplate = true }) {
                     Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
                 }
             }
@@ -958,70 +1011,65 @@ internal fun SourceScopeFilterSheet(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .fillMaxWidth()
-                    .verticalScroll(scroll)
-                    .padding(horizontal = Dimens.l, vertical = Dimens.s),
-            ) {
-                if (templates.isNotEmpty() && tagQuery.isBlank()) {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        templates.forEach { template ->
-                            SourceSavedPill(
-                                template.name,
-                                stringResource(R.string.filter_template_delete, template.name),
-                                onPick = { onApplyTemplate(template.name) },
-                                onRemove = { onDeleteTemplate(template.name) },
-                            )
+            FilterSheetBody(stringResource(R.string.filters_apply), { onApply(library, covers) }, scroll) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+                    if (tagQuery.isBlank()) {
+                        SearchGroup(R.string.search_results_group) {
+                            SearchRuleTabs(R.string.search_library_group, R.string.catalog_all, R.string.search_hide, R.string.search_only, library) { library = it }
+                            SearchRuleTabs(R.string.search_cover_group, R.string.catalog_all, R.string.search_with, R.string.search_without, covers) { covers = it }
                         }
                     }
-                }
-                if (tagQuery.isNotBlank()) {
-                    val matches = remember(draftFilters, draftVersion, tagQuery) {
-                        SourceFilterSchemaMapper.matchingTagPaths(draftFilters, tagQuery)
-                    }
-                    if (matches.isEmpty()) {
-                        EmptyState(
-                            title = stringResource(R.string.filters_nothing_found),
-                            icon = ActionIcons.Search,
-                            modifier = Modifier.fillMaxWidth().padding(top = Dimens.l),
-                        )
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        ) {
-                            matches.forEach { tag ->
-                                TagPill(
-                                    label = tag.name,
-                                    selected = tag.state != Filter.TriState.IGNORE,
-                                    excluded = tag.state == Filter.TriState.EXCLUDE,
-                                    onClick = {
-                                        if (SourceFilterSchemaMapper.cycleQuickTag(draftFilters, tag.path)) onDraftChanged()
-                                    },
+                    if (templates.isNotEmpty() && tagQuery.isBlank()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            templates.forEach { template ->
+                                SourceSavedPill(
+                                    template.name,
+                                    stringResource(R.string.filter_template_delete, template.name),
+                                    onPick = { onApplyTemplate(template.name) },
+                                    onRemove = { onDeleteTemplate(template.name) },
                                 )
                             }
                         }
                     }
-                } else {
-                    SourceFiltersContent(
-                        filters = draftFilters,
-                        version = draftEpoch,
-                        onChanged = onDraftChanged,
-                        loading = filtersLoading,
-                        onReload = onReloadDraft,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (tagQuery.isNotBlank()) {
+                        val matches = remember(draftFilters, draftVersion, tagQuery) {
+                            SourceFilterSchemaMapper.matchingTagPaths(draftFilters, tagQuery)
+                        }
+                        if (matches.isEmpty()) {
+                            EmptyState(
+                                title = stringResource(R.string.filters_nothing_found),
+                                icon = ActionIcons.Search,
+                                modifier = Modifier.fillMaxWidth().padding(top = Dimens.l),
+                            )
+                        } else {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                matches.forEach { tag ->
+                                    TagPill(
+                                        label = tag.name,
+                                        selected = tag.state != Filter.TriState.IGNORE,
+                                        excluded = tag.state == Filter.TriState.EXCLUDE,
+                                        onClick = {
+                                            if (SourceFilterSchemaMapper.cycleQuickTag(draftFilters, tag.path)) onDraftChanged()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        SourceFiltersContent(
+                            filters = draftFilters,
+                            version = draftEpoch,
+                            onChanged = onDraftChanged,
+                            loading = filtersLoading,
+                            onReload = onReloadDraft,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
-            }
-            GlassButton(
-                accent = true,
-                onClick = onApply,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-            ) {
-                Text(stringResource(R.string.filters_apply))
             }
         }
     }

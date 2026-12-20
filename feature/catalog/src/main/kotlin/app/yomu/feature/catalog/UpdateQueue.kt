@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 /** A selected batch belongs to the process, independently of the extensions screen. */
 class ExtensionUpdates(private val extensions: ExtensionManager, private val scope: AppScope) {
     internal val queue = UpdateQueue()
+    internal val installing get() = extensions.installing
+    internal val updates get() = extensions.updates
 
     fun start(selected: List<ExtensionUpdate>) = scope.launch(Dispatchers.Main.immediate + ScreenErrors) {
         val packages = selected.associateBy { it.installed.pkg }

@@ -29,6 +29,7 @@ import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuNavRail
 import app.yomu.core.ui.components.navEdgeBackdrop
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -59,6 +60,7 @@ fun NavShell(
     onPress: (Int) -> Unit = {},
     resume: NavResumeAction? = null,
     captureContent: Boolean = true,
+    backdrop: HazeState = rememberHazeState(),
     content: @Composable () -> Unit,
 ) {
     val horizontal = type == NavigationSuiteType.NavigationRail || type == NavigationSuiteType.NavigationDrawer
@@ -74,7 +76,6 @@ fun NavShell(
     }
     // Composed while visible or still sliding away.
     val onScreen by remember { derivedStateOf { shown.value > 0f } }
-    val backdrop = rememberHazeState()
     val slide = Modifier.graphicsLayer {
         val p = shown.value
         alpha = p

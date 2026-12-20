@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.common.QuietErrors
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.data.book.PdfReflow
@@ -543,7 +544,7 @@ private fun PdfPage(
     val renderKey = settings.renderKey
     LaunchedEffect(controller, index, renderKey.crop) { ratio = controller.ratio(index) }
     LaunchedEffect(controller, index, widthPx, renderScale, renderKey) {
-        if (widthPx > 0) bitmap = runCatching { controller.bitmap(index, (widthPx * renderScale).toInt()).asImageBitmap() }.getOrNull()
+        if (widthPx > 0) bitmap = runCatchingApp { controller.bitmap(index, (widthPx * renderScale).toInt()).asImageBitmap() }.getOrNull()
     }
     val selection = controller.selection
     val hit = controller.currentHit
@@ -551,8 +552,8 @@ private fun PdfPage(
     LaunchedEffect(controller, index, selection, hit, tts) {
         val list = mutableListOf<Pair<RectF, Color>>()
         if (selection != null && selection.page == index) selection.rects.forEach { list += it to Color(0x553F51B5) }
-        if (hit != null && hit.page == index) runCatching { controller.pdf.rects(index, hit.start, hit.length) }.getOrDefault(emptyList()).forEach { list += it to Color(0x66FFB300) }
-        if (tts != null && tts.first == index) runCatching { controller.pdf.rects(index, tts.second, tts.third - tts.second) }.getOrDefault(emptyList()).forEach { list += it to Color(0x446750A4) }
+        if (hit != null && hit.page == index) runCatchingApp { controller.pdf.rects(index, hit.start, hit.length) }.getOrDefault(emptyList()).forEach { list += it to Color(0x66FFB300) }
+        if (tts != null && tts.first == index) runCatchingApp { controller.pdf.rects(index, tts.second, tts.third - tts.second) }.getOrDefault(emptyList()).forEach { list += it to Color(0x446750A4) }
         overlay = list
     }
     val highlights = controller.highlights
@@ -560,7 +561,7 @@ private fun PdfPage(
         hlRects = highlights.filter { it.locator.chapter == index && it.locator.offset != null }.map { h ->
             val start = h.locator.offset ?: 0
             val end = h.locator.endOffset ?: (start + h.text.length)
-            h to runCatching { controller.pdf.rects(index, start, end - start) }.getOrDefault(emptyList())
+            h to runCatchingApp { controller.pdf.rects(index, start, end - start) }.getOrDefault(emptyList())
         }
     }
     var viewRects by remember(index) { mutableStateOf<List<Triple<RectF, Color, HighlightStyle?>>>(emptyList()) }

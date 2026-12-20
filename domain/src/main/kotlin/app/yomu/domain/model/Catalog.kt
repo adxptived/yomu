@@ -2,6 +2,9 @@ package app.yomu.domain.model
 
 enum class ContentType { MANGA, NOVEL, BOOK, AUDIO }
 
+@kotlinx.serialization.Serializable
+data class PersonalMark(val rating: Int = 0, val status: ReadingStatus? = null)
+
 data class CatalogEntry(
     val id: Long = 0,
     val sourceId: Long,
@@ -29,7 +32,17 @@ data class CatalogEntry(
     val updateIntervalHours: Int? = null,
     /** The user left this title out of automatic checks. */
     val updateExcluded: Boolean = false,
-)
+    val personal: PersonalMark = PersonalMark(),
+) {
+    // A non-favourite entry may be evicted and later recreated with a different database id.
+    val personalKey: String get() = sourceId.toString() + ":" + url
+
+    val readingState: ReadingStatus get() = personal.status ?: when {
+        lastReadAt <= 0 -> ReadingStatus.NEW
+        unread > 0 -> ReadingStatus.READING
+        else -> ReadingStatus.FINISHED
+    }
+}
 
 data class ChapterInfo(
     val id: Long = 0,

@@ -1764,10 +1764,21 @@ private fun TrafficLegend(icon: ImageVector, label: String, bytes: Long, color: 
     }
 }
 
+private enum class CacheCategory(
+    val titleRes: Int,
+    val textRes: Int,
+) {
+    IMAGES(R.string.set_storage_cache_images, R.string.set_clear_cache_images_text),
+    AUDIO(R.string.set_storage_cache_audio, R.string.set_clear_cache_audio_text),
+    NETWORK(R.string.set_storage_cache_network, R.string.set_clear_cache_network_text),
+    TEMP(R.string.set_storage_cache_temp, R.string.set_clear_cache_temp_text),
+}
+
 @Composable
 internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
     val usage by vm.usage.collectAsStateWithLifecycle()
     var confirm by remember { mutableStateOf(false) }
+    var confirmCategory by remember { mutableStateOf<CacheCategory?>(null) }
     var confirmConverted by remember { mutableStateOf(false) }
     var confirmChapters by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshUsage() }
@@ -1783,6 +1794,36 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
             PreferenceItem(stringResource(R.string.set_storage_covers), Files.humanSize(u.covers), icon = settingIcon(R.string.set_storage_covers))
         }
         SettingsCard {
+            PreferenceItem(
+                stringResource(R.string.set_storage_cache_images),
+                Files.humanSize(u.imageCache),
+                enabled = u.imageCache > 0L,
+                onClick = { confirmCategory = CacheCategory.IMAGES },
+                icon = settingIcon(R.string.set_storage_covers),
+            )
+            PreferenceItem(
+                stringResource(R.string.set_storage_cache_audio),
+                Files.humanSize(u.audioCache),
+                enabled = u.audioCache > 0L,
+                onClick = { confirmCategory = CacheCategory.AUDIO },
+                icon = settingIcon(R.string.set_clear_cache),
+            )
+            PreferenceItem(
+                stringResource(R.string.set_storage_cache_network),
+                Files.humanSize(u.networkCache),
+                enabled = u.networkCache > 0L,
+                onClick = { confirmCategory = CacheCategory.NETWORK },
+                icon = settingIcon(R.string.set_clear_cache),
+            )
+            PreferenceItem(
+                stringResource(R.string.set_storage_cache_temp),
+                Files.humanSize(u.tempCache),
+                enabled = u.tempCache > 0L,
+                onClick = { confirmCategory = CacheCategory.TEMP },
+                icon = settingIcon(R.string.set_clear_cache),
+            )
+        }
+        SettingsCard {
             PreferenceItem(stringResource(R.string.set_clear_cache), Files.humanSize(u.cache), onClick = { confirm = true }, icon = settingIcon(R.string.set_clear_cache))
             if (u.converted > 0) {
                 PreferenceItem(stringResource(R.string.set_clear_converted), Files.humanSize(u.converted), onClick = { confirmConverted = true }, icon = settingIcon(R.string.set_clear_converted))
@@ -1794,6 +1835,23 @@ internal fun ColumnScope.StorageSection(vm: SettingsViewModel) {
     }
     if (confirm) {
         ConfirmDialog(stringResource(R.string.set_clear_cache), stringResource(R.string.set_clear_cache_text), stringResource(CoreR.string.clear), onConfirm = vm::clearCache, onDismiss = { confirm = false }, destructive = true)
+    }
+    confirmCategory?.let { category ->
+        ConfirmDialog(
+            stringResource(category.titleRes),
+            stringResource(category.textRes),
+            stringResource(CoreR.string.clear),
+            onConfirm = {
+                when (category) {
+                    CacheCategory.IMAGES -> vm.clearImageCache()
+                    CacheCategory.AUDIO -> vm.clearAudioCache()
+                    CacheCategory.NETWORK -> vm.clearNetworkCache()
+                    CacheCategory.TEMP -> vm.clearTempCache()
+                }
+            },
+            onDismiss = { confirmCategory = null },
+            destructive = true,
+        )
     }
     if (confirmConverted) {
         ConfirmDialog(

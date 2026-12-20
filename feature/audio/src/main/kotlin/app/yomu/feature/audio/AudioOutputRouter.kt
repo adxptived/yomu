@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveSlider
+import app.yomu.core.ui.components.FilterActionOverlay
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassPill
@@ -200,99 +201,105 @@ internal fun AudioOutputSheet(
 
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.audio_output), subtitle = output.active.displayName())
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            SheetSectionHeader(stringResource(R.string.audio_output_active))
-            SettingsGroup {
-                output.devices.forEachIndexed { index, device ->
-                    if (index > 0) SheetRowDivider()
-                    OutputDeviceRow(device) {
-                        if (!openSystemOutputSwitcher(context)) {
-                            openBluetoothSettings(context)
+        FilterActionOverlay(
+            modifier = Modifier.weight(1f, fill = false),
+            action = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    GlassButton(
+                        accent = true,
+                        onClick = {
+                            if (!openSystemOutputSwitcher(context)) openBluetoothSettings(context)
+                            onDismiss()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+                    ) {
+                        Icon(Icons.Default.SpeakerGroup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.audio_output_system))
+                    }
+                } else {
+                    GlassButton(
+                        accent = true,
+                        onClick = onDismiss,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(app.yomu.core.ui.R.string.done))
+                    }
+                }
+            },
+        ) { bottom ->
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = bottom)) {
+                SheetSectionHeader(stringResource(R.string.audio_output_active))
+                SettingsGroup {
+                    output.devices.forEachIndexed { index, device ->
+                        if (index > 0) SheetRowDivider()
+                        OutputDeviceRow(device) {
+                            if (!openSystemOutputSwitcher(context)) {
+                                openBluetoothSettings(context)
+                            }
                         }
                     }
                 }
-            }
 
-            if (manager != null) {
-                SheetSectionHeader(stringResource(R.string.audio_volume), Modifier.padding(top = Dimens.s))
-                SettingsGroup {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.VolumeUp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
+                if (manager != null) {
+                    SheetSectionHeader(stringResource(R.string.audio_volume), Modifier.padding(top = Dimens.s))
+                    SettingsGroup {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            ExpressiveSlider(
+                                value = (volumeSlider / maxVolume).coerceIn(0f, 1f),
+                                onValueChange = { fraction ->
+                                    val nextStep = (fraction * maxVolume).roundToInt().coerceIn(0, maxVolume)
+                                    volumeSlider = nextStep.toFloat()
+                                    runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, nextStep, 0) }
+                                },
+                                valueRange = 0f..1f,
+                                valueLabel = { "${((volumeSlider / maxVolume) * 100).roundToInt()}%" },
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                SheetSectionHeader(stringResource(R.string.audio_sound_options), Modifier.padding(top = Dimens.s))
+                CompositionLocalProvider(LocalSettingsStyle provides true) {
+                    SettingsGroup {
+                        PreferenceSwitch(
+                            title = stringResource(R.string.audio_skip_silence),
+                            checked = skipSilence,
+                            onCheckedChange = { onToggleSkipSilence() },
+                            icon = Icons.Default.GraphicEq,
                         )
-                        ExpressiveSlider(
-                            value = (volumeSlider / maxVolume).coerceIn(0f, 1f),
-                            onValueChange = { fraction ->
-                                val nextStep = (fraction * maxVolume).roundToInt().coerceIn(0, maxVolume)
-                                volumeSlider = nextStep.toFloat()
-                                runCatching { manager.setStreamVolume(AudioManager.STREAM_MUSIC, nextStep, 0) }
+                        SheetRowDivider()
+                        PreferenceSwitch(
+                            title = stringResource(R.string.audio_gain),
+                            checked = gainEnabled,
+                            onCheckedChange = { onToggleGain() },
+                            icon = Icons.Default.GraphicEq,
+                        )
+                    }
+
+                    SettingsGroup {
+                        PreferenceItem(
+                            title = stringResource(R.string.audio_output_bluetooth_settings),
+                            icon = Icons.Default.BluetoothAudio,
+                            onClick = {
+                                openBluetoothSettings(context)
+                                onDismiss()
                             },
-                            valueRange = 0f..1f,
-                            valueLabel = { "${((volumeSlider / maxVolume) * 100).roundToInt()}%" },
-                            compact = true,
-                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-            }
-
-            SheetSectionHeader(stringResource(R.string.audio_sound_options), Modifier.padding(top = Dimens.s))
-            CompositionLocalProvider(LocalSettingsStyle provides true) {
-                SettingsGroup {
-                    PreferenceSwitch(
-                        title = stringResource(R.string.audio_skip_silence),
-                        checked = skipSilence,
-                        onCheckedChange = { onToggleSkipSilence() },
-                        icon = Icons.Default.GraphicEq,
-                    )
-                    SheetRowDivider()
-                    PreferenceSwitch(
-                        title = stringResource(R.string.audio_gain),
-                        checked = gainEnabled,
-                        onCheckedChange = { onToggleGain() },
-                        icon = Icons.Default.GraphicEq,
-                    )
-                }
-
-                SettingsGroup {
-                    PreferenceItem(
-                        title = stringResource(R.string.audio_output_bluetooth_settings),
-                        icon = Icons.Default.BluetoothAudio,
-                        onClick = {
-                            openBluetoothSettings(context)
-                            onDismiss()
-                        },
-                    )
-                }
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            GlassButton(
-                accent = true,
-                onClick = {
-                    if (!openSystemOutputSwitcher(context)) openBluetoothSettings(context)
-                    onDismiss()
-                },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s).heightIn(min = Dimens.touch),
-            ) {
-                Icon(Icons.Default.SpeakerGroup, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-                Text(stringResource(R.string.audio_output_system))
-            }
-        } else {
-            YomuSecondaryButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-            ) {
-                Text(stringResource(app.yomu.core.ui.R.string.done))
             }
         }
     }

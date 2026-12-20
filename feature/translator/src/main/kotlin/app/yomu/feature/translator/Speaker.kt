@@ -10,13 +10,23 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pending: Pair<String, String?>? = null
+    private var epoch = 0
 
-    private fun engine(): TextToSpeech = tts ?: TextToSpeech(appContext, this).also { tts = it }
+    private fun engine(): TextToSpeech = tts ?: run {
+        val myEpoch = epoch
+        TextToSpeech(appContext) { status -> onInitForEpoch(myEpoch, status) }.also { tts = it }
+    }
 
     override fun onInit(status: Int) {
+        onInitForEpoch(epoch, status)
+    }
+
+    private fun onInitForEpoch(callEpoch: Int, status: Int) {
+        if (callEpoch != epoch || tts == null) return
         ready = status == TextToSpeech.SUCCESS
-        pending?.let { (t, l) -> if (ready) speak(t, l) }
+        val queued = pending
         pending = null
+        if (ready && queued != null) speak(queued.first, queued.second)
     }
 
     fun speak(text: String, lang: String?) {
@@ -33,13 +43,16 @@ class Speaker(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        pending = null
         tts?.stop()
     }
 
     fun shutdown() {
+        epoch++
+        pending = null
+        ready = false
         tts?.shutdown()
         tts = null
-        ready = false
     }
 }
 

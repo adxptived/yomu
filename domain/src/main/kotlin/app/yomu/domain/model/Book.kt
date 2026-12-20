@@ -73,7 +73,7 @@ data class Book(
 
 data class BookCollection(val id: Long, val name: String, val count: Int = 0)
 
-enum class LibrarySort { TITLE, AUTHOR, ADDED, LAST_READ, PROGRESS }
+enum class LibrarySort { TITLE, AUTHOR, ADDED, LAST_READ, PROGRESS, GENRE, STATUS, RATING }
 
 @Serializable
 data class LibraryFilter(

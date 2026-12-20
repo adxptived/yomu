@@ -13,6 +13,7 @@ import app.yomu.compat.tachiyomi.R
 import app.yomu.compat.tachiyomi.internal.isOutdated
 import app.yomu.compat.tachiyomi.internal.toWebViewHeaders
 import eu.kanade.tachiyomi.network.AndroidCookieJar
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -21,6 +22,7 @@ import timber.log.Timber
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -70,8 +72,10 @@ class CloudflareInterceptor(
             return response
         }
 
-        val state = hostLocks.computeIfAbsent(host) { HostState() }
-        state.waiters.incrementAndGet()
+        val call = chain.call()
+        val state = hostLocks.compute(host) { _, existing ->
+            (existing ?: HostState()).also { it.waiters.incrementAndGet() }
+        }!!
         try {
             state.lock.withLock {
                 // Another request may have solved the challenge while this one waited
@@ -82,24 +86,28 @@ class CloudflareInterceptor(
                     if (afterCooldown > System.currentTimeMillis()) return response
                     if (!prepareWebView()) return response
                     try {
-                        solve(request, response, clearance)
+                        solve(call, request, response, clearance)
                         failedUntil.remove(host)
                     } catch (e: IOException) {
-                        failedUntil[host] = System.currentTimeMillis() + FAILURE_COOLDOWN_MS
+                        if (!call.isCanceled()) {
+                            val now = System.currentTimeMillis()
+                            if (failedUntil.size >= 256) failedUntil.entries.removeIf { it.value <= now }
+                            failedUntil[host] = now + FAILURE_COOLDOWN_MS
+                        }
                         throw e
                     }
                 }
             }
             return chain.proceed(request)
         } finally {
-            if (state.waiters.decrementAndGet() == 0) {
-                hostLocks.remove(host, state)
+            hostLocks.computeIfPresent(host) { _, current ->
+                if (current === state && current.waiters.decrementAndGet() == 0) null else current
             }
         }
     }
 
     override fun intercept(chain: Interceptor.Chain, request: Request, response: Response): Response {
-        solve(request, response, clearance(request.url))
+        solve(chain.call(), request, response, clearance(request.url))
         return chain.proceed(request)
     }
 
@@ -112,22 +120,25 @@ class CloudflareInterceptor(
         return !clearance.isNullOrBlank() && clearance != previousClearance
     }
 
-    private fun solve(request: Request, response: Response, clearance: String?) {
+    private fun solve(call: Call, request: Request, response: Response, clearance: String?) {
         try {
             response.close()
+            if (call.isCanceled()) throw IOException("Canceled")
             cookieManager.remove(request.url, COOKIE_NAMES, 0)
-            resolveWithWebView(request, clearance)
+            resolveWithWebView(call, request, clearance)
         }
         // OkHttp's enqueue only handles IOExceptions: wrap so the app doesn't crash
         catch (e: CloudflareBypassException) {
             throw IOException(context.getString(R.string.compat_cloudflare_failed), e)
+        } catch (e: IOException) {
+            throw e
         } catch (e: Exception) {
             throw IOException(e)
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
-    private fun resolveWithWebView(originalRequest: Request, originalClearance: String?) {
+    private fun resolveWithWebView(call: Call, originalRequest: Request, originalClearance: String?) {
         // OkHttp doesn't support asynchronous interceptors: block this thread until the WebView is done.
         val latch = CountDownLatch(1)
 
@@ -222,7 +233,13 @@ class CloudflareInterceptor(
             }
         }
 
-        latch.awaitFor30Seconds()
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (true) {
+            if (call.isCanceled()) break
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) break
+            if (latch.await(minOf(remainingNanos, TimeUnit.MILLISECONDS.toNanos(250)), TimeUnit.NANOSECONDS)) break
+        }
 
         val cleanupLatch = CountDownLatch(1)
         executor.execute {
@@ -248,6 +265,7 @@ class CloudflareInterceptor(
         if (!cloudflareBypassed.get()) {
             // A clearance from a failed challenge would only be rejected again
             cookieManager.remove(originalRequest.url, COOKIE_NAMES, 0)
+            if (call.isCanceled()) throw IOException("Canceled")
             if (isWebViewOutdated.get()) toast(R.string.compat_webview_outdated)
             createError.get()?.let { Timber.w(it, "Cloudflare WebView creation failed") }
             throw CloudflareBypassException()

@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 dependencies {
+    implementation(project(":core:common"))
     // Everything extensions expect the host to provide at runtime ("common" bundle of extensions-source).
     api(libs.okhttp)
     api(libs.okhttp.brotli)

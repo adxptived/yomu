@@ -376,8 +376,17 @@
     <string name="set_storage_chapters">Downloaded chapters</string>
     <string name="set_storage_converted">Converted books</string>
     <string name="set_storage_covers">Covers</string>
+    <string name="set_storage_cache_images">Image cache</string>
+    <string name="set_storage_cache_audio">Audio stream cache</string>
+    <string name="set_storage_cache_network">Network and extension cache</string>
+    <string name="set_storage_cache_temp">Temporary files</string>
+    <string name="set_cache_cleared_freed">Cache cleared (%1$s freed)</string>
     <string name="set_clear_cache">Clear cache</string>
     <string name="set_clear_cache_text">Cached pages, covers and temporary files will be deleted. Books and downloaded chapters are kept.</string>
+    <string name="set_clear_cache_images_text">Cached images and covers will be deleted. They will be loaded again when needed.</string>
+    <string name="set_clear_cache_audio_text">Cached audio stream segments will be deleted. Active and preloaded tracks are kept.</string>
+    <string name="set_clear_cache_network_text">Cached HTTP responses for the app and extensions will be cleared. Sign-ins and downloads are kept.</string>
+    <string name="set_clear_cache_temp_text">Stale temporary files older than 24 hours will be deleted. Active imports and downloads are kept.</string>
     <string name="set_cache_cleared">Cache cleared</string>
     <string name="set_clear_converted">Clear converted files</string>
     <string name="set_clear_converted_text">Converted book files will be deleted. The original books, progress and downloaded chapters stay.</string>

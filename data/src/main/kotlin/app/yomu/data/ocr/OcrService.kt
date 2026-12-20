@@ -69,13 +69,13 @@ class OcrService(private val db: YomuDatabase) {
 
     /** Keeps the cache bounded by age and count instead of growing with every page ever viewed. */
     private suspend fun trim() {
-        if (++writes % TRIM_EVERY != 0) return
+        if (writes.incrementAndGet() % TRIM_EVERY != 0) return
         val now = System.currentTimeMillis()
         db.ocrCache().deleteBefore(now - MAX_AGE_MS)
         db.ocrCache().trimTo(MAX_ENTRIES)
     }
 
-    @Volatile private var writes = 0
+    private val writes = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun close() = synchronized(recognizers) {
         recognizers.values.forEach { it.close() }

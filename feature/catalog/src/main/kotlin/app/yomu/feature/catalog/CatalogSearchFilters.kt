@@ -1,11 +1,9 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.FilterActionOverlay
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
-import app.yomu.core.ui.components.navEdgeBackdrop
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -16,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.minimumInteractiveComponentSize
 import app.yomu.core.ui.components.GlassPill
@@ -50,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.Icon
@@ -207,8 +205,6 @@ internal fun CatalogFiltersSheet(
     YomuSheet(onDismiss = onDismiss) {
         val focus = LocalFocusManager.current
         val backdrop = rememberHazeState()
-        var footer by remember { mutableStateOf(64.dp) }
-        val density = LocalDensity.current
         if (showFavorites) {
             SelectedTagsSheet(
                 visibleDraft, visibleFavorites, true,
@@ -217,50 +213,72 @@ internal fun CatalogFiltersSheet(
             )
         }
         Column(Modifier.fillMaxWidth().fillMaxHeight(if (showGenres) 0.88f else 0.58f)) {
-            if (showGenres && showOptions) {
-                YomuSegmentedTabs(
-                    tabs = buildList {
-                        add(
-                            YomuSegmentedTab(
-                                "genres",
-                                stringResource(R.string.catalog_find_genres_tags),
-                                count = visibleDraft.size.takeIf { it > 0 },
-                            ),
+            Row(
+                Modifier.fillMaxWidth().padding(end = Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (showGenres && showOptions) {
+                        YomuSegmentedTabs(
+                            tabs = buildList {
+                                add(
+                                    YomuSegmentedTab(
+                                        "genres",
+                                        stringResource(R.string.catalog_find_genres_tags),
+                                        count = visibleDraft.size.takeIf { it > 0 },
+                                    ),
+                                )
+                                add(
+                                    YomuSegmentedTab(
+                                        "options",
+                                        stringResource(R.string.source_filters),
+                                        count = optionCount.takeIf { it > 0 },
+                                    ),
+                                )
+                                if (allowPresets) {
+                                    add(
+                                        YomuSegmentedTab(
+                                            "saved",
+                                            stringResource(R.string.catalog_saved_filters),
+                                            count = presets.size.takeIf { it > 0 },
+                                        ),
+                                    )
+                                }
+                            },
+                            selectedKey = tab,
+                            onSelect = { focus.clearFocus(); tab = it },
+                            transparent = false,
+                            contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
                         )
-                        add(
-                            YomuSegmentedTab(
-                                "options",
-                                stringResource(R.string.source_filters),
-                                count = optionCount.takeIf { it > 0 },
-                            ),
+                    } else {
+                        Text(
+                            stringResource(if (showGenres) R.string.catalog_find_genres_tags else R.string.source_filters),
+                            modifier = Modifier.padding(horizontal = Dimens.l),
+                            style = MaterialTheme.typography.titleLarge,
                         )
-                        if (allowPresets) {
-                            add(
-                                YomuSegmentedTab(
-                                    "saved",
-                                    stringResource(R.string.catalog_saved_filters),
-                                    count = presets.size.takeIf { it > 0 },
-                                ),
-                            )
-                        }
-                    },
-                    selectedKey = tab,
-                    onSelect = { focus.clearFocus(); tab = it },
-                    transparent = false,
-                    contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
-                )
-            } else {
-                Text(
-                    stringResource(if (showGenres) R.string.catalog_find_genres_tags else R.string.source_filters),
-                    modifier = Modifier.padding(horizontal = Dimens.l),
-                    style = MaterialTheme.typography.titleLarge,
-                )
+                    }
+                }
+                GlassIconButton(
+                    onClick = { query = ""; draft = emptySet(); adultSection = false; onClear() },
+                    enabled = draft.isNotEmpty() || optionCount > 0 || query.isNotEmpty() || adultSection,
+                ) {
+                    Icon(Icons.Outlined.RestartAlt, stringResource(R.string.filters_reset))
+                }
             }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
+            FilterActionOverlay(
+                modifier = Modifier.weight(1f),
+                action = {
+                    GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.fillMaxWidth(), accent = true) {
+                        val active = optionCount + if (showGenres) draft.size else 0
+                        val count = if (active > 0) " · $active" else ""
+                        Text(stringResource(R.string.filters_apply) + count)
+                    }
+                },
+            ) { footer ->
                 if (tab == "saved" && allowPresets) {
                     LazyColumn(
                         Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
-                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer + Dimens.s),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
                     ) {
                         item {
                             val count = draft.size + optionCount
@@ -502,7 +520,7 @@ internal fun CatalogFiltersSheet(
                             state = tagList,
                             contentPadding = PaddingValues(
                                 start = Dimens.l, end = Dimens.l,
-                                top = padding.calculateTopPadding(), bottom = footer + Dimens.s,
+                                top = padding.calculateTopPadding(), bottom = footer,
                             ),
                         ) {
                             if (query.isBlank()) {
@@ -569,40 +587,12 @@ internal fun CatalogFiltersSheet(
                 } else {
                     LazyColumn(
                         Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
-                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer + Dimens.s),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
                     ) {
                         item { Column { options() } }
                     }
                 }
-                val footerBg = MaterialTheme.colorScheme.surfaceContainerLow
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .onSizeChanged { footer = with(density) { it.height.toDp() } }
-                        .navEdgeBackdrop(backdrop)
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Transparent,
-                                0.35f to footerBg.copy(alpha = 0.72f),
-                                1f to footerBg,
-                            ),
-                        )
-                        .padding(horizontal = Dimens.l)
-                        .padding(top = Dimens.m, bottom = Dimens.xs),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    GlassButton(
-                        onClick = { query = ""; draft = emptySet(); adultSection = false; onClear() },
-                        enabled = draft.isNotEmpty() || optionCount > 0 || query.isNotEmpty() || adultSection,
-                    ) {
-                        Text(stringResource(R.string.filters_reset))
-                    }
-                    GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.weight(1f), accent = true) {
-                        val active = optionCount + if (showGenres) draft.size else 0
-                        val count = if (active > 0) " · $active" else ""
-                        Text(stringResource(R.string.filters_apply) + count)
-                    }
-                }
+
             }
         }
     }

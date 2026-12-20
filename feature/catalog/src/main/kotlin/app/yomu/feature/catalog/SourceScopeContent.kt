@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.paging.filter
+import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -135,6 +137,7 @@ internal fun SourceScopeContent(
     state: CatalogSmartFeedUiState,
     feedSlot: SourceFeedSlot?,
     inLibrary: Set<String>,
+    resultRules: CatalogResultFilters = CatalogResultFilters(),
     topInset: Dp,
     resetScrollTrigger: Int,
     onResetAllFilters: () -> Unit,
@@ -157,15 +160,20 @@ internal fun SourceScopeContent(
     onSearchOtherSources: () -> Unit = {},
 ) {
     if (feedSlot != null) {
-        key(feedSlot.key) {
-            val items = feedSlot.flow.collectAsLazyPagingItems()
+        key(feedSlot.sourceId, feedSlot.key, resultRules) {
+            val saved = if (resultRules.hideLibrary || resultRules.libraryOnly) inLibrary else emptySet()
+            val items = remember(feedSlot.flow, resultRules, saved) {
+                if (resultRules.count == 0 || feedSlot.locallyFiltered) feedSlot.flow else feedSlot.flow.map { page ->
+                    page.filter { it.isNavigation || resultRules.accepts(it.url, it.thumbnailUrl, saved) }
+                }
+            }.collectAsLazyPagingItems()
             SourceScopeFeedList(
                 sourceId = feedSlot.sourceId,
                 items = items,
                 viewLayout = state.viewLayout,
                 inLibrary = inLibrary,
                 topInset = topInset,
-                hasActiveFilters = (state.sourceSchema?.activeCount ?: 0) > 0 && !state.filtersPausedForSearch,
+                hasActiveFilters = resultRules.count > 0 || (state.sourceSchema?.activeCount ?: 0) > 0 && !state.filtersPausedForSearch,
                 hasQuery = state.searchQuery.isNotBlank(),
                 initialScrollIndex = state.initialScrollIndex,
                 initialScrollOffset = state.initialScrollOffset,
@@ -203,6 +211,7 @@ internal fun SourceScopeContent(
 internal fun SourceScopeToolbar(
     state: CatalogSmartFeedUiState,
     onOpenFilters: () -> Unit,
+    resultCount: Int = 0,
     onCycleQuickTag: (List<Int>) -> Unit,
     onRemoveActiveFilter: (List<Int>) -> Unit,
     onResetAllFilters: () -> Unit,
@@ -233,15 +242,13 @@ internal fun SourceScopeToolbar(
     val browseChoices = !searching && capabilities?.latest == true && capabilities.popular
     val languages = activeGroup != null && activeGroup.variants.size > 1 && activeSource != null
     val filtersControl: @Composable () -> Unit = {
-        if (schema?.hasFilters == true) {
-            ToolbarPill(
-                icon = Icons.Filled.FilterList,
-                label = stringResource(R.string.filters),
-                onClick = onOpenFilters,
-                badge = activeFilters.size,
-                modifier = if (wrapTools) Modifier else Modifier.widthIn(max = if (languages) 112.dp else 148.dp),
-            )
-        }
+        ToolbarPill(
+            icon = Icons.Filled.FilterList,
+            label = stringResource(R.string.filters),
+            onClick = onOpenFilters,
+            badge = activeFilters.size + resultCount,
+            modifier = if (wrapTools) Modifier else Modifier.widthIn(max = if (languages) 112.dp else 148.dp),
+        )
     }
     val sortOrGlobalControl: @Composable () -> Unit = {
         if (browseChoices || !sort?.values.isNullOrEmpty()) {

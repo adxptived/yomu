@@ -6,6 +6,8 @@ import app.yomu.domain.model.Book
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.ContentType
+import app.yomu.domain.model.PersonalMark
+import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.model.LibraryFilter
 import app.yomu.domain.model.LibrarySort
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -15,6 +17,21 @@ import org.junit.jupiter.api.Test
 
 /** The adapters feed the pure expression with the fields each item type actually has. */
 class LibrarySearchWiringTest {
+    @Test
+    fun explicitStatusOverridesUnreadCountsWithoutAddingAFavourite() {
+        val item = CatalogEntry(sourceId = 5, url = "/one", title = "One", unread = 12)
+        val finished = item.copy(personal = PersonalMark(4, ReadingStatus.FINISHED))
+        val dropped = item.copy(id = 2, url = "/two", personal = PersonalMark(2, ReadingStatus.DROPPED))
+        assertFalse(finished.favorite)
+        assertEquals(finished.personalKey, finished.copy(id = 42).personalKey)
+        assertFalse(finished.personalKey == finished.copy(sourceId = 6).personalKey)
+        val query = LibrarySearchAndSort("", LibrarySearchQuery.parse(""), LibrarySort.RATING, false)
+        val titles = listOf(dropped, finished)
+        assertEquals(listOf(finished, dropped), titles.forLibrary(LibraryFilter(), emptySet(), query, emptyMap()))
+        val filter = LibraryFilter(statuses = unfinishedStatuses)
+        assertEquals(listOf(dropped), titles.forLibrary(filter, emptySet(), query, emptyMap()))
+    }
+
     @Test
     fun `online-only select all excludes hidden local books despite empty SQL formats`() {
         assertTrue(FormatGroup.ONLINE.formats.isEmpty())

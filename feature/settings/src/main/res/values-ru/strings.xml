@@ -380,8 +380,17 @@
     <string name="set_storage_chapters">Скачанные главы</string>
     <string name="set_storage_converted">Сконвертированные книги</string>
     <string name="set_storage_covers">Обложки</string>
+    <string name="set_storage_cache_images">Кэш изображений и обложек</string>
+    <string name="set_storage_cache_audio">Кэш аудиопотоков</string>
+    <string name="set_storage_cache_network">Сетевой кэш и кэш расширений</string>
+    <string name="set_storage_cache_temp">Временные файлы</string>
+    <string name="set_cache_cleared_freed">Кэш очищен (освобождено %1$s)</string>
     <string name="set_clear_cache">Очистить кэш</string>
     <string name="set_clear_cache_text">Будут удалены кэш страниц, обложек и временные файлы. Книги и скачанные главы останутся.</string>
+    <string name="set_clear_cache_images_text">Будут удалены кэшированные изображения и обложки. При необходимости они загрузятся заново.</string>
+    <string name="set_clear_cache_audio_text">Будут удалены кэшированные фрагменты аудиопотоков. Активный и предзагруженный треки останутся.</string>
+    <string name="set_clear_cache_network_text">Будет очищен кэш HTTP-ответов приложения и расширений. Авторизация и загрузки останутся.</string>
+    <string name="set_clear_cache_temp_text">Будут удалены устаревшие временные файлы старше 24 часов. Активный импорт и загрузки останутся.</string>
     <string name="set_cache_cleared">Кэш очищен</string>
     <string name="set_clear_converted">Очистить конвертированные файлы</string>
     <string name="set_clear_converted_text">Конвертированные файлы книг будут удалены. Оригиналы, прогресс и скачанные главы останутся.</string>

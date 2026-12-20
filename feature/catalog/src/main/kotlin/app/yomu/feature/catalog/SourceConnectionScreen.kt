@@ -107,6 +107,7 @@ fun SourceConnectionScreen(
     onSaved: (SourceConnectionEvent.Saved) -> Unit = { onBack() },
     /** Optional deep hand-off when a pasted link points to an extension or LNReader plugin repository. */
     onOpenExtensionsRepo: (String) -> Unit = { _ -> onOpenExtensions() },
+    direct: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -117,6 +118,7 @@ fun SourceConnectionScreen(
     val back = {
         when {
             state.preparing -> viewModel.cancelPreparation()
+            direct && state.step is ConnectionStep.Address -> onBack()
             state.step is ConnectionStep.Content || state.step is ConnectionStep.Done ||
                 state.step == ConnectionStep.Saving || state.step == ConnectionStep.Importing -> onBack()
             else -> viewModel.back()
@@ -474,6 +476,82 @@ fun SourceConnectionScreen(
 }
 
 @Composable
+internal fun SourceLinkField(
+    link: String,
+    onLinkChange: (String) -> Unit,
+    onPasteClipboard: () -> Unit,
+    onSubmitLink: () -> Unit,
+    method: ConnectionMethod? = null,
+    typeSelector: (@Composable () -> Unit)? = null,
+    repository: Boolean = false,
+    onPickFolder: (() -> Unit)? = null,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Dimens.m),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+            GlassTextField(
+                value = link,
+                onValueChange = onLinkChange,
+                label = {
+                    Text(stringResource(when (method) {
+                        ConnectionMethod.OPDS -> R.string.connection_method_opds
+                        ConnectionMethod.AUDIO_LINK -> R.string.connection_method_audio
+                        else -> if (repository) R.string.ext_repo_url else R.string.source_link
+                    }))
+                },
+                placeholder = { Text(stringResource(if (repository) R.string.ext_repo_url_hint else R.string.connection_hero_placeholder)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank()) onSubmitLink() }),
+                trailingIcon = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (link.isNotEmpty()) {
+                            GlassIconButton(onClick = { onLinkChange("") }) {
+                                Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
+                            }
+                        }
+                        if (link.isEmpty() || onPickFolder == null) GlassIconButton(onClick = onPasteClipboard) {
+                            Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (onPickFolder != null) {
+                if (link.isNotBlank() || method != null) {
+                    GlassIconButton(onClick = onSubmitLink) {
+                        Icon(
+                            ActionIcons.Forward,
+                            stringResource(when {
+                                repository -> R.string.ext_repo_check
+                                link.isBlank() -> R.string.title_continue
+                                else -> R.string.connection_connect
+                            }),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    GlassIconButton(onClick = onPickFolder) {
+                        Icon(Icons.Default.FolderOpen, stringResource(R.string.connection_pick_folder))
+                    }
+                }
+            }
+        }
+        typeSelector?.invoke()
+        if (onPickFolder == null && !repository && (link.isNotBlank() || method != null)) GlassButton(
+            accent = true,
+            onClick = onSubmitLink,
+            enabled = link.isNotBlank() || method != null,
+            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
+        ) {
+            Icon(Icons.Default.Link, null, Modifier.size(18.dp))
+            Text(stringResource(if (link.isBlank()) R.string.title_continue else R.string.connection_connect), Modifier.padding(start = Dimens.s))
+        }
+    }
+}
+
+@Composable
 private fun LinkFirstLanding(
     link: String,
     onLinkChange: (String) -> Unit,
@@ -485,46 +563,7 @@ private fun LinkFirstLanding(
     onOpenAudio: () -> Unit,
     onOpenLocalFolder: () -> Unit,
 ) {
-    YomuCard(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(Dimens.l),
-            verticalArrangement = Arrangement.spacedBy(Dimens.m),
-        ) {
-            GlassTextField(
-                value = link,
-                onValueChange = onLinkChange,
-                label = { Text(stringResource(R.string.source_link)) },
-                placeholder = { Text(stringResource(R.string.connection_hero_placeholder)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank()) onSubmitLink() }),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (link.isNotEmpty()) {
-                            GlassIconButton(onClick = { onLinkChange("") }) {
-                                Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
-                            }
-                        }
-                        GlassIconButton(onClick = onPasteClipboard) {
-                            Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (link.isNotBlank()) GlassButton(
-                accent = true,
-                onClick = onSubmitLink,
-                enabled = link.isNotBlank(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch),
-            ) {
-                Icon(Icons.Default.Link, null, Modifier.size(18.dp))
-                Text(stringResource(R.string.connection_connect), Modifier.padding(start = Dimens.s))
-            }
-        }
-    }
+    SourceLinkField(link, onLinkChange, onPasteClipboard, onSubmitLink)
 
     YomuSectionHeader(
         title = stringResource(R.string.connection_quick_choices),
@@ -907,7 +946,7 @@ private fun ConnectionMethod.handOffText(): String = stringResource(
     },
 )
 
-private fun readClipboardText(context: Context): String? = runCatching {
+internal fun readClipboardText(context: Context): String? = runCatching {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
 }.getOrNull()

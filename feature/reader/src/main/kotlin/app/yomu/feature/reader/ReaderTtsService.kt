@@ -65,23 +65,32 @@ class ReaderTtsService : Service() {
         }
     }
 
+    @Volatile private var foregroundStarted = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLAY -> TtsBus.controls?.play()
             ACTION_PAUSE -> TtsBus.controls?.pause()
             ACTION_STOP -> {
                 TtsBus.controls?.stop()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (foregroundStarted) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    foregroundStarted = false
+                }
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
+        val notif = build(TtsBus.status.value)
+        startForeground(NOTIFICATION_ID, notif)
+        foregroundStarted = true
         if (TtsBus.controls == null && intent?.action != null) {
-            // The reader is gone; there is nothing left to control.
+            // The reader is gone; satisfy startForeground contract on Android 12+ before stopping.
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foregroundStarted = false
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, build(TtsBus.status.value))
         return START_NOT_STICKY
     }
 
@@ -89,11 +98,21 @@ class ReaderTtsService : Service() {
 
     private fun update(status: TtsStatus) {
         if (!status.active) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            if (foregroundStarted) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                foregroundStarted = false
+            }
             stopSelf()
             return
         }
-        startForeground(NOTIFICATION_ID, build(status))
+        val notification = build(status)
+        if (!foregroundStarted) {
+            startForeground(NOTIFICATION_ID, notification)
+            foregroundStarted = true
+        } else {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm?.notify(NOTIFICATION_ID, notification)
+        }
         updateSession(status)
     }
 

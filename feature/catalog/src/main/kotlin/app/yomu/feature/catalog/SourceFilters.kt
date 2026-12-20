@@ -499,6 +499,7 @@ private fun SortCard(f: Filter.Sort, ticks: FilterTicks, onChanged: () -> Unit) 
                 val selected = state?.index == i
                 val ascending = state?.ascending == true
                 YomuFilterChip(
+                    shape = MaterialTheme.shapes.small,
                     selected = selected,
                     onClick = { f.state = Filter.Sort.Selection(i, if (selected) !ascending else false); ticks.bump(f); onChanged() },
                     label = { Text(v) },
@@ -524,6 +525,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 f.values.forEachIndexed { i, v ->
                     YomuFilterChip(
+                        shape = MaterialTheme.shapes.small,
                         selected = f.state == i,
                         onClick = { if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
                         label = { Text(v) },
