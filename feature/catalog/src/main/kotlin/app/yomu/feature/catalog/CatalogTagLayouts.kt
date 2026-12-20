@@ -1,6 +1,17 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.rotate
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.components.motionSpec
 
 import androidx.compose.runtime.getValue
@@ -295,7 +306,7 @@ private fun LazyListScope.groupedTagPickerItems(
                     shape = sectionCardShape(idx + 1, lastSectionIdx),
                     isFirst = false,
                     isLast = idx == chunks.lastIndex,
-                    bottomPadding = if (idx == chunks.lastIndex) Dimens.s else 0.dp,
+                    bottomPadding = if (idx == chunks.lastIndex) Dimens.m else 0.dp,
                     onToggle = onToggleTag,
                 )
             }
@@ -340,7 +351,7 @@ private fun LazyListScope.groupedTagPickerItems(
                         shape = sectionCardShape(idx + 1, lastSectionIdx),
                         isFirst = false,
                         isLast = idx == chunks.lastIndex,
-                        bottomPadding = if (idx == chunks.lastIndex) Dimens.s else 0.dp,
+                        bottomPadding = if (idx == chunks.lastIndex) Dimens.m else 0.dp,
                         onToggle = onToggleTag,
                     )
                 }
@@ -545,16 +556,31 @@ private fun TagSectionTitle(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = topPadding, bottom = Dimens.xs),
+            .padding(top = topPadding, bottom = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
-        val text = if (count > 0) stringResource(R.string.catalog_tags_count, title, count) else title
         Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f, fill = false),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        if (count > 0) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
         if (loading) {
             CircularProgressIndicator(
                 modifier = Modifier.size(14.dp),
@@ -593,54 +619,66 @@ private fun TagGroupHeaderCard(
     shape: Shape,
     onClick: () -> Unit,
 ) {
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motionSpec(),
+        label = "tag-group-chevron",
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = if (expanded) 0.dp else Dimens.s)
+            .padding(bottom = if (expanded) 0.dp else Dimens.m)
             .clip(shape)
             .clickable(role = Role.Button, onClick = onClick),
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = yomuCardBorder(alpha = 0.25f),
+        color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = Dimens.touch)
+                .padding(horizontal = Dimens.l, vertical = Dimens.s),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             ) {
                 Text(
-                    text = stringResource(R.string.catalog_tags_count, title, totalCount),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f),
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (selectedCount > 0) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            text = selectedCount.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = Dimens.s, vertical = 2.dp),
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                    text = totalCount.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (expanded) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+            if (selectedCount > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = selectedCount.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = Dimens.s, vertical = 2.dp),
+                    )
+                }
             }
+            Icon(
+                imageVector = Icons.Filled.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(chevronRotation),
+            )
         }
     }
 }
@@ -719,12 +757,16 @@ internal fun TagPill(
         this.selected = selected
         if (selected) stateDescription = status
     }
-    val tint = animateColorAsState(when {
-        excluded -> scheme.error
-        selected -> scheme.primary
-        else -> scheme.onSurfaceVariant
-    }, animationSpec = motionSpec(), label = "tag-ink").value
     if (removable) {
+        val tint = animateColorAsState(
+            when {
+                excluded -> scheme.error
+                selected -> scheme.primary
+                else -> scheme.onSurfaceVariant
+            },
+            animationSpec = motionSpec(),
+            label = "tag-ink",
+        ).value
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
             GlassPill(onClick = onClick, onLongClick = onLongClick, modifier = state, contentColor = tint) {
                 Row(
@@ -737,7 +779,96 @@ internal fun TagPill(
                 }
             }
         }
+    } else if (overCovers) {
+        val interaction = remember { MutableInteractionSource() }
+        val fg = animateColorAsState(
+            when {
+                excluded -> scheme.onErrorContainer
+                selected -> scheme.onPrimaryContainer
+                else -> scheme.onSurface
+            },
+            animationSpec = motionSpec(),
+            label = "tag-glass-fg",
+        ).value
+        val overlay = animateColorAsState(
+            when {
+                excluded -> scheme.errorContainer.copy(alpha = 0.85f)
+                selected -> scheme.primaryContainer.copy(alpha = 0.85f)
+                else -> androidx.compose.ui.graphics.Color.Transparent
+            },
+            animationSpec = motionSpec(),
+            label = "tag-glass-overlay",
+        ).value
+        val rimBorder = when {
+            excluded -> BorderStroke(1.dp, scheme.error.copy(alpha = 0.65f))
+            selected -> BorderStroke(1.dp, scheme.primary.copy(alpha = 0.65f))
+            else -> null
+        }
+        Box(
+            state
+                .heightIn(min = 36.dp)
+                .glassPress(interaction)
+                .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                .background(overlay)
+                .then(if (rimBorder != null) Modifier.border(rimBorder, CircleShape) else Modifier)
+                .combinedClickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Checkbox,
+                    onClick = onClick,
+                    onLongClickLabel = if (onLongClick != null) stringResource(R.string.tags_exclude) else null,
+                    onLongClick = onLongClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = if (excluded) Icons.Filled.Block else ActionIcons.Check,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    label,
+                    color = fg,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     } else {
+        val fg = animateColorAsState(
+            when {
+                excluded -> scheme.onErrorContainer
+                selected -> scheme.onPrimaryContainer
+                else -> scheme.onSurface
+            },
+            animationSpec = motionSpec(),
+            label = "tag-ink",
+        ).value
+        val fill = animateColorAsState(
+            when {
+                excluded -> scheme.errorContainer
+                selected -> scheme.primaryContainer
+                else -> scheme.surfaceContainerHigh
+            },
+            animationSpec = motionSpec(),
+            label = "tag-fill",
+        ).value
+        val chipBorder = when {
+            excluded -> BorderStroke(1.dp, scheme.error.copy(alpha = 0.65f))
+            selected -> BorderStroke(1.dp, scheme.primary.copy(alpha = 0.65f))
+            else -> BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f))
+        }
         Box(
             state.heightIn(min = 40.dp).clip(CircleShape).combinedClickable(
                 role = Role.Checkbox,
@@ -749,21 +880,33 @@ internal fun TagPill(
         ) {
             Surface(
                 shape = CircleShape,
-                color = animateColorAsState(
-                    when {
-                        selected -> scheme.glassSelection()
-                        overCovers -> scheme.surfaceContainerHigh.copy(alpha = 0.90f)
-                        else -> scheme.onSurface.copy(alpha = 0.075f)
-                    },
-                    animationSpec = motionSpec(),
-                    label = "tag-fill",
-                ).value,
+                color = fill,
+                border = chipBorder,
+                modifier = Modifier.heightIn(min = 34.dp),
             ) {
-                Text(
-                    if (excluded) "− $label" else label, Modifier.padding(horizontal = Dimens.l, vertical = 7.dp),
-                    color = tint, style = MaterialTheme.typography.labelLarge,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = if (excluded) Icons.Filled.Block else ActionIcons.Check,
+                            contentDescription = null,
+                            tint = fg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                    Text(
+                        label,
+                        color = fg,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -786,18 +929,18 @@ private fun TagChipCardChunk(
             .padding(bottom = bottomPadding),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = yomuCardBorder(alpha = 0.25f),
     ) {
         FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    start = Dimens.m,
-                    end = Dimens.m,
+                    start = Dimens.l,
+                    end = Dimens.l,
                     top = if (isFirst) Dimens.s else Dimens.xs,
-                    bottom = if (isLast) Dimens.s else 0.dp,
+                    bottom = if (isLast) Dimens.m else 0.dp,
                 ),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             items.forEach { (key, label) ->
                 val match = selected[key]
@@ -822,20 +965,21 @@ private fun TagGridTile(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+    val excluded = GenreMatcher.isExcluded(label)
+    val containerColor = when {
+        excluded -> MaterialTheme.colorScheme.errorContainer
+        selected -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
+    val contentColor = when {
+        excluded -> MaterialTheme.colorScheme.onErrorContainer
+        selected -> MaterialTheme.colorScheme.onPrimaryContainer
+        else -> MaterialTheme.colorScheme.onSurface
     }
-    val border = if (selected) {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
-    } else {
-        yomuCardBorder(alpha = 0.28f)
+    val border = when {
+        excluded -> BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f))
+        selected -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f))
+        else -> yomuCardBorder(alpha = 0.28f)
     }
     Surface(
         modifier = modifier
@@ -911,7 +1055,11 @@ private fun TagChecklistRow(
                 onLongClickLabel = stringResource(R.string.tags_exclude), onLongClick = onLongClick,
             ),
         shape = shape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surfaceContainer,
+        color = when {
+            GenreMatcher.isExcluded(label) -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+            selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            else -> MaterialTheme.colorScheme.surfaceContainer
+        },
         border = yomuCardBorder(alpha = 0.2f),
     ) {
         Column(Modifier.fillMaxWidth()) {

@@ -1,14 +1,25 @@
+@file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+
 package app.yomu
 
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -16,7 +27,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.core.os.ConfigurationCompat
 import androidx.core.os.LocaleListCompat
 import androidx.paging.LoadState
@@ -260,5 +274,43 @@ class UiOverhaulRegressionTest {
             val bySearchText = repo.observeBooks(LibraryQuery(search = "Cyberpunk")).first()
             assertEquals(listOf(id), bySearchText.map { it.id })
         }
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun readerTopBarGlassCapsuleAndLightPaperSnackbarRenderLegibly() {
+        val hostState = SnackbarHostState()
+        compose.setContent {
+            YomuTheme(forceDark = false) {
+                LaunchedEffect(hostState) {
+                    hostState.showSnackbar("Chapter saved offline", actionLabel = "Undo")
+                }
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    // Split dark/light background simulating an illustrated PDF spread.
+                    Row(Modifier.matchParentSize()) {
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF1A1625)))
+                        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFFF6F4EF)))
+                    }
+                    app.yomu.feature.reader.ReaderTopBar(
+                        backdrop = null,
+                        transparent = true,
+                        paper = Color.White,
+                        preview = null,
+                        title = "Minecraft Game Design (2019)",
+                        subtitle = "Chapter 2 · Page 15",
+                        bookmarked = false,
+                        onBack = {},
+                        onBookmark = {},
+                    )
+                    YomuSnackbarHost(
+                        hostState = hostState,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
+                    )
+                }
+            }
+        }
+        compose.awaitText("Minecraft Game Design (2019)")
+        compose.awaitText("Chapter saved offline")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/reader_glass_title_and_light_snackbar.png")
     }
 }

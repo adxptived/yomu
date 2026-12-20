@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -614,7 +616,9 @@ fun ReaderScreen(
                 is ReaderEvent.HighlightDeleted -> launch { undoable(resources.getString(R.string.reader_highlight_deleted)) { viewModel.restoreHighlight(e.highlight) } }
                 is ReaderEvent.WordSaved -> { haptic.perform(); launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(resources.getString(R.string.reader_word_saved, e.term)) } }
                 is ReaderEvent.Message -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(resources.getString(e.res)) }
-                is ReaderEvent.Error -> launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(errorMessage(context, e.error)) }
+                is ReaderEvent.Error -> if (e.error !is kotlinx.coroutines.CancellationException) {
+                    launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(errorMessage(context, e.error)) }
+                }
                 is ReaderEvent.OpenUrl -> Share.openUrl(context, e.url)
                 is ReaderEvent.OpenChapterExternally -> {
                     if (!Share.openUrl(context, e.url)) viewModel.openOnlineEmbedded(e.chapterId) else onBack()
@@ -1153,108 +1157,143 @@ fun ReaderScreen(
             if (chapterPull?.ready == true) haptic.perform()
         }
         chapterPull?.takeIf { !it.forward }?.let { pull ->
-            ChapterPullPill(
-                pull,
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = TopBarHeight),
-            )
+            ReaderControlsTheme(common.transparentBars, readingLight) {
+                ChapterPullPill(
+                    pull,
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = TopBarHeight),
+                    backdrop = backdrop,
+                    surfaceModifier = Modifier.paperPanel(paperPreview, RoundedCornerShape(24.dp)),
+                )
+            }
         }
 
         // ---------------------------------------------------------------- bottom area
+        val barsShown = chrome && !quickPanel && data != null
+        val overlayNavPadding = if (barsShown) Modifier else Modifier.navigationBarsPadding().padding(bottom = Dimens.s)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            YomuSnackbarHost(snackbar, Modifier.align(Alignment.CenterHorizontally))
-            chapterPull?.takeIf { it.forward }?.let { pull ->
-                ChapterPullPill(pull, Modifier.align(Alignment.CenterHorizontally))
-            }
-            if (preview) {
-                MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.reader_chapter_preview), Modifier.padding(start = 12.dp))
-                    TextButton(onClick = viewModel::continueFromPreview, enabled = data != null) {
-                        Text(stringResource(R.string.reader_continue_from_preview))
-                    }
-                }
-            }
-            if (ttsActive && sheet != ReaderSheet.TTS) {
-                TtsMiniPlayerOverlay(
-                    playing = ttsPlaying,
-                    collapsed = ttsCollapsed,
-                    chapterTitle = position.chapterTitle ?: title,
-                    progress = ttsProgress,
-                    onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
-                    onPrevious = viewModel::previousTtsSentence,
-                    onNext = viewModel::nextTtsSentence,
-                    onStop = viewModel::stopTts,
-                    onExpand = { ttsCollapsed = false },
-                    onCollapse = { ttsCollapsed = true },
-                    onSettings = { sheet = ReaderSheet.TTS },
-                    speed = common.ttsSpeed,
-                    onSpeed = { speed -> viewModel.updateCommon { it.copy(ttsSpeed = speed) } },
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-            }
-            if (autoScroll) {
-                MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.reader_autoscroll_speed, common.autoScrollSpeed), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
-                    GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed - 5).coerceAtLeast(5)) } }) {
-                        Icon(Icons.Default.Remove, stringResource(R.string.reader_autoscroll_slower))
-                    }
-                    GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
-                        Icon(ActionIcons.Add, stringResource(R.string.reader_autoscroll_faster))
-                    }
-                    GlassIconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
-                }
-            }
-            if (ocrRunning) {
-                MiniPill(Modifier.align(Alignment.CenterHorizontally)) {
-                    Text(stringResource(R.string.reader_ocr_running), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            resumeFrom?.let { page ->
-                AnimatedVisibility(
-                    visible = seekDrag == null,
-                    enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
-                    exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(180, easing = GlassEase)),
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) {
-                    MiniPill {
-                        Text(
-                            stringResource(R.string.reader_resumed_at, page),
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(start = 12.dp),
+            ReaderControlsTheme(common.transparentBars, readingLight) {
+                Column(overlayNavPadding.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    YomuSnackbarHost(
+                        snackbar,
+                        Modifier.align(Alignment.CenterHorizontally),
+                        backdrop = backdrop,
+                        surfaceModifier = Modifier.paperPanel(paperPreview, RoundedCornerShape(22.dp)),
+                    )
+                    chapterPull?.takeIf { it.forward }?.let { pull ->
+                        ChapterPullPill(
+                            pull,
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, RoundedCornerShape(24.dp)),
                         )
-                        GlassIconButton(onClick = { resumeFrom = null }) {
-                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                    }
+                    if (preview) {
+                        MiniPill(
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                        ) {
+                            Text(stringResource(R.string.reader_chapter_preview), Modifier.padding(start = 12.dp))
+                            TextButton(onClick = viewModel::continueFromPreview, enabled = data != null) {
+                                Text(stringResource(R.string.reader_continue_from_preview))
+                            }
                         }
                     }
+                    if (ttsActive && sheet != ReaderSheet.TTS) {
+                        TtsMiniPlayerOverlay(
+                            playing = ttsPlaying,
+                            collapsed = ttsCollapsed,
+                            chapterTitle = position.chapterTitle ?: title,
+                            progress = ttsProgress,
+                            onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                            onPrevious = viewModel::previousTtsSentence,
+                            onNext = viewModel::nextTtsSentence,
+                            onStop = viewModel::stopTts,
+                            onExpand = { ttsCollapsed = false },
+                            onCollapse = { ttsCollapsed = true },
+                            onSettings = { sheet = ReaderSheet.TTS },
+                            speed = common.ttsSpeed,
+                            onSpeed = { speed -> viewModel.updateCommon { it.copy(ttsSpeed = speed) } },
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    if (autoScroll) {
+                        MiniPill(
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                        ) {
+                            Text(stringResource(R.string.reader_autoscroll_speed, common.autoScrollSpeed), Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelLarge)
+                            GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed - 5).coerceAtLeast(5)) } }) {
+                                Icon(Icons.Default.Remove, stringResource(R.string.reader_autoscroll_slower))
+                            }
+                            GlassIconButton(onClick = { viewModel.updateCommon { it.copy(autoScrollSpeed = (it.autoScrollSpeed + 5).coerceAtMost(200)) } }) {
+                                Icon(ActionIcons.Add, stringResource(R.string.reader_autoscroll_faster))
+                            }
+                            GlassIconButton(onClick = viewModel::stopAutoScroll) { Icon(Icons.Default.Stop, stringResource(R.string.reader_autoscroll_stop)) }
+                        }
+                    }
+                    if (ocrRunning) {
+                        MiniPill(
+                            Modifier.align(Alignment.CenterHorizontally),
+                            backdrop = backdrop,
+                            surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                        ) {
+                            Text(stringResource(R.string.reader_ocr_running), Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    resumeFrom?.let { page ->
+                        AnimatedVisibility(
+                            visible = seekDrag == null,
+                            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
+                            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(180, easing = GlassEase)),
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        ) {
+                            MiniPill(
+                                backdrop = backdrop,
+                                surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
+                            ) {
+                                Text(
+                                    stringResource(R.string.reader_resumed_at, page),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(start = 12.dp),
+                                )
+                                GlassIconButton(onClick = { resumeFrom = null }) {
+                                    Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                                }
+                            }
+                        }
+                    }
+                    // The result of a search stays on the page: previous / next / all results, without reopening the sheet.
+                    AnimatedVisibility(
+                        visible = searchState.active != null && sheet == ReaderSheet.NONE && seekDrag == null,
+                        enter = if (reduceMotion) {
+                            EnterTransition.None
+                        } else {
+                            fadeIn(tween(180, easing = GlassEase)) +
+                                slideInVertically(tween(200, easing = YomuMotion.EmphasizedDecelerate)) { it / 2 }
+                        },
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140, easing = GlassEase)),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        SearchMatchBar(
+                            state = searchState,
+                            onPrev = { viewModel.stepHit(-1) },
+                            onNext = { viewModel.stepHit(1) },
+                            onList = { searchSeed = searchState.query; sheet = ReaderSheet.SEARCH },
+                            onClose = viewModel::clearSearch,
+                        )
+                    }
+                    val jump = jumpBack
+                    AnimatedVisibility(
+                        visible = chrome && data != null && jump != null && seekDrag == null,
+                        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
+                        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    ) {
+                        JumpBackChip(page = jump?.page ?: 0, onBack = viewModel::jumpBack, onDismiss = viewModel::dismissJumpBack)
+                    }
                 }
-            }
-            // The result of a search stays on the page: previous / next / all results, without reopening the sheet.
-            AnimatedVisibility(
-                visible = searchState.active != null && sheet == ReaderSheet.NONE && seekDrag == null,
-                enter = if (reduceMotion) {
-                    EnterTransition.None
-                } else {
-                    fadeIn(tween(180, easing = GlassEase)) +
-                        slideInVertically(tween(200, easing = YomuMotion.EmphasizedDecelerate)) { it / 2 }
-                },
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(140, easing = GlassEase)),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                SearchMatchBar(
-                    state = searchState,
-                    onPrev = { viewModel.stepHit(-1) },
-                    onNext = { viewModel.stepHit(1) },
-                    onList = { searchSeed = searchState.query; sheet = ReaderSheet.SEARCH },
-                    onClose = viewModel::clearSearch,
-                )
-            }
-            val jump = jumpBack
-            AnimatedVisibility(
-                visible = chrome && data != null && jump != null && seekDrag == null,
-                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(200, easing = GlassEase)),
-                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) {
-                JumpBackChip(page = jump?.page ?: 0, onBack = viewModel::jumpBack, onDismiss = viewModel::dismissJumpBack)
             }
             bars.AnimatedVisibility(
                 visible = { it },
@@ -1583,7 +1622,7 @@ internal fun ReaderBarSurface(
 }
 
 @Composable
-private fun ReaderTopBar(
+internal fun ReaderTopBar(
     backdrop: HazeState?,
     transparent: Boolean,
     paper: Color,
@@ -1595,33 +1634,55 @@ private fun ReaderTopBar(
     onBookmark: () -> Unit,
 ) {
     ReaderBarSurface(backdrop, transparent, paper, preview) {
-        val light = paper.luminance() > 0.18f
-        // Protect the glyphs locally, leaving the page visible across the whole bar.
-        val shadow = if (transparent) androidx.compose.ui.graphics.Shadow(
-            color = (if (light) Color.White else Color.Black).copy(alpha = 0.95f),
-            blurRadius = with(LocalDensity.current) { 3.dp.toPx() },
-        ) else null
+        val subtitleText = subtitle?.takeIf { it.isNotBlank() && !title.trim().contains(it.trim(), ignoreCase = true) }
         Row(
             Modifier.fillMaxWidth().topBarRow(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) }
-            val titleColor = if (transparent) {
-                if (light) Color.Black else Color.White
-            } else MaterialTheme.colorScheme.onSurface
-            Column(
-                Modifier.weight(1f).padding(horizontal = Dimens.xs),
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = shadow), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!subtitle.isNullOrBlank() && !title.trim().contains(subtitle.trim(), ignoreCase = true)) {
-                    Text(
-                        subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(shadow = shadow),
-                        color = titleColor.copy(alpha = 0.8f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            if (transparent) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    Column(
+                        Modifier
+                            .heightIn(min = 40.dp)
+                            .paperPanel(preview, CircleShape)
+                            .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                            .padding(horizontal = Dimens.m, vertical = if (subtitleText != null) 5.dp else 8.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            title,
+                            style = if (subtitleText != null) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (subtitleText != null) {
+                            Text(
+                                subtitleText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f).padding(horizontal = Dimens.xs),
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (subtitleText != null) {
+                        Text(
+                            subtitleText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             val bookmarkLabel =
@@ -2099,7 +2160,13 @@ private fun AnchoredSeekPreview(
 }
 
 @Composable
-private fun MiniPill(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun MiniPill(
+    modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    surfaceModifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
@@ -2107,7 +2174,9 @@ private fun MiniPill(modifier: Modifier = Modifier, content: @Composable () -> U
         modifier = modifier.padding(Dimens.s),
     ) {
         Row(
-            modifier = Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).padding(horizontal = Dimens.s, vertical = Dimens.xs),
+            modifier = surfaceModifier
+                .glassFinish(GlassFinishRole.Menu, CircleShape, finishBackdrop)
+                .padding(horizontal = Dimens.s, vertical = Dimens.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) { content() }
     }

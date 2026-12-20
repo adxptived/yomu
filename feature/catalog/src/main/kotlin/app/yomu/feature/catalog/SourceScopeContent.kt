@@ -92,6 +92,7 @@ import app.yomu.core.common.AppError
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookListItem
+import app.yomu.core.ui.components.CircleIconButton
 import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverCache
 import app.yomu.core.ui.components.CoverImage
@@ -144,6 +145,7 @@ internal fun SourceScopeContent(
     onOpenNavigation: (sourceId: Long, url: String, title: String) -> Unit,
     onOpenWebView: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onAtTopChanged: (Boolean) -> Unit = {},
     cachedItems: List<CatalogEntry> = emptyList(),
     enrichedItems: Map<String, SItem> = emptyMap(),
     sourceWebUrl: String? = null,
@@ -173,6 +175,7 @@ internal fun SourceScopeContent(
                 sourceWebUrl = sourceWebUrl,
                 sourceName = sourceName,
                 onScrollSettled = onScrollSettled,
+                onAtTopChanged = onAtTopChanged,
                 onResetAllFilters = onResetAllFilters,
                 onClearSearch = onClearSearch,
                 onOpenItem = onOpenItem,
@@ -278,16 +281,26 @@ internal fun SourceScopeToolbar(
             SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
             SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
         }
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (wrapTools) Dimens.touch else 40.dp) {
-            GlassIconButton(onClick = onCycleViewLayout) {
-                Icon(icon, contentDescription = stringResource(cdRes))
+        val cd = stringResource(cdRes)
+        if (wrapTools) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dimens.touch) {
+                GlassIconButton(onClick = onCycleViewLayout) {
+                    Icon(icon, contentDescription = cd)
+                }
             }
+        } else {
+            CircleIconButton(
+                icon = icon,
+                contentDescription = cd,
+                onClick = onCycleViewLayout,
+                size = 36.dp,
+            )
         }
     }
     if (wrapTools) {
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
-            Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 2.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
             verticalArrangement = Arrangement.spacedBy(Dimens.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
@@ -302,7 +315,7 @@ internal fun SourceScopeToolbar(
     } else {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
             Row(
-                Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 2.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -323,40 +336,45 @@ internal fun SourceScopeToolbar(
         LaunchedEffect(activeFilters) {
             if (strip.firstVisibleItemIndex != 0 || strip.firstVisibleItemScrollOffset != 0) strip.scrollToItem(0)
         }
-        LazyRow(
-            state = strip,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = Dimens.l),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (activeFilters.size > 1) {
-                item(key = "reset") {
-                    GlassIconButton(onClick = onResetAllFilters) {
-                        Icon(Icons.Outlined.FilterAltOff, stringResource(R.string.filters_reset_all), Modifier.size(18.dp))
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (wrapTools) Dimens.touch else 36.dp) {
+            LazyRow(
+                state = strip,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = Dimens.l, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (activeFilters.size > 1) {
+                    item(key = "reset") {
+                        CircleIconButton(
+                            icon = Icons.Outlined.FilterAltOff,
+                            contentDescription = stringResource(R.string.filters_reset_all),
+                            onClick = onResetAllFilters,
+                            size = 36.dp,
+                        )
                     }
                 }
-            }
-            items(activeFilters, key = { "tag-${it.path}" }) { active ->
-                Box(motionItem().widthIn(max = 220.dp)) {
-                    TagPill(
-                        label = active.label,
-                        selected = true,
-                        excluded = active.kind == ActiveFilter.Kind.EXCLUDE,
-                        removable = true,
-                        onClick = { onRemoveActiveFilter(active.path) },
-                    )
+                items(activeFilters, key = { "tag-${it.path}" }) { active ->
+                    Box(motionItem().widthIn(max = 220.dp)) {
+                        TagPill(
+                            label = active.label,
+                            selected = true,
+                            excluded = active.kind == ActiveFilter.Kind.EXCLUDE,
+                            removable = true,
+                            onClick = { onRemoveActiveFilter(active.path) },
+                        )
+                    }
                 }
-            }
-            items(quickTags, key = { "tag-${it.path}" }) { tag ->
-                Box(motionItem().widthIn(max = 200.dp)) {
-                    TagPill(
-                        label = tag.name,
-                        overCovers = true,
-                        selected = tag.state != Filter.TriState.IGNORE,
-                        excluded = tag.state == Filter.TriState.EXCLUDE,
-                        onClick = { onCycleQuickTag(tag.path) },
-                    )
+                items(quickTags, key = { "tag-${it.path}" }) { tag ->
+                    Box(motionItem().widthIn(max = 200.dp)) {
+                        TagPill(
+                            label = tag.name,
+                            overCovers = true,
+                            selected = tag.state != Filter.TriState.IGNORE,
+                            excluded = tag.state == Filter.TriState.EXCLUDE,
+                            onClick = { onCycleQuickTag(tag.path) },
+                        )
+                    }
                 }
             }
         }
@@ -528,6 +546,7 @@ private fun SourceScopeFeedList(
     sourceWebUrl: String?,
     sourceName: String,
     onScrollSettled: (sourceId: Long, index: Int, offset: Int) -> Unit,
+    onAtTopChanged: (Boolean) -> Unit,
     onResetAllFilters: () -> Unit,
     onClearSearch: () -> Unit,
     onOpenItem: (SItem) -> Unit,
@@ -575,6 +594,20 @@ private fun SourceScopeFeedList(
         }
     }
 
+    LaunchedEffect(gridState, sourceId, isListLayout) {
+        if (!isListLayout) {
+            snapshotFlow { gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0 }
+                .distinctUntilChanged()
+                .collect { onAtTopChanged(it) }
+        }
+    }
+    LaunchedEffect(listState, sourceId, isListLayout) {
+        if (isListLayout) {
+            snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+                .distinctUntilChanged()
+                .collect { onAtTopChanged(it) }
+        }
+    }
     LaunchedEffect(gridState, sourceId, isListLayout) {
         if (!isListLayout) {
             snapshotFlow { gridState.isScrollInProgress to (gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset) }

@@ -27,17 +27,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import dev.chrisbanes.haze.HazeState
 
-private val SnackbarShape = RoundedCornerShape(18.dp)
+private val SnackbarShape = RoundedCornerShape(22.dp)
 
 /** Floating glass snackbar host matching the app's glass dock and menus. */
 @Composable
 fun YomuSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    surfaceModifier: Modifier = Modifier,
 ) {
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
-        YomuSnackbar(data)
+        YomuSnackbar(data, backdrop = backdrop, surfaceModifier = surfaceModifier)
     }
 }
 
@@ -46,21 +49,24 @@ fun YomuSnackbarHost(
 fun YomuSnackbar(
     data: SnackbarData,
     modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    surfaceModifier: Modifier = Modifier,
 ) {
+    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid
     Surface(
         modifier = modifier
             .padding(horizontal = Dimens.l, vertical = Dimens.s)
-            .widthIn(max = 600.dp)
+            .widthIn(max = 520.dp)
             .fillMaxWidth(),
         shape = SnackbarShape,
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp,
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
     ) {
         Box(
-            modifier = Modifier
-                .glassFinish(GlassFinishRole.Menu, SnackbarShape)
+            modifier = surfaceModifier
+                .glassFinish(GlassFinishRole.Menu, SnackbarShape, finishBackdrop)
                 .padding(horizontal = Dimens.l, vertical = Dimens.m),
         ) {
             Row(

@@ -564,6 +564,7 @@ class ReaderViewModel(
             val chapter = restored?.currentId ?: args.chapterId
             runCatching { if (chapter > 0) openOnline(chapter) else openBook(args.bookId, null) }
                 .onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (e is PdfPasswordRequired) _password.value = true
                     else _content.value = UiState.Error(AppError.from(e))
                 }
@@ -652,6 +653,7 @@ class ReaderViewModel(
         _content.value = UiState.Loading
         viewModelScope.launch(ScreenErrors) {
             runCatching { openBook(args.bookId, password) }.onFailure { e ->
+                if (e is CancellationException) throw e
                 if (e is PdfPasswordRequired) {
                     _password.value = true
                     events.send(ReaderEvent.Message(R.string.reader_wrong_password))
@@ -679,6 +681,7 @@ class ReaderViewModel(
         _content.value = UiState.Loading
         viewModelScope.launch(ScreenErrors) {
             runCatching { books.relink(args.bookId, uri) }
+                .onFailure { if (it is CancellationException) throw it }
             retry()
         }
     }
@@ -687,7 +690,10 @@ class ReaderViewModel(
         _content.value = UiState.Loading
         viewModelScope.launch(ScreenErrors) {
             runCatching { if (isOnline) openOnline(_chapterId.value) else openBook(args.bookId, null) }
-                .onFailure { e -> if (e is PdfPasswordRequired) _password.value = true else _content.value = UiState.Error(AppError.from(e)) }
+                .onFailure { e ->
+                    if (e is CancellationException) throw e
+                    if (e is PdfPasswordRequired) _password.value = true else _content.value = UiState.Error(AppError.from(e))
+                }
         }
     }
 
@@ -1151,6 +1157,7 @@ class ReaderViewModel(
                         else -> openOnline(targetId, mangaPage)
                     }
                 }.onFailure { e ->
+                    if (e is CancellationException) throw e
                     if (windowed && e !is AppError.OfflineChapter) events.send(ReaderEvent.Error(e))
                     else _content.value = UiState.Error(AppError.from(e))
                 }
@@ -2003,7 +2010,10 @@ class ReaderViewModel(
                 }
             }
             events.send(ReaderEvent.Message(R.string.reader_page_saved))
-        }.onFailure { events.send(ReaderEvent.Error(it)) }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            events.send(ReaderEvent.Error(it))
+        }
     }
 
     /** Writes a page picked with "Save as" (Android 9 and older). */
@@ -2011,7 +2021,10 @@ class ReaderViewModel(
         runCatching {
             withContext(Dispatchers.IO) { (context.contentResolver.openOutputStream(target) ?: error("Cannot save the image")).use { out -> file.inputStream().use { it.copyTo(out) } } }
             events.send(ReaderEvent.Message(R.string.reader_page_saved))
-        }.onFailure { events.send(ReaderEvent.Error(it)) }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            events.send(ReaderEvent.Error(it))
+        }
     }
 
     private val _pageBatchExport = MutableStateFlow(PageBatchExportState())
@@ -2085,7 +2098,10 @@ class ReaderViewModel(
                 out to mime
             }
             app.yomu.core.common.Share.shareFile(this@ReaderViewModel.context, shared.first, shared.second)
-        }.onFailure { events.send(ReaderEvent.Error(it)) }
+        }.onFailure {
+            if (it is CancellationException) throw it
+            events.send(ReaderEvent.Error(it))
+        }
     }
 
     /** Text of a page: the PDF text layer when present, otherwise OCR of the rendered page. */
@@ -2124,7 +2140,10 @@ class ReaderViewModel(
                     )
                     events.send(ReaderEvent.Message(R.string.reader_page_text_copied))
                 }
-            }.onFailure { events.send(ReaderEvent.Error(it)) }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                events.send(ReaderEvent.Error(it))
+            }
         } finally {
             ocrRunning.value = false
         }
@@ -2163,7 +2182,10 @@ class ReaderViewModel(
                 val bytes = withContext(Dispatchers.IO) { file.readBytes() }
                 books.setCover(args.bookId, bytes) ?: error("Cannot save the cover")
                 events.send(ReaderEvent.Message(R.string.reader_cover_set))
-            }.onFailure { events.send(ReaderEvent.Error(it)) }
+            }.onFailure {
+                if (it is CancellationException) throw it
+                events.send(ReaderEvent.Error(it))
+            }
         }
     }
 
@@ -3534,7 +3556,10 @@ class ReaderViewModel(
                     }
                     c.overlays[flat] = translated
                     c.overlayVisible = true
-                }.onFailure { events.send(ReaderEvent.Error(it)) }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                    events.send(ReaderEvent.Error(it))
+                }
             } finally {
                 ocrRunning.value = false
             }

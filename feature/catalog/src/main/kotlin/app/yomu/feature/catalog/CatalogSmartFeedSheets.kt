@@ -31,6 +31,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -125,6 +130,18 @@ import app.yomu.source.FilterList
 internal fun SourcesManagerContent(
     state: CatalogSmartFeedUiState,
     viewModel: CatalogSmartFeedViewModel,
+    topInset: Dp,
+    editing: Boolean,
+    selected: Set<Long>,
+    showBulk: Boolean,
+    showFilters: Boolean,
+    showLanguages: Boolean,
+    onToggleSelect: (Long) -> Unit,
+    onClearSelection: () -> Unit,
+    onShowBulk: (Boolean) -> Unit,
+    onShowFilters: (Boolean) -> Unit,
+    onShowLanguages: (Boolean) -> Unit,
+    onAtTopChanged: (Boolean) -> Unit,
     onSelectGroup: (GroupedSource) -> Unit,
     onAddSource: () -> Unit,
     onPickFolder: () -> Unit,
@@ -146,29 +163,19 @@ internal fun SourcesManagerContent(
     val sourcesLayout by viewModel.sourcesLayout.collectAsStateWithLifecycle()
     val installedAdultSourcesHidden by viewModel.installedAdultSourcesHidden.collectAsStateWithLifecycle()
 
-    var editing by rememberSaveable { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var showBulk by remember { mutableStateOf(false) }
-    var showFilters by remember { mutableStateOf(false) }
-    var showLanguages by remember { mutableStateOf(false) }
     var removeFor by remember { mutableStateOf<SourceInfo?>(null) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 }
+            .distinctUntilChanged()
+            .collect { onAtTopChanged(it) }
+    }
 
     val groups = state.allGroups
     val visibleIds = remember(groups) { groups.mapTo(HashSet()) { it.active.id } }
     val selectedVisible = remember(selected, visibleIds) { selected.intersect(visibleIds) }
-    BackHandler(enabled = editing && !showBulk) { editing = false }
-    LaunchedEffect(visibleIds) {
-        selected = selected.intersect(visibleIds)
-        if (selected.isEmpty()) showBulk = false
-    }
-    LaunchedEffect(editing) {
-        if (!editing) {
-            selected = emptySet()
-            showBulk = false
-        }
-    }
     fun toggleSelect(id: Long) {
-        selected = if (id in selected) selected - id else selected + id
+        onToggleSelect(id)
     }
 
     val configuration = LocalConfiguration.current
@@ -315,21 +322,10 @@ internal fun SourcesManagerContent(
         sheetWheel.open(actions, group.title)
     }
 
-    val searching = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || query.isNotBlank()
-    val backdrop = rememberHazeState()
-    val density = LocalDensity.current
-    var headerHeight by remember(density) { mutableStateOf(0.dp) }
-    var showMenu by remember { mutableStateOf(false) }
-    val canSwipe = !editing && !searching && !showMenu && !showFilters && !showLanguages
-    CatalogGestureBox(
-        modifier = Modifier.fillMaxSize().radialHost(sheetWheel),
-        managing = true,
-        enabled = canSwipe,
-        onSwitch = onDismiss,
-    ) {
-        Column(Modifier.fillMaxSize().hazeSource(backdrop)) {
+    Box(Modifier.fillMaxSize().radialHost(sheetWheel)) {
+        Column(Modifier.fillMaxSize()) {
             if (!state.ready) {
-                SkeletonList(Modifier.fillMaxWidth().padding(top = headerHeight).weight(1f))
+                SkeletonList(Modifier.fillMaxWidth().padding(top = topInset).weight(1f))
                 return@Column
             }
             val pinned = remember(groups) { groups.filter { it.pinned } }
@@ -355,9 +351,10 @@ internal fun SourcesManagerContent(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = headerHeight + Dimens.s,
+                        top = topInset + Dimens.s,
                         bottom = app.yomu.core.ui.components.navBarBottomPadding(Dimens.l),
                     ),
                 ) {
@@ -730,91 +727,6 @@ internal fun SourcesManagerContent(
                 }
             }
         }
-        GlassTopBarBackground(backdrop, Modifier.align(Alignment.TopCenter)) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .onSizeChanged { size ->
-                        // Keep the list anchored while the floating search field changes size.
-                        headerHeight = with(density) { size.height.toDp() }
-                    }
-                    .statusBarsPadding()
-                    .padding(bottom = 8.dp),
-            ) {
-                CatalogHeaderRows(
-                    managing = true,
-                    updates = state.extensionUpdates,
-                    showTabs = true,
-                    swipeEnabled = canSwipe,
-                    onSwitch = onDismiss,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(end = Dimens.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        SearchField(
-                            query = query,
-                            onQueryChange = { viewModel.sourceQuery.value = it },
-                            placeholder = stringResource(R.string.sources_search_hint),
-                            modifier = Modifier.weight(1f),
-                        )
-                        CatalogFilterButton(filter.activeCount) {
-                            viewModel.showExcludedSources(false)
-                            showFilters = true
-                        }
-                        Box {
-                            GlassIconButton(
-                                onClick = { if (editing) editing = false else showMenu = true },
-                                modifier = Modifier.testTag("sources-more-button"),
-                            ) {
-                                Icon(
-                                    if (editing) ActionIcons.Check else ActionIcons.More,
-                                    stringResource(if (editing) R.string.source_bulk_done else CoreR.string.more),
-                                )
-                            }
-                            YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                SourcesListLayout.entries.forEach { mode ->
-                                    YomuMenuItem(
-                                        text = stringResource(mode.labelRes()),
-                                        icon = mode.icon(),
-                                        selected = sourcesLayout == mode,
-                                        onClick = { showMenu = false; viewModel.setSourcesLayout(mode) },
-                                    )
-                                }
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                if (groups.isNotEmpty()) {
-                                    YomuMenuItem(
-                                        text = stringResource(R.string.source_bulk_edit),
-                                        icon = ActionIcons.Edit,
-                                        onClick = { showMenu = false; editing = true },
-                                    )
-                                }
-                                YomuMenuItem(
-                                    text = stringResource(R.string.sources_languages_chip),
-                                    icon = Icons.Filled.Translate,
-                                    onClick = { showMenu = false; showLanguages = true },
-                                )
-                            }
-                        }
-                    }
-                }
-                SourceActiveFilterChips(
-                    filter = filter,
-                    showingExcluded = listingCompat.showingExcluded,
-                    includeContent = true,
-                    onUpdate = { viewModel.updateSourceFilter(it) },
-                )
-                if (editing && groups.isNotEmpty()) {
-                    SourceBulkBar(
-                        selected = selectedVisible.size,
-                        onSelectAll = { selected = visibleIds },
-                        onClear = { selected = emptySet() },
-                        onActions = { showBulk = true },
-                    )
-                }
-            }
-        }
         sheetWheel.state?.let { w ->
             RadialMenu(state = w, dragSelect = sheetWheel.dragSelect, onDismiss = sheetWheel::dismiss)
         }
@@ -828,15 +740,15 @@ internal fun SourcesManagerContent(
             onUpdate = { viewModel.updateSourceFilter(it) },
             onReset = {
                 viewModel.resetSourceFilters()
-                showFilters = false
+                onShowFilters(false)
             },
             onUnhideAll = {
                 viewModel.unhideAllSources()
-                showFilters = false
+                onShowFilters(false)
             },
             layout = sourcesLayout,
             onLayout = viewModel::setSourcesLayout,
-            onDismiss = { showFilters = false },
+            onDismiss = { onShowFilters(false) },
         )
     }
     if (showLanguages) {
@@ -847,7 +759,7 @@ internal fun SourcesManagerContent(
             onToggle = { viewModel.toggleLanguage(it) },
             onAll = { viewModel.clearLanguages() },
             onDefault = { viewModel.defaultLanguages() },
-            onDismiss = { showLanguages = false },
+            onDismiss = { onShowLanguages(false) },
         )
     }
     removeFor?.let { s ->
@@ -867,8 +779,8 @@ internal fun SourcesManagerContent(
             selectedIds = selectedVisible,
             selectedSources = selectedSources,
             viewModel = viewModel,
-            onApplied = { selected = emptySet(); showBulk = false },
-            onDismiss = { showBulk = false },
+            onApplied = { onClearSelection(); onShowBulk(false) },
+            onDismiss = { onShowBulk(false) },
         )
     }
 }

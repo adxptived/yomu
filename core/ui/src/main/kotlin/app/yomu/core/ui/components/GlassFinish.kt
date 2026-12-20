@@ -59,8 +59,8 @@ enum class GlassFinishRole(
 ) {
     Search(18.dp, 0.82f, 0.82f, 0.84f, upperRim = 0.11f, lowerRim = 0.07f, lift = 0.035f),
     Tool(18.dp, 0.80f, 0.80f, 0.84f, upperRim = 0.13f, lowerRim = 0.16f, lift = 0.025f),
-    TopBar(17.dp, 0.32f, 0.32f, 0.38f, upperRim = 0f, lowerRim = 0f, lift = 0f),
-    Dock(28.dp, 0.48f, 0.46f, 0.54f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
+    TopBar(17.dp, 0.82f, 0.80f, 0.88f, upperRim = 0f, lowerRim = 0f, lift = 0f),
+    Dock(28.dp, 0.74f, 0.72f, 0.77f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
     Menu(22.dp, 0.86f, 0.86f, 0.92f, upperRim = 0.17f, lowerRim = 0.24f, lift = 0.022f);
 
     internal fun tint(base: Color, dark: Boolean, page: Color): Color {
@@ -132,8 +132,6 @@ fun Modifier.glassFinish(
             tints = if (backdrop.untinted) emptyList() else listOf(HazeTint(tint))
             fallbackTint = HazeTint(when {
                 role == GlassFinishRole.TopBar && backdrop.untinted -> base.copy(alpha = 0.22f)
-                role == GlassFinishRole.TopBar -> base.copy(alpha = 0.48f)
-                role == GlassFinishRole.Dock -> base.copy(alpha = 0.60f)
                 else -> base
             })
             noiseFactor = 0f

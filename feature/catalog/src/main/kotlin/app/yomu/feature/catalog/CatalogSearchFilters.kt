@@ -8,10 +8,20 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.minimumInteractiveComponentSize
+import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.motionSpec
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.VerticalDivider
 import app.yomu.core.ui.components.GlassBackdrop
@@ -26,8 +36,6 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
@@ -45,12 +53,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -214,14 +220,34 @@ internal fun CatalogFiltersSheet(
             if (showGenres && showOptions) {
                 YomuSegmentedTabs(
                     tabs = buildList {
-                        add(YomuSegmentedTab("genres", stringResource(R.string.catalog_find_genres_tags)))
-                        add(YomuSegmentedTab("options", stringResource(R.string.source_filters)))
-                        if (allowPresets) add(YomuSegmentedTab("saved", stringResource(R.string.catalog_saved_filters)))
+                        add(
+                            YomuSegmentedTab(
+                                "genres",
+                                stringResource(R.string.catalog_find_genres_tags),
+                                count = visibleDraft.size.takeIf { it > 0 },
+                            ),
+                        )
+                        add(
+                            YomuSegmentedTab(
+                                "options",
+                                stringResource(R.string.source_filters),
+                                count = optionCount.takeIf { it > 0 },
+                            ),
+                        )
+                        if (allowPresets) {
+                            add(
+                                YomuSegmentedTab(
+                                    "saved",
+                                    stringResource(R.string.catalog_saved_filters),
+                                    count = presets.size.takeIf { it > 0 },
+                                ),
+                            )
+                        }
                     },
                     selectedKey = tab,
                     onSelect = { focus.clearFocus(); tab = it },
-                    transparent = true,
-                    contentPadding = PaddingValues(horizontal = Dimens.l),
+                    transparent = false,
+                    contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
                 )
             } else {
                 Text(
@@ -234,7 +260,7 @@ internal fun CatalogFiltersSheet(
                 if (tab == "saved" && allowPresets) {
                     LazyColumn(
                         Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
-                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer + Dimens.s),
                     ) {
                         item {
                             val count = draft.size + optionCount
@@ -324,17 +350,18 @@ internal fun CatalogFiltersSheet(
                         containerColor = Color.Transparent,
                         contentWindowInsets = WindowInsets(0),
                         topBar = {
+                            val showAdultToggle = adultCount > 0 || adultSection || (!hideAdult && visibleDraft.size < draft.size)
                             Column(
                                 // Extend the blur fade below the last row of controls.
                                 Modifier.fillMaxWidth().barBackdrop(backdrop)
-                                    .padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.l)
+                                    .padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.m)
                                     .pointerInput(Unit) {
                                         // Keep taps between controls from reaching obscured tags.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
                                     },
                             ) {
                                 Row(
-                                    Modifier.fillMaxWidth().padding(top = Dimens.s),
+                                    Modifier.fillMaxWidth().padding(top = Dimens.xs),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                                 ) {
@@ -350,45 +377,121 @@ internal fun CatalogFiltersSheet(
                                         onSelectTagsLayout(next)
                                     }
                                 }
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.tags_hold_exclude),
-                                        Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (onFavorite != null) {
-                                        GlassIconButton(onClick = { focus.clearFocus(); showFavorites = true }) {
-                                            Icon(
-                                                if (visibleFavorites.isEmpty()) YomuStarOutline else YomuStar,
-                                                stringResource(R.string.tag_favorites), Modifier.size(20.dp),
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
+                                if (onFavorite != null || showAdultToggle) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(top = Dimens.xs),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                    ) {
+                                        if (onFavorite != null) {
+                                            val favLabel = stringResource(R.string.tag_favorites)
+                                            val favText = if (visibleFavorites.isEmpty()) {
+                                                favLabel
+                                            } else {
+                                                "$favLabel · ${visibleFavorites.size}"
+                                            }
+                                            GlassPill(
+                                                onClick = { focus.clearFocus(); showFavorites = true },
+                                                selected = visibleFavorites.isNotEmpty(),
+                                                contentColor = if (visibleFavorites.isNotEmpty()) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .semantics { contentDescription = favLabel },
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Icon(
+                                                        if (visibleFavorites.isEmpty()) YomuStarOutline else YomuStar,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                    Text(
+                                                        text = favText,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
                                         }
-                                    }
-                                    if (adultCount > 0 || adultSection || (!hideAdult && visibleDraft.size < draft.size)) {
-                                        val action = stringResource(if (adultSection) R.string.tags_general else R.string.tags_reveal)
-                                        TagModeButton(
-                                            active = adultSection,
-                                            modifier = Modifier
-                                                .toggleable(adultSection, role = Role.Switch) { adultSection = it }
-                                                .semantics { contentDescription = action },
-                                        ) {
-                                            Text(
-                                                if (concealAdult || adultCount == 0) "18+" else "18+ · $adultCount",
-                                                modifier = Modifier.padding(horizontal = Dimens.m),
-                                                style = MaterialTheme.typography.labelLarge,
-                                                maxLines = 1,
+                                        if (showAdultToggle) {
+                                            val scheme = MaterialTheme.colorScheme
+                                            val action = stringResource(if (adultSection) R.string.tags_general else R.string.tags_reveal)
+                                            val source = remember { MutableInteractionSource() }
+                                            val activeFill by animateColorAsState(
+                                                if (adultSection) scheme.primaryContainer.copy(alpha = 0.88f) else Color.Transparent,
+                                                animationSpec = motionSpec(),
+                                                label = "adult-pill-fill",
                                             )
+                                            val activeInk by animateColorAsState(
+                                                if (adultSection) scheme.onPrimaryContainer else scheme.onSurface,
+                                                animationSpec = motionSpec(),
+                                                label = "adult-pill-ink",
+                                            )
+                                            val adultRim = if (adultSection) {
+                                                BorderStroke(1.dp, scheme.primary.copy(alpha = 0.65f))
+                                            } else {
+                                                null
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
+                                                    .heightIn(min = 36.dp)
+                                                    .glassPress(source)
+                                                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                                    .background(activeFill)
+                                                    .then(if (adultRim != null) Modifier.border(adultRim, CircleShape) else Modifier)
+                                                    .toggleable(
+                                                        value = adultSection,
+                                                        interactionSource = source,
+                                                        indication = LocalIndication.current,
+                                                        role = Role.Switch,
+                                                    ) { adultSection = it }
+                                                    .semantics { contentDescription = action },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    if (adultSection) {
+                                                        Icon(
+                                                            ActionIcons.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(15.dp),
+                                                            tint = activeInk,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        if (concealAdult || adultCount == 0) "18+" else "18+ · $adultCount",
+                                                        color = activeInk,
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontWeight = if (adultSection) FontWeight.SemiBold else FontWeight.Medium,
+                                                        ),
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                if (draft.isNotEmpty()) {
-                                    GenreFilterRow(visibleDraft, { draft = draft - it }, Modifier, visibleFavorites, onFavorite) { toggle(it, true) }
+                                if (visibleDraft.isNotEmpty()) {
+                                    GenreFilterRow(
+                                        visibleDraft,
+                                        { draft = draft - it },
+                                        Modifier.padding(top = Dimens.s),
+                                        visibleFavorites,
+                                        onFavorite,
+                                    ) { toggle(it, true) }
                                 }
                             }
                         },
@@ -399,9 +502,19 @@ internal fun CatalogFiltersSheet(
                             state = tagList,
                             contentPadding = PaddingValues(
                                 start = Dimens.l, end = Dimens.l,
-                                top = padding.calculateTopPadding(), bottom = footer,
+                                top = padding.calculateTopPadding(), bottom = footer + Dimens.s,
                             ),
                         ) {
+                            if (query.isBlank()) {
+                                item("hold-hint") {
+                                    Text(
+                                        text = stringResource(R.string.tags_hold_exclude),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        modifier = Modifier.padding(bottom = Dimens.xs),
+                                    )
+                                }
+                            }
                             val custom = query.trim()
                             val canAddCustom = custom.isNotEmpty() && !GenreMatcher.isExcluded(custom) &&
                                 GenreMatcher.findGenre(custom) == null &&
@@ -456,19 +569,32 @@ internal fun CatalogFiltersSheet(
                 } else {
                     LazyColumn(
                         Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
-                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
+                        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer + Dimens.s),
                     ) {
                         item { Column { options() } }
                     }
                 }
+                val footerBg = MaterialTheme.colorScheme.surfaceContainerLow
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .onSizeChanged { footer = with(density) { it.height.toDp() } }
-                        .navEdgeBackdrop(backdrop).padding(horizontal = Dimens.l).padding(top = Dimens.l),
+                        .navEdgeBackdrop(backdrop)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.35f to footerBg.copy(alpha = 0.72f),
+                                1f to footerBg,
+                            ),
+                        )
+                        .padding(horizontal = Dimens.l)
+                        .padding(top = Dimens.m, bottom = Dimens.xs),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GlassButton(onClick = { query = ""; draft = emptySet(); adultSection = false; onClear() }) {
+                    GlassButton(
+                        onClick = { query = ""; draft = emptySet(); adultSection = false; onClear() },
+                        enabled = draft.isNotEmpty() || optionCount > 0 || query.isNotEmpty() || adultSection,
+                    ) {
                         Text(stringResource(R.string.filters_reset))
                     }
                     GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.weight(1f), accent = true) {
@@ -479,24 +605,5 @@ internal fun CatalogFiltersSheet(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TagModeButton(active: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val accent = scheme.primary
-    val tint by animateColorAsState(
-        if (active) scheme.onSurface.copy(alpha = 0.14f) else Color.Transparent,
-        label = "tag-mode",
-    )
-    Box(
-        modifier.padding(vertical = 7.dp).heightIn(min = 34.dp)
-            .clip(CircleShape).background(tint),
-        contentAlignment = Alignment.Center,
-    ) {
-        CompositionLocalProvider(
-            LocalContentColor provides if (active) accent else scheme.onSurfaceVariant,
-        ) { content() }
     }
 }

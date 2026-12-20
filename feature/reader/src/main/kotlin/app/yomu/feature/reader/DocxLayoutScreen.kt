@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Headphones
@@ -40,11 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,11 +64,15 @@ import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.WebViewLocaleFix
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.book.Containers
 import app.yomu.data.book.docx.DocxLayout
 import app.yomu.data.repository.BookRepositoryImpl
@@ -362,26 +366,46 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     Scaffold(
         topBar = {
             ReaderBarSurface(null, transparent = transparent, paper = MaterialTheme.colorScheme.background) {
-                // Keep the bar transparent and protect only the glyphs for contrast over white printed pages.
-                val glyphShadow = if (transparent) Shadow(
-                    color = (if (dark) Color.Black else Color.White).copy(alpha = 0.92f),
-                    blurRadius = with(LocalDensity.current) { 3.dp.toPx() },
-                ) else null
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = {
-                        Column {
-                            Text(
-                                title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleMedium.copy(shadow = glyphShadow),
-                            )
-                            Text(
-                                stringResource(R.string.layout_subtitle),
-                                style = MaterialTheme.typography.bodySmall.copy(shadow = glyphShadow),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (transparent) {
+                            Column(
+                                Modifier
+                                    .heightIn(min = 40.dp)
+                                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                    .padding(horizontal = Dimens.m, vertical = 5.dp),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    stringResource(R.string.layout_subtitle),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
+                            Column {
+                                Text(
+                                    title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                                Text(
+                                    stringResource(R.string.layout_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     },
                     navigationIcon = {
