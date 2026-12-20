@@ -99,7 +99,8 @@ class LnPluginsUiTest {
             }
         }
 
-        // Open Repositories tab
+        // Open Repositories tab via More menu
+        compose.onNodeWithContentDescription("More").performClick()
         awaitText("Repositories")
         compose.onNode(hasText("Repositories") and hasClickAction()).performClick()
         awaitText("+ Add repository")
@@ -125,6 +126,8 @@ class LnPluginsUiTest {
         // Installed plugin appears in list with settings & delete actions
         compose.awaitCondition { lnManager.plugins.value.any { it.manifest.id == "ui.novel" } }
         assertEquals(2, server.requestCount)
+        compose.onNodeWithContentDescription("More").performClick()
+        awaitText("Installed")
         compose.onNode(hasText("Installed") and hasClickAction()).performClick()
         awaitText("UI Novel Source 2.1")
 

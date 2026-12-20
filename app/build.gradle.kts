@@ -21,8 +21,8 @@ android {
     namespace = "app.yomu"
     defaultConfig {
         applicationId = "app.yomu.reader"
-        versionCode = 47
-        versionName = "3.0.2"
+        versionCode = 48
+        versionName = "3.1.0"
         versionSuffix?.let { versionNameSuffix = it }
         buildConfigField("String", "ANILIST_CLIENT_ID", "\"${trackerKey("YOMU_ANILIST_CLIENT_ID")}\"")
         buildConfigField("String", "MAL_CLIENT_ID", "\"${trackerKey("YOMU_MAL_CLIENT_ID")}\"")

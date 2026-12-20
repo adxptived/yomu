@@ -12,6 +12,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -609,16 +610,11 @@ class AppSmokeTest {
         shot("20_catalog_sources")
 
         compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
-        val addSource = hasText("Link / OPDS") and hasClickAction()
-        compose.awaitNode(addSource)
-        compose.onNode(addSource).performClick()
         awaitText("Source link")
         shot("25_add_source")
-        back()
-        awaitText("Internet Archive")
 
-        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
-        val extensions = hasText("Extensions") and hasClickAction()
+        compose.onNode(hasTestTag("sources-more-button") and hasClickAction()).performClick()
+        val extensions = hasText("Installed") and hasClickAction()
         compose.awaitNode(extensions)
         compose.onNode(extensions).performClick()
         awaitText("Installed")
@@ -662,7 +658,14 @@ class AppSmokeTest {
         dialogBack()
         compose.mainClock.advanceTimeBy(1_000)
 
-        clickTab("Repositories")
+        back()
+        compose.awaitNode(hasContentDescription("Sources") and hasClickAction())
+        compose.onNode(hasContentDescription("Sources") and hasClickAction()).performClick()
+        val moreBtn = hasTestTag("sources-more-button") and hasClickAction()
+        compose.awaitNode(moreBtn)
+        compose.onNode(moreBtn).performClick()
+        awaitText("Repositories")
+        compose.onNode(hasText("Repositories") and hasClickAction()).performClick()
         // Adding a repository opens from the top button so connected repositories remain visible first.
         val addRepo = hasText("+ Add repository") and hasClickAction()
         compose.awaitNode(addRepo)

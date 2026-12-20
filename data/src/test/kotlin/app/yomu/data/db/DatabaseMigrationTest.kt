@@ -663,8 +663,49 @@ class DatabaseMigrationTest {
         }
     }
 
+    /** 21 → 22 adds the persistent Discover hub shelf cache without touching existing rows. */
+    @Test
+    fun migrates21To22AddingHubFeedCache() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val file = context.getDatabasePath("migration-test-21.db").apply { parentFile?.mkdirs(); delete() }
+        createFromSchema(file, 21)
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { sql ->
+            sql.execSQL(
+                "INSERT INTO catalog_items (sourceId, url, title, genres, status, type, favorite, addedAt, lastUpdateAt, initialized) " +
+                    "VALUES (1, '/title', 'Title', '', 0, 'MANGA', 1, 1, 1, 1)",
+            )
+        }
+        val room = Room.databaseBuilder(context, YomuDatabase::class.java, file.path)
+            .addMigrations(*YomuDatabase.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val db = room.openHelper.writableDatabase
+            assertEquals(CURRENT_VERSION, db.version)
+            db.query("SELECT title FROM catalog_items").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Title", cursor.getString(0))
+            }
+            db.execSQL(
+                "INSERT INTO hub_feed_cache (sourceId, browseTab, configFingerprint, itemsJson, fetchedAtMs) " +
+                    "VALUES (1, 'POPULAR', '', '[]', 123456)",
+            )
+            db.query("SELECT sourceId, browseTab, configFingerprint, itemsJson, fetchedAtMs FROM hub_feed_cache").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals("POPULAR", cursor.getString(1))
+                assertEquals("", cursor.getString(2))
+                assertEquals("[]", cursor.getString(3))
+                assertEquals(123456L, cursor.getLong(4))
+            }
+        } finally {
+            room.close()
+            file.delete()
+        }
+    }
+
     private companion object {
-        const val CURRENT_VERSION = 21
+        const val CURRENT_VERSION = 22
     }
 }
 

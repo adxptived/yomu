@@ -12,9 +12,11 @@ import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -627,22 +629,22 @@ class CatalogSmartFeedScreensTest {
         assertEquals(setOf("isekai"), runBlocking { settings.catalogSearchPresets.get() }.single().tags)
         assertTrue(runBlocking { settings.catalogSearchPresets.get() }.single().strictTags)
         assertEquals(setOf("MANGA", "NOVEL"), runBlocking { settings.catalogSearchPresets.get() }.single().formats)
-        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithContentDescription("Reset").performClick()
         compose.onNodeWithText("Weekend").performClick()
         awaitText("Apply · 4")
         compose.onNodeWithText("Saved").performClick()
         compose.onNodeWithContentDescription("Delete template “Weekend”").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Weekend").fetchSemanticsNodes().isEmpty() }
         assertTrue(runBlocking { settings.catalogSearchPresets.get() }.isEmpty())
-        compose.onNodeWithText("Reset").performClick()
+        compose.onNodeWithContentDescription("Reset").performClick()
         compose.onNodeWithText("Apply").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Reset") and isEnabled()).fetchSemanticsNodes().isEmpty() }
         filter.performClick()
         awaitText("Genres and tags")
         compose.onNodeWithText("Isekai").performClick()
         awaitText("Apply · 1")
         dialogBack()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Reset") and isEnabled()).fetchSemanticsNodes().isEmpty() }
         filter.performClick()
         awaitText("Genres and tags")
         compose.onNodeWithText("Apply").assertIsDisplayed()
@@ -650,10 +652,10 @@ class CatalogSmartFeedScreensTest {
         awaitText("Pinned")
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_filters.png")
         compose.onNode(hasText("Pinned") and hasClickAction()).performClick()
-        awaitText("Reset")
-        compose.onNodeWithText("Reset").performClick()
+        compose.awaitNode(hasContentDescription("Reset") and isEnabled())
+        compose.onNodeWithContentDescription("Reset").performClick()
         compose.onNodeWithText("Apply").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Reset").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Reset") and isEnabled()).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("History").performClick()
         compose.onNodeWithContentDescription("Filters").assertIsDisplayed()
         compose.onNodeWithText("Global").performClick()
@@ -994,12 +996,24 @@ class CatalogSmartFeedScreensTest {
         compose.awaitNode(sourcesTab)
         compose.onNode(sourcesTab).performClick()
         awaitText("Recently used")
-        awaitText("Active")
-        compose.waitForIdle()
-        val recentHeaderTop = compose.onNodeWithText("Recently used").getUnclippedBoundsInRoot().top
-        val activeHeaderTop = compose.onNodeWithText("Active").getUnclippedBoundsInRoot().top
-        assertTrue("Recently used must appear above Active", recentHeaderTop < activeHeaderTop)
         assertEquals(1, compose.onAllNodesWithText("Recent Fixture").fetchSemanticsNodes().size)
+        val verticalList = hasScrollToIndexAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange,
+        )
+        if (compose.onAllNodesWithText("Active").fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(verticalList).performScrollToNode(hasText("Active"))
+            compose.waitForIdle()
+        }
+        awaitText("Active")
+        if (compose.onAllNodesWithText("Recently used").fetchSemanticsNodes().isNotEmpty()) {
+            val recentHeaderTop = compose.onNodeWithText("Recently used").getUnclippedBoundsInRoot().top
+            val activeHeaderTop = compose.onNodeWithText("Active").getUnclippedBoundsInRoot().top
+            assertTrue("Recently used must appear above Active", recentHeaderTop < activeHeaderTop)
+        }
+        if (compose.onAllNodesWithText("Fresh Fixture").fetchSemanticsNodes().isEmpty()) {
+            compose.onNode(verticalList).performScrollToNode(hasText("Fresh Fixture"))
+            compose.waitForIdle()
+        }
         compose.onNodeWithText("Fresh Fixture").assertIsDisplayed()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/sources_recent_section.png")
     }

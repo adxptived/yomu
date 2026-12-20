@@ -1,0 +1,5 @@
+- Persistent catalog feed cache (Room v22), safer cache clearing, and storage breakdown.
+- Unified source and global search UI with pinned source filters and collapsible search headers.
+- Refined catalog header collapse, sources rail, tags sheet, reader overlays, and top bar alignment.
+- Completed stability, UX, WebView transparency, and source management fixes.
+- Softened crimson rim and palette for incognito glass.

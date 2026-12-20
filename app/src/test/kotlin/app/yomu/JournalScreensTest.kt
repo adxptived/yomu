@@ -322,7 +322,7 @@ class JournalScreensTest {
         seedSession(seedBook("A new book"))
 
         awaitText("A new book")
-        compose.onNode(hasText("A new book") and hasClickAction()).assertExists()
+        compose.onNode(hasText("Continue reading") and hasText("A new book") and hasClickAction()).assertExists()
         compose.onNode(hasText("The previous chapter", substring = true)).assertDoesNotExist()
     }
 

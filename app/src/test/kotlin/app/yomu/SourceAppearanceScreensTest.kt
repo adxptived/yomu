@@ -93,7 +93,12 @@ class SourceAppearanceScreensTest {
             for (index in screens.keys) {
                 compose.runOnIdle { screen = index }
                 val title = compose.activity.getString(
-                    if (index == SourceViews.WIZARD) CatalogR.string.connection_title else CatalogR.string.ext_title,
+                    when (index) {
+                        0 -> CatalogR.string.ext_installed_tab
+                        1 -> CatalogR.string.ext_available_tab
+                        2 -> CatalogR.string.ext_repos_tab
+                        else -> CatalogR.string.connection_title
+                    },
                 )
                 compose.awaitText(title)
                 compose.mainClock.advanceTimeBy(1_000)

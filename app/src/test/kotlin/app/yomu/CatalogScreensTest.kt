@@ -670,8 +670,8 @@ class CatalogScreensTest {
                 )
             }
         }
-        awaitText("Search languages:")
-        compose.onNode(hasText("Search languages:", substring = true) and hasClickAction()).performClick()
+        awaitText("English")
+        compose.onNode(hasText("English") and hasClickAction()).performClick()
         awaitText("Source languages")
         compose.onNode(hasText("All languages") and hasClickAction()).assertExists()
     }
@@ -743,7 +743,7 @@ class CatalogScreensTest {
                 )
             }
         }
-        awaitText("Search languages:")
+        awaitText("English")
         compose.runOnIdle { model.query.value = "fixture"; model.submit() }
         awaitText("Alpha Fixture")
         awaitText("The site is taking too long to respond")

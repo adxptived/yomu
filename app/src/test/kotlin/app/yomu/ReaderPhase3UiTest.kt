@@ -2,14 +2,13 @@ package app.yomu
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +24,10 @@ import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
 import app.yomu.feature.settings.SettingsViewModel
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
+import com.github.takahirom.roborazzi.RoborazziTaskType
+import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,6 +54,7 @@ class ReaderPhase3UiTest {
         stopKoin()
     }
 
+    @OptIn(ExperimentalRoborazziApi::class)
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     fun slowLayoutKeepsThePageCoveredUntilReadyAndAllowsRetry() {
@@ -68,10 +72,18 @@ class ReaderPhase3UiTest {
         compose.onNodeWithText("Retry").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(6_000)
         compose.onNodeWithText("Laying out the pages…").assertIsDisplayed()
-        val pixels = compose.onNodeWithText("Retry").captureToImage().toPixelMap()
-        assertTrue("Retry must have dark ink on white paper", (0 until pixels.height).any { y ->
-            (0 until pixels.width).any { x -> pixels[x, y].luminance() < 0.18f }
-        })
+        val retryShot = File.createTempFile("retry-button-", ".png", compose.activity.cacheDir)
+        try {
+            compose.onNodeWithText("Retry").captureRoboImage(retryShot, RoborazziOptions(taskType = RoborazziTaskType.Record))
+            val image = checkNotNull(BitmapFactory.decodeFile(retryShot.absolutePath))
+            val pixels = IntArray(image.width * image.height)
+            image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+            assertTrue("Retry must have dark ink on white paper", pixels.any { px ->
+                androidx.compose.ui.graphics.Color(px).luminance() < 0.18f
+            })
+        } finally {
+            retryShot.delete()
+        }
         compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(1, retries) }
         compose.onNodeWithText("Retry").assertDoesNotExist()

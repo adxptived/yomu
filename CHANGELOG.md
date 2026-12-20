@@ -2,6 +2,27 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.1.0
+
+### Added
+
+- Persistent catalog feed cache (`HubFeedCache`, Room schema v22) for faster catalog startup and smoother browsing.
+- Safe cache clearing and detailed storage usage breakdown in Settings.
+- Shared Telegram-style collapsible search header in Settings and Dictionary.
+- Pinned source filters and unified source/global search UI.
+
+### Changed
+
+- Restored catalog header collapse, compacted the Sources tab, and refined the sources rail, tags sheet, and reader overlays.
+- Aligned reader, player, and browser controls with the standard top bar.
+- Refined metadata matching, navigation, and shared controls across the app.
+- Softened the crimson rim and palette for incognito glass.
+
+### Fixed
+
+- Completed stability, UX, WebView transparency, and source management audit fixes.
+- Bypassed stale Gradle cache on the Release APK workflow step.
+
 ## 3.0.2
 
 ### Fixed

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -321,9 +322,10 @@ class Release200Test {
                 )
             }
         }
-        // The tracking action sits above the chapters, which the taller card header may leave below the fold.
-        awaitText("Tracking · 1")
-        compose.onAllNodesWithText("Tracking · 1")[0].performClick()
+        // The tracking action sits above the chapters as an icon button with its count in the content description.
+        val tracking = hasContentDescription("Tracking · 1")
+        compose.awaitNode(tracking)
+        compose.onNode(tracking).performClick()
         awaitText("Tracked Manga (AniList)")
         awaitText("MyAnimeList")
         compose.mainClock.advanceTimeBy(1_000)
