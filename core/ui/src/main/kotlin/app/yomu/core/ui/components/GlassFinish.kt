@@ -155,7 +155,7 @@ private fun Modifier.glassReflection(
 ): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val strength = rimTint.alpha.coerceIn(0f, 1f)
-    val neutralScale = 1f - 0.55f * strength
+    val neutralScale = 1f - 0.35f * strength
     val rim = Brush.verticalGradient(
         0f to Color.White.copy(alpha = role.upperRim * if (dark) 1f else 1.6f),
         0.23f to Color.White.copy(alpha = role.upperRim * 0.22f),
@@ -177,11 +177,11 @@ private fun Modifier.glassReflection(
     val accentRim = if (strength > 0f) {
         val hue = rimTint.copy(alpha = 1f)
         Brush.verticalGradient(
-            0f to hue.copy(alpha = (if (dark) 0.85f else 0.68f) * strength),
-            0.28f to hue.copy(alpha = (if (dark) 0.40f else 0.30f) * strength),
-            0.55f to hue.copy(alpha = (if (dark) 0.28f else 0.22f) * strength),
-            0.82f to hue.copy(alpha = (if (dark) 0.46f else 0.34f) * strength),
-            1f to hue.copy(alpha = (if (dark) 0.70f else 0.48f) * strength),
+            0f to hue.copy(alpha = (if (dark) 0.56f else 0.44f) * strength),
+            0.28f to hue.copy(alpha = (if (dark) 0.24f else 0.18f) * strength),
+            0.55f to hue.copy(alpha = (if (dark) 0.16f else 0.13f) * strength),
+            0.82f to hue.copy(alpha = (if (dark) 0.28f else 0.20f) * strength),
+            1f to hue.copy(alpha = (if (dark) 0.44f else 0.30f) * strength),
         )
     } else {
         null
@@ -189,10 +189,10 @@ private fun Modifier.glassReflection(
     val accentSheen = if (strength > 0f) {
         val hue = rimTint.copy(alpha = 1f)
         Brush.verticalGradient(
-            0f to hue.copy(alpha = (if (dark) 0.14f else 0.08f) * strength),
-            0.28f to Color.Transparent,
-            0.76f to Color.Transparent,
-            1f to hue.copy(alpha = (if (dark) 0.11f else 0.06f) * strength),
+            0f to hue.copy(alpha = (if (dark) 0.08f else 0.045f) * strength),
+            0.26f to Color.Transparent,
+            0.78f to Color.Transparent,
+            1f to hue.copy(alpha = (if (dark) 0.06f else 0.035f) * strength),
         )
     } else {
         null
@@ -208,10 +208,10 @@ private fun Modifier.glassReflection(
         drawOutline(outline, rim, alpha = neutralScale, style = contour)
         if (accentRim != null && accentSheen != null) {
             drawRect(accentSheen)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.08f else 0.06f, style = accentHaloOuter)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.15f else 0.11f, style = accentHaloMid)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.30f else 0.22f, style = accentHaloInner)
-            drawOutline(outline, accentRim, alpha = 0.90f, style = accentContour)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.05f else 0.035f, style = accentHaloOuter)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.10f else 0.07f, style = accentHaloMid)
+            drawOutline(outline, accentRim, alpha = if (dark) 0.20f else 0.15f, style = accentHaloInner)
+            drawOutline(outline, accentRim, alpha = 0.78f, style = accentContour)
         }
     }
 }

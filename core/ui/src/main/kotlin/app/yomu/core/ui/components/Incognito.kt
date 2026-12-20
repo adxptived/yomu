@@ -50,24 +50,24 @@ internal data class IncognitoPalette(
 @Composable
 internal fun incognitoPalette(): IncognitoPalette {
     val colors = MaterialTheme.colorScheme
-    val ruby = Color(0xFFE02442)
+    val ruby = Color(0xFFD62B46)
     return if (isDarkScheme()) {
         IncognitoPalette(
-            rim = Color(0xFFFF4D67),
-            dockTint = ruby.copy(alpha = 0.075f),
-            indicatorTint = ruby.copy(alpha = 0.22f),
-            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.28f),
-            selectedInk = Color(0xFFFF9AA8),
-            indicatorInk = Color(0xFFFFDCE2),
+            rim = Color(0xFFE5536A),
+            dockTint = ruby.copy(alpha = 0.045f),
+            indicatorTint = ruby.copy(alpha = 0.14f),
+            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.19f),
+            selectedInk = Color(0xFFF0A6B2),
+            indicatorInk = Color(0xFFF4D0D7),
         )
     } else {
         IncognitoPalette(
-            rim = Color(0xFFDC2442),
-            dockTint = ruby.copy(alpha = 0.055f),
-            indicatorTint = ruby.copy(alpha = 0.14f),
-            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.17f),
-            selectedInk = Color(0xFFA61730),
-            indicatorInk = Color(0xFFB51632),
+            rim = Color(0xFFCC334D),
+            dockTint = ruby.copy(alpha = 0.035f),
+            indicatorTint = ruby.copy(alpha = 0.095f),
+            selectionFill = lerp(colors.surfaceContainerHigh, ruby, 0.12f),
+            selectedInk = Color(0xFFA82B42),
+            indicatorInk = Color(0xFFB32942),
         )
     }
 }
