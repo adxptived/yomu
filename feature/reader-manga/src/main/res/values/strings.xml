@@ -3,7 +3,7 @@
     <string name="manga_chapter_finished">Chapter finished</string>
     <string name="manga_next_chapter">Next chapter</string>
     <string name="manga_prev_chapter">Previous chapter</string>
-    <string name="manga_no_next">This is the last chapter. Tap to open the menu.</string>
+    <string name="manga_no_next">End of available chapters</string>
     <string name="manga_page_error">Could not load the page</string>
     <string name="mr_chapter_navigator_jump">Jump to chapter %1$s</string>
     <string name="manga_tap_prev">Back</string>

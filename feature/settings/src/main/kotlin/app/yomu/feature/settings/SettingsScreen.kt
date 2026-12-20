@@ -107,9 +107,7 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.HierarchicalDeck
-import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.OnTabReselect
@@ -255,11 +253,6 @@ fun SettingsScreen(
             ) { page ->
                 val pageBackdrop = rememberHazeState()
                 val isRootHeader = page == null && onBack == null
-                val titleMotion = remember(rootList, isRootHeader) {
-                    HeaderMotion {
-                        if (rootList.firstVisibleItemIndex > 0) Int.MAX_VALUE else rootList.firstVisibleItemScrollOffset
-                    }
-                }.takeIf { isRootHeader && !LocalReduceMotion.current && LocalDensity.current.fontScale <= 1.3f }
 
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
@@ -273,7 +266,6 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             stringResource(CoreR.string.settings),
-                                            modifier = titleMotion?.title(translate = false) ?: Modifier,
                                             style = MaterialTheme.typography.headlineSmall,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,

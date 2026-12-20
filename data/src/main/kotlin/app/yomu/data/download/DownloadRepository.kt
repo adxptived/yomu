@@ -43,6 +43,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
@@ -110,6 +112,11 @@ class DownloadRepository(
 
     val booksDir: File get() = File(context.filesDir, "downloads/books").also { it.mkdirs(); Files.ensureNomedia(it) }
     val chaptersDir: File get() = File(context.filesDir, "downloads/chapters").also { it.mkdirs(); Files.ensureNomedia(it) }
+
+    fun observeQueue(historyLimit: Int): Flow<List<DownloadItem>> =
+        dao.observeQueue(historyLimit.coerceAtLeast(0)).map { rows -> rows.map { it.toDomain() } }
+
+    internal fun observeProgress() = dao.observeProgress()
 
     fun observe(): Flow<List<DownloadItem>> = dao.observeAll().map { l -> l.map { it.toDomain() } }
 
@@ -186,7 +193,7 @@ class DownloadRepository(
                     else -> {
                         dao.insert(
                             DownloadTaskEntity(
-                                kind = DownloadKind.CHAPTER.name, title = "${entry.title} — ${ch.name}", url = ch.url, headersJson = null,
+                                kind = DownloadKind.CHAPTER.name, title = "${entry.title} вЂ” ${ch.name}", url = ch.url, headersJson = null,
                                 status = DownloadStatus.QUEUED.name, bytesDownloaded = 0, bytesTotal = -1, pagesDone = 0, pagesTotal = 0, error = null,
                                 chapterId = cid, itemId = entryId, sourceId = entry.sourceId, destPath = null, mimeType = null,
                                 createdAt = now, updatedAt = now, priority = priority,
@@ -339,7 +346,7 @@ class DownloadRepository(
 
     suspend fun clearFinished() = controls.withLock { dao.clearFinished() }
 
-    /** True when something is queued or running — the worker skips its notification otherwise. */
+    /** True when something is queued or running вЂ” the worker skips its notification otherwise. */
     suspend fun hasWork(): Boolean = dao.activeCount() > 0
 
     suspend fun resumePending() {
@@ -415,7 +422,10 @@ class DownloadRepository(
                 if (dao.nextQueued(1, now).isEmpty()) {
                     val next = dao.nextRetryAt(now)
                     if (next == null) return
-                    delay((next - now).coerceIn(50L, RETRY_WAIT_MAX_MS))
+                    // Room emits the current minimum on subscription, including inserts between the two queries.
+                    withTimeoutOrNull((next - now).coerceIn(50L, RETRY_WAIT_MAX_MS)) {
+                        dao.observeEarliestQueued().first { it != next }
+                    }
                     continue
                 }
                 delay(SLOT_WAIT_MS)
@@ -557,39 +567,56 @@ class DownloadRepository(
     }
 
     private suspend fun downloadBook(t: DownloadTaskEntity, onProgress: suspend (String, Float) -> Unit) = withContext(Dispatchers.IO) {
+        try {
+            transferBook(t, onProgress, resume = true)
+        } catch (e: InvalidBookRange) {
+            if (!stillRunning(t.id)) return@withContext
+            transferBook(t, onProgress, resume = false)
+        }
+    }
+
+    private class InvalidBookRange : IOException("Invalid partial book response")
+
+    private suspend fun transferBook(t: DownloadTaskEntity, onProgress: suspend (String, Float) -> Unit, resume: Boolean) {
         val part = partFile(t)
-        val start = if (part.exists()) part.length() else 0L
         val validatorFile = validatorFile(t)
-        val validator = if (start > 0) runCatching { validatorFile.readText() }.getOrNull()?.takeIf { it.isNotBlank() } else null
+        val validator = if (resume && part.length() > 0 && validatorFile.isFile) validatorFile.readText().takeIf { it.isNotBlank() } else null
+        val start = if (validator != null) part.length() else 0L
         val headers = t.headersJson?.let { runCatching { Json.decodeFromString(headersSerializer, it) }.getOrNull() }.orEmpty()
         val request = Request.Builder().url(t.url).apply {
             headers.forEach { (k, v) -> header(k, v) }
-            if (start > 0) {
+            removeHeader("Range")
+            removeHeader("If-Range")
+            header("Accept-Encoding", "identity")
+            if (validator != null) {
                 header("Range", "bytes=$start-")
-                validator?.let { header("If-Range", it) }
+                header("If-Range", validator)
             }
         }.build()
         net.downloadClient.newCall(request).await().use { r ->
-            if (r.code == 416 && start > 0) {
-                // The partial file does not match the server's file any more: start over.
-                part.delete()
+            fun invalidRange(): Nothing {
                 validatorFile.delete()
-                throw java.io.IOException("Range not satisfiable, restarting")
-            }
-            if (!r.isSuccessful) throw HttpStatusException(r.code, t.url, app.yomu.source.RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
-            val append = RangeResume.canAppend(start, r.code, r.header("Content-Range"))
-            if (r.code == 206 && !append) {
                 part.delete()
-                throw java.io.IOException("Server resumed at another position, restarting")
+                throw InvalidBookRange()
             }
-            RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))?.let { validatorFile.writeText(it) } ?: validatorFile.delete()
-            val base = if (append) start else 0L
+            if (r.code == 416 && start > 0) invalidRange()
+            if (!r.isSuccessful) throw HttpStatusException(r.code, t.url, app.yomu.source.RetryAfter.parse(r.header("Retry-After"), System.currentTimeMillis()))
+            val current = RangeResume.ifRange(r.header("ETag"), r.header("Last-Modified"))
+            val range = r.header("Content-Range")
             val length = r.body.contentLength()
-            // A bounded 206 may contain only one segment of an open-ended Range request. The
-            // body length is the segment length, not the complete book length; prefer the
-            // server's complete length from Content-Range so a partial book is never imported.
-            val rangeTotal = RangeResume.totalFromContentRange(r.header("Content-Range"))
-            val total = rangeTotal ?: if (length > 0) base + length else -1L
+            val append = r.code == 206
+            val base = if (append) start else 0L
+            val total = if (append) {
+                if (current != validator || !RangeResume.canAppend(start, r.code, range)) invalidRange()
+                val expected = RangeResume.totalFromContentRange(range) ?: invalidRange()
+                if (length >= 0 && length != expected - start) invalidRange()
+                expected
+            } else {
+                if (r.code != 200 || range != null) invalidRange()
+                if (part.exists() && !part.delete()) throw IOException("Cannot reset partial book")
+                length
+            }
+            if (current != null) validatorFile.writeText(current) else validatorFile.delete()
             val disposition = r.header("Content-Disposition")?.let { Regex("filename\\*?=(?:UTF-8'')?\"?([^\";]+)").find(it)?.groupValues?.get(1) }
             val contentType = r.body.contentType()?.toString()
             val ext = extensionFor(t.mimeType ?: contentType, disposition ?: t.url)
@@ -608,12 +635,13 @@ class DownloadRepository(
                         lastReport = now
                         dao.progress(t.id, done, total, 0, 0, now)
                         onProgress(t.title, if (total > 0) done.toFloat() / total else 0f)
-                        if (!stillRunning(t.id)) return@withContext
+                        if (!stillRunning(t.id)) return
                     }
                 }
                 dao.progress(t.id, done, total, 0, 0, System.currentTimeMillis())
             }
-            if (total > 0 && part.length() != total) {
+            if (total >= 0 && part.length() != total) {
+                if (append) invalidRange()
                 throw java.io.IOException("Incomplete download: ${part.length()} of $total bytes")
             }
             // A sign-in or error page instead of the book: importing it would add a broken "book" to the library.
@@ -914,25 +942,23 @@ class DownloadRepository(
     )
 
     /** Deletes the downloaded files of read chapters of [entryId] (all titles when null). Returns how many were deleted. */
-    suspend fun deleteReadDownloads(entryId: Long? = null): Int {
-        val chapters = if (entryId == null) db.catalog().downloadedChapters().map { it.toDomain() } else catalog.chapters(entryId).filter { it.downloaded }
-        val items = chapters.mapNotNull { retentionItem(it) }
-        // An explicit "delete read downloads" means read chapters, whatever the automatic rule is set to; protections
-        // and the storage cap still apply.
-        val plan = DownloadRetention.plan(items, retentionSettings().copy(deleteRead = true))
-        deleteChapterFiles(plan.delete)
-        return plan.delete.size
-    }
+    suspend fun deleteReadDownloads(entryId: Long? = null): Int =
+        applyRetention(readOnlyPreview(entryId).plan.delete, entryId, readOnly = true)
 
-    /** What a retention run would delete now, with names, bytes and the reasons the rest is kept. Nothing is deleted. */
-    suspend fun retentionPreview(entryId: Long? = null): RetentionPreview = withContext(Dispatchers.IO) {
+    suspend fun readOnlyPreview(entryId: Long? = null) = retentionPreview(entryId, readOnly = true)
+
+    suspend fun retentionPreview(entryId: Long? = null, readOnly: Boolean = false): RetentionPreview = withContext(Dispatchers.IO) {
         val chapters = if (entryId == null) {
             db.catalog().downloadedChapters().map { it.toDomain() }
         } else {
             catalog.chapters(entryId).filter { it.downloaded }
         }
         val paired = chapters.mapNotNull { chapter -> retentionItem(chapter)?.let { chapter to it } }
-        val plan = DownloadRetention.plan(paired.map { it.second }, retentionSettings())
+        val rules = retentionSettings()
+        val plan = DownloadRetention.plan(
+            paired.map { it.second },
+            if (readOnly) rules.copy(deleteRead = true, maxBytes = 0) else rules,
+        )
         val byId = paired.associateBy({ it.second.chapterId }, { it })
         val delete = plan.delete.mapNotNull { id ->
             byId[id]?.let { (chapter, item) ->
@@ -941,6 +967,7 @@ class DownloadRepository(
                     title = runCatching { catalog.entry(chapter.entryId)?.title }.getOrNull().orEmpty(),
                     chapter = chapter.name,
                     bytes = item.bytes,
+                    read = item.read,
                 )
             }
         }
@@ -955,28 +982,45 @@ class DownloadRepository(
      * Applies a previously previewed retention plan, re-checking every protection against the current database:
      * a chapter bookmarked, moved to a protected shelf or no longer owned after the preview is skipped.
      */
-    suspend fun applyRetention(chapterIds: Collection<Long>): Int = withContext(Dispatchers.IO) {
-        val settingsNow = retentionSettings()
-        var deleted = 0
-        chapterIds.forEach { id ->
-            val chapter = catalog.chapter(id) ?: return@forEach
-            if (!chapter.downloaded) return@forEach
-            val item = retentionItem(chapter) ?: return@forEach
-            val protectedNow = !item.owned || item.bookmarked || item.shelfIds.any { it in settingsNow.protectedShelves }
-            if (protectedNow) return@forEach
-            deleteChapterFiles(listOf(id))
-            deleted++
+    suspend fun applyRetention(preview: RetentionPreview): Int = applyRetention(
+        preview.plan.delete,
+        previouslyRead = preview.delete.filter { it.read }.mapTo(hashSetOf()) { it.chapterId },
+    )
+
+    suspend fun applyRetention(
+        chapterIds: Collection<Long>,
+        entryId: Long? = null,
+        readOnly: Boolean = false,
+        previouslyRead: Set<Long> = emptySet(),
+    ): Int = withContext(Dispatchers.IO) {
+        if (chapterIds.isEmpty()) return@withContext 0
+        controls.withLock {
+            claim.withLock {
+                val eligible = retentionPreview(entryId, readOnly).plan.delete.toSet()
+                var deleted = 0
+                for (id in chapterIds.distinct()) {
+                    if (id !in eligible) continue
+                    val chapter = catalog.chapter(id) ?: continue
+                    if (!chapter.downloaded || (entryId != null && chapter.entryId != entryId)) continue
+                    val item = retentionItem(chapter) ?: continue
+                    if ((readOnly || id in previouslyRead) && !item.read) continue
+                    val protections = retentionSettings().protectedShelves
+                    if (!item.owned || item.bookmarked || item.shelfIds.any { it in protections }) continue
+                    removeChapterFile(chapter)
+                    deleted++
+                }
+                deleted
+            }
         }
-        deleted
     }
 
     private suspend fun retentionSettings(): RetentionSettings {
-        val protected = runCatching { settings.downloadProtectedShelves.get() }.getOrDefault(emptySet())
+        val protected = settings.downloadProtectedShelves.get()
             .mapNotNull { it.toLongOrNull() }
             .toSet()
         return RetentionSettings(
             deleteRead = runCatching { settings.autoDeleteRead.get() }.getOrDefault(false),
-            keepLastPerTitle = runCatching { settings.downloadKeepLast.get() }.getOrDefault(0),
+            keepLastPerTitle = settings.downloadKeepLast.get(),
             maxBytes = runCatching { settings.downloadMaxMb.get() }.getOrDefault(0).coerceAtLeast(0).toLong() * 1024 * 1024,
             protectedShelves = protected,
         )
@@ -995,7 +1039,8 @@ class DownloadRepository(
             read = chapter.read,
             bookmarked = chapter.bookmarked,
             bytes = bytes,
-            shelfIds = runCatching { db.collections().collectionsOfItem(chapter.entryId) }.getOrDefault(emptyList()).toSet(),
+            shelfIds = db.collections().collectionsOfItem(chapter.entryId).toSet(),
+            owned = ownsFile(chapter, file),
         )
     }
 
@@ -1046,26 +1091,42 @@ class DownloadRepository(
         claim.withLock {
             chapterIds.forEach { id ->
                 val chapter = catalog.chapter(id) ?: return@forEach
-                chapter.localPath?.let { File(it).deleteRecursively() }
-                db.catalog().setDownloaded(id, false, null)
+                removeChapterFile(chapter)
             }
         }
     }
 
-    /** Runs [onChapterRead] away from the caller: marking a chapter read must not wait for retention or a download. */
-    fun onChapterReadAsync(chapterId: Long) {
-        readScope.launch { runCatching { onChapterRead(chapterId) } }
+    private suspend fun ownsFile(chapter: ChapterInfo, file: File): Boolean {
+        val entry = catalog.entry(chapter.entryId) ?: return false
+        return inChapterFolder(entry, file) && hasChapterName(chapter, file)
+    }
+
+    private suspend fun removeChapterFile(chapter: ChapterInfo) {
+        chapter.localPath?.let { path ->
+            val file = File(path)
+            if (!ownsFile(chapter, file) || (file.exists() && !file.deleteRecursively())) {
+                throw IOException("Cannot remove chapter ${chapter.id}")
+            }
+        }
+        db.catalog().setDownloaded(chapter.id, false, null)
+    }
+
+    fun onChaptersReadAsync(event: CatalogRepository.ChaptersRead) {
+        readScope.launch {
+            runCatching { onChaptersRead(event) }.onFailure { Timber.w(it, "Chapter retention failed") }
+        }
     }
 
     suspend fun onChapterRead(chapterId: Long) {
-        // The same protections as the batch plan: a bookmarked chapter, a protected shelf and a file the app does not
-        // own survive the moment the chapter is marked read.
         val chapter = catalog.chapter(chapterId) ?: return
-        if (chapter.downloaded) {
-            retentionItem(chapter)?.let { item ->
-                if (DownloadRetention.shouldDeleteNow(item, retentionSettings())) deleteChapterFiles(listOf(chapterId))
-            }
-        }
+        onChaptersRead(CatalogRepository.ChaptersRead(chapter.entryId, setOf(chapterId), chapterId))
+    }
+
+    private suspend fun onChaptersRead(event: CatalogRepository.ChaptersRead) {
+        if (settings.autoDeleteRead.get()) applyRetention(event.chapterIds, event.itemId, readOnly = true)
+        val chapterId = event.finishedChapterId ?: event.chapterIds.singleOrNull() ?: return
+        val chapter = catalog.chapter(chapterId) ?: return
+        if (!chapter.read || chapter.entryId != event.itemId) return
         // After a chapter is finished, "download ahead" keeps the next ones ready. Incognito and the data saver are
         // respected, and the same shelf scope as automatic downloads applies.
         val ahead = runCatching { settings.downloadAhead.get() }.getOrDefault(0)
@@ -1203,7 +1264,7 @@ class DownloadRepository(
 
         /** Extensions a downloaded page image may carry, for the cheap first filter of an archive. */
 
-        /** [name] in [dir], or "name (1).ext", "name (2).ext"… when taken. Long names are shortened (255-byte limit). */
+        /** [name] in [dir], or "name (1).ext", "name (2).ext"вЂ¦ when taken. Long names are shortened (255-byte limit). */
         fun uniqueFile(dir: File, name: String): File {
             val clean = Files.sanitize(name).ifBlank { "book" }
             val dot = clean.indexOf('.', startIndex = (clean.length - 9).coerceAtLeast(1)).takeIf { it > 0 } ?: clean.lastIndexOf('.')

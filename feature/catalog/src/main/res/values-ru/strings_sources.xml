@@ -4,6 +4,7 @@
     <string name="sources_quick_add_link">Ссылка / OPDS</string>
     <string name="sources_quick_add_extensions">Расширения и плагины</string>
     <string name="sources_quick_add_folder">Локальная папка</string>
+    <string name="sources_section_recent">Недавние</string>
     <string name="sources_section_active">Активные</string>
     <string name="sources_section_more">Отключённые и скрытые</string>
     <string name="sources_languages_chip">Языки</string>

@@ -163,6 +163,11 @@
     <string name="gloss_export_json">Экспорт JSON</string>
     <string name="gloss_export_csv">Экспорт CSV</string>
     <string name="gloss_export_tsv">Экспорт TSV</string>
+    <string name="gloss_import_target">%1$s\nЗаписей к удалению: %2$d. Ошибочных строк: %3$d.</string>
+    <string name="gloss_import_result">Добавлено: %1$d · Объединено: %2$d · Пропущено: %3$d</string>
+    <string name="gloss_import_column">В файле один столбец. Импортировать каждую строку как термин?</string>
+    <string name="gloss_import_conflict">Записей из других книг: %1$d. Привязать их к выбранной книге без позиций чтения?</string>
+    <string name="gloss_import_reassign">Перенести и импортировать</string>
     <string name="gloss_import_merge">Импорт (объединить)</string>
     <string name="gloss_import_replace">Импорт (заменить)</string>
     <string name="gloss_exported">Глоссарий экспортирован</string>

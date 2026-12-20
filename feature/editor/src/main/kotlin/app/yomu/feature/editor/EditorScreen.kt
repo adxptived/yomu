@@ -157,7 +157,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
 private fun PlainEditorScaffold(onBack: () -> Unit, content: @Composable () -> Unit) {
     Scaffold(topBar = {
         TopAppBar(
-            colors = glassTopBarColors(solid = true),
+            colors = glassTopBarColors(),
             title = { TopBarTitle(stringResource(R.string.editor_title)) },
             navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
         )

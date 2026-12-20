@@ -11,6 +11,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.absolutePadding
@@ -38,9 +39,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,8 +76,6 @@ import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CommonReaderSettings
 import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.domain.repository.StatsRepository
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -346,8 +348,9 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     var ttsCollapsed by rememberSaveable { mutableStateOf(false) }
     var ttsRulesOpen by rememberSaveable { mutableStateOf(false) }
     val common by viewModel.commonReader.collectAsStateWithLifecycle(initialValue = CommonReaderSettings())
-    val layoutBackdrop = rememberHazeState()
-    val backdrop = layoutBackdrop.takeIf { common.transparentBars && state is UiState.Data }
+    // As in the EPUB reader, leave the hardware WebView out of the Haze
+    // capture layer. Otherwise scrolling can clear the entire document surface.
+    val transparent = common.transparentBars && state is UiState.Data
     var web by remember { mutableStateOf<WebView?>(null) }
     var goTo by rememberSaveable { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -358,15 +361,25 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
 
     Scaffold(
         topBar = {
-            ReaderBarSurface(backdrop) {
+            ReaderBarSurface(null, transparent = transparent, paper = MaterialTheme.colorScheme.background) {
+                // Keep the bar transparent and protect only the glyphs for contrast over white printed pages.
+                val glyphShadow = if (transparent) Shadow(
+                    color = (if (dark) Color.Black else Color.White).copy(alpha = 0.92f),
+                    blurRadius = with(LocalDensity.current) { 3.dp.toPx() },
+                ) else null
                 TopAppBar(
                     colors = glassTopBarColors(),
                     title = {
                         Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium.copy(shadow = glyphShadow),
+                            )
                             Text(
                                 stringResource(R.string.layout_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.copy(shadow = glyphShadow),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -396,7 +409,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
         },
     ) { padding ->
         val topInset = padding.calculateTopPadding()
-        val documentInset = if (backdrop != null) topInset else 0.dp
+        val documentInset = if (transparent) topInset else 0.dp
         val layoutDirection = LocalLayoutDirection.current
         LaunchedEffect(web, documentInset) {
             web?.evaluateJavascript("window.yomuLayout && yomuLayout.setTopInset(${documentInset.value})", null)
@@ -437,8 +450,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                 is UiState.Data -> {
                     val dir = s.value
                     val context = LocalContext.current
-                    val capture = if (backdrop != null) Modifier.hazeSource(layoutBackdrop) else Modifier
-                    Box(Modifier.matchParentSize().then(capture)) {
+                    Box(Modifier.matchParentSize()) {
                         RequireWebView {
                             AndroidView(
                                 factory = { ctx ->
@@ -467,7 +479,6 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                             approximate = !laidOut,
                             onClick = { goTo = true },
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(16.dp)),
-                            backdrop = backdrop,
                         )
                     }
                     if (ttsActive) {

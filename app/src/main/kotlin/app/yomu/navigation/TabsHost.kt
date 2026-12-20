@@ -105,12 +105,23 @@ class TabsState(initial: TopLevel, val start: TopLevel = initial) {
     }
 }
 
-/** Sibling destinations glide and cross-dissolve in place without detaching full-bleed glass headers. */
-
 private const val BACK_SETTLE_MS = YomuMotion.BACK_SETTLE_MS
 private const val BACK_SHIFT = 24
 private const val BACK_PEEK_SCALE = 0.96f
 private const val BACK_CARD_SHRINK = 0.08f
+
+/** Positions at the instant the user switched tabs. Only two surfaces need to be drawn. */
+private data class TabBlend(
+    val below: TopLevel,
+    val startAlpha: Float,
+    val enterX: Float,
+    val startX: Float,
+    val exitX: Float,
+) {
+    fun opacity(p: Float) = startAlpha + (1f - startAlpha) * p
+    fun topX(p: Float) = enterX * (1f - p)
+    fun belowX(p: Float) = startX + (exitX - startX) * p
+}
 
 /**
  * The top-level tabs inside one destination (1.9.0).
@@ -144,9 +155,8 @@ fun TabsHost(
 
     // The tab drawn on top (the selected one, a frame after the tap) and the one fading out under it.
     var onTop by remember { mutableStateOf(selected) }
-    var leaving by remember { mutableStateOf<TopLevel?>(null) }
+    var blend by remember { mutableStateOf<TabBlend?>(null) }
     val progress = remember { Animatable(1f) }
-    var leavingStartOffset by remember { mutableFloatStateOf(0f) }
     // Predictive back: the start tab shows under the current one while the gesture is on; [back] is its progress.
     var peek by remember { mutableStateOf<TopLevel?>(null) }
     val back = remember { Animatable(0f) }
@@ -159,8 +169,7 @@ fun TabsHost(
     LaunchedEffect(selected, reduceMotion) {
         if (selected == onTop) {
             if (reduceMotion) {
-                leaving = null
-                leavingStartOffset = 0f
+                blend = null
                 peek = null
                 progress.snapTo(1f)
                 back.snapTo(0f)
@@ -176,28 +185,32 @@ fun TabsHost(
             backCommitted = false
             peek = null
             back.snapTo(0f)
-            leaving = null
-            leavingStartOffset = 0f
+            blend = null
             progress.snapTo(1f)
             return@LaunchedEffect
         }
         val p = progress.value.coerceIn(0f, 1f)
-        val prevFromIndex = leaving?.let(tabOrder::indexOf) ?: -1
-        val oldIndex = tabOrder.indexOf(from)
-        val prevDirection = if ((oldIndex > prevFromIndex) != rtl) 1f else -1f
-        leavingStartOffset = if (slideTransition && leaving != null) {
-            prevDirection * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
-        } else {
-            0f
-        }
+        val old = blend
+        val opacity = old?.opacity(p) ?: 1f
+        val reversing = selected == old?.below
+        // On reversal swap the layers and complement alpha to reproduce the last blended frame.
+        // For a third destination retain the more visible surface rather than flashing a barely visible tab.
+        val retained = old?.takeIf { !reversing && opacity < 0.5f }
+        val below = retained?.below ?: from
+        val forward = tabOrder.indexOf(selected) > tabOrder.indexOf(below)
+        val direction = if (!slideTransition) 0f else if (forward != rtl) 1f else -1f
+        blend = TabBlend(
+            below = below,
+            startAlpha = if (reversing) 1f - opacity else 0f,
+            enterX = if (old != null && reversing) old.belowX(p) else direction * slideShift,
+            startX = retained?.belowX(p) ?: old?.topX(p) ?: 0f,
+            exitX = -direction * exitShift,
+        )
         onTop = selected
-        leaving = from
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(YomuMotion.TAB_SWITCH_MS, easing = YomuMotion.ScreenEase))
-        if (leaving == from) {
-            leaving = null
-            leavingStartOffset = 0f
-        }
+        val duration = if (reversing) YomuMotion.BACK_SETTLE_MS else YomuMotion.TAB_SWITCH_MS
+        progress.animateTo(1f, tween(duration, easing = YomuMotion.ScreenEase))
+        blend = null
     }
     // Tabs measured at least once: a tab off screen is measured only until then (its list composes its first rows).
     val measured = remember { HashSet<TopLevel>() }
@@ -258,7 +271,8 @@ fun TabsHost(
         },
     ) { measurables, constraints ->
         val top = onTop
-        val below = leaving ?: peek
+        val transition = blend
+        val below = transition?.below ?: peek
         var topPlaceable: Placeable? = null
         var belowPlaceable: Placeable? = null
         for (m in measurables) {
@@ -270,21 +284,14 @@ fun TabsHost(
             if (tab == top) topPlaceable = p else if (tab == below) belowPlaceable = p
         }
         layout(constraints.maxWidth, constraints.maxHeight) {
-            val peeking = peek != null && leaving == null
-            val slide = slideTransition && !reduceMotion && leaving != null
-            val fromIndex = below?.let(tabOrder::indexOf) ?: -1
-            val toIndex = tabOrder.indexOf(top)
-            val direction = if ((toIndex > fromIndex) != rtl) 1f else -1f
-            val p = progress.value.coerceIn(0f, 1f)
+            val peeking = peek != null && transition == null
             belowPlaceable?.placeWithLayer(0, 0) {
                 if (peeking) {
                     val s = BACK_PEEK_SCALE + (1f - BACK_PEEK_SCALE) * back.value
                     scaleX = s
                     scaleY = s
-                } else {
-                    // Keep a solid layer under the entering screen, even if the previous fade was interrupted.
-                    alpha = 1f
-                    if (slide) translationX = leavingStartOffset + (-direction * exitShift * (p / 0.45f).coerceIn(0f, 1f))
+                } else if (transition != null) {
+                    translationX = transition.belowX(progress.value)
                 }
             }
             topPlaceable?.placeWithLayer(0, 0) {
@@ -297,8 +304,10 @@ fun TabsHost(
                     alpha = 1f - back.value
                     return@placeWithLayer
                 }
-                alpha = p
-                if (slide) translationX = direction * slideShift * (1f - ((p - 0.12f) / 0.88f).coerceIn(0f, 1f))
+                if (transition != null) {
+                    alpha = transition.opacity(progress.value)
+                    translationX = transition.topX(progress.value)
+                }
             }
         }
     }

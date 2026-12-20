@@ -416,6 +416,8 @@
     <string name="set_backup_restore_sum">Restore data from a backup; conflicting existing data is not overwritten</string>
     <string name="set_restore">Restore</string>
     <string name="set_restore_confirm">Restore data from this backup? Conflicting existing records or files will stop the restore instead of being replaced. Some settings may be updated.</string>
+    <string name="set_backup_omit_files">Backup too large. Turn off “Include book files” and try again.</string>
+    <string name="set_backup_over_limit">Backup exceeds the restore limit. Reduce the number or size of cover files.</string>
     <string name="set_backup_done">Backup saved</string>
     <string name="set_restore_done">Restored: %1$d records, %2$d files</string>
     <string name="set_restore_settings_done">Settings restored.</string>

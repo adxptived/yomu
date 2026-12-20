@@ -25,7 +25,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -231,7 +231,7 @@ class Release160ScreensTest {
                     type = NavigationSuiteType.NavigationBar,
                     visible = true,
                     items = NavTab.entries.map { it.item() },
-                    selected = NavTab.CATALOG.ordinal,
+                    selected = { NavTab.CATALOG.ordinal },
                     showLabels = false,
                     onSelect = {},
                 ) {
@@ -242,14 +242,14 @@ class Release160ScreensTest {
             }
         }
         awaitText("Filters")
-        val action = compose.onNode(hasContentDescription("Show results")).assertIsDisplayed()
+        val action = resultsAction().assertIsDisplayed()
         val navigation = compose.onNode(tab("Catalog")).assertIsDisplayed()
         assertTrue(
             "Results action overlaps floating navigation",
             action.getUnclippedBoundsInRoot().bottom <= navigation.getUnclippedBoundsInRoot().top,
         )
         val bounds = action.getUnclippedBoundsInRoot()
-        assertTrue("Results action has equal width and height", bounds.right - bounds.left == bounds.bottom - bounds.top)
+        assertTrue("Results pill has room for the icon and label", bounds.right - bounds.left > bounds.bottom - bounds.top)
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         assertTrue("Results action is on the right", bounds.left > root.left + (root.right - root.left) / 2f)
         shot("65_browse_filters_above_navigation")
@@ -266,12 +266,12 @@ class Release160ScreensTest {
         action.performClick()
         compose.mainClock.advanceTimeBy(1_000)
         awaitText(RESULTS[0])
-        compose.onAllNodes(hasContentDescription("Show results")).assertCountEquals(0)
+        compose.onAllNodes(hasText("Show results") and hasClickAction()).assertCountEquals(0)
         shot("66_browse_search_results")
     }
 
     @OptIn(ExperimentalTestApi::class)
-    private fun resultsAction() = hasContentDescription("Show results").let { matcher ->
+    private fun resultsAction() = (hasText("Show results") and hasClickAction()).let { matcher ->
         compose.awaitNode(matcher)
         compose.onNode(matcher)
     }

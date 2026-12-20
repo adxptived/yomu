@@ -158,7 +158,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
                 )
             },
             bottomBar = {
-                Surface(tonalElevation = 2.dp) {
+                Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
                     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
                         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(

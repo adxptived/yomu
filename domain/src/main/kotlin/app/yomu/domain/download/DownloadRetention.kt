@@ -108,7 +108,7 @@ object DownloadRetention {
      * bookmarked or protected chapter survives the moment it is read.
      */
     fun shouldDeleteNow(item: RetentionItem, settings: RetentionSettings): Boolean =
-        settings.deleteRead &&
+        settings.deleteRead && item.read && settings.keepLastPerTitle == 0 &&
             item.owned &&
             !item.bookmarked &&
             item.shelfIds.none { it in settings.protectedShelves }

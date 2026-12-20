@@ -248,12 +248,12 @@ class EditorViewModel(
                         throw cancelled
                     }
                 }
-                history = History(workDir, historyDir)
+                val draftDirty = !fresh && readDraft()?.second != false
+                history = History(workDir, historyDir, legacyDirty = draftDirty)
                 loadJournal()
                 if (kind == EditorKind.TEXT) epubWs = EpubWorkspace(workDir) else mangaWs = MangaWorkspace(workDir)
                 if (!fresh) {
-                    val dirty = readDraft()?.second ?: true
-                    if (!dirty) history?.markSaved()
+                    val dirty = draftDirty || history?.isAtSavePoint != true
                     _status.update { it.copy(dirty = dirty) }
                 }
             }
@@ -321,11 +321,16 @@ class EditorViewModel(
         writeTextAtomic(draftFile, buildJsonObject { put("bookId", bookId); put("kind", kind.name); put("modifiedAt", System.currentTimeMillis()); put("dirty", dirty) }.toString())
     }
 
-    private fun setDirty(dirty: Boolean) {
+    private suspend fun setDirty(dirty: Boolean) {
         // The in-memory flag is authoritative for this session: a failed write must never make the editor forget
         // that the working copy holds unsaved changes.
         _status.update { it.copy(dirty = dirty) }
-        runCatchingCancellable { writeDraft(dirty) }.onFailure {
+        runCatchingCancellable {
+            withContext(NonCancellable + Dispatchers.IO) {
+                if (!dirty && history?.isAtSavePoint == false) history?.markSaved()
+                writeDraft(dirty)
+            }
+        }.onFailure {
             _events.trySend(EditorEvent.Error(it))
         }
     }
@@ -1045,7 +1050,6 @@ class EditorViewModel(
                 _status.update { it.copy(busy = false, progress = null) }
                 when (outcome) {
                     SaveOutcome.DONE -> {
-                        history?.markSaved()
                         setDirty(false)
                         _book.value = books.getBook(bookId)
                         message(R.string.editor_saved)

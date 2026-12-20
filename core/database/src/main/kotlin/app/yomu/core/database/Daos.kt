@@ -702,6 +702,9 @@ interface CatalogDao {
     @Query("DELETE FROM chapters WHERE id IN (:ids)")
     suspend fun deleteChapters(ids: Collection<Long>)
 
+    @Query("SELECT * FROM chapters WHERE read = 0 AND id IN (:ids)")
+    suspend fun unreadChapters(ids: Collection<Long>): List<ChapterEntity>
+
     @Query("UPDATE chapters SET read = :read WHERE id IN (:ids)")
     suspend fun setRead(ids: Collection<Long>, read: Boolean)
 
@@ -767,10 +770,49 @@ interface CatalogDao {
     suspend fun downloadedRead(): List<ChapterEntity>
 }
 
+data class DownloadProgressRow(
+    val status: String,
+    val fraction: Float?,
+    val createdAt: Long,
+    val count: Int,
+)
+
 @Dao
 interface DownloadDao {
+    @Query(
+        """
+        SELECT status,
+               CASE WHEN pagesTotal > 0 THEN pagesDone * 1.0 / pagesTotal
+                    WHEN bytesTotal > 0 THEN bytesDownloaded * 1.0 / bytesTotal END AS fraction,
+               createdAt, 1 AS count
+        FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED')
+        UNION ALL
+        SELECT 'FAILED', NULL, 0, COUNT(*) FROM downloads WHERE status = 'FAILED'
+        UNION ALL
+        SELECT 'DONE', NULL, 0, COUNT(*) FROM downloads WHERE status = 'DONE'
+          AND updatedAt >= (SELECT MIN(createdAt) FROM downloads WHERE status IN ('RUNNING','QUEUED','PAUSED'))
+        """,
+    )
+    fun observeProgress(): Flow<List<DownloadProgressRow>>
+
+    @Query("SELECT COALESCE(MIN(retryAt), -1) FROM downloads WHERE status = 'QUEUED'")
+    fun observeEarliestQueued(): Flow<Long>
+
     @Query("SELECT * FROM downloads ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 WHEN 'FAILED' THEN 3 ELSE 4 END, priority DESC, createdAt, id")
     fun observeAll(): Flow<List<DownloadTaskEntity>>
+
+    @Query(
+        """
+        SELECT * FROM downloads
+        WHERE status NOT IN ('DONE','CANCELLED') OR id IN (
+            SELECT id FROM downloads WHERE status IN ('DONE','CANCELLED')
+            ORDER BY updatedAt DESC, id DESC LIMIT :historyLimit
+        )
+        ORDER BY CASE status WHEN 'RUNNING' THEN 0 WHEN 'QUEUED' THEN 1 WHEN 'PAUSED' THEN 2 WHEN 'FAILED' THEN 3 ELSE 4 END,
+                 priority DESC, createdAt, id
+        """,
+    )
+    fun observeQueue(historyLimit: Int): Flow<List<DownloadTaskEntity>>
 
     /** Queued tasks in the order they should run, whose retry time has passed. */
     @Query("SELECT * FROM downloads WHERE status = 'QUEUED' AND retryAt <= :now ORDER BY priority DESC, createdAt, id LIMIT :limit")

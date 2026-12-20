@@ -222,7 +222,7 @@ internal fun VisualEditorScreen(
                         GlassIconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
                     }
                 }
-                Surface(tonalElevation = 2.dp) {
+                Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         Box {
                             TextButton(onClick = { blockMenu = true }) {

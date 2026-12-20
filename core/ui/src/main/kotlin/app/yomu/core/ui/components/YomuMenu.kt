@@ -9,7 +9,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -50,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -208,7 +208,7 @@ fun YomuDropdownMenu(
     val reduce = LocalReduceMotion.current
     val transitionState = remember { MutableTransitionState(false) }
     LaunchedEffect(expanded) { transitionState.targetState = expanded }
-    if (!expanded && !transitionState.currentState && !transitionState.targetState) return
+    if (!expanded && transitionState.isIdle && !transitionState.currentState) return
 
     val density = LocalDensity.current
     val origin = remember { floatArrayOf(1f, 0f) }
@@ -225,13 +225,13 @@ fun YomuDropdownMenu(
             }
         },
         label = "menu-scale",
-    ) { shown -> if (shown) 1f else 0.54f }
+    ) { shown -> if (shown) 1f else 0.82f }
     val alpha by transition.animateFloat(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(300, easing = GlassEase)
-                else -> tween(270, delayMillis = 60, easing = GlassEase)
+                targetState -> tween(160, easing = GlassEase)
+                else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
         label = "menu-alpha",
@@ -404,7 +404,7 @@ fun YomuMenuItem(
                 scaleY = scale
             }
             .clip(itemShape)
-            .background(bg)
+            .drawBehind { drawRect(bg) }
             .heightIn(min = 48.dp)
             .semantics(mergeDescendants = true) { if (selected) this.selected = true }
             .clickable(

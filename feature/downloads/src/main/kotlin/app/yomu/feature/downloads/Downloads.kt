@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -61,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +118,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -126,80 +129,11 @@ import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
-/** Waiting downloads of one title (or a single book download), in queue order. */
-data class QueueGroup(val entryId: Long?, val items: List<DownloadItem>)
-
 /** One-off notifications of the downloads screen (the undo action of a cancellation, the result of an export). */
 sealed interface DownloadsEvent {
     data class Cancelled(val ids: List<Long>) : DownloadsEvent
     data class Exported(val pages: Int) : DownloadsEvent
     data class ExportFailed(val error: Throwable) : DownloadsEvent
-}
-
-/** Download queue split into the sections shown on screen. */
-data class DownloadSections(
-    val running: List<DownloadItem> = emptyList(),
-    /** Waiting and paused downloads in the order they will run (see [DownloadRepository.moveToTop]). */
-    val queued: List<DownloadItem> = emptyList(),
-    val failed: List<DownloadItem> = emptyList(),
-    val finished: List<DownloadItem> = emptyList(),
-) {
-    val isEmpty: Boolean get() = running.isEmpty() && queued.isEmpty() && failed.isEmpty() && finished.isEmpty()
-    val hasActive: Boolean get() = running.isNotEmpty() || queued.any { it.status == DownloadStatus.QUEUED }
-    val hasPaused: Boolean get() = queued.any { it.status == DownloadStatus.PAUSED } || failed.isNotEmpty()
-    val hasPending: Boolean get() = running.isNotEmpty() || queued.isNotEmpty() || failed.isNotEmpty()
-
-    /** [queued] grouped by title; a title's group stays where its first chapter is in the queue. */
-    val queueGroups: List<QueueGroup> = groups(queued)
-
-    companion object {
-        fun of(list: List<DownloadItem>): DownloadSections {
-            val running = mutableListOf<DownloadItem>()
-            val queued = mutableListOf<DownloadItem>()
-            val failed = mutableListOf<DownloadItem>()
-            val finished = mutableListOf<DownloadItem>()
-            for (item in list) {
-                when (item.status) {
-                    DownloadStatus.RUNNING -> running += item
-                    DownloadStatus.QUEUED, DownloadStatus.PAUSED -> queued += item
-                    DownloadStatus.FAILED -> failed += item
-                    DownloadStatus.DONE, DownloadStatus.CANCELLED -> finished += item
-                }
-            }
-            finished.sortByDescending { it.updatedAt }
-            return DownloadSections(running, queued, failed, finished)
-        }
-
-        fun groups(items: List<DownloadItem>): List<QueueGroup> {
-            val out = LinkedHashMap<String, MutableList<DownloadItem>>()
-            items.forEach { d -> out.getOrPut(d.entryId?.let { "e$it" } ?: "d${d.id}") { mutableListOf() } += d }
-            return out.values.map { QueueGroup(it.first().entryId, it) }
-        }
-
-        /** Row label inside a title group: "Title — Chapter 5" becomes "Chapter 5". */
-        fun shortTitle(item: DownloadItem, entryTitle: String?): String =
-            entryTitle?.takeIf { it.isNotEmpty() }?.let { item.title.removePrefix("$it — ").ifBlank { null } } ?: item.title
-    }
-}
-
-internal class QueueTitles(private val lookup: suspend (Collection<Long>) -> Map<Long, String>) {
-    private val titles = MutableStateFlow<Map<Long, String>>(emptyMap())
-    val state: StateFlow<Map<Long, String>> = titles
-
-    suspend fun load(list: List<DownloadItem>) {
-        val known = titles.value
-        val missing = list.mapNotNullTo(HashSet()) { it.entryId }.filterNot { it in known }
-        if (missing.isEmpty()) return
-        val found = try {
-            lookup(missing)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Only a successful lookup can establish that a title is missing.
-            return
-        }
-        titles.update { it + missing.associateWith { id -> found[id].orEmpty() } }
-    }
 }
 
 class DownloadsViewModel(
@@ -215,11 +149,18 @@ class DownloadsViewModel(
 
     /** Titles of the catalog entries in the queue, by entry id ("" when the entry is gone). */
     val entryTitles: StateFlow<Map<Long, String>> = titles.state
-    val sections: StateFlow<DownloadSections?> = repo.observe()
-        .map { list ->
+    private val historyLimit = MutableStateFlow(50)
+    fun moreHistory() = historyLimit.update { it + 50 }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val sections: StateFlow<DownloadSections?> = historyLimit.flatMapLatest { limit ->
+        repo.observeQueue(limit + 1).map { list ->
             titles.load(list)
-            DownloadSections.of(list)
+            val sections = DownloadSections.of(list)
+            if (sections.finished.size <= limit) sections
+            else sections.copy(finished = sections.finished.take(limit), moreHistory = true)
         }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val summary: StateFlow<DownloadSummary> = overview.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
@@ -457,6 +398,11 @@ fun DownloadsContent(
             }
             section(R.string.downloads_failed, s.failed, viewModel, onOpenTitle, maxRetries)
             section(R.string.downloads_finished, s.finished, viewModel, onOpenTitle, maxRetries)
+            if (s.moreHistory) item(key = "more-history") {
+                TextButton(onClick = viewModel::moreHistory, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.downloads_more_history))
+                }
+            }
             item(key = "usage") { UsageCard(usage, onClearCache = { confirmClearCache = true }) }
         }
     }
@@ -605,8 +551,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
         YomuCard(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
         ) {
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            DownloadLayout(
                 modifier = item.entryId?.takeIf { onOpenTitle != null }?.let { id ->
                     Modifier.clickable(onClickLabel = stringResource(R.string.downloads_open_title)) { onOpenTitle?.invoke(id) }
                 } ?: Modifier,
@@ -626,8 +571,6 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                             Text(
                                 detail,
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
                                 color = if (isErr) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = Dimens.xs),
                             )
@@ -644,19 +587,47 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                         null,
                     )
                 },
-                trailingContent = {
-                    Row {
-                        when (item.status) {
-                            DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                                GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
-                            DownloadStatus.PAUSED ->
-                                GlassIconButton(onClick = { vm.resume(listOf(item)) }) {
-                                    Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume))
+                primaryAction = {
+                    when (item.status) {
+                        DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
+                            GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
+                        DownloadStatus.PAUSED ->
+                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) {
+                                Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume))
+                            }
+                        DownloadStatus.FAILED ->
+                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
+                        else -> Unit
+                    }
+                },
+                secondaryAction = { compact ->
+                    if (compact || item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.PAUSED) {
+                        Box {
+                            GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                            YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
+                                if (item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.PAUSED) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.downloads_move_to_top),
+                                        icon = Icons.Filled.VerticalAlignTop,
+                                        onClick = { menu = false; vm.moveToTop(listOf(item)) },
+                                    )
                                 }
-                            DownloadStatus.FAILED ->
-                                GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
-                            else -> Unit
+                                if (item.status == DownloadStatus.DONE && item.kind == DownloadKind.CHAPTER) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.downloads_save_cbz),
+                                        icon = Icons.Outlined.Save,
+                                        onClick = { menu = false; exportCbz.launch(ChapterCbzExport.suggestedName(item.title)) },
+                                    )
+                                }
+                                YomuMenuItem(
+                                    text = stringResource(if (removable) R.string.downloads_remove else R.string.downloads_cancel),
+                                    icon = if (removable) ActionIcons.Delete else ActionIcons.Close,
+                                    destructive = true,
+                                    onClick = { menu = false; if (removable) vm.remove(item) else vm.cancel(listOf(item)) },
+                                )
+                            }
                         }
+                    } else {
                         when (item.status) {
                             DownloadStatus.DONE -> {
                                 if (item.kind == DownloadKind.CHAPTER) {
@@ -668,28 +639,44 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                             }
                             DownloadStatus.CANCELLED ->
                                 GlassIconButton(onClick = { vm.remove(item) }) { Icon(ActionIcons.Delete, stringResource(R.string.downloads_remove)) }
-                            DownloadStatus.QUEUED, DownloadStatus.PAUSED -> Box {
-                                GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
-                                YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
-                                    YomuMenuItem(
-                                        text = stringResource(R.string.downloads_move_to_top),
-                                        icon = Icons.Filled.VerticalAlignTop,
-                                        onClick = { menu = false; vm.moveToTop(listOf(item)) },
-                                    )
-                                    YomuMenuItem(
-                                        text = stringResource(R.string.downloads_cancel),
-                                        icon = ActionIcons.Close,
-                                        destructive = true,
-                                        onClick = { menu = false; vm.cancel(listOf(item)) },
-                                    )
-                                }
-                            }
                             else -> GlassIconButton(onClick = { vm.cancel(listOf(item)) }) {
                                 Icon(ActionIcons.Close, stringResource(R.string.downloads_cancel))
                             }
                         }
                     }
                 },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DownloadLayout(
+    modifier: Modifier,
+    headlineContent: @Composable () -> Unit,
+    supportingContent: @Composable () -> Unit,
+    leadingContent: @Composable () -> Unit,
+    primaryAction: @Composable () -> Unit,
+    secondaryAction: @Composable (Boolean) -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 344.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)) {
+            Column(modifier.fillMaxWidth().padding(horizontal = Dimens.m, vertical = Dimens.s)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { headlineContent() }
+                    secondaryAction(true)
+                }
+                supportingContent()
+                Box(Modifier.align(Alignment.End)) { primaryAction() }
+            }
+        } else {
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = modifier,
+                headlineContent = headlineContent,
+                supportingContent = supportingContent,
+                leadingContent = leadingContent,
+                trailingContent = { Row { primaryAction(); secondaryAction(false) } },
             )
         }
     }
@@ -716,8 +703,6 @@ private fun StateLine(state: RowState) {
             state.text,
             style = MaterialTheme.typography.labelLarge,
             color = color,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = Dimens.xs),
         )
     }

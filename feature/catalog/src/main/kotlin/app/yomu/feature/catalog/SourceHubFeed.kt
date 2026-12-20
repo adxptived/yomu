@@ -63,6 +63,7 @@ import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.SkeletonGroup
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuOptions
@@ -93,6 +94,8 @@ internal fun SourceHubFeed(
     heroSlides: List<HeroSlide>,
     freshReleases: List<HeroSlide> = emptyList(),
     sections: List<SourceFeedSection>,
+    offline: Boolean = false,
+    onOpenDownloads: () -> Unit = {},
     availableTypes: List<SourceContent>,
     selectedType: SourceContent?,
     refreshing: Boolean,
@@ -121,6 +124,10 @@ internal fun SourceHubFeed(
     headerItems: (LazyListScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val offlineFailures = remember(offline, sections) {
+        if (!offline) emptyList() else sections.filter { it.items.isEmpty() && !it.loading && it.error.isConnectivityFailure() }
+    }
+    val visibleSections = remember(sections, offlineFailures) { sections - offlineFailures.toSet() }
     val heroKeys = remember(heroSlides) {
         heroSlides.mapTo(HashSet()) { "${it.source.id}:${it.item.url}" }
     }
@@ -255,7 +262,19 @@ internal fun SourceHubFeed(
                     }
                 }
                 else -> {
-                    items(sections, key = { "src-${it.source.id}-${it.browseTab}" }) { section ->
+                    if (offlineFailures.isNotEmpty()) {
+                        item(key = "hub-offline") {
+                            EmptyState(
+                                title = stringResource(CoreR.string.error_no_network),
+                                actionLabel = stringResource(CoreR.string.retry),
+                                onAction = { offlineFailures.forEach(onRetrySection) },
+                                secondaryActionLabel = stringResource(R.string.catalog_downloads),
+                                onSecondaryAction = onOpenDownloads,
+                                modifier = Modifier.fillParentMaxWidth(),
+                            )
+                        }
+                    }
+                    items(visibleSections, key = { "src-${it.source.id}-${it.browseTab}" }) { section ->
                         SourceFeedSectionBlock(
                             section = section,
                             inLibrary = favoriteUrlsBySource[section.source.id].orEmpty(),
@@ -538,7 +557,7 @@ private fun SourceFeedSectionBlock(
         )
 
         when {
-            section.loading && section.items.isEmpty() -> {
+            section.loading && section.items.isEmpty() -> SkeletonGroup {
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = Dimens.l),

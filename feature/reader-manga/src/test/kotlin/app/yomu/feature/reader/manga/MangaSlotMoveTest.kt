@@ -8,6 +8,15 @@ import org.junit.jupiter.api.Test
 
 /** M02/M04: a page turn follows the current layout — single pages, split halves and spreads. */
 class MangaSlotMoveTest {
+    @Test fun webtoonProgressIgnoresOnlyAPartlyVisibleTail() {
+        val layout = Layout(20, false, null)
+        assertEquals(3, layout.readingSlot(2, -1901, 19, 19, 1939, 2376))
+        assertEquals(2, layout.readingSlot(2, -1200, 720, 720, 2640, 2376))
+        assertEquals(2, layout.readingSlot(2, 0, 100, 100, 2020, 2376))
+        val boundary = Layout(20, false, null, breaks = mapOf(2 to "Next"))
+        assertEquals(2, boundary.readingSlot(2, -1901, 19, 19, 1939, 2376))
+    }
+
 
     private fun pages(count: Int, split: PageSplit, wide: (Int) -> Boolean = { true }) =
         Layout(count, hasPrev = false, spreads = null, virtual = MangaPaging.virtualPages(count, split, wide), split = split)

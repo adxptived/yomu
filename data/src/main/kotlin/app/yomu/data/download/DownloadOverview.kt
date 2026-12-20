@@ -33,13 +33,21 @@ class DownloadOverview(
         list.map { AudioDownload(it, titles.getOrPut(it.bookId) { books.getBook(it.bookId)?.title.orEmpty() }) }
     }
 
-    val summary: Flow<DownloadSummary> = combine(repo.observe(), audio.queue(), audio.pausedQueue) { items, audioItems, pausedAudio ->
+    val summary: Flow<DownloadSummary> = combine(repo.observeProgress(), audio.queue(), audio.pausedQueue) { items, audioItems, pausedAudio ->
         val now = System.currentTimeMillis()
         val activeIds = audioItems.mapTo(HashSet()) { it.bookId }
         val pausedAudioTasks = pausedAudio
             .filterNot { it in activeIds }
             .map { TaskProgress(TaskProgress.State.PAUSED, null, now, now) }
-        DownloadSummary.of(items.mapNotNull(TaskProgress::of) + audioItems.map { audioTask(it, now) } + pausedAudioTasks)
+        val open = items.mapNotNull { row ->
+            if (row.status == "FAILED" || row.status == "DONE") return@mapNotNull null
+            TaskProgress(TaskProgress.State.valueOf(row.status), row.fraction?.coerceIn(0f, 1f), row.createdAt, now)
+        }
+        DownloadSummary.of(
+            open + audioItems.map { audioTask(it, now) } + pausedAudioTasks,
+            completedInBatch = items.firstOrNull { it.status == "DONE" }?.count ?: 0,
+            failedCount = items.firstOrNull { it.status == "FAILED" }?.count ?: 0,
+        )
     }.distinctUntilChanged()
 
     /** Why waiting downloads do not move: no connection, or "Wi-Fi only" while on mobile data. */

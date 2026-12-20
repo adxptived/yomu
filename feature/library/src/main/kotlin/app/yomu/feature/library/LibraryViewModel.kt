@@ -61,7 +61,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -420,7 +422,7 @@ class LibraryViewModel(
     private val sourceNames: StateFlow<Map<Long, String>> = sources.sources
         .map { list -> list.associate { it.id to it.name } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
-    private val bookNotes: StateFlow<Map<Long, String>> = combine(
+    private fun observeBookNotes(): Flow<Map<Long, String>> = combine(
         annotations.observeAllNotes(),
         annotations.observeAllHighlights(),
         annotations.observeAllBookmarks(),
@@ -433,7 +435,13 @@ class LibraryViewModel(
             }
             bookmarks.forEach { b -> b.title.takeIf { it.isNotBlank() }?.let { getOrPut(b.bookId) { mutableListOf() } += it } }
         }.mapValues { (_, snippets) -> snippets.joinToString(" ") }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    }.flowOn(Dispatchers.Default)
+
+    private val bookNotes: StateFlow<Map<Long, String>> = parsedSearch.map { it.query.needsNotes }
+        .distinctUntilChanged()
+        .flatMapLatest { needed -> if (needed) observeBookNotes() else flowOf(emptyMap()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     private val repositorySearch: Flow<String> = parsedSearch.map { snapshot ->
         // The SQL LIKE/FTS path would read operators as literals; advanced syntax is evaluated on the loaded items.
         if (snapshot.query.usesAdvanced) "" else snapshot.raw
@@ -479,25 +487,31 @@ class LibraryViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     // ---- online titles (added with the heart in the catalog) ----
-    private val onlineAll: StateFlow<List<CatalogEntry>> = catalog.observeFavorites().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    private val onlineAll: StateFlow<List<CatalogEntry>?> = catalog.observeFavorites().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Tabs of every online title: title id → tab ids. */
     val onlineTabs: StateFlow<Map<Long, Set<Long>>> = tabs.observeOnline().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Number of online titles; -1 until they are loaded. */
-    val onlineCount: StateFlow<Int> = catalog.observeFavorites().map { it.size }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    val onlineCount: StateFlow<Int> = onlineAll.map { it?.size ?: -1 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
 
     /** Online titles of the current tab that pass the search and the filters. */
-    val onlineShown: StateFlow<List<CatalogEntry>> = combine(
+    internal data class OnlineResults(
+        val search: String, val filter: LibraryFilter, val types: Set<FormatGroup>, val titles: List<CatalogEntry>,
+    )
+
+    internal val onlineResults: StateFlow<OnlineResults?> = combine(
         onlineAll, onlineTabs, filter, types,
         combine(parsedSearch, settings.librarySort.flow, settings.libraryAscending.flow, sourceNames) { snapshot, so, asc, names ->
             LibrarySearchAndSort(snapshot.raw, snapshot.query, so, asc) to names
         },
-    ) { list, tabsOf, f, t, (q, names) -> list.forLibrary(f, t, q, tabsOf, names) }
+    ) { list, tabsOf, f, t, (q, names) ->
+        list?.let { OnlineResults(q.raw, f, t, it.forLibrary(f, t, q, tabsOf, names)) }
+    }
         // Filtering and ordering are a pass over the user's online library: it runs on a worker, never on the thread
         // that composes the grid.
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /**
      * The saved place of every "Continue" book, so the card can say "Chapter 12 · 34%" instead of only a percentage.
@@ -513,7 +527,7 @@ class LibraryViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Books and online titles in progress, the most recent first. */
-    val continueItems: StateFlow<List<ContinueItem>> = combine(continueReading, onlineAll) { b, o ->
+    val continueItems: StateFlow<List<ContinueItem>> = combine(continueReading, onlineAll.map { it.orEmpty() }) { b, o ->
         (b.map { ContinueItem.BookItem(it) } + o.filter { it.lastReadAt > 0 && it.unread > 0 }.map { ContinueItem.OnlineItem(it) })
             .sortedByDescending { it.time }
             .take(CONTINUE_MAX)
@@ -604,7 +618,7 @@ class LibraryViewModel(
             val pending = pendingDelete.value
             val notes = bookNotes.value
             val groups = types.value
-            val favorites = onlineAll.value
+            val favorites = onlineAll.value.orEmpty()
             val tabsOf = onlineTabs.value
             val names = sourceNames.value
             val (ids, selection) = kotlinx.coroutines.withContext(Dispatchers.IO) {

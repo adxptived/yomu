@@ -341,7 +341,9 @@ private fun NavBarItems(items: List<NavItem>, selected: Int, showLabels: Boolean
         val spec = YomuMotion.navBarSpring<Float>()
         progress.fastForEachIndexed { i, a ->
             val target = if (i == selected) 1f else 0f
-            launch { if (reduce) a.snapTo(target) else a.animateTo(target, spec) }
+            if (a.value != target) {
+                launch { if (reduce) a.snapTo(target) else a.animateTo(target, spec) }
+            }
         }
     }
     val e: (Int) -> Float = { i -> progress[i].value.coerceIn(0f, 1f) }

@@ -1,9 +1,6 @@
 package app.yomu.feature.catalog
 
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -58,12 +55,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.text.HtmlCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.PagerDots
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.SkeletonGroup
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassCardPress
@@ -95,12 +97,16 @@ internal fun CatalogHeroCarousel(
     val reduceMotion = LocalReduceMotion.current
 
     val dragging by pagerState.interactionSource.collectIsDraggedAsState()
-    LaunchedEffect(slides.size, dragging, reduceMotion) {
-        if (!reduceMotion && slides.size > 1 && !dragging) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, slides.size, dragging, reduceMotion) {
+        if (reduceMotion || slides.size < 2 || dragging) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 delay(HERO_AUTO_ADVANCE_MS)
                 val next = (pagerState.currentPage + 1) % slides.size
-                if (next != pagerState.currentPage) pagerState.animateScrollToPage(next)
+                if (!pagerState.isScrollInProgress) {
+                    pagerState.animateScrollToPage(next, animationSpec = YomuMotion.effectsTween(YomuMotion.PAGER_SETTLE_MS))
+                }
             }
         }
     }
@@ -163,7 +169,6 @@ internal fun CatalogHeroCarousel(
             modifier = Modifier.fillMaxWidth(),
         ) { page ->
             val slide = slides[page]
-            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
             HeroSlideCard(
                 pagerState = pagerState,
                 slide = slide,
@@ -176,6 +181,7 @@ internal fun CatalogHeroCarousel(
                     Modifier
                 } else {
                     Modifier.graphicsLayer {
+                        val pageOffset = pagerState.getOffsetDistanceInPages(page).absoluteValue.coerceAtMost(1f)
                         val s = lerp(1f, 0.965f, pageOffset)
                         scaleX = s
                         scaleY = s
@@ -185,43 +191,17 @@ internal fun CatalogHeroCarousel(
             )
         }
 
-        if (slides.size > 1) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(slides.size) { index ->
-                    val selected = pagerState.currentPage == index
-                    val width by animateDpAsState(
-                        targetValue = if (selected) 20.dp else 6.dp,
-                        animationSpec = if (reduceMotion) tween(0) else YomuMotion.fastSpatialSpring(),
-                        label = "hero-dot-w",
-                    )
-                    val color by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        },
-                        animationSpec = tween(if (reduceMotion) 0 else 180),
-                        label = "hero-dot-c",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(6.dp)
-                            .width(width)
-                            .clip(CircleShape)
-                            .background(color),
-                    )
-                }
-            }
-        }
+        PagerDots(
+            pager = pagerState,
+            active = MaterialTheme.colorScheme.primary,
+            inactive = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        )
     }
 }
 
 @Composable
-internal fun CatalogHeroSkeleton(modifier: Modifier = Modifier) {
+internal fun CatalogHeroSkeleton(modifier: Modifier = Modifier) = SkeletonGroup {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Dimens.s),

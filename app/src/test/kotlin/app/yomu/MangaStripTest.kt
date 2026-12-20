@@ -3,6 +3,11 @@ package app.yomu
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -32,6 +37,35 @@ class MangaStripTest {
 
     @After
     fun tearDown() = stopKoin()
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun repeatedEndScrollLeavesMenuUnderReaderControl() {
+        val controller = MangaController(object : PageSource {
+            override val count = 3
+            override fun name(index: Int) = index.toString()
+            override suspend fun file(index: Int): File = awaitCancellation()
+            override fun close() = Unit
+        })
+        controller.settings = controller.settings.copy(direction = MangaDirection.WEBTOON)
+        repeat(3) { controller.noteSize(it, ImageSize(360, 900)) }
+        var opens = 0
+        val listener = object : MangaListener {
+            override fun onMenu() { opens++ }
+        }
+        compose.setContent { MangaReaderView(controller, listener, false, false, false) }
+        val strip = compose.onNode(hasScrollAction())
+        repeat(10) {
+            strip.performScrollToIndex(0)
+            strip.performScrollToIndex(3)
+            compose.onNodeWithText("End of available chapters").assertIsDisplayed()
+            compose.onNodeWithText("You finished the book!").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(0, opens) }
+        }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/webtoon_end.png")
+        compose.onNodeWithText("Menu").performClick()
+        compose.runOnIdle { assertEquals(1, opens) }
+    }
 
     @Test
     fun tallPendingPageKeepsItsSpaceAndFailedPreloadDoesNotStopScrolling() {

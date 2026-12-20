@@ -30,8 +30,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Debug APK
-        run: ./gradlew assembleDebug
+      - name: Debug and device test APKs
+        run: ./gradlew assembleDebug :app:assembleDebugAndroidTest
 
       - name: Verify exported Room schemas
         run: |
@@ -43,6 +43,9 @@ jobs:
             printf 'Commit the generated Room schemas:\n%s\n' "$untracked"
             exit 1
           fi
+
+      - name: EPUB navigation and text anchors
+        run: node --test feature/reader-epub/src/test/js/*.test.cjs
 
       - name: Unit and Robolectric tests (records review screenshots)
         run: ./gradlew testDebugUnitTest :domain:test :sources:opds:test :sources:mangadex:test :sources:novels:test -Proborazzi.test.record=true --no-parallel

@@ -188,7 +188,7 @@ data class CommonReaderSettings(
     val orientation: ReaderOrientation = ReaderOrientation.AUTO,
     val fullscreen: Boolean = true,
     val drawUnderCutout: Boolean = true,
-    val autoHideMenuSeconds: Int = 4,
+    val autoHideMenuSeconds: Int = 0,
     val tapToTurn: Boolean = true,
     val volumeKeys: Boolean = false,
     val autoScrollSpeed: Int = 30,

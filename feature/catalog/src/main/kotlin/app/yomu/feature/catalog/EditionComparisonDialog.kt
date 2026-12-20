@@ -88,7 +88,8 @@ private fun EditionCard(
             Text(sourceNames[summary.entry.sourceId] ?: stringResource(R.string.title_duplicate_missing_source, summary.entry.sourceId))
             Text(stringResource(R.string.chapters_read_of, summary.chaptersRead, summary.chapterCount))
             summary.lastChapter?.let {
-                Text(stringResource(R.string.title_duplicate_last_chapter, it.name, it.lastPageRead + 1))
+                if (summary.entry.type == app.yomu.domain.model.ContentType.NOVEL) Text(it.name)
+                else Text(stringResource(R.string.title_duplicate_last_chapter, it.name, it.lastPageRead + 1))
             }
             val shelves = summary.tabIds.mapNotNull(tabNames::get)
             if (shelves.isNotEmpty()) Text(shelves.joinToString())

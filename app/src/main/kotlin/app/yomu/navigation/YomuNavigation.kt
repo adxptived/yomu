@@ -203,14 +203,14 @@ internal fun trailName(destination: NavDestination, arguments: Bundle?): String 
 fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolean = true, tabs: List<NavTab> = defaultNavTabs) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val shown = tabs.ifEmpty { defaultNavTabs }.map(TopLevel::of)
+    val shown = remember(tabs) { tabs.ifEmpty { defaultNavTabs }.map(TopLevel::of) }
     val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = true)
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
     // Reading, editing and metadata matching take the full work area. Other destinations retain tab navigation.
     val onMetadataMatch = entry?.destination?.hasRoute(MetadataMatchRoute::class) == true
-    val immersive = onMetadataMatch || entry?.destination?.let { it.hasRoute(ReaderRoute::class) || it.hasRoute(EditorRoute::class) } == true
+    val immersive = onMetadataMatch || entry?.destination?.isImmersiveRoute() == true
     val context = LocalContext.current
     val resources = LocalResources.current
 
@@ -295,7 +295,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             wasPlaying = playing != null
             if (playing != null) lastPlaying = playing
             val miniVisible = playing != null && !miniSwipedAway
-            Shell(adaptive, onHome, barVisible, tabsState.selected, barHidden, items, shown, navLabels, tabsState, barInset + if (miniVisible) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
+            Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + if (miniVisible) miniHeight else 0.dp, nav, reduceMotion, main, tabSlide, resume)
             androidx.compose.animation.AnimatedVisibility(
                 visible = miniVisible,
                 modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
@@ -361,7 +361,6 @@ private fun Shell(
     adaptive: NavigationSuiteType,
     onHome: Boolean,
     barVisible: Boolean,
-    selectedTab: TopLevel,
     barHidden: androidx.compose.runtime.MutableState<Boolean>,
     items: List<app.yomu.core.ui.components.NavItem>,
     shown: List<TopLevel>,
@@ -378,11 +377,14 @@ private fun Shell(
     NavShell(
         // Replaying a live WebView into the dock's blur layer
         // can leave the actual page blank on alternating frames.
-        captureContent = destination?.destination?.hasRoute<WebViewRoute>() != true,
+        captureContent = destination?.destination?.let {
+            it.hasRoute<WebViewRoute>() || it.hasRoute<DocxLayoutRoute>() || it.hasRoute<ReaderRoute>()
+        } != true,
         type = adaptive,
         visible = barVisible,
         items = items,
-        selected = shown.indexOf(selectedTab),
+        // Observe selection in the dock, leaving the navigation graph and player outside this invalidation.
+        selected = { shown.indexOf(tabsState.selected) },
         showLabels = navLabels,
         resume = resume,
         onSelect = { index ->
@@ -390,7 +392,7 @@ private fun Shell(
                 // From a detail screen the tab goes back to the tabs: switching the hidden tab alone would leave the
                 // same screen on top and make the tap look dead.
                 nav.returnHome()
-                if (onHome && selectedTab == target) tabsState.reselect(target) else tabsState.select(target)
+                if (onHome && tabsState.selected == target) tabsState.reselect(target) else tabsState.select(target)
             }
         },
         // A press already composes a tab never opened: by the time the finger lifts, it is ready to be shown.

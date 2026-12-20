@@ -114,14 +114,14 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
             // Keep the text and close action on the same GlassEase curve as the capsule. A linear fade here
             // made the content appear to drift behind the expanding glass, especially on the 0.5× reference pass.
             val enter = if (targetState) {
-                fadeIn(tween(250, easing = GlassEase))
+                fadeIn(tween(180, easing = GlassEase))
             } else {
-                fadeIn(tween(320, delayMillis = 100, easing = GlassEase))
+                fadeIn(tween(220, delayMillis = 60, easing = GlassEase))
             }
             val exit = if (initialState) {
-                fadeOut(tween(300, delayMillis = 110, easing = GlassEase))
+                fadeOut(tween(180, delayMillis = 60, easing = GlassEase))
             } else {
-                fadeOut(tween(260, easing = GlassEase))
+                fadeOut(tween(160, easing = GlassEase))
             }
             (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
                 tween(

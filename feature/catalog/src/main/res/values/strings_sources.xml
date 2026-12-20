@@ -4,6 +4,7 @@
     <string name="sources_quick_add_link">Link / OPDS</string>
     <string name="sources_quick_add_extensions">Extensions &amp; Plugins</string>
     <string name="sources_quick_add_folder">Local folder</string>
+    <string name="sources_section_recent">Recently used</string>
     <string name="sources_section_active">Active</string>
     <string name="sources_section_more">Disabled &amp; Hidden</string>
     <string name="sources_languages_chip">Languages</string>

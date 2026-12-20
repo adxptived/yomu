@@ -315,9 +315,6 @@ internal fun SourcesManagerContent(
         sheetWheel.open(actions, group.title)
     }
 
-    val header = rememberCatalogHeader(editing)
-    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    var focusSearch by remember { mutableStateOf(false) }
     val searching = WindowInsets.ime.getBottom(LocalDensity.current) > 0 || query.isNotBlank()
     val backdrop = rememberHazeState()
     val density = LocalDensity.current
@@ -326,7 +323,6 @@ internal fun SourcesManagerContent(
     val canSwipe = !editing && !searching && !showMenu && !showFilters && !showLanguages
     CatalogGestureBox(
         modifier = Modifier.fillMaxSize().radialHost(sheetWheel),
-        header = header,
         managing = true,
         enabled = canSwipe,
         onSwitch = onDismiss,
@@ -337,7 +333,20 @@ internal fun SourcesManagerContent(
                 return@Column
             }
             val pinned = remember(groups) { groups.filter { it.pinned } }
-            val activeOthers = remember(groups) { groups.filter { !it.pinned && it.active.enabled && !it.active.hidden } }
+            val recent = remember(groups, query, editing) {
+                if (editing || query.isNotBlank()) {
+                    emptyList()
+                } else {
+                    groups
+                        .filter { !it.pinned && it.active.enabled && !it.active.hidden && it.lastUsedAt > 0L }
+                        .sortedByDescending { it.lastUsedAt }
+                        .take(5)
+                }
+            }
+            val recentKeys = remember(recent) { recent.mapTo(HashSet()) { it.groupKey } }
+            val activeOthers = remember(groups, recentKeys) {
+                groups.filter { !it.pinned && it.active.enabled && !it.active.hidden && it.groupKey !in recentKeys }
+            }
             val disabledOrHidden = remember(groups) { groups.filter { !it.pinned && (!it.active.enabled || it.active.hidden) } }
 
             PullToRefreshBox(
@@ -688,6 +697,16 @@ internal fun SourcesManagerContent(
                         }
                         groupEntries("pinned", pinned)
                     }
+                    if (recent.isNotEmpty()) {
+                        item(key = "h-recent") {
+                            YomuSectionHeader(
+                                title = stringResource(R.string.sources_section_recent),
+                                count = recent.size,
+                                modifier = Modifier.padding(top = Dimens.s),
+                            )
+                        }
+                        groupEntries("recent", recent)
+                    }
                     if (activeOthers.isNotEmpty()) {
                         item(key = "h-active") {
                             YomuSectionHeader(
@@ -717,7 +736,7 @@ internal fun SourcesManagerContent(
                     .padding(bottom = 8.dp)
                     .onSizeChanged { size ->
                         // Keep the list anchored while the floating search field changes size.
-                        headerHeight = maxOf(headerHeight, with(density) { size.height.toDp() })
+                        headerHeight = with(density) { size.height.toDp() }
                     }
                     .statusBarsPadding()
                     .padding(bottom = 8.dp),
@@ -725,33 +744,20 @@ internal fun SourcesManagerContent(
                 CatalogHeaderRows(
                     managing = true,
                     updates = state.extensionUpdates,
-                    compact = header.compact && !editing && !searching,
                     showTabs = true,
                     swipeEnabled = canSwipe,
                     onSwitch = onDismiss,
-                ) { collapsed, hintModifier ->
-                    LaunchedEffect(focusSearch, collapsed) {
-                        if (focusSearch && !collapsed) {
-                            searchFocus.requestFocus()
-                            focusSearch = false
-                        }
-                    }
+                ) {
                     Row(
                         Modifier.fillMaxWidth().padding(end = Dimens.xs),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                     ) {
-                        if (collapsed) {
-                            GlassIconButton(onClick = { header.expand(); focusSearch = true }) {
-                                Icon(ActionIcons.Search, stringResource(R.string.sources_search_hint))
-                            }
-                        } else SearchField(
+                        SearchField(
                             query = query,
                             onQueryChange = { viewModel.sourceQuery.value = it },
                             placeholder = stringResource(R.string.sources_search_hint),
-                            placeholderModifier = hintModifier,
                             modifier = Modifier.weight(1f),
-                            focusRequester = searchFocus,
                         )
                         CatalogFilterButton(filter.activeCount) {
                             viewModel.showExcludedSources(false)

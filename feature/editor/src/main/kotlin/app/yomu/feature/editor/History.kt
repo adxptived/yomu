@@ -20,30 +20,34 @@ import java.io.File
  * (so the step can be redone) and then restores `before`. Files that did not exist are recorded as absent
  * and deleted on restore. The history survives process death, so a draft can be resumed with its undo stack.
  */
-class History(private val root: File, private val dir: File, private val limit: Int = MAX_STEPS) {
+class History(private val root: File, private val dir: File, private val limit: Int = MAX_STEPS, legacyDirty: Boolean = true) {
     data class Step(val id: Long, val label: String, val files: List<String>)
 
     private val steps = mutableListOf<Step>()
     private var position = 0 // number of applied steps
     private var nextId = 1L
-    private var savedPosition = 0
+    // Step IDs survive branching. After trimming, undo to zero restores the last evicted step.
+    private var baseId = 0L
+    private var savedId = 0L
+    private val currentId: Long get() = steps.getOrNull(position - 1)?.id ?: baseId
 
     val canUndo: Boolean get() = position > 0
     val canRedo: Boolean get() = position < steps.size
 
     /** Undo/redo is back at the state that was last written to the book. */
-    val isAtSavePoint: Boolean get() = position == savedPosition
+    val isAtSavePoint: Boolean get() = currentId == savedId
     val undoLabel: String? get() = steps.getOrNull(position - 1)?.label
     val redoLabel: String? get() = steps.getOrNull(position)?.label
     val size: Int get() = steps.size
 
     init {
-        load()
+        load(legacyDirty)
     }
 
     /** Marks the current position as the one saved to the book, so undo/redo knows when nothing is unsaved. */
     fun markSaved() {
-        savedPosition = position
+        savedId = currentId
+        save()
     }
 
     /** Runs [block] as one undoable step. If it throws, the touched files are restored and nothing is recorded. */
@@ -105,6 +109,7 @@ class History(private val root: File, private val dir: File, private val limit: 
     }
 
     fun clear() {
+        baseId = currentId
         dir.deleteRecursively()
         steps.clear()
         position = 0
@@ -123,13 +128,13 @@ class History(private val root: File, private val dir: File, private val limit: 
             val first = steps.removeAt(0)
             File(dir, first.id.toString()).deleteRecursively()
             position = (position - 1).coerceAtLeast(0)
-            savedPosition = (savedPosition - 1).coerceAtLeast(0)
+            baseId = first.id
         }
         while (steps.size > limit) {
             val first = steps.removeAt(0)
             File(dir, first.id.toString()).deleteRecursively()
             position = (position - 1).coerceAtLeast(0)
-            savedPosition = (savedPosition - 1).coerceAtLeast(0)
+            baseId = first.id
         }
     }
 
@@ -166,6 +171,8 @@ class History(private val root: File, private val dir: File, private val limit: 
         dir.mkdirs()
         val json = buildJsonObject {
             put("position", position)
+            put("baseId", baseId)
+            put("savedId", savedId)
             put("nextId", nextId)
             put(
                 "steps",
@@ -183,7 +190,7 @@ class History(private val root: File, private val dir: File, private val limit: 
         writeTextAtomic(File(dir, INDEX), json.toString())
     }
 
-    private fun load() {
+    private fun load(legacyDirty: Boolean) {
         val file = File(dir, INDEX)
         if (!file.exists()) return
         runCatching {
@@ -204,11 +211,14 @@ class History(private val root: File, private val dir: File, private val limit: 
             if (ids != ids.sorted() || ids.toSet().size != ids.size) throw IllegalStateException("Invalid history index")
             position = (runCatching { obj["position"]?.jsonPrimitive?.int }.getOrNull() ?: steps.size).coerceIn(0, steps.size)
             nextId = maxOf(obj["nextId"]?.jsonPrimitive?.long ?: 1L, (steps.maxOfOrNull { it.id } ?: 0L) + 1)
+            baseId = obj["baseId"]?.jsonPrimitive?.long ?: 0L
+            savedId = obj["savedId"]?.jsonPrimitive?.long ?: if (legacyDirty) -1L else currentId
+            if (steps.size != obj["steps"]?.jsonArray?.size) savedId = -1L
         }.onFailure {
             steps.clear()
             position = 0
+            savedId = -1L
         }
-        savedPosition = position
     }
 
     companion object {

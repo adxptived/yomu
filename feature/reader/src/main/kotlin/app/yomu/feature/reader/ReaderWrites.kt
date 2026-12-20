@@ -19,6 +19,15 @@ internal object ReaderWrites {
 
     fun next(bookId: Long): Long = latest.compute(bookId) { _, _ -> sequence.incrementAndGet() }!!
 
+    // Edge, final page and TTS can all arrive for the same book. Recheck persisted
+    // status under the same lock as progress writes, including across reopens.
+    suspend fun finish(bookId: Long, shouldWrite: suspend () -> Boolean, write: suspend () -> Unit) {
+        if (bookId <= 0) return
+        locks[bookId.hashCode().and(Int.MAX_VALUE) % locks.size].withLock {
+            if (shouldWrite()) write()
+        }
+    }
+
     suspend fun commit(
         bookId: Long,
         version: Long,

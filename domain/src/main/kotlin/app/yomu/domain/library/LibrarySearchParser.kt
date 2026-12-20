@@ -8,6 +8,17 @@ package app.yomu.domain.library
  * Malformed or oversized input is never an error to the user: it degrades to a plain substring match of the raw text.
  */
 data class LibrarySearchQuery(val expression: LibrarySearchExpr, val usesAdvanced: Boolean) {
+    val needsNotes: Boolean get() = usesAdvanced && expression.readsNotes()
+
+    private fun LibrarySearchExpr.readsNotes(): Boolean = when (this) {
+        LibrarySearchExpr.All, is LibrarySearchExpr.Compare -> false
+        is LibrarySearchExpr.Text -> true
+        is LibrarySearchExpr.FieldText -> field == LibrarySearchField.NOTES
+        is LibrarySearchExpr.Not -> child.readsNotes()
+        is LibrarySearchExpr.And -> children.any { it.readsNotes() }
+        is LibrarySearchExpr.Or -> children.any { it.readsNotes() }
+    }
+
     companion object {
         fun parse(raw: String): LibrarySearchQuery = parseLibrarySearch(raw)
     }

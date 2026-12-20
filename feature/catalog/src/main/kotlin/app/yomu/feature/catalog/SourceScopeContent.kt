@@ -214,81 +214,117 @@ internal fun SourceScopeToolbar(
     val activeGroup = state.activeGroup
     val activeSource = state.activeSource
     val capabilities = state.sourceCapabilities
-    val activeFilters = schema?.activeFilters.orEmpty()
+    val applied = schema?.activeFilters.orEmpty()
+    val sortPath = schema?.primarySort?.path
+    val activeFilters = remember(applied, sortPath) { applied.toolbarFilters(sortPath) }
     val activePathKeys = remember(activeFilters) { activeFilters.map { it.path }.toSet() }
     val quickTags = remember(schema, activePathKeys) {
         schema?.quickTags.orEmpty().filterNot { it.path in activePathKeys }
     }
 
     // Keep actions stationary even when the tag strip has been scrolled to its end.
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val searching = state.searchQuery.isNotBlank() || activeFilters.isNotEmpty()
-        val sort = schema?.primarySort
-        val browseChoices = !searching && capabilities?.latest == true && capabilities.popular
-        val languages = activeGroup != null && activeGroup.variants.size > 1 && activeSource != null
+    // Wrap tools onto a second line at large system text sizes while preserving 48 dp touch targets.
+    val wrapTools = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
+    val searching = state.searchQuery.isNotBlank() || applied.isNotEmpty()
+    val sort = schema?.primarySort
+    val browseChoices = !searching && capabilities?.latest == true && capabilities.popular
+    val languages = activeGroup != null && activeGroup.variants.size > 1 && activeSource != null
+    val filtersControl: @Composable () -> Unit = {
         if (schema?.hasFilters == true) {
             ToolbarPill(
                 icon = Icons.Filled.FilterList,
                 label = stringResource(R.string.filters),
                 onClick = onOpenFilters,
-                badge = schema.activeCount,
-                modifier = Modifier.widthIn(max = if (languages) 112.dp else 148.dp),
+                badge = activeFilters.size,
+                modifier = if (wrapTools) Modifier else Modifier.widthIn(max = if (languages) 112.dp else 148.dp),
             )
         }
-        Box(Modifier.weight(1f)) {
-            if (browseChoices || !sort?.values.isNullOrEmpty()) {
-                InlineSortPill(
-                    browseMode = state.sourceBrowseMode,
-                    capabilities = capabilities,
-                    primarySort = sort,
-                    hasActiveFilters = searching,
-                    onSelectBrowseMode = onSelectSortMode,
-                    onSelectFilterSort = onSelectFilterSort,
-                )
-            } else if (state.searchQuery.isNotBlank() && onSearchOtherSources != null) {
-                GlassPill(onClick = onSearchOtherSources) {
-                    Row(
-                        Modifier.heightIn(min = 36.dp).padding(horizontal = Dimens.m, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
-                        Text(
-                            stringResource(R.string.catalog_search_scope_global),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+    }
+    val sortOrGlobalControl: @Composable () -> Unit = {
+        if (browseChoices || !sort?.values.isNullOrEmpty()) {
+            InlineSortPill(
+                browseMode = state.sourceBrowseMode,
+                capabilities = capabilities,
+                primarySort = sort,
+                onResetSort = if (applied.any { it.path == sortPath }) {
+                    { sort?.let { onRemoveActiveFilter(it.path) } }
+                } else null,
+                hasActiveFilters = searching,
+                onSelectBrowseMode = onSelectSortMode,
+                onSelectFilterSort = onSelectFilterSort,
+            )
+        } else if (state.searchQuery.isNotBlank() && onSearchOtherSources != null) {
+            GlassPill(onClick = onSearchOtherSources) {
+                Row(
+                    Modifier.heightIn(min = 36.dp).padding(horizontal = Dimens.m, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Outlined.Language, null, Modifier.size(16.dp))
+                    Text(
+                        stringResource(R.string.catalog_search_scope_global),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
-        if (languages) {
-            InlineLanguagePill(activeGroup, activeSource) { onSwitchLanguage(activeGroup.groupKey, it) }
-        }
+    }
+    val layoutControl: @Composable () -> Unit = {
         val (icon, cdRes) = when (state.viewLayout) {
             SourceViewLayout.GRID_3 -> Icons.Filled.ViewModule to R.string.catalog_layout_grid3
             SourceViewLayout.GRID_2 -> Icons.Filled.GridView to R.string.catalog_layout_grid2
             SourceViewLayout.DETAILED_LIST -> Icons.Outlined.ViewAgenda to R.string.catalog_layout_detailed_list
             SourceViewLayout.LIST -> Icons.AutoMirrored.Outlined.ViewList to R.string.catalog_layout_list
         }
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides if (wrapTools) Dimens.touch else 40.dp) {
             GlassIconButton(onClick = onCycleViewLayout) {
                 Icon(icon, contentDescription = stringResource(cdRes))
             }
         }
     }
+    if (wrapTools) {
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            filtersControl()
+            sortOrGlobalControl()
+            if (languages) {
+                InlineLanguagePill(activeGroup, activeSource) { onSwitchLanguage(activeGroup.groupKey, it) }
+            }
+            layoutControl()
+        }
+    } else {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.m, top = 6.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                filtersControl()
+                Box(Modifier.weight(1f)) { sortOrGlobalControl() }
+                if (languages) {
+                    InlineLanguagePill(activeGroup, activeSource) { onSwitchLanguage(activeGroup.groupKey, it) }
+                }
+                layoutControl()
+            }
+        }
     }
     if (state.filtersPausedForSearch) FiltersPausedBanner(onClearSearch)
     if (activeFilters.isEmpty() && quickTags.isEmpty()) return
     // An applied filter moves to the front, even after browsing the last quick tags.
-    key(activeSource?.id, activeFilters) {
+    key(activeSource?.id) {
+        val strip = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(activeFilters) {
+            if (strip.firstVisibleItemIndex != 0 || strip.firstVisibleItemScrollOffset != 0) strip.scrollToItem(0)
+        }
         LazyRow(
+            state = strip,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Dimens.l),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
@@ -301,8 +337,8 @@ internal fun SourceScopeToolbar(
                     }
                 }
             }
-            items(activeFilters, key = { "active-${it.path}" }) { active ->
-                Box(Modifier.widthIn(max = 220.dp)) {
+            items(activeFilters, key = { "tag-${it.path}" }) { active ->
+                Box(motionItem().widthIn(max = 220.dp)) {
                     TagPill(
                         label = active.label,
                         selected = true,
@@ -313,9 +349,10 @@ internal fun SourceScopeToolbar(
                 }
             }
             items(quickTags, key = { "tag-${it.path}" }) { tag ->
-                Box(Modifier.widthIn(max = 200.dp)) {
+                Box(motionItem().widthIn(max = 200.dp)) {
                     TagPill(
                         label = tag.name,
+                        overCovers = true,
                         selected = tag.state != Filter.TriState.IGNORE,
                         excluded = tag.state == Filter.TriState.EXCLUDE,
                         onClick = { onCycleQuickTag(tag.path) },
@@ -331,6 +368,7 @@ private fun InlineSortPill(
     browseMode: BrowseTab,
     capabilities: SourceCapabilities?,
     primarySort: SourceFilterField.Sort?,
+    onResetSort: (() -> Unit)?,
     hasActiveFilters: Boolean,
     onSelectBrowseMode: (BrowseTab) -> Unit,
     onSelectFilterSort: (List<Int>, Int, Boolean) -> Unit,
@@ -375,6 +413,13 @@ private fun InlineSortPill(
                         expanded = false
                         onSelectBrowseMode(BrowseTab.LATEST)
                     },
+                )
+            }
+            if (onResetSort != null) {
+                YomuMenuItem(
+                    text = stringResource(R.string.filters_reset),
+                    icon = ActionIcons.Refresh,
+                    onClick = { expanded = false; onResetSort() },
                 )
             }
             primarySort?.let { sortField ->

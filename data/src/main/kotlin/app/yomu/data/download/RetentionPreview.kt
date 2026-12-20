@@ -9,6 +9,7 @@ data class RetentionPreviewItem(
     val title: String,
     val chapter: String,
     val bytes: Long,
+    val read: Boolean = false,
 )
 
 /**

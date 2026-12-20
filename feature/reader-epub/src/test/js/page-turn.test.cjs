@@ -1,0 +1,77 @@
+// Run with node --test feature/reader-epub/src/test/js/page-turn.test.cjs
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { runInNewContext } = require('node:vm');
+
+const reader = readFileSync(join(__dirname, '../../main/assets/yomu/reader.js'), 'utf8');
+
+// Drive the public reader API before fonts load, with five 400px pages and a manual frame clock.
+function openBook(pageAnimation, reduceMotion = false) {
+  const root = { style: {}, scrollLeft: 0, scrollWidth: 2000 };
+  const window = {
+    __yomuConfig: { paged: true, pageAnimation, reduceMotion },
+    innerWidth: 400, innerHeight: 800, addEventListener() {},
+  };
+  let now = 0;
+  const pending = new Map();
+  function schedule(callback, delay) {
+    const id = Symbol();
+    pending.set(id, { callback, at: now + delay });
+    return id;
+  }
+  runInNewContext(reader, {
+    window, document: {
+      documentElement: root, readyState: 'interactive', addEventListener() {},
+      getElementById: id => id === 'yomu-layout' ? {} : null,
+    },
+    performance: { now: () => now },
+    requestAnimationFrame: fn => schedule(fn, 16), cancelAnimationFrame: id => pending.delete(id),
+    setTimeout: schedule, clearTimeout: id => pending.delete(id),
+  });
+  function advance(ms) {
+    const end = now + ms;
+    while (pending.size) {
+      const [id, task] = [...pending].sort((a, b) => a[1].at - b[1].at)[0];
+      if (task.at > end) break;
+      pending.delete(id);
+      now = task.at;
+      task.callback(now);
+    }
+    now = end;
+  }
+  return { api: window.yomu, root, advance };
+}
+
+for (const mode of ['SLIDE', 'FADE']) {
+  test(mode + ' does not undo a direct jump', () => {
+    const { api, root, advance } = openBook(mode);
+    api.next();
+    advance(64);
+    api.goToPage(4);
+    advance(500);
+    assert.equal(root.scrollLeft, 1600);
+    assert.notEqual(root.style.opacity, '0');
+  });
+
+  test(mode + ' keeps both quick turns and accepts reversal', () => {
+    const { api, root, advance } = openBook(mode);
+    api.next();
+    advance(64);
+    api.next();
+    advance(500);
+    assert.equal(root.scrollLeft, 800);
+    api.next();
+    advance(48);
+    api.prev();
+    advance(500);
+    assert.equal(root.scrollLeft, 800);
+  });
+
+  test(mode + ' respects reduced motion', () => {
+    const { api, root } = openBook(mode, true);
+    api.next();
+    assert.equal(root.scrollLeft, 400);
+  });
+}

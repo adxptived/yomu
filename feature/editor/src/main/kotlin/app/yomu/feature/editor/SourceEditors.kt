@@ -167,7 +167,7 @@ internal fun SourceEditorScreen(
         topBar = {
             Column {
                 TopAppBar(
-                    colors = glassTopBarColors(solid = true),
+                    colors = glassTopBarColors(),
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {

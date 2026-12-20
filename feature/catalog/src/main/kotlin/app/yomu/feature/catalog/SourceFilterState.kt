@@ -128,3 +128,7 @@ object SourceFilterState {
         }
     }
 }
+
+// Only the primary sort owns a separate control. Keep nested and secondary sorts removable.
+internal fun List<ActiveFilter>.toolbarFilters(primarySortPath: List<Int>?): List<ActiveFilter> =
+    filterNot { it.kind == ActiveFilter.Kind.SORT && it.path == primarySortPath }

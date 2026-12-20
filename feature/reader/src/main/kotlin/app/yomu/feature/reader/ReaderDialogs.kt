@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RecordVoiceOver
@@ -595,19 +594,6 @@ internal fun PasswordDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
         },
         confirmButton = { GlassButton(accent = true, onClick = { onSubmit(value) }, enabled = value.isNotEmpty()) { Text(stringResource(R.string.reader_open)) } },
         dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(CoreR.string.cancel)) } },
-    )
-}
-
-/** Shown once when the last page of a book is reached. */
-@Composable
-internal fun FinishedDialog(onBack: () -> Unit, onDismiss: () -> Unit) {
-    YomuDialog(
-        onDismissRequest = onDismiss,
-        icon = { Icon(Icons.Outlined.Celebration, null) },
-        title = { Text(stringResource(R.string.reader_finished_title)) },
-        text = { Text(stringResource(R.string.reader_finished_text)) },
-        confirmButton = { GlassButton(accent = true, onClick = onBack) { Text(stringResource(R.string.reader_finished_back)) } },
-        dismissButton = { YomuSecondaryButton(onClick = onDismiss) { Text(stringResource(R.string.reader_finished_stay)) } },
     )
 }
 

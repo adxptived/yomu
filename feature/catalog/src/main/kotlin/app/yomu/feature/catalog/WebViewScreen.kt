@@ -99,6 +99,11 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
     // the WebView set during this sign-in.
     val cookies = koinInject<NetworkClients>().cookieJar
     val history = androidx.lifecycle.viewmodel.compose.viewModel<BrowserHistory>()
+    val notices = remember { context.getSharedPreferences("browser_notices", android.content.Context.MODE_PRIVATE) }
+    var explain by androidx.compose.runtime.saveable.rememberSaveable(incognito) {
+        mutableStateOf(incognito && !notices.getBoolean("shared_cookies", false))
+    }
+    var clearHost by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
     var showAddress by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
@@ -127,6 +132,41 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
     BackHandler(enabled = canGoBack && !showMenu && !showAddress && longPressedLink == null) {
         failure = null
         webViewRef.get()?.goBack()
+    }
+    val host = android.net.Uri.parse(current).host?.takeIf { it.isNotBlank() }
+    if (explain) {
+        app.yomu.core.ui.components.ConfirmDialog(
+            title = stringResource(R.string.catalog_incognito_badge),
+            text = stringResource(R.string.webview_incognito_notice),
+            confirmLabel = stringResource(R.string.webview_site_cookies),
+            onConfirm = { clearHost = host },
+            onDismiss = {
+                explain = false
+                notices.edit().putBoolean("shared_cookies", true).apply()
+            },
+        )
+    }
+    clearHost?.let { target ->
+        app.yomu.core.ui.components.ConfirmDialog(
+            title = stringResource(R.string.webview_site_cookies),
+            text = stringResource(R.string.webview_clear_confirm, target),
+            confirmLabel = stringResource(CoreR.string.delete),
+            destructive = true,
+            onDismiss = { clearHost = null },
+            onConfirm = {
+                scope.launch {
+                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { cookies.clearHost(target) }
+                    }
+                    val message = when (result.getOrNull()?.found) {
+                        true -> R.string.webview_clear_done
+                        false -> R.string.webview_clear_none
+                        null -> R.string.webview_clear_failed
+                    }
+                    snackbar.showSnackbar(context.getString(message, target))
+                }
+            },
+        )
     }
     if (showAddress) {
         YomuSheet({ showAddress = false }) {
@@ -414,6 +454,12 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                                         label = stringResource(R.string.webview_open_browser),
                                         icon = Icons.Filled.OpenInBrowser,
                                     ) { Share.openUrl(context, current) },
+                                )
+                                if (host != null) add(
+                                    ExpressiveMenuItem(
+                                        label = stringResource(R.string.webview_site_cookies),
+                                        icon = ActionIcons.Delete,
+                                    ) { clearHost = host },
                                 )
                                 if (!incognito) {
                                     add(

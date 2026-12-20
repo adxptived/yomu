@@ -213,7 +213,6 @@ sealed interface ReaderEvent {
     data class OpenUrl(val url: String) : ReaderEvent
     data class OpenChapterExternally(val chapterId: Long, val url: String) : ReaderEvent
     data class OpenBook(val id: Long) : ReaderEvent
-    data object Finished : ReaderEvent
 
     /** Open the note dialog for the current page (long-press menu). */
     data class PageNote(val locator: Locator, val page: Int) : ReaderEvent
@@ -439,7 +438,9 @@ class ReaderViewModel(
 
     /** Where the reader is in the online novel: global chapter id and offset inside it. */
     private var textAnchor: Pair<Long, Int>? = null
-    private var textSaveJob: Job? = null
+    private val onlineProgress = OnlineProgress(ReaderWrites.scope) { id, anchor, finished, generation ->
+        if (recordsReading() && pendingProgress.isCurrent(generation)) catalog.saveProgress(id, anchor.value, finished)
+    }
 
     // ------------------------------------------------------------------ text engine state
     private var initialTarget: Pair<Int, EpubTarget?>? = null
@@ -477,8 +478,8 @@ class ReaderViewModel(
         savedStateHandle["chapterPreview"] = false
         _preview.value = false
         val chapter = _chapterId.value
-        val page = if (current() is ReaderContent.Manga) _position.value.page else 0
-        if (chapter > 0) queueOnlineProgress(chapter, page, finished = false)
+        if (current() is ReaderContent.Text) scheduleTextSave()
+        else if (chapter > 0) queueOnlineProgress(chapter, _position.value.page, finished = false)
     }
 
     private var sessionStart = 0L
@@ -521,6 +522,7 @@ class ReaderViewModel(
         viewModelScope.launch(ScreenErrors) {
             settings.incognito.flow.collect { enabled ->
                 if (pendingProgress.setIncognito(enabled)) {
+                    onlineProgress.discard()
                     if (sessionStart != 0L) onResume()
                     lastOffset = null
                     lastPage = -1
@@ -910,7 +912,7 @@ class ReaderViewModel(
         bookOverride.value = catalog.readerSettings(entry.id)?.let { runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), it) }.getOrNull() } ?: BookReaderSettings()
         when (sourceResolver.windowMode(entry.type)) {
             // A bounded document of the current chapter and its neighbours; not one page for a whole series.
-            SourceConnectionResolver.WindowMode.TEXT -> check(openTextWindow(chapterId, null)) { "The chapter has no text" }
+            SourceConnectionResolver.WindowMode.TEXT -> check(openTextWindow(chapterId, ch.lastPageRead.takeIf { !ch.read && !_preview.value && it > 0 })) { "The chapter has no text" }
             // The reader holds the chapter and its neighbours: crossing an ordinary chapter boundary must not show
             // the loading screen again. A chapter that cannot be opened is a real error only for the one being read.
             SourceConnectionResolver.WindowMode.PAGES -> check(openMangaWindow(chapterId, mangaPage ?: ch.lastPageRead.takeIf { !ch.read } ?: 0)) { "No pages" }
@@ -1126,7 +1128,11 @@ class ReaderViewModel(
             chapterOpenMutex.withLock {
                 flushStats()
                 // Incognito: chapters read online are not marked read.
-                if (finishPrevious != null) saveOnlineProgress(_chapterId.value, 0, finished = true, stamp = finishPrevious)
+                if (finishPrevious != null) {
+                    val end = if (current() is ReaderContent.Text) ChapterAnchor.Text(0) else ChapterAnchor.Page(0)
+                    onlineProgress.schedule(_chapterId.value, end, true, finishPrevious)
+                }
+                onlineProgress.flush()?.join()
                 val target = chapters.firstOrNull { it.id == targetId }
                 val mode = sourceResolver.windowMode(onlineType)
                 val windowed = target != null && onlineEntry != null &&
@@ -1253,14 +1259,15 @@ class ReaderViewModel(
         val controller = newTextController(doc)
         // The contents of an online title are global: a jump still names the library chapter, not a window section.
         _toc.value = chapters.mapIndexed { i, chapter -> TocItem(chapter.name, i) }
-        initialTarget = local to (offset?.let { EpubTarget.Offset(it) })
+        val validOffset = offset?.takeIf { it > 0 && it < doc.weight(local) }
+        initialTarget = local to validOffset?.let { EpubTarget.Offset(it) }
         applyChapterHeader(ch)
         controller.hasPrevChapter = hasPrevChapter.value
         controller.hasNextChapter = hasNextChapter.value
         loadedTextWindow = loaded.map { it.id }
         lastTextLocal = local
         lastTextGlobal = chapterId
-        textAnchor = offset?.let { chapterId to it }
+        textAnchor = validOffset?.let { chapterId to it }
         _position.value = ReaderPosition(chapter = local, chapterCount = doc.chapterCount, chapterTitle = ch.name)
         _content.value = UiState.Data(ReaderContent.Text(controller))
         neighbourFailure?.let {
@@ -1281,7 +1288,7 @@ class ReaderViewModel(
         if (global == _chapterId.value) return
         if (lastTextGlobal > 0 && local > lastTextLocal) {
             val left = lastTextGlobal
-            queueOnlineProgress(left, 0, finished = true)
+            pendingProgress.activeGeneration()?.takeUnless { _preview.value }?.let { onlineProgress.schedule(left, ChapterAnchor.Text(0), true, it) }
         }
         lastTextLocal = local
         lastTextGlobal = global
@@ -1317,12 +1324,8 @@ class ReaderViewModel(
     private fun scheduleTextSave() {
         if (!isOnline || _preview.value) return
         val stamp = pendingProgress.activeGeneration() ?: return
-        textSaveJob?.cancel()
-        textSaveJob = viewModelScope.launch(ScreenErrors) {
-            delay(800)
-            val (chapterId, offset) = textAnchor ?: return@launch
-            saveOnlineProgress(chapterId, offset, finished = false, stamp = stamp)
-        }
+        val (id, offset) = textAnchor ?: return
+        onlineProgress.schedule(id, ChapterAnchor.Text(offset), false, stamp)
     }
 
     fun onWebViewAttached(c: EpubController) {
@@ -1599,13 +1602,13 @@ class ReaderViewModel(
         val c = (current() as? ReaderContent.Text)?.controller ?: return
         // A whole-book document has one edge: the end of the book. Chapters inside it are ordinary page turns.
         if (c.wholeBook) {
-            if (forward) finishBook()
+            if (forward) markFinishedQuietly()
             return
         }
         if (forward) {
             if (c.chapter < c.document.chapterCount - 1) c.nextChapter()
             else if (isOnline && hasNextChapter.value) openAdjacentChapter(true)
-            else finishBook()
+            else markFinishedQuietly()
         } else {
             if (c.chapter > 0) c.prevChapter(toEnd = true)
             else if (isOnline && hasPrevChapter.value) openAdjacentChapter(false)
@@ -2173,12 +2176,12 @@ class ReaderViewModel(
     }
 
     override fun onChapterEdge(next: Boolean) {
-        if (isOnline) openAdjacentChapter(next) else if (next) finishBook()
+        if (isOnline) openAdjacentChapter(next) else if (next) markFinishedQuietly()
     }
 
     override fun onFinished() {
         if (isOnline && hasNextChapter.value) return
-        finishBook()
+        markFinishedQuietly()
     }
 
     override fun onBlockTap(page: Int, block: OverlayBlock) {
@@ -2189,11 +2192,7 @@ class ReaderViewModel(
     private fun queueOnlineProgress(chapterId: Long, page: Int, finished: Boolean) {
         if (_preview.value) return
         val stamp = pendingProgress.activeGeneration() ?: return
-        viewModelScope.launch(ScreenErrors) { saveOnlineProgress(chapterId, page, finished, stamp) }
-    }
-
-    private suspend fun saveOnlineProgress(chapterId: Long, page: Int, finished: Boolean, stamp: Long) {
-        if (recordsReading() && pendingProgress.isCurrent(stamp)) catalog.saveProgress(chapterId, page, finished)
+        onlineProgress.schedule(chapterId, ChapterAnchor.Page(page), finished, stamp)
     }
 
     private fun scheduleSave(locator: Locator) {
@@ -2221,21 +2220,19 @@ class ReaderViewModel(
     }
 
     private fun markFinishedQuietly() {
-        if (args.bookId <= 0) return
-        // App-lifetime: finishing the last page and backing out at once must still mark the book.
-        ReaderWrites.scope.launch {
-            // Incognito: reading a book to the end must not change its status behind the user's back.
-            if (!recordsReading()) return@launch
-            runCatching { books.setStatus(listOf(args.bookId), ReadingStatus.FINISHED) }
+        if (args.bookId <= 0 || isOnline || _preview.value) return
+        // Keep the last page in place. A boundary is never a request for a modal.
+        ReaderWrites.scope.launch(ScreenErrors) {
+            ReaderWrites.finish(args.bookId, {
+                recordsReading() && books.getBook(args.bookId)?.status?.let { it != ReadingStatus.FINISHED } == true
+            }) {
+                books.setStatus(listOf(args.bookId), ReadingStatus.FINISHED)
+            }
         }
     }
 
-    private fun finishBook() {
-        markFinishedQuietly()
-        events.trySend(ReaderEvent.Finished)
-    }
-
     fun onPause() {
+        onlineProgress.flush()
         saveJob?.cancel()
         // In a pocket the auto scroll would keep turning pages and the position would drift while the app is away.
         if (autoScroll.value) stopAutoScroll()
@@ -3280,7 +3277,7 @@ class ReaderViewModel(
                     }
                 } else {
                     stopTts()
-                    finishBook()
+                    markFinishedQuietly()
                 }
             }
             is ReaderContent.Pdf -> {
@@ -3564,6 +3561,7 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        onlineProgress.flush()
         pdfTextLayerCache.clear()
         inputRouter.dispose()
         chapterNavigator.dispose()

@@ -59,6 +59,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,9 +70,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -341,25 +347,48 @@ fun copyToClipboard(
     sensitive: Boolean = false,
 ) = copyText(context = context, text = text, label = label, sensitive = sensitive)
 
+private val LocalShimmer = compositionLocalOf<State<Float>?> { null }
+
 @Composable
-fun shimmerBrush(base: Color = MaterialTheme.colorScheme.surfaceVariant): Brush {
-    if (LocalReduceMotion.current) return SolidColor(base.copy(alpha = 0.72f))
-    val t = rememberInfiniteTransition(label = "shimmer")
-    val x by t.animateFloat(0f, 1000f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), label = "x")
-    return Brush.linearGradient(
-        listOf(base, base.copy(alpha = base.alpha * 0.4f), base),
-        start = androidx.compose.ui.geometry.Offset(x - 300f, 0f),
-        end = androidx.compose.ui.geometry.Offset(x, 300f),
-    )
+private fun shimmerPhase(): State<Float> = rememberInfiniteTransition(label = "shimmer").animateFloat(
+    0f, 1f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Restart), label = "sweep",
+)
+
+/** All placeholders in a screen share a clock, including items entering a lazy viewport. */
+@Composable
+fun SkeletonGroup(content: @Composable () -> Unit) {
+    val phase = if (LocalReduceMotion.current) null else LocalShimmer.current ?: shimmerPhase()
+    CompositionLocalProvider(LocalShimmer provides phase, content = content)
 }
 
 @Composable
 fun SkeletonBox(modifier: Modifier, base: Color = MaterialTheme.colorScheme.surfaceVariant) {
-    Box(modifier.clip(MaterialTheme.shapes.small).background(shimmerBrush(base)))
+    val clipped = modifier.clip(MaterialTheme.shapes.small)
+    if (LocalReduceMotion.current) {
+        Box(clipped.background(base.copy(alpha = base.alpha * 0.72f)))
+        return
+    }
+    val phase = LocalShimmer.current ?: shimmerPhase()
+    Box(
+        clipped.drawWithCache {
+            // Cache the shader and move it under the clip. Only drawing observes the frame clock.
+            val width = size.width.coerceAtLeast(1f)
+            val brush = Brush.horizontalGradient(
+                listOf(base, base.copy(alpha = base.alpha * 0.55f), base),
+                endX = width,
+            )
+            val bounds = Size(width * 3f, size.height)
+            onDrawBehind {
+                translate(left = width * (2f * phase.value - 1f)) {
+                    drawRect(brush, topLeft = Offset(-width, 0f), size = bounds)
+                }
+            }
+        },
+    )
 }
 
 @Composable
-fun SkeletonGrid(modifier: Modifier = Modifier, count: Int = 12) {
+fun SkeletonGrid(modifier: Modifier = Modifier, count: Int = 12) = SkeletonGroup {
     LazyVerticalGrid(GridCells.Adaptive(Dimens.gridMin), modifier.fillMaxSize(), contentPadding = PaddingValues(Dimens.s), userScrollEnabled = false) {
         items(count) {
             Column(Modifier.padding(Dimens.xs)) {
@@ -372,7 +401,7 @@ fun SkeletonGrid(modifier: Modifier = Modifier, count: Int = 12) {
 }
 
 @Composable
-fun SkeletonList(modifier: Modifier = Modifier, count: Int = 8) {
+fun SkeletonList(modifier: Modifier = Modifier, count: Int = 8) = SkeletonGroup {
     Column(modifier.fillMaxWidth().padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
         repeat(count) {
             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.m), verticalAlignment = Alignment.CenterVertically) {

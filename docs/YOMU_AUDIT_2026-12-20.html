@@ -1,0 +1,293 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Yomu · аудит 20.12.2026</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:20px}body{background:#f6f5f1;color:#23252c;margin:0;font:17px/1.58 system-ui,sans-serif}main{max-width:1150px;margin:auto;display:grid;grid-template-columns:230px minmax(0,1fr);gap:42px;padding:4vw 24px}aside{align-self:start;position:sticky;top:28px;font-size:14px}aside a[hidden]{display:none}aside a{display:block;margin:14px 0;text-decoration:none;color:inherit}a{color:#424da1;text-underline-offset:3px;overflow-wrap:anywhere}a:hover{text-decoration:underline}h1,h2,h3{line-height:1.23;letter-spacing:-.025em}h1{font-size:clamp(34px,4.5vw,53px);margin:0 0 26px}h2{margin:50px 0 22px}h3{font-size:22px;margin:0 0 20px}article{background:white;padding:clamp(17px,3vw,30px);margin-bottom:16px;border-radius:18px}span{display:block;font-size:14px;margin-bottom:10px;color:#434d95;letter-spacing:.03em}[data-p=P1] span{color:#ad3520}p:last-child{margin-bottom:0}img{width:100%;border-radius:9px}button{border:1px solid #c6c7d3;border-radius:24px;padding:10px 12px;font:inherit;background:transparent;cursor:pointer;color:inherit;margin:2px}button[aria-pressed=true]{background:#303776;color:white}code{overflow-wrap:anywhere}table{width:100%;border-collapse:collapse;font-size:15px;margin-bottom:24px;display:block;overflow:auto}td,th{text-align:left;padding:9px;border-bottom:1px solid #ccc}ul,ol{padding-left:22px}li{margin-block:8px}aside strong{font-size:20px}section{overflow-wrap:anywhere}
+@media(max-width:800px){main{display:block;padding:20px 14px}aside{position:static;margin-bottom:24px}aside a{margin:5px 0}body{font-size:16px}}
+@media print{main{display:block;padding:0}aside{display:none}article[hidden]{display:block}article{padding:0}h3{break-after:avoid}img{max-height:450px;object-fit:contain}}
+</style><main><aside><strong>Yomu / 3.0.2</strong><p>Показать по приоритету</p><div><button aria-pressed="true" data-level="">Все</button><button data-level="P1">P1</button><button data-level="P2">P2</button><button data-level="P3">P3</button></div><a href="#s1">1. Стабильность и сохранность данных</a><a href="#s2">2. Производительность и фоновые операции</a><a href="#s3">3. Интерфейс, доступность и удобство</a><a href="#s4">4. Качество проекта и контроль регрессий</a><a href="#s5">5. Порядок работ и приёмка</a><a href="audit-2012/evidence.zip">Снимки и тесты ↓</a></aside><div><h1>Yomu 3.0.2 · Аудит от 20 декабря 2026 года</h1>
+<p><strong>Рекомендация — отложить релиз до устранения рисков потери данных.</strong> В первую очередь стоит исправить автоматическую очистку глав, историю редактора, замену глоссария и докачку книг. Во всех четырёх случаях пользователь может получить неверный результат без сообщения об ошибке.</p>
+<p>Проверена версия <code>793f1bdd</code> в отдельной копии. Во время аудита в основной папке менялись анимации, навигация и reader.js. Номера строк и результаты относятся к указанному коммиту. Продуктовый код, данные пользователя и эталонные снимки сохранены без изменений.</p>
+<p><strong>Как читать отчёт.</strong> P1 — возможна потеря данных или нарушен основной сценарий. P2 — задержки и неудобства. P3 — поддержка проекта. «Тест» означает, что проверка ожидаемого поведения упала на этой версии. «Код» означает прослеженную цепочку вызовов. Отдельно отмечены измерения и визуальные проверки.</p>
+<section id="s1"><h2>1. Стабильность и сохранность данных</h2><article data-p="P1" id="f01"><h3><span>01 · P1</span>Вместо прочитанной главы можно удалить другую</h3><p><a href="../data/src/main/kotlin/app/yomu/data/catalog/CatalogRepository.kt#L425">CatalogRepository.kt L425–433,441–463</a> вызывает слушателей один раз на произведение, передавая <code>itemId</code>. В <a href="../data/src/main/kotlin/app/yomu/data/di/DataModule.kt#L150">DataModule.kt L150–156</a> одно число получают трекер и обработчик загрузок. <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L1056">DownloadRepository.kt L1056–1075</a> использует его для поиска по первичному ключу <strong>главы</strong>. Если совпадения нет, обработка пропускается. Если есть, проверяется другой файл. Предзагрузка может пойти от другой главы или другого произведения. <a href="../domain/src/main/kotlin/app/yomu/domain/download/DownloadRetention.kt#L110">DownloadRetention.kt L110–114</a> не проверяет признак прочтения.</p>
+<p><strong>Проверка.</strong> Создать произведение с ID 1, оставить главу 1 непрочитанной и скачанной, включить автоудаление, отметить прочитанной другую главу. Проверить файл главы 1. Штатный <a href="../data/src/test/kotlin/app/yomu/data/download/ChapterDownloadQueueTest.kt#L307">ChapterDownloadQueueTest.kt L307–313</a> передаёт правильный ID напрямую и обходит связку через Koin.</p>
+<p><strong>Исправление.</strong> Передавать событие с разными типами для ID произведения и списка ID глав. Трекер уведомлять один раз на произведение. Перед удалением повторно проверять принадлежность главы, её статус и защиты. Предзагрузку запускать от фактической прочитанной главы. Покрыть ручную отметку, дочитывание, массовый выбор, альтернативные переводы и совпадение ID между произведениями.</p>
+</article><article data-p="P1" id="f02"><h3><span>02 · P1</span>Два способа очистки нарушают выбранные правила</h3><ul>
+<li>Команда «Удалить прочитанные главы» в <a href="../feature/catalog/src/main/kotlin/app/yomu/feature/catalog/TitleScreen.kt#L497">TitleScreen.kt L497–507</a> выполняется сразу. <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L916">DownloadRepository.kt L916–925</a> сохраняет лимит хранилища, и <a href="../domain/src/main/kotlin/app/yomu/domain/download/DownloadRetention.kt#L90">DownloadRetention.kt L90–102</a> добирает до него непрочитанные главы. Пример для интерфейса — один тайтл с 600 МБ непрочитанных глав и лимит 500 МБ. Для этой команды отключить применение лимита. Показывать количество и размер перед удалением, общую очистку оставить отдельной командой.</li>
+<li>«Хранить новые главы» в <a href="../feature/settings/src/main/kotlin/app/yomu/feature/settings/SettingsSections.kt#L1433">SettingsSections.kt L1433–1445</a> влияет на пакетный план, но немедленное удаление в <a href="../domain/src/main/kotlin/app/yomu/domain/download/DownloadRetention.kt#L110">DownloadRetention.kt L110–114</a> не знает места главы среди последних N. Сценарий — хранить три главы, скачать одну, дочитать её. Предпросмотр и фактическое удаление должны совпадать.</li>
+<li><strong>Код.</strong> <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L958">DownloadRepository.kt L958–999,1045–1051</a> при ошибке чтения защищённых полок подставляет пустой набор. Признак <code>owned</code> остаётся равным true по умолчанию, а результат удаления файла игнорируется. При неизвестной принадлежности или защите пропускать файл. При отказе файловой системы отражать ошибку и сохранять возможность повтора. Отдельно проверить снятие отметки «прочитано» между предпросмотром и подтверждением.</li>
+</ul>
+<p><strong>Тесты AuditRetentionTest — подтверждены все три сценария из пунктов 01 и 02.</strong> У произведения 1 отметка главы 12 удалила файл непрочитанной главы 1 через штатную регистрацию Koin. Команда удаления прочитанного удалила непрочитанный файл 2 МиБ при уменьшенном для теста лимите 1 МиБ. Немедленная очистка удалила единственную главу с файлом, хотя предварительный план с защитой трёх последних был пуст. Все действия выполнялись с искусственными файлами в Robolectric.</p>
+</article><article data-p="P1" id="f03"><h3><span>03 · P1</span>Редактор считает несохранённый текст сохранённым</h3><p><strong>Тесты AuditHistoryTest — 3 из 3 воспроизвели дефект.</strong> <a href="../feature/editor/src/main/kotlin/app/yomu/feature/editor/History.kt#L27">History.kt L27–46,75–81,119–133,165–211</a> сравнивает номера шагов. Разные версии могут получить один номер. При открытии истории текущая позиция становится сохранённой. При вытеснении ранних шагов потерянная точка сохранения превращается в ноль.</p>
+<ol>
+<li>Сохранить A → отменить → ввести B → отменить → повторить. На диске A, в редакторе B.</li>
+<li>Оставить несохранённый черновик → снова открыть → отменить → повторить.</li>
+<li>Вытеснить исходный шаг лимитом истории → отменить до начала оставшейся истории. В тесте лимит уменьшен до одного шага.</li>
+</ol>
+<p>Во всех трёх случаях <code>isAtSavePoint</code> вернул true. Дальнейшее последствие видно по <a href="../feature/editor/src/main/kotlin/app/yomu/feature/editor/EditorViewModel.kt#L471">EditorViewModel.kt L471–476,534–546</a> и <a href="../feature/editor/src/main/kotlin/app/yomu/feature/editor/EditorScreen.kt#L91">EditorScreen.kt L91,198</a>. Сохранение отключается, а выход без предупреждения может удалить черновик. Сам выход на устройстве не проверялся.</p>
+<p><strong>Исправление.</strong> Сохранять стабильный ID версии вместе с историей. При потере точки сохранения считать документ изменённым. Для старых черновиков учитывать сохранённый признак изменений. Приёмка — три теста проходят, кнопка сохранения доступна, Back показывает выбор и восстановление переживает перезапуск.</p>
+</article><article data-p="P1" id="f04"><h3><span>04 · P1</span>Импорт может заменить глоссарий неподходящим файлом</h3><p><strong>Тесты AuditGlossaryTest — 2 из 2 воспроизвели дефект.</strong> В <a href="../feature/dictionary/src/main/kotlin/app/yomu/feature/dictionary/GlossaryContent.kt#L197">GlossaryContent.kt L197–211</a> разрешён любой файл. <a href="../domain/src/main/kotlin/app/yomu/domain/glossary/Glossary.kt#L201">Glossary.kt L201–237</a> принимает обычную строку за запись. <a href="../feature/dictionary/src/main/kotlin/app/yomu/feature/dictionary/GlossaryViewModel.kt#L154">GlossaryViewModel.kt L154–171</a> пропускает любой непустой результат. При замене исходная запись Original исчезла, вместо неё появилась My grocery list.</p>
+<p>Второй случай — выбрать книгу A и заменить записи JSON-файлом с явным ID книги B. <a href="../data/src/main/kotlin/app/yomu/data/glossary/GlossaryRepository.kt#L87">GlossaryRepository.kt L87–118</a> подставляет A только в строки без ID, удаляет записи A и вставляет данные для B. В тестовой базе осталась только пара (2, Incoming).</p>
+<p><strong>Исправление.</strong> До транзакции показать целевую книгу, число удаляемых и добавляемых записей, конфликтующие привязки и отклонённые строки. Одиночный столбец распознавать с подтверждением формата. Для импорта в одну книгу требовать выбора при несовпадении привязок. Привязать подтверждение к проверенному содержимому. Отмена и ошибка оставляют обе книги без изменений. В результате показывать добавленные, объединённые и пропущенные строки из MergeResult.</p>
+</article><article data-p="P1" id="f05"><h3><span>05 · P1</span>Онлайн-новелла открывается без сохранённого смещения</h3><p><strong>Код.</strong> <a href="../feature/reader/src/main/kotlin/app/yomu/feature/reader/ReaderViewModel.kt#L1399">ReaderViewModel.kt L1399–1409,1316–1325</a> записывает смещение текста через тот же метод, что страницу манги. <a href="../core/database/src/main/kotlin/app/yomu/core/database/Daos.kt#L711">Daos.kt L711–712</a> хранит его в lastPageRead. <a href="../feature/catalog/src/main/kotlin/app/yomu/feature/catalog/TitleScreen.kt#L857">TitleScreen.kt L857–869,1423–1430,1541</a> прибавляет единицу и подписывает значение как страницу. Смещение 8400 даёт «Страница 8401». Для повторного открытия текста <a href="../feature/reader/src/main/kotlin/app/yomu/feature/reader/ReaderViewModel.kt#L913">ReaderViewModel.kt L913–916,1252–1264</a> передаёт null. Сохранённая страница учитывается в ветке манги. Ещё один путь потери позиции — выход до истечения 800 мс. <a href="../feature/reader/src/main/kotlin/app/yomu/feature/reader/ReaderViewModel.kt#L2238">ReaderViewModel.kt L2238–2245,3566–3584</a> сбрасывает в БД локальную очередь, отдельная textSaveJob привязана к ViewModel.</p>
+<p><strong>Исправление.</strong> Разделить текстовый якорь и страницу. При продолжении незавершённой главы восстанавливать валидное смещение, при явном переходе к началу открывать начало. До появления корректного номера показывать название главы и процент при известной длине. При выходе дописывать последнюю позицию с учётом режима инкогнито и предпросмотра. Проверить выход через 100 и 1200 мс, смену шрифта, повторное открытие, повреждённый якорь и отсутствие регрессии в манге.</p>
+</article><article data-p="P1" id="f06"><h3><span>06 · P1</span>Докачка книги допускает неполный файл</h3><p><strong>Тест AuditRangeTest.</strong> Временный TXT содержит 100 байт. Сервер MockWebServer отдаёт <code>bytes 100-199/*</code> и 100 байт, тогда как обычный GET возвращает 300 байт. Получено <code>state=DONE, saved=200, total=200, books=1, error=null</code>. В библиотеке оказалась неполная книга.</p>
+<p><a href="../data/src/main/kotlin/app/yomu/data/download/DownloadPolicy.kt#L66">DownloadPolicy.kt L66–74</a> разрешает добавить данные ответа 206 без Content-Range. При неизвестном полном размере <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L559">DownloadRepository.kt L559–617</a> принимает сумму уже полученных байтов и длины текущего сегмента за размер всей книги. В <a href="../data/src/test/kotlin/app/yomu/data/download/DownloadPolicyTest.kt#L88">DownloadPolicyTest.kt L88–101</a> закреплено разрешение на ответ без заголовка.</p>
+<p><strong>Исправление.</strong> Проверять начало, конец, размер сегмента и версию файла. Если целостность подтвердить невозможно, перейти к полной загрузке с ограниченным числом попыток. До проверки полноты не выставлять DONE. Добавить проверки смены ETag, отсутствия заголовка, 416, ограниченного сегмента с известной длиной и сетевого обрыва.</p>
+</article><article data-p="P1" id="f07"><h3><span>07 · P1</span>Можно создать резервную копию, которую Yomu откажется читать</h3><p><strong>Код.</strong> <a href="../data/src/main/kotlin/app/yomu/data/backup/BackupManager.kt#L153">BackupManager.kt L153–229</a> формирует JSON и пишет файлы, включая аудиокниги, без симметричных ограничений. Предпросмотр и восстановление проверяют лимиты в <a href="../data/src/main/kotlin/app/yomu/data/backup/BackupManager.kt#L380">BackupManager.kt L380–415,975–982,1081–1089,1117–1120</a>. Пределы составляют 128 МиБ метаданных, 100 000 файлов и 16 ГиБ распакованных файлов. Поэтому для большой библиотеки успешное создание ещё не гарантирует восстановление.</p>
+<p><strong>Исправление.</strong> Согласовать бюджет записи и чтения. Оценить объём до начала, контролировать фактический размер при записи и до сообщения об успехе проверить готовую копию. При превышении предлагать экспорт без файлов либо по частям. Тестировать на уменьшенном лимите при размере N−1, N и N+1, плюс отзыв разрешения SAF. Архив на 16 ГиБ не создавался.</p>
+</article></section><section id="s2"><h2>2. Производительность и фоновые операции</h2><article data-p="P2" id="f08"><h3><span>08 · P2</span>Сводка загрузок каждый раз получает всю историю</h3><p><a href="../core/database/src/main/kotlin/app/yomu/core/database/Daos.kt#L772">Daos.kt L772–773</a> сортирует все строки очереди. <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L114">DownloadRepository.kt L114,607–614,1176</a> публикует прогресс примерно раз в 400 мс на активную книгу. <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadOverview.kt#L36">DownloadOverview.kt L36–43</a> заново строит сводку, которую запрашивают и библиотека, и экран загрузок. В <a href="../feature/downloads/src/main/kotlin/app/yomu/feature/downloads/Downloads.kt#L218">Downloads.kt L218–229</a> есть отдельная подписка для разделов. distinctUntilChanged после агрегации не экономит чтение и создание объектов.</p>
+<p><strong>Локальный эксперимент.</strong> Windows, Python sqlite3, SQLite 3.45.3, схема Room 21 с её индексами, БД в памяти, три активных задачи, остальные завершены. Медиана десяти выборок после двух прогревов, включая fetchall.</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:right">Строк</th>
+<th style="text-align:right">Текущая полная выборка</th>
+<th style="text-align:right">Только количество по статусам</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:right">100</td>
+<td style="text-align:right">0,215 мс</td>
+<td style="text-align:right">0,012 мс</td>
+</tr>
+<tr>
+<td style="text-align:right">1 000</td>
+<td style="text-align:right">2,695 мс</td>
+<td style="text-align:right">0,056 мс</td>
+</tr>
+<tr>
+<td style="text-align:right">10 000</td>
+<td style="text-align:right">27,076 мс</td>
+<td style="text-align:right">0,491 мс</td>
+</tr>
+</tbody>
+</table>
+<p>EXPLAIN показывает SCAN downloads и временное дерево ORDER BY. Счётчики используют покрывающий индекс статуса. Вторая выборка даёт только ориентир стоимости, она не вычисляет долю прогресса. Время на Android и выигрыш готовой реализации пока неизвестны.</p>
+<p><strong>Действие.</strong> Для кнопки библиотеки брать проекцию открытых задач и количество завершённых с началом текущей серии по <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadPolicy.kt#L113">DownloadPolicy.kt L113–129</a>. Историю загружать страницами на экране очереди. Сохранить учёт аудио и пауз. Сравнить результат со старой формулой на одинаковых данных, затем измерить SQL, аллокации и время кадров при трёх одновременных загрузках.</p>
+</article><article data-p="P2" id="f09"><h3><span>09 · P2</span>Новая загрузка может ждать чужого Retry-After</h3><p><strong>Код.</strong> <a href="../data/src/main/kotlin/app/yomu/data/download/DownloadRepository.kt#L367">DownloadRepository.kt L367–385,409–422,1202</a> удерживает очередь и засыпает максимум на десять минут за раз. <a href="../data/src/main/kotlin/app/yomu/data/work/Workers.kt#L283">Workers.kt L283–295</a> добавляет следующую работу в конец цепочки. Если все исполнители спят, добавление готовой задачи не прерывает delay.</p>
+<p><strong>Проверка.</strong> Один исполнитель, источник A отвечает 429 с длительным ожиданием, через секунду добавить книгу B другого источника. Затем поставить A на паузу. Сигнал изменения очереди должен будить исполнителя сразу, ограничение A должно соблюдаться. Проверить также отмену и восстановление после остановки процесса.</p>
+</article><article data-p="P2" id="f10"><h3><span>10 · P2</span>Библиотека читает заметки даже при пустом поиске</h3><p><strong>Код.</strong> <a href="../feature/library/src/main/kotlin/app/yomu/feature/library/LibraryViewModel.kt#L423">LibraryViewModel.kt L423–454</a> подписывается сразу на все заметки, выделения и закладки, склеивает текст для каждой книги. Карта используется только в расширенном поиске. В строках 482–499 отдельно запрашиваются избранные произведения и их количество. <a href="../data/src/main/kotlin/app/yomu/data/catalog/CatalogRepository.kt#L135">CatalogRepository.kt L135–139</a> повторяет преобразование, <a href="../core/database/src/main/kotlin/app/yomu/core/database/Daos.kt#L645">Daos.kt L645–652</a> содержит четыре подзапроса на произведение.</p>
+<p><strong>Действие.</strong> Подключать текст заметок только для выражений, которым он нужен. Для onlineCount брать размер общего потока с отдельным состоянием загрузки. Проверить 1 000 книг и 50 000 выделений. При открытии без поискового запроса не должно быть массовой выборки заметок. Очистка запроса возвращает сетку без потери позиции.</p>
+</article><article data-p="P2" id="f11"><h3><span>11 · P2</span>Прогресс манги пересчитывает все главы</h3><p><strong>Код.</strong> <a href="../feature/reader/src/main/kotlin/app/yomu/feature/reader/ReaderViewModel.kt#L1649">ReaderViewModel.kt L1649–1652,1683–1701,2189–2197</a> отправляет позицию из событий просмотра. В <a href="../data/src/main/kotlin/app/yomu/data/catalog/CatalogRepository.kt#L445">CatalogRepository.kt L445–455</a> даже для незавершённой главы читается полный список, выполняется сортировка и подсчёт слотов внутри записывающей транзакции. См. <a href="../domain/src/main/kotlin/app/yomu/domain/catalog/ChapterOrder.kt#L21">ChapterOrder.kt L21–33,110–125</a>.</p>
+<p><strong>Действие.</strong> Обновлять число слотов при изменении набора или порядка глав и при необходимости снимка для миграции. В обычном перелистывании сохранять только новую позицию. Не терять переход в «прочитано» и не выполнять побочные действия повторно. На 5 000 глав проверить 100 быстрых перелистываний, Back и возврат. Сравнить SQL-запросы, время транзакции и последнюю страницу.</p>
+</article><article data-p="P2" id="f12"><h3><span>12 · P2</span>Импорт глоссария и правки редактора могут задерживать интерфейс</h3><ul>
+<li><a href="../feature/dictionary/src/main/kotlin/app/yomu/feature/dictionary/GlossaryViewModel.kt#L154">GlossaryViewModel.kt L154–163</a> читает файл целиком без явного ограничения, после возврата из IO разбирает его, затем <a href="../data/src/main/kotlin/app/yomu/data/glossary/GlossaryRepository.kt#L87">GlossaryRepository.kt L87–118</a> повторяет разбор и проходит по таблице для каждой строки. <a href="../domain/src/main/kotlin/app/yomu/domain/glossary/Glossary.kt#L135">Glossary.kt L135–171</a> тоже делает линейный поиск на каждой вставке. При 10 000 различных записях из одной книги без совпадений один проход по растущему списку даёт до 49 995 000 сравнений. Вынести разбор и нормализацию с UI-потока, ограничить размер, индексировать ключи и псевдонимы по книге, писать только изменения. Проверить отмену и память на длинных многострочных CSV.</li>
+<li><a href="../feature/editor/src/main/kotlin/app/yomu/feature/editor/EditorViewModel.kt#L319">EditorViewModel.kt L319–330,514–537</a> после IO возвращается в viewModelScope и синхронно пишет описание черновика через <a href="../feature/editor/src/main/kotlin/app/yomu/feature/editor/AtomicWrite.kt#L8">AtomicWrite.kt L8–16</a>. Оставить обновление UI немедленным, а запись выполнять на IO в том же порядке под существующим mutex. Проверить StrictMode на серии Undo/Redo и закрытии сразу после правки.</li>
+</ul>
+</article><article data-p="P2" id="f13"><h3><span>13 · P2</span>Аудиоплеер читает ReplayGain в обработчике смены трека</h3><p><strong>Код.</strong> <a href="../feature/audio/src/main/kotlin/app/yomu/feature/audio/AudioPlaybackService.kt#L205">AudioPlaybackService.kt L205,846–852,1002–1009</a> при включённом выравнивании громкости вызывает <a href="../data/src/main/kotlin/app/yomu/data/audio/AudiobookStore.kt#L88">AudiobookStore.kt L88–99</a>. При первом обращении к локальному треку <a href="../data/src/main/kotlin/app/yomu/data/audio/AudioTags.kt#L54">AudioTags.kt L54–67</a> открывает файл или дескриптор SAF и читает метаданные синхронно. Риск заметнее с медленным провайдером. По умолчанию эффект выключен.</p>
+<p><strong>Действие.</strong> Заранее читать метаданные следующего трека на IO, применять результат только при совпадении текущей книги и трека. Проверить переходы A → B → A, недоступный URI и отсутствие скачка громкости. Отдельно сериализовать записи позиции по книге. Сейчас финальная запись в строках 919–929 и обычная в 964–980 идут в разных областях корутин. Перестановка записей возможна, на устройстве не подтверждена.</p>
+</article><h3>Где измерять дальше</h3><p>В <a href="YOMU_AUDIT_RESULTS_2026-12-19.md">отчёте 19 декабря</a> на предыдущей сборке P95 frameOverrun составил 10,8 мс при прокрутке библиотеки и 20 мс при возврате из мастера. Замер вкладок через UIAutomator тогда не завершился. Эти данные определяют приоритет повторного профилирования. Для сравнения взять одну R8-сборку до и после каждого изменения, одинаковые данные, частоту экрана и режим питания. Измерить 10 запусков и 30 повторов действий, P50/P95/P99, память PSS и число запросов. Не смешивать gfxinfo с frameOverrun Macrobenchmark.</p>
+</section><section id="s3"><h2>3. Интерфейс, доступность и удобство</h2><p>Сверка с <a href="../DESIGN.md">дизайн-кодом</a> и <a href="design/README.md">схемами</a> для библиотеки, нижней панели, каталога, частичного сбоя и повтора, карточки, оглавления, настроек и активности. Снимки ниже получены в ходе аудита на Robolectric API 35 с тестовыми данными. <a href="audit-2012/evidence.zip">Все кадры и воспроизводящие проверки</a>.</p>
+<article data-p="P2" id="f14"><h3><span>14 · P2</span>Статус и причина ошибки в загрузках не помещаются</h3><p><img src="audit-2012/downloads.jpg" alt="Очередь загрузок при разной ширине и размере текста" /></p>
+<p><strong>Кадры 37 и 75.</strong> В обычном режиме видна причина HTTP 503. При 360 dp и 150% в тёмной теме слово Downloading разрывается перед последней буквой, а ожидание сети сокращается до «Waiting for netw…». <a href="../feature/downloads/src/main/kotlin/app/yomu/feature/downloads/Downloads.kt#L608">Downloads.kt L608–647,707–723</a> оставляет основному тексту пространство между иконкой и двумя кнопками, статус и детали ограничены двумя строками. При 320 dp, RU и 200% на светлой теме видно «Ожи / дан…» и «На / пау…». В сообщении сервера пропадает HTTP 503, «Готово» переносится перед последней буквой. Английские названия глав и тексты сервера в этой проверке заданы тестовыми данными.</p>
+<p><strong>Изменение.</strong> В тесном режиме оставлять в первой строке заголовок и меню, ниже отдавать статусу и ошибке всю ширину. Повтор, паузу или продолжение выводить отдельной кнопкой с областью касания от 48 dp. Отмена через меню остаётся доступна без свайпа. Сохранять кнопку повтора на виду. Проверить RU/EN на 320, 360 и 411 dp, 100–200%, пустую очередь, ожидание Wi-Fi, 503 и недостаток места. Кнопки не пересекаются, причину можно прочитать целиком, последняя строка доступна.</p>
+</article><article data-p="P2" id="f15"><h3><span>15 · P2</span>В каталоге одно отключение сети выглядит как серия поломок</h3><p><img src="audit-2012/surfaces.jpg" alt="Каталог без сети, карточка книги и выбор вкладок" /></p>
+<p><strong>Кадр 04.</strong> При первом открытии без сети Google Books Popular, Latest и Internet Archive повторяют одинаковую ошибку и кнопку Retry. <a href="../feature/catalog/src/main/kotlin/app/yomu/feature/catalog/SourceHubFeed.kt#L558">SourceHubFeed.kt L558–580</a> формирует карточку для каждой пустой секции. При подтверждённом общем отсутствии сети показать одно сообщение с повтором и доступом к скачанному. Не прятать загруженные подборки. При частичной ошибке сохранить локальный повтор секции, как в <a href="design/failure.png">failure</a> и <a href="design/retry.png">retry</a>. После восстановления связи сохранить запрос, выбранный источник и прокрутку.</p>
+</article><article data-p="P2" id="f16"><h3><span>16 · P2</span>Счётчик «Все» смешивает разные наборы книг</h3><p><strong>Код.</strong> <a href="../feature/library/src/main/kotlin/app/yomu/feature/library/LibraryScreen.kt#L652">LibraryScreen.kt L652–659</a> складывает все локальные книги за вычетом ожидающих удаления и уже отфильтрованные онлайн-результаты. <a href="../feature/library/src/main/kotlin/app/yomu/feature/library/LibraryViewModel.kt#L462">LibraryViewModel.kt L462–466,491–500</a> не применяет к первому слагаемому запрос или тип. Пример — 10 локальных и 2 онлайн, запрос совпадает только с одним онлайн-тайтлом. Во вкладке получается 11 при одном результате.</p>
+<p><strong>Изменение.</strong> На вкладках показывать стабильные полные размеры полок. Количество совпадений показывать рядом с поиском только когда оно известно, не принимать размер загруженной страницы за итог. Проверить ноль результатов, только онлайн, расширенный поиск, удаление и Undo.</p>
+</article><article data-p="P3" id="f17"><h3><span>17 · P3</span>В карточке без тегов два одинаковых входа в одно действие</h3><p><strong>Кадр 08.</strong> Под «Читать» и ниже в списке повторяется Tags and tabs. Оба элемента открывают showOrganization в <a href="../feature/library/src/main/kotlin/app/yomu/feature/library/BookDetailsScreen.kt#L567">BookDetailsScreen.kt L567–578,643–651</a>. Предложение — оставить строку управления с пояснением «Добавьте теги или выберите полку». Верхние метки показывать после первого назначения. Так описание и заметки поднимутся выше. Сохранить один понятный вход при отсутствии меток и проверить длинные названия и TalkBack.</p>
+</article><article data-p="P2" id="f18"><h3><span>18 · P2</span>Успешный тест приложения не гарантирует вход в EPUB</h3><p><strong>Код и кадр 08.</strong> <a href="../app/src/test/kotlin/app/yomu/AppSmokeTest.kt#L265">AppSmokeTest.kt L265–285</a> после нажатия на обложку записывает 08_reader. По <a href="../feature/library/src/main/kotlin/app/yomu/feature/library/LibraryScreen.kt#L960">LibraryScreen.kt L960–971</a> этот жест открывает карточку. На фактическом кадре видна кнопка Read. Вход в настройки условный, ошибки перехватывает runCatching. Кадр 09 не появился. Кадры 23 и 248 фиксируют индикатор загрузки манги и DOCX. По ним нельзя судить о готовности контента.</p>
+<p><strong>Исправление.</strong> Разделить тест на карточку, явное нажатие Read, появление контролов и открытие настроек. Ждать семантически проверяемое состояние вместо фиксированной задержки. На Android отдельно подтвердить готовность reader.js, перелистывание, восстановление позиции и Back. Не обновлять эталоны до проверки содержания кадров.</p>
+</article><h3>Что оставить без переделки</h3><p><img src="audit-2012/reading.jpg" alt="Состояния оглавления и активности" /></p>
+<ul>
+<li>На первом запуске остаётся понятный путь к файлу, папке и импорту копии. Пустая библиотека предлагает импорт и каталог. В словаре без баз есть объяснение и кнопка импорта.</li>
+<li>На снимке library_tabs_picker видны галочка, минус и пустое состояние. <a href="../core/ui/src/main/kotlin/app/yomu/core/ui/components/Pills.kt#L307">Pills.kt L307–312</a> использует triStateToggleable. В оглавлении видны вложенность и текущая глава. <a href="../app/src/test/kotlin/app/yomu/ReaderAndLibrarySheetsTest.kt#L39">ReaderAndLibrarySheetsTest.kt L39–59</a> проверяет возврат после очистки поиска и выбор нажатием по строке.</li>
+<li>В активности при 200% карточки сводки идут в одну колонку, в русской светлой теме при обычном размере остаются парными. В настройках <a href="../core/ui/src/main/kotlin/app/yomu/core/ui/components/Inputs.kt#L588">Inputs.kt L588–594</a> строка переключателя имеет роль Switch. Это полезные образцы для адаптации загрузок.</li>
+<li>В закреплённых источниках передаётся выбранное состояние через <a href="../feature/catalog/src/main/kotlin/app/yomu/feature/catalog/PinnedSourcesRail.kt#L124">PinnedSourcesRail.kt L124–129,162–168</a>. В окне доверия перечислены конкретные расширения. Не заменять эти состояния одной цветовой подсветкой.</li>
+</ul>
+</section><section id="s4"><h2>4. Качество проекта и контроль регрессий</h2><article data-p="P2" id="f19"><h3><span>19 · P2</span>Автотесты не покрывают границы между компонентами</h3><p>Помимо пункта 18, в тесте удаления вручную вызывается обработчик с правильным ID, а в реальном приложении он получает другой ID. Для регрессий нужны проверки через фактическую регистрацию обработчиков, Room и реальное событие. Для резервной копии объединить запись, предпросмотр и восстановление в чистую библиотеку с проверкой содержимого. Для новых случаев приложены исходники проверок. Они намеренно оставлены за пределами штатного набора до исправления дефектов.</p>
+</article><article data-p="P3" id="f20"><h3><span>20 · P3</span>Сборочные файлы мешают проверять изменения</h3><p>В корне снимка отсутствует .gitignore. В рабочей папке при одном из замеров git ls-files --others --exclude-standard показал 72 523 пути, в том числе build, .gradle и .kotlin. При параллельной сборке число меняется. Добавить точечные правила для выходов сборки, локальных настроек и кэша Python. Проверить через git check-ignore, что схемы Room, эталоны, Gradle Wrapper и нужные проекту ресурсы остаются доступны. В ходе аудита ничего из пользовательских файлов не удалялось.</p>
+</article><article data-p="P3" id="f21"><h3><span>21 · P3</span>Ответственность за состояние распределена по крупным файлам</h3><p>В снимке 580 Kotlin-файлов в main, около 150 тысяч строк. ReaderViewModel содержит 3 643 строки, AudioPlayerScreen — 2 466, CatalogSmartFeedViewModel — 2 322. Размер сам по себе не доказывает дефект. Первым стоит выделить единый механизм записи позиции и обработку событий чтения. Вторым — разделить получение данных и представление очереди. Делать это после воспроизводящих тестов, сохраняя публичное поведение.</p>
+</article><article data-p="P2" id="f22"><h3><span>22 · P2</span>Стоит объяснить границы инкогнито во встроенном браузере</h3><p><strong>Код, рекомендация по UX.</strong> <a href="../feature/catalog/src/main/kotlin/app/yomu/feature/catalog/WebViewScreen.kt#L164">WebViewScreen.kt L164–175,243–245,296–300</a> отключает часть локального хранения и сохранение состояния окна в инкогнито. При этом для входа в источники используется общий CookieManager, приём cookie разрешён и вызывается flush. Подпись режима обещает скрыть историю, прогресс, статистику и поиски. Она не обещает изолированную сессию сайта, но пользователь может ожидать её по названию.</p>
+<p>При первом открытии браузера в этом режиме стоит пояснить «История чтения не сохраняется. Сайты могут запомнить вход» и дать переход к очистке данных сайта. Проверить на тестовом сайте обычный вход, включение режима, повторное открытие и точечную очистку. Не удалять действующие сессии автоматически. Поведение реальных сайтов здесь не проверялось.</p>
+</article></section><section id="s5"><h2>5. Порядок работ и приёмка</h2><table>
+<thead>
+<tr>
+<th>Очередь</th>
+<th>Что закрыть</th>
+<th>Как принять</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Файлы и черновики</td>
+<td>01–04, 06–07</td>
+<td>Непрочитанный файл и защищённые главы остаются на диске, черновик переживает выход, импорт не затрагивает чужую книгу, DONE совпадает с полной длиной, созданная копия читается</td>
+</tr>
+<tr>
+<td>2. Возврат к чтению</td>
+<td>05, 11, 18–19</td>
+<td>После быстрого Back открывается та же позиция, манга сохраняет страницу, инкогнито не оставляет новых записей, тест действительно открывает читалку</td>
+</tr>
+<tr>
+<td>3. Следующее действие</td>
+<td>14–17, 22</td>
+<td>Причины ошибок видны, повтор не сбрасывает контент, счётчики согласованы, у книги без тегов один понятный вход</td>
+</tr>
+<tr>
+<td>4. Быстродействие</td>
+<td>08–13</td>
+<td>Сравнить трассы на одном устройстве, отдельно проверить слабую сеть, хранилище и большие библиотеки</td>
+</tr>
+<tr>
+<td>5. Поддержка</td>
+<td>20–21</td>
+<td>Чистый статус после сборки, регрессионные тесты в CI, небольшие независимые изменения</td>
+</tr>
+</tbody>
+</table>
+<h3>Матрица реального покрытия</h3><p><strong>Автоматические проверки.</strong> В 22 модулях собрано 1 073 штатных результата. 525 тестов выполнены в ходе аудита и прошли. Ещё 548 результатов восстановлены из кэша Gradle, включая 546 успешных и два пропущенных сетевых теста NovelBin и RanobeLib. Общий итог — 1 071 успешный результат, 2 пропуска, 0 ошибок в выбранных штатных сценариях.</p>
+<p><strong>Дополнительные проверки.</strong> Девять тестов воспроизвели дефекты. Три относятся к сохранности файлов глав, три к истории редактора, два к импорту глоссария и один к докачке. Десятый тест успешно записал узкий русский интерфейс. Поэтому прогоны с дополнительными тестами дали ошибки. В архиве есть исходники, инструкции, результаты по каждому тесту, скрипт замера SQL и 32 снимка.</p>
+<p><strong>Методика.</strong> JDK 21, Gradle Wrapper, один исполнитель. Первый широкий прогон был прерван при дефиците памяти. Далее проверялись выборки, включая миграции Room, восстановление, объединение данных синхронизации, обработку EPUB и PDF, очередь глав и загрузку аудио. Во временном тесте очистки исправлена ошибка компиляции до повторного запуска. Итог получен по XML в изолированной копии, без повторного учёта одного и того же теста. В последнем логе нет финальной строки Gradle, по всем указанным модулям получены XML.</p>
+<table>
+<thead>
+<tr>
+<th>Модуль</th>
+<th style="text-align:right">Прошло</th>
+<th style="text-align:right">Пропущено</th>
+<th style="text-align:right">Ошибки</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>app</td>
+<td style="text-align:right">16</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>compat/tachiyomi (кэш)</td>
+<td style="text-align:right">3</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>core/common (кэш)</td>
+<td style="text-align:right">32</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>core/network (кэш)</td>
+<td style="text-align:right">13</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>core/ui</td>
+<td style="text-align:right">27</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>data</td>
+<td style="text-align:right">122</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>domain (кэш)</td>
+<td style="text-align:right">433</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/audio</td>
+<td style="text-align:right">21</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/catalog</td>
+<td style="text-align:right">124</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/downloads</td>
+<td style="text-align:right">5</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/editor</td>
+<td style="text-align:right">51</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/library</td>
+<td style="text-align:right">17</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/reader</td>
+<td style="text-align:right">52</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/reader-epub</td>
+<td style="text-align:right">20</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/reader-manga</td>
+<td style="text-align:right">28</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/reader-pdf</td>
+<td style="text-align:right">6</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/settings</td>
+<td style="text-align:right">35</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>feature/translator</td>
+<td style="text-align:right">1</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>source-api (кэш)</td>
+<td style="text-align:right">31</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>sources/mangadex (кэш)</td>
+<td style="text-align:right">13</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>sources/novels (кэш)</td>
+<td style="text-align:right">5</td>
+<td style="text-align:right">2</td>
+<td style="text-align:right">0</td>
+</tr>
+<tr>
+<td>sources/opds (кэш)</td>
+<td style="text-align:right">16</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Проверено статически.</strong> Выполнен обход структуры модулей и выборочная трассировка критических путей. Для 4 019 переводимых ключей из пар values/strings.xml и values-ru/strings.xml совпали наборы ключей и проверенных простых подстановок %s, %d и %f. Грамматика и все формы множественного числа этим не проверяются. Версия Room 21 соответствует файлу схемы и проверке CI.</li>
+<li><strong>Проверено визуально.</strong> Эталоны DESIGN.md и свежий рендер Robolectric. Обычная ширина, тёмная и светлая темы, RU и EN в разных сценариях, шрифт 100%, 150% и 200%. Проверены пустые и заполненные состояния, частичная видимость при прокрутке, ошибки, меню и панели. Это выборочная матрица. Полные PNG доступны в приложении к отчёту.</li>
+<li><strong>Осталось на Android.</strong> Тестировать фокус TalkBack после закрытия панелей, клавиатуру, поворот, быстрые повторные нажатия и прерванные переходы с обычным и уменьшенным движением, AMOLED, собственный акцент, контраст обложек без blur, планшет и split-screen, мини-плеер и последнюю строку. На устройстве проверить выгрузку процесса во время импорта, отозванные права SAF, живые источники, WebView, ML Kit, TTS, реальное воспроизведение и синхронизацию между двумя устройствами.</li>
+<li><strong>Границы.</strong> Телефон и эмулятор не использовались для прогона. Текущие PSS, FPS, ANR и частота сбоев в эксплуатации неизвестны. Полный CI, release/R8, Android lint и detekt на этом снимке не запускались. Это аудит по рискам, без утверждения о построчной верификации всех модулей.</li>
+</ul>
+</section></div></main>
+<script>const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.onclick=()=>{buttons.forEach(x=>x.setAttribute('aria-pressed',String(b===x)));document.querySelectorAll('article').forEach(el=>el.hidden=!!b.dataset.level&&el.dataset.p!==b.dataset.level);document.querySelectorAll('section').forEach(s=>{s.hidden=!!s.querySelector('article')&&!s.querySelector('article:not([hidden])');document.querySelector('aside a[href="#'+s.id+'"]').hidden=s.hidden})})</script></html>

@@ -1,14 +1,20 @@
 package app.yomu
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -50,6 +57,8 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.PagerDots
+import app.yomu.core.ui.components.SkeletonBox
 import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.glassTopBarColors
@@ -201,6 +210,68 @@ class MotionTransitionsScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         compose.awaitText("Motion Book")
         compose.onNode(hasText("Activity sections")).assertIsDisplayed()
+    }
+
+    // Draw directly because a paused Compose clock cannot service a window capture's forced redraw.
+    private fun brightness(x: Int, y: Int) = compose.runOnIdle {
+        val bitmap = Bitmap.createBitmap(x + 1, y + 1, Bitmap.Config.ARGB_8888)
+        try {
+            compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(bitmap))
+            android.graphics.Color.red(bitmap.getPixel(x, y)) / 255f
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w320dp-h640dp-xhdpi")
+    fun swipeSharesTheCapsuleAndReducedMotionKeepsReaderLinesSubtle() {
+        val reduce = mutableStateOf(false)
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.LIGHT)) {
+                CompositionLocalProvider(LocalReduceMotion provides reduce.value) {
+                    Column(Modifier.background(Color.White)) {
+                        val pager = rememberPagerState(initialPageOffsetFraction = 0.4f) { 3 }
+                        PagerDots(pager, active = Color.Black, inactive = Color.White)
+                        SkeletonBox(Modifier.size(60.dp, 24.dp), Color.Black.copy(alpha = 0.12f))
+                    }
+                }
+            }
+        }
+        // At 2x density the first dot ends near x=29 during the swipe, or x=40 at rest.
+        assertTrue(brightness(35, 6) > 0.95f)
+        compose.runOnIdle { reduce.value = true }
+        assertTrue(brightness(35, 6) < 0.05f)
+        assertTrue(brightness(35, 32) in 0.85f..0.96f)
+    }
+
+    @Test
+    fun reversingTabSwitchDoesNotFlashTheInterruptedDestination() {
+        val state = TabsState(TopLevel.LIBRARY)
+        compose.setContent {
+            YomuTheme(dark) {
+                TabsHost(state, reduceMotion = false, slideTransition = true) { tab ->
+                    Surface(Modifier.fillMaxSize(), color = if (tab == TopLevel.LIBRARY) Color.Black else Color.White) {}
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        fun nextFrame(): Float {
+            compose.mainClock.advanceTimeByFrame()
+            return brightness(150, 150)
+        }
+        compose.runOnIdle { state.select(TopLevel.SETTINGS) }
+        // A newly composed destination may need a layout pass before its first animation frame.
+        val entry = List(6) { nextFrame() }
+        val mid = entry.last()
+        assertTrue("Expected a blend, got $entry", mid in 0.01f..0.9f)
+        compose.runOnIdle { state.select(TopLevel.LIBRARY) }
+        val reversal = List(5) { nextFrame() }
+        assertTrue("Interrupted tab flashed from $mid to $reversal", reversal.max() <= mid + 0.18f)
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0f, brightness(150, 150), 0.01f)
     }
 
     @Test

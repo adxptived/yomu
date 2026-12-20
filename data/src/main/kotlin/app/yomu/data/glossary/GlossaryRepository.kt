@@ -7,6 +7,8 @@ import app.yomu.domain.glossary.GlossaryEntry
 import app.yomu.domain.glossary.GlossaryIndex
 import app.yomu.domain.glossary.GlossaryKind
 import app.yomu.domain.model.Locator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
@@ -81,14 +83,50 @@ class GlossaryRepository(private val db: YomuDatabase) {
      * Both paths deduplicate through [GlossaryIndex.merge].
      */
     suspend fun import(text: String, replace: Boolean = false): GlossaryIndex.MergeResult =
-        applyImport(GlossaryIndex.import(text), replace, scopedBookId = null)
+        applyImport(withContext(Dispatchers.Default) { GlossaryIndex.import(text) }, replace, scopedBookId = null)
 
     /** Imports JSON, CSV, or TSV notes, scoping entries without a book id to [bookId] when provided. */
     suspend fun importAny(text: String, bookId: Long? = null, replace: Boolean = false): GlossaryIndex.MergeResult {
-        val parsed = GlossaryIndex.importAny(text).map { entry ->
-            if (bookId != null && entry.bookId == null) entry.copy(bookId = bookId) else entry
+        val parsed = withContext(Dispatchers.Default) { GlossaryIndex.parseImport(text) }
+        require(!parsed.singleColumn && parsed.rejected == 0)
+        return applyImport(parsed.entries, replace, scopedBookId = bookId)
+    }
+
+    class Preview internal constructor(
+        val target: Long?,
+        val replace: Boolean,
+        val rejected: Int,
+        val singleColumn: Boolean,
+        val conflicts: Int,
+        internal val result: GlossaryIndex.MergeResult,
+        internal val previous: List<GlossaryEntry>,
+    ) {
+        val added: Int get() = result.added
+        val merged: Int get() = result.merged
+        val skipped: Int get() = result.skipped
+        val removed: Int get() = if (replace) previous.size else 0
+    }
+
+    private suspend fun scopedRows(id: Long?) =
+        if (id == null) all() else db.glossary().forBook(id).map { it.toDomain() }
+
+    suspend fun preview(parsed: GlossaryIndex.Parsed, target: Long?, replace: Boolean): Preview = withContext(Dispatchers.Default) {
+        require(parsed.entries.isNotEmpty() && parsed.entries.all { it.term.isNotBlank() })
+        val previous = scopedRows(target)
+        val conflicts = parsed.entries.count { target != null && it.bookId != null && it.bookId != target }
+        val incoming = parsed.entries.map {
+            val moving = target != null && it.bookId != null && it.bookId != target
+            it.copy(id = 0, bookId = target ?: it.bookId, aliases = it.aliases.toList(), locator = if (moving) null else it.locator)
         }
-        return applyImport(parsed, replace, scopedBookId = bookId)
+        Preview(target, replace, parsed.rejected, parsed.singleColumn, conflicts,
+            GlossaryIndex.merge(previous, incoming, replace), previous)
+    }
+
+    suspend fun confirm(preview: Preview): GlossaryIndex.MergeResult = db.withTransaction {
+        val existing = scopedRows(preview.target)
+        check(existing == preview.previous) { "Glossary changed during preview" }
+        // The preview already resolved conflicts and merged aliases off the database thread.
+        persist(preview.result, existing, preview.replace, preview.target)
     }
 
     private suspend fun applyImport(
@@ -96,24 +134,30 @@ class GlossaryRepository(private val db: YomuDatabase) {
         replace: Boolean,
         scopedBookId: Long?,
     ): GlossaryIndex.MergeResult {
-        val existingBase = if (scopedBookId == null) all() else db.glossary().forBook(scopedBookId).map { it.toDomain() }
-        val result = GlossaryIndex.merge(existingBase, incoming, replace)
-        db.withTransaction {
-            if (replace) {
-                if (scopedBookId == null) {
-                    db.glossary().clear()
-                } else {
-                    db.glossary().forBook(scopedBookId).forEach { db.glossary().delete(it.id) }
-                }
-            }
-            val currentRows = db.glossary().all().map { it to it.toDomain() }
-            result.entries.forEach { entry ->
-                // Match on identity, never on the incoming id: a foreign id may collide with a different local note.
-                val existing = if (replace) null else currentRows.firstOrNull { (_, domain) ->
-                    GlossaryIndex.sameIdentity(domain, entry)
-                }?.first
-                if (existing != null) db.glossary().update(entry.copy(id = existing.id).toEntity())
-                else db.glossary().insert(entry.copy(id = 0).toEntity())
+        require(incoming.all { scopedBookId == null || it.bookId == null || it.bookId == scopedBookId })
+        return confirm(preview(GlossaryIndex.Parsed(incoming), scopedBookId, replace))
+    }
+
+    private suspend fun persist(
+        result: GlossaryIndex.MergeResult,
+        existing: List<GlossaryEntry>,
+        replace: Boolean,
+        scopedBookId: Long?,
+    ): GlossaryIndex.MergeResult {
+        require(result.entries.isNotEmpty() && result.entries.all { it.term.isNotBlank() })
+        result.entries.mapNotNull { it.bookId }.distinct().forEach { bookId ->
+            check(db.books().get(bookId) != null) { "Target book is no longer available" }
+        }
+        val dao = db.glossary()
+        if (replace) {
+            if (scopedBookId == null) dao.clear() else dao.deleteForBook(scopedBookId)
+        }
+        val byId = existing.associateBy { it.id }
+        for (batch in result.entries.chunked(250)) {
+            val additions = batch.filter { it.id == 0L }.map { it.toEntity() }
+            if (additions.isNotEmpty()) dao.insertAll(additions)
+            for (entry in batch) {
+                if (entry.id != 0L && byId[entry.id] != entry) dao.update(entry.toEntity())
             }
         }
         return result

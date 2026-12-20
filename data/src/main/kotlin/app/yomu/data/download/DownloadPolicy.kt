@@ -55,6 +55,8 @@ object RetryPolicy {
 
 /** Decisions about continuing a partly downloaded file with an HTTP Range request. */
 object RangeResume {
+    private val range = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)", RegexOption.IGNORE_CASE)
+
     /** `If-Range` value that makes the server answer 200 (whole file) when the file changed since the first bytes. */
     fun ifRange(etag: String?, lastModified: String?): String? =
         etag?.takeIf { it.isNotBlank() && !it.startsWith("W/") } ?: lastModified?.takeIf { it.isNotBlank() }
@@ -65,8 +67,11 @@ object RangeResume {
      */
     fun canAppend(start: Long, code: Int, contentRange: String?): Boolean {
         if (start <= 0 || code != 206) return false
-        val from = contentRange?.trim()?.removePrefix("bytes")?.trim()?.substringBefore('-')?.trim() ?: return true
-        return from.toLongOrNull() == start
+        val match = range.matchEntire(contentRange?.trim().orEmpty()) ?: return false
+        val from = match.groupValues[1].toLongOrNull() ?: return false
+        val end = match.groupValues[2].toLongOrNull() ?: return false
+        val total = match.groupValues[3].toLongOrNull() ?: return false
+        return from == start && end >= from && end == total - 1
     }
 
     /** Total resource length advertised by a Content-Range header, or null when it is unknown. */
@@ -110,9 +115,9 @@ data class DownloadSummary(val running: Int = 0, val queued: Int = 0, val paused
          * Progress of the current batch: unfinished tasks plus the ones finished since the oldest of them was added,
          * so the ring does not jump back when a task completes. Null fraction: nothing measurable yet.
          */
-        fun of(tasks: List<TaskProgress>): DownloadSummary {
+        fun of(tasks: List<TaskProgress>, completedInBatch: Int = 0, failedCount: Int = 0): DownloadSummary {
             val open = tasks.filter { it.state == TaskProgress.State.RUNNING || it.state == TaskProgress.State.QUEUED || it.state == TaskProgress.State.PAUSED }
-            val failed = tasks.count { it.state == TaskProgress.State.FAILED }
+            val failed = failedCount + tasks.count { it.state == TaskProgress.State.FAILED }
             val counts = DownloadSummary(
                 running = open.count { it.state == TaskProgress.State.RUNNING },
                 queued = open.count { it.state == TaskProgress.State.QUEUED },
@@ -121,7 +126,7 @@ data class DownloadSummary(val running: Int = 0, val queued: Int = 0, val paused
             )
             if (open.isEmpty()) return counts
             val since = open.minOf { it.createdAt }
-            val done = tasks.count { it.state == TaskProgress.State.DONE && it.updatedAt >= since }
+            val done = completedInBatch + tasks.count { it.state == TaskProgress.State.DONE && it.updatedAt >= since }
             val measured = open.any { it.fraction != null && it.fraction > 0f } || done > 0
             if (!measured) return counts
             val sum = open.sumOf { (it.fraction ?: 0f).toDouble() } + done

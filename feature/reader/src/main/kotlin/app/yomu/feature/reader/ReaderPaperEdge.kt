@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -93,12 +92,13 @@ internal fun Modifier.paperPanel(preview: PaperPreview?, shape: Shape): Modifier
 /** Match the manga header tint while keeping the live WebView outside the capture layer. */
 internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boolean): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-        val mask = Brush.verticalGradient(0.85f to Color.Black, 1f to Color.Transparent)
+        val mask = Brush.verticalGradient(0.76f to Color.Black, 1f to Color.Transparent)
         val tint = when {
-            preview == null -> paper.copy(alpha = 0.68f)
+            // Without a blurred backdrop or preview bitmap, sharp page text shows straight through.
+            // Keep a translucent wash strong enough for title/subtitle legibility in both themes.
+            preview == null -> paper.copy(alpha = if (dim) 0.88f else 0.78f)
             !dim -> Color.Transparent
-            paper.luminance() > 0.18f -> paper.copy(alpha = 0.34f)
-            else -> paper.copy(alpha = 0.48f)
+            else -> paper.copy(alpha = 0.32f)
         }
         onDrawWithContent {
             if (preview != null) {

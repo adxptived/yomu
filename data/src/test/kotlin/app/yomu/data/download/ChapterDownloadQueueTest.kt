@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -262,10 +263,52 @@ class ChapterDownloadQueueTest {
     }
 
     @Test
+    fun delayedRetryWakesForNewWorkAndPause() = runBlocking {
+        val entry = addTitle()
+        val ready = chapter(entry, "/c1")
+        val delayed = downloads.enqueueBook("Delayed", server.url("/later.txt").toString(), "text/plain", sourceId = 999L)
+        val now = System.currentTimeMillis()
+        db.downloads().requeueAt(delayed, 1, "429", now, now + 600_000)
+        val worker = async(Dispatchers.IO) { downloads.runQueue {} }
+        delay(1000)
+        downloads.enqueueChapters(entry, listOf(ready.id))
+        withTimeout(15_000) {
+            while (!catalog.chapter(ready.id)!!.downloaded) delay(25)
+            assertEquals("QUEUED", db.downloads().get(delayed)!!.status)
+            downloads.pause(listOf(delayed))
+            worker.await()
+        }
+        assertFalse(requests.contains("/later.txt"))
+        assertEquals("PAUSED", db.downloads().get(delayed)!!.status)
+    }
+
+    @Test
+    fun summaryProjectionMatchesBatchProgressWithoutHistoryRows() = runBlocking {
+        val id = downloads.enqueueBook("Current", server.url("/current").toString(), "text/plain")
+        val dao = db.downloads()
+        val current = dao.get(id)!!
+        dao.insert(current.copy(id = 0, url = "running", status = "RUNNING", bytesDownloaded = 3L, bytesTotal = 4L))
+        listOf("DONE", "DONE", "FAILED", "PAUSED", "CANCELLED").forEachIndexed { i, status ->
+            dao.insert(current.copy(id = 0, url = "file/$i", status = status, updatedAt = current.createdAt + i - 1))
+        }
+        val rows = dao.observeProgress().first()
+        assertEquals(5, rows.size)
+        val projected = rows.filter { it.status in setOf("QUEUED", "PAUSED", "RUNNING") }
+            .map { TaskProgress(TaskProgress.State.valueOf(it.status), it.fraction, it.createdAt, it.createdAt) }
+        assertEquals(
+            DownloadSummary.of(downloads.observe().first().mapNotNull(TaskProgress::of)),
+            DownloadSummary.of(projected, rows.single { it.status == "DONE" }.count, rows.single { it.status == "FAILED" }.count),
+        )
+    }
+
+    @Test
     fun retentionPreviewNamesFilesAndRechecksProtection() = runBlocking {
         val entryId = addTitle()
         val c1 = chapter(entryId, "/c1")
-        val file = File(context.filesDir, "retention-c1.cbz").apply { writeBytes(ByteArray(1_024)) }
+        val file = File(downloads.chaptersDir, "${FakeSource.ID}/Test Manga/${c1.name} [${c1.id}].cbz").apply {
+            parentFile!!.mkdirs()
+            writeBytes(ByteArray(1_024))
+        }
         db.catalog().setDownloaded(c1.id, true, file.path)
         // DAO directly: the repository listener would delete the file before the preview exists.
         db.catalog().setRead(listOf(c1.id), true)
@@ -282,6 +325,10 @@ class ChapterDownloadQueueTest {
         assertTrue(file.exists())
 
         db.catalog().setBookmarked(listOf(c1.id), false)
+        db.catalog().setRead(listOf(c1.id), false)
+        assertEquals(0, downloads.applyRetention(preview.plan.delete))
+        assertTrue(file.exists())
+        db.catalog().setRead(listOf(c1.id), true)
         assertEquals(1, downloads.applyRetention(preview.plan.delete))
         assertFalse(file.exists())
         assertFalse(catalog.chapter(c1.id)!!.downloaded)

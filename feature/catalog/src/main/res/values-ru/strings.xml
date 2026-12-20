@@ -397,6 +397,12 @@
     <string name="ext_err_lib">Расширению нужен API, который Yomu не поддерживает (%1$s)</string>
     <string name="ext_err_download">Не удалось скачать: %1$s</string>
 
+    <string name="webview_incognito_notice">История чтения не сохраняется. Сайты могут запомнить вход через общие файлы cookie.</string>
+    <string name="webview_site_cookies">Файлы cookie сайта</string>
+    <string name="webview_clear_confirm">Удалить известные файлы cookie для %1$s? Возможно, придётся войти снова.</string>
+    <string name="webview_clear_done">Файлы cookie для %1$s удалены</string>
+    <string name="webview_clear_none">Для %1$s нет известных файлов cookie</string>
+    <string name="webview_clear_failed">Не удалось удалить файлы cookie для %1$s</string>
     <string name="webview_hint">Пройдите проверку или войдите, затем нажмите ✓ и повторите.</string>
     <string name="webview_reload">Перезагрузить</string>
     <string name="webview_open_browser">Открыть в браузере</string>
@@ -469,6 +475,7 @@
     <string name="download_custom">Указать количество…</string>
     <string name="download_custom_title">Скачать следующие главы</string>
     <string name="download_custom_label">Количество глав</string>
+    <string name="download_delete_read_confirm">Будет удалено глав: %1$d (%2$s). Непрочитанные главы останутся на устройстве.</string>
     <string name="download_delete_read">Удалить прочитанные главы</string>
     <string name="download_delete_all">Удалить все загрузки</string>
     <string name="download_delete_all_confirm">Удалить все скачанные главы этого тайтла и убрать его ожидающие загрузки?</string>
@@ -1061,4 +1068,5 @@
     <string name="ext_package_summary">Пакеты %1$d из %2$d · Обновления %3$d</string>
     <string name="ext_filters">Фильтры</string>
     <string name="ext_compatible">Только совместимые пакеты</string>
+    <string name="title_jump_to_current">К текущей главе</string>
 </resources>

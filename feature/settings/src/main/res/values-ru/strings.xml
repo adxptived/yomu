@@ -420,6 +420,8 @@
     <string name="set_backup_restore_sum">Восстановить данные из копии, не перезаписывая конфликтующие записи</string>
     <string name="set_restore">Восстановить</string>
     <string name="set_restore_confirm">Восстановить данные из копии? При конфликте с существующими записями или файлами восстановление остановится без их замены. Некоторые настройки могут измениться.</string>
+    <string name="set_backup_omit_files">Копия слишком большая. Отключите «Включить файлы книг» и повторите попытку.</string>
+    <string name="set_backup_over_limit">Превышен лимит восстановления. Уменьшите количество или размер обложек.</string>
     <string name="set_backup_done">Резервная копия сохранена</string>
     <string name="set_restore_done">Восстановлено: записей %1$d, файлов %2$d</string>
     <string name="set_restore_settings_done">Настройки восстановлены.</string>

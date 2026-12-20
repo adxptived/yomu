@@ -6,8 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -38,7 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -57,7 +54,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,6 +81,8 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.PagerDots
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.ThemeMode
@@ -130,7 +128,8 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
     val reduceMotion = LocalReduceMotion.current
 
     suspend fun moveToPage(page: Int) {
-        if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = tween(460, easing = GlassEase))
+        if (reduceMotion) pager.scrollToPage(page)
+        else pager.animateScrollToPage(page, animationSpec = YomuMotion.effectsTween(YomuMotion.PAGER_SETTLE_MS))
     }
 
     var importing by remember { mutableStateOf(false) }
@@ -301,28 +300,13 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
             }
         }
         if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-        ) {
-            repeat(pages) { index ->
-                key(index) {
-                    val selected = pager.currentPage == index
-                    val color = MaterialTheme.colorScheme.onSurface
-                    val dotWidth by animateDpAsState(
-                        targetValue = if (selected) 20.dp else 7.dp,
-                        animationSpec = motionSpec(tween(240, easing = GlassEase)),
-                        label = "onboarding-dot-width-$index",
-                    )
-                    val dotColor by animateColorAsState(
-                        targetValue = if (selected) color else color.copy(alpha = 0.24f),
-                        animationSpec = motionSpec(tween(240, easing = GlassEase)),
-                        label = "onboarding-dot-color-$index",
-                    )
-                    Box(Modifier.height(7.dp).width(dotWidth).background(dotColor, CircleShape))
-                }
-            }
-        }
+        PagerDots(
+            pager = pager,
+            active = MaterialTheme.colorScheme.onSurface,
+            inactive = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f),
+            diameter = 7.dp,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp),
+        )
         val last = pager.currentPage == pages - 1
         val skipFraction by animateFloatAsState(
             targetValue = if (last) 0f else 1f,

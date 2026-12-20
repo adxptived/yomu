@@ -121,6 +121,7 @@ import app.yomu.core.ui.components.radialHost
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
+import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.sharedCover
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -446,24 +447,34 @@ private fun BookDetailsContent(
                 }
             }
             Column(Modifier.padding(horizontal = Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
-                savedPosition?.let { locator ->
-                    Text(continuePlace(current, locator), style = MaterialTheme.typography.titleSmall)
-                }
-                if (current.progress > 0f) {
-                    val progress = current.progress.coerceIn(0f, 1f)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                if (current.progress > 0f || savedPosition != null) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large)
+                            .padding(Dimens.m),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.s),
                     ) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.weight(1f),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                        )
-                        Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                        savedPosition?.let { locator ->
+                            Text(continuePlace(current, locator), style = MaterialTheme.typography.titleSmall)
+                        }
+                        if (current.progress > 0f) {
+                            val progress = current.progress.coerceIn(0f, 1f)
+                            val displayed = animateMotionFloat(progress, "details-progress")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                            ) {
+                                LinearProgressIndicator(
+                                    progress = { displayed.value },
+                                    modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                                    gapSize = 0.dp,
+                                    drawStopIndicator = {},
+                                )
+                                Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
                     }
                 }
                 Row(
@@ -546,36 +557,32 @@ private fun BookDetailsContent(
                     }
                 }
                 val assignedCollections = collections.filter { it.id in extras.collections }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                ) {
-                    assignedCollections.forEach { collection ->
-                        YomuFilterChip(
-                            selected = true,
-                            onClick = { showOrganization = true },
-                            leadingIcon = { Icon(Icons.Outlined.Collections, null, Modifier.size(16.dp)) },
-                            label = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        )
-                    }
-                    current.tags.forEach { tag ->
+                val labels = assignedCollections.map { it.name } + current.tags.map { "#$it" }
+                if (labels.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        assignedCollections.forEach { collection ->
+                            YomuFilterChip(
+                                selected = true,
+                                onClick = { showOrganization = true },
+                                leadingIcon = { Icon(Icons.Outlined.Collections, null, Modifier.size(16.dp)) },
+                                label = { Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                        current.tags.forEach { tag ->
+                            YomuAssistChip(
+                                onClick = { showOrganization = true },
+                                label = { Text("#$tag", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
                         YomuAssistChip(
                             onClick = { showOrganization = true },
-                            label = { Text("#$tag", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(ActionIcons.Add, null, Modifier.size(16.dp)) },
+                            label = { Text(stringResource(R.string.library_add_tag)) },
                         )
                     }
-                    YomuAssistChip(
-                        onClick = { showOrganization = true },
-                        leadingIcon = { Icon(ActionIcons.Add, null, Modifier.size(16.dp)) },
-                        label = {
-                            Text(
-                                stringResource(
-                                    if (assignedCollections.isEmpty() && current.tags.isEmpty()) R.string.details_organize
-                                    else R.string.library_add_tag,
-                                ),
-                            )
-                        },
-                    )
                 }
                 // A description that is null, blank or HTML without text is no description: the section stays out
                 // instead of showing an empty gap. The text keeps its paragraphs and is never fetched on open.
@@ -642,8 +649,9 @@ private fun BookDetailsContent(
                     SheetRowDivider()
                     ListItem(
                         headlineContent = { Text(stringResource(R.string.details_organize)) },
-                        supportingContent = (assignedCollections.map { it.name } + current.tags.map { "#$it" }).takeIf { it.isNotEmpty() }?.let { labels ->
-                            { Text(labels.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        supportingContent = {
+                            if (labels.isEmpty()) Text(stringResource(R.string.details_organize_hint))
+                            else Text(labels.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },
                         leadingContent = { Icon(Icons.Outlined.Collections, null) },
                         colors = rowColors,

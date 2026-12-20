@@ -9,6 +9,7 @@ import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -77,11 +78,21 @@ class ReaderBenchmark {
         }
     }
 
-    @Test fun tabSwitches() = journey({ tab(LIBRARY) }) {
-        repeat(10) {
-            tab(CATALOG)
-            tab(SETTINGS)
-            tab(LIBRARY)
+    @Test fun tabSwitches() {
+        // Live catalog updates can consume the entire lookup deadline in one idle wait.
+        val config = Configurator.getInstance()
+        val previous = config.waitForIdleTimeout
+        try {
+            config.waitForIdleTimeout = 0
+            journey({ tab(LIBRARY) }) {
+                repeat(10) {
+                    tab(CATALOG)
+                    tab(SETTINGS)
+                    tab(LIBRARY)
+                }
+            }
+        } finally {
+            config.waitForIdleTimeout = previous
         }
     }
 
@@ -100,6 +111,7 @@ class ReaderBenchmark {
         val deadline = SystemClock.elapsedRealtime() + 60_000
         var i = 0
         while (SystemClock.elapsedRealtime() < deadline) {
+            check(device.currentPackageName == APP)
             swipe(up = i++ % 4 < 2)
         }
         check(device.currentPackageName == APP)
@@ -108,6 +120,7 @@ class ReaderBenchmark {
 
     @Test fun readerSheet() = journey({ openGrid() }) {
         repeat(10) {
+            check(device.currentPackageName == APP)
             if (!device.hasObject(By.desc(Pattern.compile(SETTINGS)))) {
                 device.click(device.displayWidth / 2, device.displayHeight / 2)
             }
@@ -120,7 +133,14 @@ class ReaderBenchmark {
 
     private fun MacrobenchmarkScope.openGrid() {
         tab(LIBRARY)
+        // The grid may be below the fold in the 1,000-book fixture.
+        node("Search|Поиск").click()
+        checkNotNull(device.wait(Until.findObject(By.clazz("android.widget.EditText").pkg(APP)), 5_000))
+            .text = "YomuGrid"
         node("YomuGrid(?:\\.cbz)?").click()
+        // Library taps can open the details screen or go straight to the reader.
+        val read = By.text(Pattern.compile("Read|Читать|Continue|Продолжить")).pkg(APP)
+        device.wait(Until.findObject(read), 2_000)?.click()
         check(device.wait(Until.gone(By.text(Pattern.compile(LIBRARY))), 5_000))
         device.waitForIdle(1_000)
     }
@@ -143,14 +163,14 @@ class ReaderBenchmark {
             else -> By.text(Pattern.compile("Sources|Источники")).pkg(APP)
         }
         if (device.hasObject(destination) && device.hasObject(By.text(pattern).pkg(APP).selected(true))) return
-        val textSelector = By.text(pattern).clickable(true).pkg(APP)
-        val descSelector = By.desc(pattern).clickable(true).pkg(APP)
+        val textSelector = By.text(pattern).pkg(APP)
+        val descSelector = By.desc(pattern).pkg(APP)
         val deadline = SystemClock.elapsedRealtime() + 10_000
         var center: android.graphics.Point? = null
         while (center == null && SystemClock.elapsedRealtime() < deadline) {
             try {
                 center = (device.findObjects(textSelector) + device.findObjects(descSelector))
-                    .map { it.visibleCenter }
+                    .mapNotNull { runCatching { it.visibleCenter }.getOrNull() }
                     .filter { it.y > bottom }
                     .maxByOrNull { it.y }
             } catch (_: StaleObjectException) {
@@ -158,7 +178,7 @@ class ReaderBenchmark {
             }
             if (center == null) SystemClock.sleep(50)
         }
-        val point = checkNotNull(center) { "Missing bottom tab $label" }
+        val point = checkNotNull(center) { "Missing bottom tab $label (pkg=${device.currentPackageName})" }
         check(device.currentPackageName == APP && device.click(point.x, point.y))
         check(device.wait(Until.hasObject(destination), 8_000)) { "Missing destination for $label at $point" }
         // Selection changes before the navigation capsule reaches its final width.

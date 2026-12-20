@@ -18,6 +18,7 @@ import app.yomu.domain.index.IndexedHit
 import app.yomu.domain.index.IndexPlan
 import app.yomu.domain.model.BookReaderSettings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +41,7 @@ enum class GlossaryExportFormat(val mime: String, val extension: String) {
 
 sealed interface GlossaryEvent {
     data object Exported : GlossaryEvent
-    data class Imported(val count: Int) : GlossaryEvent
+    data class Imported(val added: Int, val merged: Int, val skipped: Int) : GlossaryEvent
     data object ImportEmpty : GlossaryEvent
     data class Failed(val error: Throwable) : GlossaryEvent
 }
@@ -150,25 +151,55 @@ class GlossaryViewModel(
             .onFailure { events.send(GlossaryEvent.Failed(it)) }
     }
 
-    /** Imports JSON, CSV, or TSV glossary entries from [uri] and reloads book filters. */
-    fun importFrom(uri: Uri, replace: Boolean) = viewModelScope.launch(ScreenErrors) {
-        runCatching {
-            val raw = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: error("Cannot open input stream")
+    private val pending = MutableStateFlow<GlossaryRepository.Preview?>(null)
+    val importPreview: StateFlow<GlossaryRepository.Preview?> = pending
+    private var previewJob: kotlinx.coroutines.Job? = null
+
+    fun dismissImport() {
+        previewJob?.cancel()
+        pending.value = null
+    }
+
+    fun importFrom(uri: Uri, replace: Boolean) {
+        dismissImport()
+        val target = bookFilter.value
+        previewJob = viewModelScope.launch(ScreenErrors) {
+            try {
+                val raw = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            require(bytes.size() + n <= 8 * 1024 * 1024) { "Glossary exceeds 8 MiB" }
+                            bytes.write(buffer, 0, n)
+                        }
+                        bytes.toString("UTF-8")
+                    } ?: error("Cannot open input stream")
+                }
+                val parsed = withContext(Dispatchers.Default) { GlossaryIndex.parseImport(raw) }
+                if (parsed.entries.isEmpty()) events.send(GlossaryEvent.ImportEmpty)
+                else pending.value = glossary.preview(parsed, target, replace)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                events.send(GlossaryEvent.Failed(e))
             }
-            val parsed = GlossaryIndex.importAny(raw)
-            if (parsed.isEmpty()) return@runCatching -1
-            glossary.importAny(raw, bookFilter.value, replace)
-            parsed.size
-        }.onSuccess { count ->
-            if (count < 0) {
-                events.send(GlossaryEvent.ImportEmpty)
-            } else {
-                reloadBooks()
-                events.send(GlossaryEvent.Imported(count))
-            }
-        }.onFailure { events.send(GlossaryEvent.Failed(it)) }
+        }
+    }
+
+    fun confirmImport(preview: GlossaryRepository.Preview) {
+        if (!pending.compareAndSet(preview, null)) return
+        viewModelScope.launch(ScreenErrors) {
+            runCatching { glossary.confirm(preview) }
+                .onSuccess {
+                    reloadBooks()
+                    events.send(GlossaryEvent.Imported(it.added, it.merged, it.skipped + preview.rejected))
+                }
+                .onFailure { events.send(GlossaryEvent.Failed(it)) }
+        }
     }
 
     fun estimate() = viewModelScope.launch(ScreenErrors) { index.estimate() }

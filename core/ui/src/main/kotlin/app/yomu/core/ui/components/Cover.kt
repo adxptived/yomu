@@ -247,8 +247,9 @@ fun BookGridItem(
         ) {
             CoverImage(cover, title, coverModifier.fillMaxWidth().then(border))
             if (progress > 0f && progress < 1f) {
+                val displayed = animateMotionFloat(progress.coerceIn(0f, 1f), "cover-progress")
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = { displayed.value },
                     strokeCap = StrokeCap.Round,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     gapSize = 0.dp,
@@ -390,8 +391,9 @@ fun BookListItem(
             if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (!meta.isNullOrBlank()) Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (progress > 0f) {
+                val displayed = animateMotionFloat(progress.coerceIn(0f, 1f), "cover-progress")
                 LinearProgressIndicator(
-                    progress = { progress },
+                    progress = { displayed.value },
                     strokeCap = StrokeCap.Round,
                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     gapSize = 0.dp,

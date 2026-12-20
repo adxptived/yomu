@@ -138,9 +138,18 @@ object GlossaryIndex {
         var added = 0
         var merged = 0
         var skipped = 0
+        // Merges retain all prior aliases, so the earliest matching row stays indexed.
+        val byKey = HashMap<Pair<Long?, String>, Int>()
+        fun indexKeys(entry: GlossaryEntry, index: Int) {
+            keys(entry).ifEmpty { setOf("") }.forEach { key ->
+                byKey.merge(entry.bookId to key, index, ::minOf)
+            }
+        }
+        result.forEachIndexed { index, entry -> indexKeys(entry, index) }
         incoming.forEach { entry ->
-            val index = result.indexOfFirst { sameIdentity(it, entry) }
+            val index = keys(entry).ifEmpty { setOf("") }.mapNotNull { byKey[entry.bookId to it] }.minOrNull() ?: -1
             if (index < 0) {
+                indexKeys(entry, result.size)
                 result += entry
                 added++
             } else {
@@ -157,6 +166,7 @@ object GlossaryIndex {
                         aliases = carriedAliases,
                         createdAt = existing.createdAt.takeIf { it != 0L } ?: entry.createdAt,
                     )
+                    indexKeys(entry, index)
                     merged++
                 } else {
                     result[index] = existing.copy(
@@ -164,6 +174,12 @@ object GlossaryIndex {
                         note = existing.note ?: entry.note,
                         translation = existing.translation ?: entry.translation,
                     )
+                    // Only aliases survive this branch. A rejected rename must not
+                    // become a key for a subsequent, unrelated import row.
+                    entry.aliases.forEach { alias ->
+                        val key = normalize(alias)
+                        if (key.isNotEmpty()) byKey.merge(entry.bookId to key, index, ::minOf)
+                    }
                     skipped++
                 }
             }
@@ -199,12 +215,27 @@ object GlossaryIndex {
     }
 
     /** Imports CSV or TSV glossary entries, detecting delimiter and optional header row. */
-    fun importDelimited(text: String): List<GlossaryEntry> {
+    data class Parsed(val entries: List<GlossaryEntry>, val rejected: Int = 0, val singleColumn: Boolean = false)
+
+    fun parseImport(text: String): Parsed {
+        val raw = text.removePrefix("\uFEFF").trimStart()
+        if (!raw.startsWith("[") && !raw.startsWith("{")) return parseTable(raw)
+        val array = json.parseToJsonElement(raw) as? JsonArray ?: return Parsed(emptyList(), 1)
+        val entries = array.mapNotNull { element ->
+            runCatching { json.decodeFromJsonElement(GlossaryEntryData.serializer(), element).toDomain() }
+                .getOrNull()?.takeIf { it.term.isNotBlank() }
+        }
+        return Parsed(entries, array.size - entries.size)
+    }
+
+    fun importDelimited(text: String): List<GlossaryEntry> = parseTable(text).entries
+
+    private fun parseTable(text: String): Parsed {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.isEmpty()) return Parsed(emptyList())
         val separator = detectSeparator(trimmed)
         val rows = parseDelimited(trimmed, separator).filter { row -> row.any { it.isNotBlank() } }
-        if (rows.isEmpty()) return emptyList()
+        if (rows.isEmpty()) return Parsed(emptyList())
         val firstLower = rows.first().map { it.trim().lowercase(Locale.ROOT) }
         val hasHeader = "term" in firstLower
         val columns = if (hasHeader) {
@@ -214,7 +245,7 @@ object GlossaryIndex {
         }
         val dataRows = if (hasHeader) rows.drop(1) else rows
         val termIdx = columns["term"] ?: 0
-        return dataRows.mapNotNull { cells ->
+        val entries = dataRows.mapNotNull { cells ->
             val term = cells.getOrNull(termIdx)?.trim().orEmpty()
             if (term.isEmpty()) return@mapNotNull null
             val translation = columns["translation"]?.let { cells.getOrNull(it) }?.trim()?.ifEmpty { null }
@@ -229,6 +260,7 @@ object GlossaryIndex {
                 note = note,
             )
         }
+        return Parsed(entries, dataRows.size - entries.size, rows.all { it.size == 1 })
     }
 
     /** Imports JSON, CSV, or TSV glossary text based on content structure. */
@@ -294,6 +326,7 @@ object GlossaryIndex {
             }
             i++
         }
+        require(!inQuotes) { "Unclosed quoted field" }
         if (cell.isNotEmpty() || currentRow.isNotEmpty()) {
             currentRow += cell.toString()
             rows += currentRow.toList()

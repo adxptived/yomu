@@ -164,7 +164,6 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
-import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.HideNavBarWhile
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -291,7 +290,8 @@ fun LibraryScreen(
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val ascending by viewModel.ascending.collectAsStateWithLifecycle()
     val onlineCount by viewModel.onlineCount.collectAsStateWithLifecycle()
-    val onlineShown by viewModel.onlineShown.collectAsStateWithLifecycle()
+    val onlineResults by viewModel.onlineResults.collectAsStateWithLifecycle()
+    val onlineShown = onlineResults?.titles.orEmpty()
     // The count the "All" tab shows: the books that are visible now (a deletion pending its undo is still in the
     // database, but not on the screen) — the tab must not claim a book the list does not show.
     val visibleTotal by viewModel.visibleTotal.collectAsStateWithLifecycle()
@@ -490,6 +490,16 @@ fun LibraryScreen(
     val shelfBottom = shelfShown && shelfBelow
     val onlineTiles = if (inOnline || shelfShown) emptyList() else onlineShown
     val bookCount = if (showBooks) items.itemCount else 0
+    // During debounce Paging can still present the previous query, even when it was complete.
+    val previousPage = remember(search, filter, types) { items.itemSnapshotList }
+    val results = onlineResults
+    val states = items.loadState
+    val localReady = !showBooks || (items.itemSnapshotList !== previousPage &&
+        states.refresh is LoadState.NotLoading && states.prepend.endOfPaginationReached &&
+        states.append.endOfPaginationReached)
+    val resultCount = if (!inOnline && search.isNotBlank() && localReady &&
+        results?.search == search && results.filter == filter && results.types == types
+    ) bookCount + results.titles.size else null
     // "All" without books: a compact card offers the import instead of the full-screen empty state.
     val noBooksCard = !inOnline && !inTab && !filtered && noBooksAtAll && onlineCount > 0
     val fullEmpty = !inOnline && !inTab && !filtered && noBooksAtAll && onlineCount == 0
@@ -500,23 +510,7 @@ fun LibraryScreen(
     val onlineGrid = rememberLazyGridState()
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
-    val compact = LocalReduceMotion.current || LocalDensity.current.fontScale > 1.3f
     val continueRow = showContinue && !isIncognito && !inTab && !filtered && !selecting && continueItems.isNotEmpty()
-    // The lazy header still occupies index zero when it has no content or height.
-    val firstRow = if (continueRow || shelf || noBooksCard) 0 else 1
-    val titleMotion = remember(inOnline, grid, gridState, listState, firstRow, onlineGrid) {
-        HeaderMotion {
-            if (inOnline) return@HeaderMotion if (onlineGrid.firstVisibleItemIndex > 0) Int.MAX_VALUE else onlineGrid.firstVisibleItemScrollOffset
-            val index = if (grid) gridState.firstVisibleItemIndex else listState.firstVisibleItemIndex
-            val offset = if (grid) gridState.firstVisibleItemScrollOffset else listState.firstVisibleItemScrollOffset
-            val moved = if (grid) gridState.canScrollBackward else listState.canScrollBackward
-            when {
-                !moved -> 0
-                index > firstRow -> Int.MAX_VALUE
-                else -> offset
-            }
-        }
-    }.takeIf { drawBehindTopBar && !compact }
     val reduce = LocalReduceMotion.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val refreshState = rememberPullToRefreshState()
@@ -585,7 +579,6 @@ fun LibraryScreen(
                                         onCancel = { searching = false; viewModel.setSearch("") },
                                     )
                                 } else LibraryHeader(
-                                    motion = titleMotion,
                                     onDisplay = if (inOnline) null else ({ showDisplay = true }),
                                     activeFilters = activeFilters,
                                     onSearch = { searching = true },
@@ -651,10 +644,9 @@ fun LibraryScreen(
                 }
                 PillTabRow(
                     tabs = buildList {
-                        // The total rides on the "All" tab: local books and the online titles shown under the same
-                        // query, so the number always matches what the grid holds.
-                        val allCount = if (visibleTotal < 0) 0 else visibleTotal + onlineShown.size
-                        add(PillTab(TAB_ALL, stringResource(R.string.library_all), allCount.takeIf { it > 0 }))
+                        // Shelf totals are independent of the search, type and current tab.
+                        val allCount = if (visibleTotal < 0 || onlineCount < 0) null else visibleTotal + onlineCount
+                        add(PillTab(TAB_ALL, stringResource(R.string.library_all), allCount))
                         if (onlineShownTab) add(PillTab(TAB_ONLINE, stringResource(R.string.library_online), onlineTotal, Icons.Outlined.Public))
                         collections.forEach { add(PillTab(it.id.toString(), it.name, it.count)) }
                     },
@@ -674,6 +666,7 @@ fun LibraryScreen(
                 ExpandVisibility(searching && !selecting) {
                     LibrarySearchTools(
                         query = search,
+                        resultCount = resultCount,
                         onInsertToken = { token ->
                             val next = when {
                                 search.isBlank() -> token
@@ -1221,6 +1214,7 @@ fun LibraryScreen(
 @Composable
 private fun LibrarySearchTools(
     query: String,
+    resultCount: Int?,
     onInsertToken: (String) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
@@ -1232,6 +1226,9 @@ private fun LibrarySearchTools(
             horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (resultCount != null) {
+                Text(stringResource(R.string.library_matches, resultCount), style = MaterialTheme.typography.labelMedium)
+            }
             SEARCH_QUICK_TOKENS.forEach { token ->
                 GlassPill(onClick = { onInsertToken(token) }) {
                     Text(
@@ -1278,7 +1275,6 @@ private fun Modifier.libraryTabEdges(): Modifier =
 
 @Composable
 private fun LibraryHeader(
-    motion: HeaderMotion?,
     onDisplay: (() -> Unit)?,
     activeFilters: Int,
     onSearch: () -> Unit,
@@ -1299,7 +1295,7 @@ private fun LibraryHeader(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).then(motion?.title(translate = false) ?: Modifier),
+                modifier = Modifier.weight(1f),
             )
             if (summary.visible) DownloadsButton(summary, onDownloads)
             if (onDisplay != null) {
@@ -1525,8 +1521,9 @@ private fun ContinueReading(
                     }
                     detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        val displayed = animateMotionFloat(fraction.coerceIn(0f, 1f), "continue-progress")
                         LinearProgressIndicator(
-                            progress = { fraction.coerceIn(0f, 1f) },
+                            progress = { displayed.value },
                             color = MaterialTheme.colorScheme.onSurface,
                             strokeCap = StrokeCap.Round,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,

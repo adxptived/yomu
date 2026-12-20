@@ -2,6 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.outlined.TrackChanges
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -83,6 +84,7 @@ import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Timelapse
 import androidx.compose.material.icons.outlined.UnfoldMore
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
@@ -498,7 +500,7 @@ private fun TitleContent(
                                         text = stringResource(R.string.download_delete_read),
                                         icon = Icons.Filled.DeleteSweep,
                                         destructive = true,
-                                        onClick = { showDownloadMenu = false; haptic.confirm(); viewModel.deleteReadDownloads() },
+                                        onClick = { showDownloadMenu = false; viewModel.previewReadDeletion() },
                                     )
                                     YomuMenuItem(
                                         text = stringResource(R.string.download_delete_all),
@@ -573,7 +575,12 @@ private fun TitleContent(
         bottomBar = {
             if (selecting) {
                 val selected = chapters.orEmpty().filter { it.id in selection }
-                BottomAppBar {
+                BottomAppBar(
+                            containerColor = Color.Transparent,
+                            modifier = Modifier.glassFinish(
+                                GlassFinishRole.Dock, androidx.compose.ui.graphics.RectangleShape, GlassBackdrop.Capture(topBarBackdrop),
+                            ),
+                        ) {
                     val allRead = selected.all { it.read }
                     GlassIconButton(onClick = { haptic.confirm(); viewModel.setRead(selection, !allRead) }) {
                         Icon(if (allRead) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, stringResource(if (allRead) R.string.mark_unread else R.string.mark_read))
@@ -650,6 +657,7 @@ private fun TitleContent(
                             val started = bound.any { it.read || it.lastPageRead > 0 }
                             TitlePrimaryAction(
                                 target = continueAt!!,
+                                hasPages = e.type != ContentType.NOVEL,
                                 started = started,
                                 stats = stats,
                                 onRead = { continueAt?.let { read(it) } },
@@ -858,7 +866,7 @@ private fun TitleContent(
                                 if (target != null) {
                                     Text(
                                         stringResource(
-                                            if (target.lastPageRead > 0) R.string.title_continue_at_page else R.string.title_continue_at,
+                                            if (e.type != ContentType.NOVEL && target.lastPageRead > 0) R.string.title_continue_at_page else R.string.title_continue_at,
                                             target.name,
                                             target.lastPageRead + 1,
                                         ),
@@ -868,6 +876,25 @@ private fun TitleContent(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.clickable { read(target) },
                                     )
+                                }
+                            }
+                            // Only offer a jump when the current sort/filter actually contains the target.
+                            val targetIndex = remember(list, continueAt?.id) {
+                                list?.indexOfFirst { it.id == continueAt?.id } ?: -1
+                            }
+                            if (!selecting && targetIndex >= 0 && (list?.size ?: 0) > 8) {
+                                val reduce = LocalReduceMotion.current
+                                val inset = padding.calculateTopPadding() + Dimens.s
+                                val offset = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
+                                GlassIconButton(onClick = {
+                                    val heading = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chapters-title" }
+                                    if (heading != null) scope.launch {
+                                        val first = heading.index + if (missing.isNullOrEmpty()) 1 else 2
+                                        if (reduce) listState.scrollToItem(first + targetIndex, -offset)
+                                        else listState.animateScrollToItem(first + targetIndex, -offset)
+                                    }
+                                }) {
+                                    Icon(Icons.Outlined.MyLocation, stringResource(R.string.title_jump_to_current))
                                 }
                             }
                             GlassIconButton(onClick = { viewModel.updateDisplay { it.copy(descending = !it.descending) } }) {
@@ -945,6 +972,7 @@ private fun TitleContent(
                                 },
                             ) {
                                 ChapterRow(
+                                    hasPages = e.type != ContentType.NOVEL,
                                     chapter = ch,
                                     number = ch.numberLabel(),
                                     numberWidth = numberWidth,
@@ -1100,6 +1128,17 @@ private fun TitleContent(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             onConfirm = { text -> text.toIntOrNull()?.takeIf { it > 0 }?.let { viewModel.downloadNext(it.coerceAtMost(MAX_CUSTOM_DOWNLOAD)) } },
             onDismiss = { askCount = false },
+        )
+    }
+    val readDeletion by viewModel.readDeletionPreview.collectAsStateWithLifecycle()
+    readDeletion?.let { preview ->
+        ConfirmDialog(
+            title = stringResource(R.string.download_delete_read),
+            text = stringResource(R.string.download_delete_read_confirm, preview.delete.size, Files.humanSize(preview.plan.bytesFreed)),
+            confirmLabel = stringResource(CoreR.string.delete),
+            onConfirm = { haptic.confirm(); viewModel.deleteReadDownloads(preview.delete.map { it.chapterId }) },
+            onDismiss = viewModel::dismissReadDeletion,
+            destructive = true,
         )
     }
     if (confirmDeleteAll) {
@@ -1397,6 +1436,7 @@ private fun TitlePrimaryAction(
     stats: ChapterStats,
     onRead: () -> Unit,
     bookLabel: String? = null,
+    hasPages: Boolean = false,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
@@ -1420,7 +1460,7 @@ private fun TitlePrimaryAction(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (target != null && target.lastPageRead > 0) {
+        if (hasPages && target != null && target.lastPageRead > 0) {
             // The button already names the chapter; only the page it will resume on is new information.
             Text(
                 stringResource(R.string.title_saved_page, target.lastPageRead + 1),
@@ -1506,6 +1546,7 @@ internal fun chapterDownloadState(downloaded: Boolean, status: DownloadStatus?):
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRow(
+    hasPages: Boolean,
     chapter: ChapterInfo,
     number: String?,
     numberWidth: Dp,
@@ -1538,7 +1579,7 @@ private fun ChapterRow(
             val parts = listOfNotNull(
                 date?.let { MetaItem(Icons.Outlined.CalendarToday, it) },
                 chapter.scanlator?.takeIf { it.isNotBlank() }?.let { MetaItem(Icons.Outlined.Groups, it) },
-                if (!chapter.read && chapter.lastPageRead > 0) MetaItem(Icons.Outlined.AutoStories, stringResource(R.string.chapter_page, chapter.lastPageRead + 1)) else null,
+                if (hasPages && !chapter.read && chapter.lastPageRead > 0) MetaItem(Icons.Outlined.AutoStories, stringResource(R.string.chapter_page, chapter.lastPageRead + 1)) else null,
             )
             val failure = pending?.takeIf { it.status == DownloadStatus.FAILED }?.let { it.error?.takeIf { e -> e.isNotBlank() } ?: stringResource(R.string.download_failed) }
             if (parts.isNotEmpty() || failure != null) {

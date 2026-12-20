@@ -194,6 +194,18 @@ class CatalogScreensTest {
     }
 
     @Test
+    fun jumpToCurrentChapterKeepsTheTitleOpen() {
+        showTitle(seed())
+        awaitText("Find a replacement")
+        val jump = hasContentDescription("Jump to current chapter")
+        compose.onAllNodes(hasScrollAction())[0].performScrollToNode(jump)
+        compose.onNode(jump).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Chapter 5").assertIsDisplayed()
+        shot("ux_current_chapter")
+    }
+
+    @Test
     fun titleChaptersAndSortSheet() {
         showTitle(seed())
         // The card header is taller than the old one (a poster cover and the primary action), so the chapters need a
@@ -781,6 +793,32 @@ class CatalogScreensTest {
         compose.onNode(hasText("Retry") and hasClickAction()).performClick()
         awaitText("Search Hit Two")
         compose.onAllNodesWithText("Search Hit One")[0].assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "ru-rRU-w320dp-h740dp-xhdpi")
+    fun downloadQueueRussianLargeText() = checkQueueError(2f, "ru_320")
+
+    @Test
+    @Config(qualifiers = "en-rUS-w360dp-h800dp-xhdpi")
+    fun downloadQueueEnglishLargeText() = checkQueueError(1.5f, "en_360")
+
+    private fun checkQueueError(scale: Float, name: String) {
+        RuntimeEnvironment.setFontScale(scale)
+        seed()
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.LIGHT)) {
+                DownloadsScreen(koinViewModel(), onBack = {}, onOpenTitle = {})
+            }
+        }
+        val queue = compose.onNode(hasScrollAction())
+        awaitText(compose.activity.getString(app.yomu.feature.downloads.R.string.downloads_pause_all))
+        queue.performScrollToNode(hasText("Not enough storage space", substring = true))
+        compose.onNode(hasText("Not enough storage space", substring = true)).assertIsDisplayed()
+        shot("audit_${name}_paused")
+        queue.performScrollToNode(hasText("HTTP 503", substring = true))
+        compose.onNode(hasText("HTTP 503", substring = true)).assertIsDisplayed()
+        shot("audit_${name}_error")
     }
 
     /** The download queue on a narrow phone with large text in the dark theme (package 4 of the UI plan). */

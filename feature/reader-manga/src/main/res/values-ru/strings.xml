@@ -3,7 +3,7 @@
     <string name="manga_chapter_finished">Глава прочитана</string>
     <string name="manga_next_chapter">Следующая глава</string>
     <string name="manga_prev_chapter">Предыдущая глава</string>
-    <string name="manga_no_next">Это последняя глава. Нажмите, чтобы открыть меню.</string>
+    <string name="manga_no_next">Конец доступных глав</string>
     <string name="manga_page_error">Не удалось загрузить страницу</string>
     <string name="mr_chapter_navigator_jump">Перейти к главе %1$s</string>
     <string name="manga_tap_prev">Назад</string>

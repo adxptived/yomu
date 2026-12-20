@@ -1,0 +1,9 @@
+# Gradle and Kotlin output in each module and included build
+.gradle/
+.kotlin/
+build/
+local.properties
+
+# Python tooling
+__pycache__/
+*.py[cod]

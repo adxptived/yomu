@@ -43,7 +43,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -279,6 +278,15 @@ internal fun slotMoveFor(request: Int, page: Int, currentSlot: Int, layout: Layo
             SlotMove.To(slot, animate = kotlin.math.abs(slot - currentSlot) <= 1)
         }
     }
+}
+
+/** A webtoon tap scrolls 80% of the screen. Ignore a trailing strip of the
+ * preceding image when the next image already covers the centre of the viewport. */
+internal fun Layout.readingSlot(first: Int, top: Int, bottom: Int, nextTop: Int, nextBottom: Int, height: Int): Int {
+    if (height <= 0 || top >= 0 || bottom > height / 5) return first
+    if (nextTop > height / 2 || nextBottom <= height / 2) return first
+    if (pageOf(first) == null || pageOf(first + 1) == null) return first
+    return first + 1
 }
 
 @Composable
@@ -794,13 +802,18 @@ private fun PageError(error: Throwable?, color: Color, onRetry: () -> Unit, onMe
 @Composable
 private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu: () -> Unit, title: String? = null) {
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF121212)).pointerInput(Unit) { detectTapGestures { onMenu() } }.padding(32.dp),
+        Modifier.fillMaxSize().background(Color(0xFF121212)).pointerInput(Unit) { detectTapGestures { onMenu() } }.padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (next) {
-            Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF81C784), modifier = Modifier.size(56.dp))
-            Text(stringResource(R.string.manga_chapter_finished), color = Color.White, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
+            Text(
+                stringResource(if (available) R.string.manga_chapter_finished else R.string.manga_no_next),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
             if (!title.isNullOrBlank()) {
                 Text(
                     title,
@@ -816,7 +829,9 @@ private fun EdgePage(next: Boolean, available: Boolean, onGo: () -> Unit, onMenu
                     Icon(ActionIcons.Forward, null, modifier = Modifier.padding(start = 8.dp))
                 }
             } else {
-                Text(stringResource(R.string.manga_no_next), color = Color.LightGray, textAlign = TextAlign.Center)
+                YomuSecondaryButton(onClick = onMenu, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.manga_tap_menu), color = Color.White)
+                }
             }
         } else {
             YomuSecondaryButton(onClick = onGo, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -923,9 +938,19 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
     suspend fun scrollBy(px: Float) {
         if (animate) state.animateScrollBy(px, tween((300 / speed).toInt().coerceIn(60, 1_200), easing = GlassEase)) else state.scrollBy(px)
     }
+    fun readingSlot(): Int {
+        val info = state.layoutInfo
+        val first = state.firstVisibleItemIndex
+        val row = info.visibleItemsInfo.firstOrNull { it.index == first } ?: return first
+        val next = info.visibleItemsInfo.firstOrNull { it.index == first + 1 } ?: return first
+        val top = row.offset - info.viewportStartOffset
+        val nextTop = next.offset - info.viewportStartOffset
+        return layoutNow.readingSlot(first, top, top + row.size, nextTop, nextTop + next.size,
+            info.viewportEndOffset - info.viewportStartOffset)
+    }
     LaunchedEffect(Unit) {
         controller.pageRequests.collectLatest { target ->
-            when (val move = slotMoveFor(target, controller.page, state.firstVisibleItemIndex, layoutNow)) {
+            when (val move = slotMoveFor(target, controller.page, readingSlot(), layoutNow)) {
                 SlotMove.ChapterEdge -> listener.onChapterEdge(false)
                 is SlotMove.To -> if (animate && move.animate) state.animateScrollToItem(move.slot) else state.scrollToItem(move.slot)
             }
@@ -936,7 +961,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
         snapshotFlow {
             val atEnd = state.canScrollBackward && !state.canScrollForward &&
                 state.layoutInfo.visibleItemsInfo.lastOrNull()?.index == layoutNow.total - 1
-            state.firstVisibleItemIndex to atEnd
+            readingSlot() to atEnd
         }.collect { (i, atEnd) ->
             val slot = i.coerceIn(0, (layoutNow.total - 1).coerceAtLeast(0))
             // A chapter boundary keeps the position on the page before it.
@@ -1173,7 +1198,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                     hasPrev && slot == 0 -> Box(Modifier.fillMaxWidth().heightIn(min = 240.dp)) {
                         EdgePage(false, true, { listener.onChapterEdge(false) }, listener::onMenu)
                     }
-                    boundary != null -> Box(Modifier.fillMaxWidth().heightIn(min = if (boundary.last) 360.dp else 240.dp)) {
+                    boundary != null -> Box(Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
                         EdgePage(
                             next = true,
                             available = if (boundary.last) hasNext else true,

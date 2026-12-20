@@ -126,10 +126,6 @@
     <string name="reader_password_show">Show password</string>
     <string name="reader_password_hide">Hide password</string>
     <string name="reader_open">Open</string>
-    <string name="reader_finished_title">You finished the book!</string>
-    <string name="reader_finished_text">It is marked as read in your library. Your highlights and words stay with it.</string>
-    <string name="reader_finished_back">Back to library</string>
-    <string name="reader_finished_stay">Keep reading</string>
 
     <!-- TTS -->
     <string name="tts_play">Play</string>
@@ -610,4 +606,5 @@
     <string name="stats_heatmap_description">Reading time from %1$s to %2$s. Days with reading: %3$d</string>
     <string name="stats_show_days">Show daily reading time</string>
     <string name="stats_hide_days">Hide days</string>
+    <string name="reader_end_of_book">End of book</string>
 </resources>

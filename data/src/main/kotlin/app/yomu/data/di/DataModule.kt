@@ -151,9 +151,9 @@ val dataModule = module {
         val catalog = get<CatalogRepository>()
         val retention = get<DownloadRepository>()
         TrackerManager(androidContext(), get(), get(), get(), get(), get()).also { m ->
-            catalog.chaptersReadListeners += { id -> m.onChaptersRead(id) }
+            catalog.chaptersReadListeners += { event -> m.onChaptersRead(event.itemId) }
             // Retention and "download ahead" share the same event; they run off the caller's thread.
-            catalog.chaptersReadListeners += { id -> retention.onChapterReadAsync(id) }
+            catalog.chaptersReadListeners += { event -> retention.onChaptersReadAsync(event) }
         }
     }
     single { app.yomu.data.tracking.TrackerSynchronizer(get(), get()) }

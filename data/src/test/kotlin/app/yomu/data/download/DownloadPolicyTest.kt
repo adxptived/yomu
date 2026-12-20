@@ -86,7 +86,10 @@ class DownloadPolicyTest {
     @Test
     fun resumeAppendsOnlyWhenTheServerContinuesWhereWeStopped() {
         assertTrue(RangeResume.canAppend(1000, 206, "bytes 1000-1999/2000"))
-        assertTrue(RangeResume.canAppend(1000, 206, null))
+        assertFalse(RangeResume.canAppend(1000, 206, null))
+        assertFalse(RangeResume.canAppend(1000, 206, "bytes 1000-1999/*"))
+        assertFalse(RangeResume.canAppend(1000, 206, "bytes 1000-1998/2000"))
+        assertFalse(RangeResume.canAppend(1000, 206, "bytes 1000-2000/2000"))
         assertFalse(RangeResume.canAppend(1000, 206, "bytes 0-1999/2000"))
         assertFalse(RangeResume.canAppend(1000, 206, "bytes */2000"))
         assertFalse(RangeResume.canAppend(1000, 200, null))

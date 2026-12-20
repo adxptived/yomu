@@ -207,6 +207,16 @@ class CatalogSmartFeedScreensTest {
         awaitText("Fixture Horizon")
         compose.waitForIdle()
         val books = compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Fixture Horizon")))
+        fun headerBounds() = listOf("Filters", "Action").map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+        val initialBounds = headerBounds()
+        compose.onRoot().performTouchInput {
+            swipe(Offset(centerX, height * 0.86f), Offset(centerX, height * 0.56f), durationMillis = 500)
+        }
+        compose.waitForIdle()
+        assertEquals(initialBounds, headerBounds())
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/source_scope_scrolled.png")
+        compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Extra book", substring = true)))
+            .performScrollToIndex(0)
         books.performScrollToIndex(21)
         compose.waitForIdle()
         compose.onNodeWithText("Extra book 20").assertIsDisplayed()
@@ -216,6 +226,12 @@ class CatalogSmartFeedScreensTest {
             .performScrollToIndex(0)
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/source_scope.png")
+        compose.onNodeWithContentDescription("Search in Fixture Books").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("Fixture")
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        assertEquals(initialBounds, headerBounds())
         compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Action")))
             .performScrollToIndex(11)
         compose.onNodeWithText("Genre 9").assertIsDisplayed()
@@ -339,8 +355,8 @@ class CatalogSmartFeedScreensTest {
         compose.onRoot().performTouchInput { up() }
         assertTrue("Header moved the feed by $displacement during a $drag drag", displacement <= drag + 1.dp)
         compose.waitForIdle()
-        pinned.assertDoesNotExist()
-        compose.onNodeWithContentDescription("Search catalog…").assertIsDisplayed()
+        assertEquals(original, pinned.assertIsDisplayed().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("Search catalog…").assertIsDisplayed()
         assertTrue("the feed should have scrolled", feedOffset() > 0f)
         compose.runOnIdle { selected.value = false }
         compose.waitForIdle()
@@ -826,5 +842,109 @@ class CatalogSmartFeedScreensTest {
         compose.waitForIdle()
         compose.onNodeWithText("2 languages", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Extension").assertIsDisplayed()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h740dp-xhdpi")
+    fun sourceToolbarWrapsCleanlyAtLargeFont() {
+        org.robolectric.RuntimeEnvironment.setFontScale(2f)
+        seedSources(extraBooks = 6)
+        compose.setContent {
+            YomuTheme(forceDark = true) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = {},
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+        val rail = hasAnyAncestor(hasTestTag("pinned-sources-rail"))
+        val source = hasText("Fixture Books") and hasClickAction() and rail
+        compose.awaitNode(source)
+        compose.onNode(source).performClick()
+        awaitText("Filters")
+        awaitText("Fixture Horizon")
+        compose.waitForIdle()
+        val filters = compose.onNodeWithText("Filters").assertIsDisplayed()
+        val sort = compose.onNodeWithText("Popular").assertIsDisplayed()
+        val lang = compose.onNode(hasText("EN") and !hasAnyAncestor(hasTestTag("pinned-sources-rail"))).assertIsDisplayed()
+        val layout = compose.onNode(androidx.compose.ui.test.hasContentDescription("3-column grid") and hasClickAction()).assertIsDisplayed()
+        assertTrue(filters.getUnclippedBoundsInRoot().let { it.bottom - it.top } >= 48.dp)
+        assertTrue(sort.getUnclippedBoundsInRoot().let { it.bottom - it.top } >= 48.dp)
+        assertTrue(lang.getUnclippedBoundsInRoot().let { it.bottom - it.top } >= 48.dp)
+        layout.assertTouchHeightIsEqualTo(48.dp)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/source_scope_large_font.png")
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun sourcesManagerShowsRecentSectionWithoutDuplicates() {
+        seedSources(extraBooks = 2)
+        val koin = GlobalContext.get()
+        val extManager = koin.get<ExtensionManager>()
+        val sourceManager = koin.get<SourceManager>()
+        val recentSrc = object : CatalogSource by OpdsSource("Recent Fixture", "https://fixture.invalid/recent", "en") {
+            override val id: Long = 900_101L
+            override val name: String = "Recent Fixture"
+            override val lang: String = "en"
+        }
+        val activeSrc = object : CatalogSource by OpdsSource("Fresh Fixture", "https://fixture.invalid/fresh", "en") {
+            override val id: Long = 900_102L
+            override val name: String = "Fresh Fixture"
+            override val lang: String = "en"
+        }
+        @Suppress("UNCHECKED_CAST")
+        val installed = ExtensionManager::class.java.getDeclaredField("_installed").apply { isAccessible = true }
+            .get(extManager) as MutableStateFlow<List<InstalledExtension>>
+        installed.value += InstalledExtension(
+            pkg = "app.yomu.fixture.recent",
+            name = "Recent Fixture Ext",
+            versionName = "1.0",
+            versionCode = 1,
+            format = ExtensionFormat.YOMU,
+            libVersion = null,
+            lang = "en",
+            contentWarning = ContentWarning.SAFE,
+            signatures = listOf("fixture"),
+            isPrivate = true,
+            isBundled = false,
+            status = ExtensionStatus.LOADED,
+            sources = listOf(recentSrc, activeSrc),
+        )
+        runBlocking {
+            sourceManager.touch(recentSrc.id)
+            settings.catalogSourceFilter.set(app.yomu.domain.catalog.SourceListFilter(kinds = setOf("EXTENSION")))
+        }
+        compose.setContent {
+            YomuTheme(forceDark = true) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = {},
+                    onReadChapter = {},
+                    onOpenExtensions = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+        val sourcesTab = androidx.compose.ui.test.hasContentDescription("Sources") and hasClickAction()
+        compose.awaitNode(sourcesTab)
+        compose.onNode(sourcesTab).performClick()
+        awaitText("Recently used")
+        awaitText("Active")
+        compose.waitForIdle()
+        val recentHeaderTop = compose.onNodeWithText("Recently used").getUnclippedBoundsInRoot().top
+        val activeHeaderTop = compose.onNodeWithText("Active").getUnclippedBoundsInRoot().top
+        assertTrue("Recently used must appear above Active", recentHeaderTop < activeHeaderTop)
+        assertEquals(1, compose.onAllNodesWithText("Recent Fixture").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Fresh Fixture").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/sources_recent_section.png")
     }
 }

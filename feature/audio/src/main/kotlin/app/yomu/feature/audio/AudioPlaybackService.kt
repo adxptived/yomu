@@ -145,6 +145,7 @@ class AudioPlaybackService : MediaSessionService() {
 
     /** ReplayGain correction of the current track; 1 when gain is off or the track declares none. */
     private var gainFactor = 1f
+    private var gainJob: Job? = null
 
     /** Volume left by the sleep fade, kept apart so a track change does not undo it. */
     private var sleepVolume = 1f
@@ -921,10 +922,11 @@ class AudioPlaybackService : MediaSessionService() {
                 if (incognito) return
                 val stamp = privacyGeneration
                 val locator = AudioPositions.locator(tracks.lastIndex.coerceAtLeast(0), 0, 0, 1f, tracks.lastOrNull()?.title)
-                scope.launch(Dispatchers.IO) {
-                    if (!canPersistAudio(stamp)) return@launch
-                    books.saveProgress(b.id, locator)
-                    if (canPersistAudio(stamp)) books.setStatus(listOf(b.id), ReadingStatus.FINISHED)
+                val repo = books
+                enqueuePosition(b.id) {
+                    if (!canPersistAudio(stamp)) return@enqueuePosition
+                    repo.saveProgress(b.id, locator)
+                    if (canPersistAudio(stamp)) repo.setStatus(listOf(b.id), ReadingStatus.FINISHED)
                 }
             }
         }
@@ -965,7 +967,7 @@ class AudioPlaybackService : MediaSessionService() {
         val b = book ?: return
         // Incognito: the listening position is kept only for this session (the player still remembers it in memory).
         if (incognito) return
-        if (player.mediaItemCount == 0) return
+        if (player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) return
         val index = player.currentMediaItemIndex.coerceIn(tracks.indices.takeIf { !it.isEmpty() } ?: return)
         val position = player.currentPosition.coerceAtLeast(0)
         val duration = player.duration.takeIf { it > 0 } ?: durations[index] ?: 0
@@ -975,8 +977,8 @@ class AudioPlaybackService : MediaSessionService() {
         val locator = AudioPositions.locator(index, position, duration, total, title)
         val stamp = privacyGeneration
         val booksRepo = books
-        persistScope.launch(NonCancellable) {
-            if (canPersistAudio(stamp)) runCatching { booksRepo.saveProgress(b.id, locator) }
+        enqueuePosition(b.id) {
+            if (canPersistAudio(stamp)) booksRepo.saveProgress(b.id, locator)
         }
     }
 
@@ -1000,13 +1002,29 @@ class AudioPlaybackService : MediaSessionService() {
 
     /** Applies the track's ReplayGain (only when the reader turned it on) over the current sleep-fade volume. */
     private fun applyGain() {
-        val track = tracks.getOrNull(player.currentMediaItemIndex)
-        gainFactor = if (!settings.gainEnabled || track == null) {
-            1f
-        } else {
-            runCatching { store.gain(track) }.getOrNull()?.let { AudioGain.factor(it.gainDb, it.peak) } ?: 1f
+        gainJob?.cancel()
+        val index = player.currentMediaItemIndex
+        val track = tracks.getOrNull(index)
+        val bookId = book?.id
+        if (!settings.gainEnabled || track == null || bookId == null) {
+            gainFactor = 1f
+            player.volume = sleepVolume
+            return
         }
-        player.volume = (gainFactor * sleepVolume).coerceIn(0f, 1f)
+        val next = tracks.getOrNull(index + 1)
+        gainJob = scope.launch {
+            val gain = withContext(Dispatchers.IO) { runCatching { store.gain(track) }.getOrNull() }
+            val target = gain?.let { AudioGain.factor(it.gainDb, it.peak) } ?: 1f
+            val applied = rampGain(gainFactor, target, current = {
+                book?.id == bookId && player.currentMediaItemIndex == index &&
+                    tracks.getOrNull(index) == track && settings.gainEnabled
+            }) { factor ->
+                gainFactor = factor
+                player.volume = (factor * sleepVolume).coerceIn(0f, 1f)
+            }
+            if (!applied) return@launch
+            if (next != null) withContext(Dispatchers.IO) { runCatching { store.gain(next) } }
+        }
     }
 
     // ---------------------------------------------------------------- sleep timer
@@ -1280,6 +1298,24 @@ class AudioPlaybackService : MediaSessionService() {
             runOnMain {
                 if (pendingVideoView?.get() === view) pendingVideoView = null
                 activeService?.get()?.unbindVideoView(view)
+            }
+        }
+
+        private val pendingPositions = mutableMapOf<Long, Job>()
+
+        private fun enqueuePosition(bookId: Long, write: suspend () -> Unit) {
+            synchronized(pendingPositions) {
+                val previous = pendingPositions[bookId]
+                val job = persistScope.launch {
+                    previous?.join()
+                    runCatching { write() }.onFailure { Timber.w(it, "Audio position") }
+                }
+                pendingPositions[bookId] = job
+                job.invokeOnCompletion {
+                    synchronized(pendingPositions) {
+                        if (pendingPositions[bookId] === job) pendingPositions.remove(bookId)
+                    }
+                }
             }
         }
 

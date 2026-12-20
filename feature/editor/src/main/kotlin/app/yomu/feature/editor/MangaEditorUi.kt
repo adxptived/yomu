@@ -206,6 +206,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
         bottomBar = {
             if (selection.isNotEmpty()) {
                 BottomAppBar(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     actions = {
                         val enabled = !status.busy
                         GlassIconButton(onClick = { selection = emptySet() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.clear)) }

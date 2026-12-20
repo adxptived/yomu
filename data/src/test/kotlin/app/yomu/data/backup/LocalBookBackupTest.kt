@@ -23,6 +23,33 @@ import java.util.zip.ZipInputStream
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class LocalBookBackupTest {
+    @Test fun safRequiresSuccessfulReadBackAfterWriting() = runBlocking {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val resolver = org.robolectric.Shadows.shadowOf(context.contentResolver)
+        val db = YomuDatabase.build(context, true)
+        try {
+            val writer = BackupManager(context, db, AppSettings(context))
+            for (withFiles in listOf(false, true)) {
+                val uri = android.net.Uri.parse("content://app.yomu.fixture/document/${UUID.randomUUID()}")
+                val output = ByteArrayOutputStream()
+                resolver.registerOutputStreamSupplier(uri) { output }
+                resolver.registerInputStreamSupplier(uri) { output.toByteArray().inputStream() }
+                writer.createTo(uri, withFiles)
+                assertNotNull(writer.preview(uri).fingerprint)
+                output.reset()
+                var attempted = false
+                resolver.registerInputStreamSupplier(uri) {
+                    attempted = true
+                    throw SecurityException("Read permission revoked")
+                }
+                val failed = runCatching { writer.createTo(uri, withFiles) }
+                assertTrue(output.size() > 0)
+                assertTrue(attempted)
+                assertTrue(failed.isFailure)
+            }
+        } finally { db.close() }
+    }
+
     @Test fun backupRestoresSyncedFilesAndLocalTrack() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as Context
         val root = File(app.cacheDir, "backup-local-${UUID.randomUUID()}").apply { mkdirs() }
@@ -40,14 +67,22 @@ class LocalBookBackupTest {
                 coverPath = null, status = "READING", isManga = false, addedAt = 1, lastReadAt = null, progress = .2f, readerSettingsJson = null))
             first.tracks().insert(TrackEntity(itemId = null, bookId = bookId, service = 2, remoteId = 123, title = "Example", url = "", status = 1, pending = true))
             val out = ByteArrayOutputStream()
-            BackupManager(context, first, AppSettings(context)).create(out, includeFiles = true)
+            val writer = BackupManager(context, first, AppSettings(context))
+            val rejected = ByteArrayOutputStream()
+            val failure = runCatching { writer.create(rejected, true, file.length() - 1) }.exceptionOrNull()
+            assertTrue(failure is java.io.IOException)
+            assertEquals(0, rejected.size())
+            writer.create(ByteArrayOutputStream(), true, file.length() + 1)
+            writer.create(out, true, file.length())
             val archive = out.toByteArray()
+            val preview = writer.preview(archive.inputStream())
+            assertNotNull(preview.fingerprint)
             val names = mutableListOf<String>()
             ZipInputStream(archive.inputStream()).use { zip -> while (true) { val e = zip.nextEntry ?: break; names += e.name } }
             assertTrue(names.contains("files/synced-books/example.txt"))
             file.delete()
             second.folderSyncBases().upsert(FolderSyncBaseEntity("target", "old", "old revision"))
-            BackupManager(context, second, AppSettings(context)).restore(archive.inputStream())
+            BackupManager(context, second, AppSettings(context)).restore(archive.inputStream(), expectedFingerprint = preview.fingerprint)
             assertTrue(second.folderSyncBases().forTarget("target").isEmpty())
             assertEquals("book contents", file.readText())
             val restored = second.tracks().getBook(bookId, 2)!!

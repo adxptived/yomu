@@ -1,5 +1,8 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.animation.animateColorAsState
+import app.yomu.core.ui.components.motionSpec
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -706,6 +709,7 @@ internal fun TagPill(
     selected: Boolean,
     excluded: Boolean,
     removable: Boolean = false,
+    overCovers: Boolean = false,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -715,11 +719,11 @@ internal fun TagPill(
         this.selected = selected
         if (selected) stateDescription = status
     }
-    val tint = when {
+    val tint = animateColorAsState(when {
         excluded -> scheme.error
         selected -> scheme.primary
         else -> scheme.onSurfaceVariant
-    }
+    }, animationSpec = motionSpec(), label = "tag-ink").value
     if (removable) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
             GlassPill(onClick = onClick, onLongClick = onLongClick, modifier = state, contentColor = tint) {
@@ -745,7 +749,15 @@ internal fun TagPill(
         ) {
             Surface(
                 shape = CircleShape,
-                color = if (selected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.075f),
+                color = animateColorAsState(
+                    when {
+                        selected -> scheme.glassSelection()
+                        overCovers -> scheme.surfaceContainerHigh.copy(alpha = 0.90f)
+                        else -> scheme.onSurface.copy(alpha = 0.075f)
+                    },
+                    animationSpec = motionSpec(),
+                    label = "tag-fill",
+                ).value,
             ) {
                 Text(
                     if (excluded) "− $label" else label, Modifier.padding(horizontal = Dimens.l, vertical = 7.dp),

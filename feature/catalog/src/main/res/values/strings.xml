@@ -391,6 +391,12 @@
     <string name="ext_err_lib">This extension needs an extension API Yomu does not support (%1$s)</string>
     <string name="ext_err_download">Download failed: %1$s</string>
 
+    <string name="webview_incognito_notice">Reading history is not saved. Sites can remember your sign-in through shared cookies.</string>
+    <string name="webview_site_cookies">Site cookies</string>
+    <string name="webview_clear_confirm">Delete known cookies for %1$s? You may be signed out.</string>
+    <string name="webview_clear_done">Cookies removed for %1$s</string>
+    <string name="webview_clear_none">No known cookies for %1$s</string>
+    <string name="webview_clear_failed">Could not remove cookies for %1$s</string>
     <string name="webview_hint">Complete the check or log in, then press ✓ and retry.</string>
     <string name="webview_reload">Reload</string>
     <string name="webview_open_browser">Open in browser</string>
@@ -459,6 +465,7 @@
     <string name="download_custom">Choose how many…</string>
     <string name="download_custom_title">Download next chapters</string>
     <string name="download_custom_label">Number of chapters</string>
+    <string name="download_delete_read_confirm">Downloaded chapters to remove: %1$d (%2$s). Unread chapters will stay on this device.</string>
     <string name="download_delete_read">Delete read chapters</string>
     <string name="download_delete_all">Delete all downloads</string>
     <string name="download_delete_all_confirm">Delete every downloaded chapter of this title and remove its waiting downloads?</string>
@@ -1029,4 +1036,5 @@
     <string name="ext_package_summary">Packages %1$d of %2$d · Updates %3$d</string>
     <string name="ext_filters">Filters</string>
     <string name="ext_compatible">Compatible packages only</string>
+    <string name="title_jump_to_current">Jump to current chapter</string>
 </resources>

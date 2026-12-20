@@ -168,6 +168,7 @@ import app.yomu.core.ui.components.RadialState
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonBox
+import app.yomu.core.ui.components.SkeletonGroup
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSnackbarHost
@@ -323,7 +324,6 @@ fun ReaderScreen(
     var lookup by remember { mutableStateOf<LookupRequest?>(null) }
     var lookupAnchor by remember { mutableStateOf<Rect?>(null) }
     var searchSeed by rememberSaveable { mutableStateOf("") }
-    var showFinished by rememberSaveable { mutableStateOf(false) }
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     var sideSeekDrag by remember(common.navigator, content) { mutableStateOf<Float?>(null) }
     var viewportBounds by remember { mutableStateOf(Rect.Zero) }
@@ -508,8 +508,8 @@ fun ReaderScreen(
 
     ReaderWindowEffects(liveCommon, chrome || sheet != ReaderSheet.NONE, lastInteraction)
 
-    // Panels hide by themselves after a few seconds of inactivity: reading comes first.
-    LaunchedEffect(chrome, lastInteraction, sheet, quickPanel, jumpMode, seekDrag != null, selection != null, wordTap != null) {
+    // Auto-hide is opt-in. Changing the delay cancels any timer already in flight.
+    LaunchedEffect(chrome, common.autoHideMenuSeconds, lastInteraction, sheet, quickPanel, jumpMode, seekDrag != null, selection != null, wordTap != null) {
         if (jumpMode != null) return@LaunchedEffect
         val busy = selection != null || wordTap != null
         if (chrome && sheet == ReaderSheet.NONE && !quickPanel && seekDrag == null && !busy && common.autoHideMenuSeconds > 0) {
@@ -620,7 +620,6 @@ fun ReaderScreen(
                     if (!Share.openUrl(context, e.url)) viewModel.openOnlineEmbedded(e.chapterId) else onBack()
                 }
                 is ReaderEvent.OpenBook -> onOpenLinked?.invoke(e.id)
-                ReaderEvent.Finished -> showFinished = true
                 is ReaderEvent.PageNote -> pageNote = PageNoteTarget(e.locator, e.page)
                 is ReaderEvent.SavePageAs -> {
                     savePageAs = e
@@ -1140,7 +1139,9 @@ fun ReaderScreen(
                     paper = readingBackground,
                     preview = paperPreview,
                     title = title,
-                    subtitle = position.chapterTitle,
+                    subtitle = if (!viewModel.isOnline && data !is ReaderContent.Manga &&
+                        position.total >= 1f && position.bookPages > 0 && !position.approximate
+                    ) stringResource(R.string.reader_end_of_book) else position.chapterTitle,
                     bookmarked = bookmarkedHere,
                     onBack = onBack,
                     onBookmark = { haptic.perform(); viewModel.toggleBookmark() },
@@ -1508,7 +1509,6 @@ fun ReaderScreen(
     footnote?.let { html -> FootnoteDialog(html) { viewModel.footnote.value = null } }
     image?.let { model -> ImageViewerDialog(model) { viewModel.image.value = null } }
     if (passwordNeeded) PasswordDialog(onSubmit = viewModel::submitPassword, onDismiss = onBack)
-    if (showFinished) FinishedDialog(onBack = { showFinished = false; onBack() }, onDismiss = { showFinished = false })
     if (data != null) jumpMode?.let { mode ->
         GoToPageDialog(
             initialMode = mode,
@@ -1539,7 +1539,7 @@ private fun ReaderControlsTheme(onPaper: Boolean, light: Boolean, content: @Comp
 
 @Composable
 internal fun Modifier.readerBarBackdrop(backdrop: HazeState?): Modifier {
-    return if (backdrop == null) this else barBackdrop(backdrop, dim = true)
+    return if (backdrop == null) this else barBackdrop(backdrop)
 }
 
 @Composable
@@ -1564,14 +1564,13 @@ internal fun ReaderBarSurface(
             backdrop == null -> Modifier.paperEdge(preview, paper, dim)
             else -> {
                 val base = if (paper == Color.Transparent) colors.background else paper
-                val light = base.luminance() > 0.18f
-                val edgeMask = remember { Brush.verticalGradient(0.85f to Color.Black, 1f to Color.Transparent) }
+            val edgeMask = remember { Brush.verticalGradient(0.76f to Color.Black, 1f to Color.Transparent) }
                 Modifier.hazeEffect(backdrop) {
                     backgroundColor = base
                     blurRadius = 22.dp
                     mask = edgeMask
-                    tints = if (dim) listOf(HazeTint(base.copy(alpha = if (light) 0.78f else 0.82f))) else emptyList()
-                    fallbackTint = HazeTint(if (dim) base.copy(alpha = 0.88f) else Color.Transparent)
+                tints = if (dim) listOf(HazeTint(base.copy(alpha = 0.32f))) else emptyList()
+                fallbackTint = HazeTint(base.copy(alpha = if (dim) 0.48f else 0.22f))
                     noiseFactor = 0f
                 }
             }
@@ -1596,14 +1595,14 @@ private fun ReaderTopBar(
     onBookmark: () -> Unit,
 ) {
     ReaderBarSurface(backdrop, transparent, paper, preview) {
-        // Cover the status bar and the entire row, including when the blur fallback is transparent.
-        val onImage = transparent && backdrop != null
         val light = paper.luminance() > 0.18f
-        val scrim = if (light) Color.White else Color.Black
+        // Protect the glyphs locally, leaving the page visible across the whole bar.
+        val shadow = if (transparent) androidx.compose.ui.graphics.Shadow(
+            color = (if (light) Color.White else Color.Black).copy(alpha = 0.95f),
+            blurRadius = with(LocalDensity.current) { 3.dp.toPx() },
+        ) else null
         Row(
-            Modifier.fillMaxWidth()
-                .background(if (onImage) scrim.copy(alpha = 0.84f) else Color.Transparent)
-                .topBarRow(),
+            Modifier.fillMaxWidth().topBarRow(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
@@ -1614,11 +1613,11 @@ private fun ReaderTopBar(
             Column(
                 Modifier.weight(1f).padding(horizontal = Dimens.xs),
             ) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = shadow), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (!subtitle.isNullOrBlank() && !title.trim().contains(subtitle.trim(), ignoreCase = true)) {
                     Text(
                         subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(shadow = shadow),
                         color = titleColor.copy(alpha = 0.8f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1691,7 +1690,7 @@ private fun ReaderBottomBar(
                 Modifier.fillMaxWidth()
                     .onGloballyPositioned { onPanelTop(it.boundsInRoot().top) }
                     .paperPanel(preview, MaterialTheme.shapes.extraLarge)
-                    .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge, material)
+                    .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge, material)
                     // Taps between tools must not turn the page underneath the floating dock.
                     .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
                     .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -2145,7 +2144,7 @@ fun TextLayoutWait(ready: Boolean, background: Color, foreground: Color, onRetry
 }
 
 @Composable
-private fun ReaderSkeleton(textColor: Color) {
+private fun ReaderSkeleton(textColor: Color) = SkeletonGroup {
     // Lines tinted with the theme's text colour, so a dark theme doesn't flash bright bars while the book opens.
     val base = textColor.copy(alpha = 0.12f)
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {

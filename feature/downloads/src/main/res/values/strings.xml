@@ -54,4 +54,5 @@
     <string name="downloads_open_title">Open title</string>
     <string name="downloads_save_cbz">Save as CBZ</string>
     <string name="downloads_saved_cbz">Saved as CBZ</string>
+    <string name="downloads_more_history">Show older downloads</string>
 </resources>

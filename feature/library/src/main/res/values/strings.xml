@@ -122,6 +122,7 @@
     <string name="details_description_collapse">Collapse</string>
     <string name="details_duration_unknown">Length unknown</string>
     <string name="library_bulk_partial">Applied to %1$d of %2$d</string>
+    <string name="details_organize_hint">Add tags or choose a shelf</string>
     <string name="details_organize">Tags and tabs</string>
     <string name="details_collections">Tabs</string>
     <string name="details_annotations">Highlights, notes and bookmarks</string>
@@ -272,4 +273,5 @@
     <string name="details_cover_short">Cover</string>
     <string name="history_open_short">Open</string>
     <string name="history_remove_short">Remove</string>
+    <string name="library_matches">Matches: %1$d</string>
 </resources>

@@ -150,7 +150,11 @@ class BackupManager(
         return resolveKotatsuSourceId(manager, sourceName, url)
     }
 
-    suspend fun create(out: OutputStream, includeFiles: Boolean) = withContext(Dispatchers.IO) {
+    class FilesLimitExceeded : IOException("Backup file limit exceeded")
+
+    suspend fun create(out: OutputStream, includeFiles: Boolean) = create(out, includeFiles, MAX_TOTAL_FILES_BYTES)
+
+    internal suspend fun create(out: OutputStream, includeFiles: Boolean, maxFileBytes: Long) = withContext(Dispatchers.IO) {
         val (tables, folderPositions) = db.withTransaction {
             val sqlDb = db.openHelper.readableDatabase
             val tableData = buildJsonObject {
@@ -204,27 +208,44 @@ class BackupManager(
                 },
             )
         }
+        val metadata = root.toString().toByteArray()
+        if (metadata.size > MAX_METADATA_BYTES) throw IOException("Backup metadata is too large")
+        val folders = if (includeFiles) {
+            listOf("books", "synced-books", "covers", "downloads/books", "fonts", "audiobooks")
+        } else listOf("covers")
+        val files = mutableListOf<Pair<File, Long>>()
+        var remaining = maxFileBytes
+        for (folder in folders) {
+            for (file in File(context.filesDir, folder).walkTopDown().onFail { _, error -> throw error }) {
+                ensureActive()
+                if (!file.isFile || file.name.endsWith(".part") || file.name.endsWith(".part.meta")) continue
+                if (files.size >= MAX_FILE_ENTRIES) throw FilesLimitExceeded()
+                val size = file.length()
+                if (size > remaining) throw FilesLimitExceeded()
+                files += file to size
+                remaining -= size
+            }
+        }
         ZipOutputStream(out.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry("backup.json"))
-            zip.write(root.toString().toByteArray())
+            zip.write(metadata)
             zip.closeEntry()
-            if (includeFiles) {
-                // audiobooks holds online-book manifests (.yaudio) and their downloaded tracks; without it a restored
-                // book has a row but no manifest to open.
-                listOf("books", "synced-books", "covers", "downloads/books", "fonts", "audiobooks").forEach { sub ->
-                    val dir = File(context.filesDir, sub)
-                    dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".part.meta") }.forEach { f ->
-                        zip.putNextEntry(ZipEntry("files/" + f.relativeTo(context.filesDir).invariantSeparatorsPath))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
+            val buffer = ByteArray(Files.BUFFER)
+            for ((file, size) in files) {
+                zip.putNextEntry(ZipEntry("files/" + file.relativeTo(context.filesDir).invariantSeparatorsPath))
+                file.inputStream().use { input ->
+                    var left = size
+                    while (true) {
+                        ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (n > left) throw IOException("File grew during backup")
+                        zip.write(buffer, 0, n)
+                        left -= n
                     }
+                    if (left != 0L) throw IOException("File shrank during backup")
                 }
-            } else {
-                File(context.filesDir, "covers").walkTopDown().filter { it.isFile }.forEach { f ->
-                    zip.putNextEntry(ZipEntry("files/" + f.relativeTo(context.filesDir).invariantSeparatorsPath))
-                    f.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
+                zip.closeEntry()
             }
         }
     }
@@ -915,20 +936,24 @@ class BackupManager(
      */
     suspend fun createTo(uri: Uri, includeFiles: Boolean) = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun output() = resolver.openOutputStream(uri)?.let { java.security.DigestOutputStream(it, digest) }
         try {
             if (includeFiles) {
-                resolver.openOutputStream(uri)?.use { create(it, includeFiles = true) } ?: error("Cannot write the backup file")
+                output()?.use { create(it, includeFiles = true) } ?: error("Cannot write the backup file")
             } else {
                 val staged = File.createTempFile("backup-", ".zip", context.cacheDir)
                 try {
                     staged.outputStream().use { create(it, includeFiles = false) }
                     withContext(NonCancellable) {
-                        resolver.openOutputStream(uri)?.use { out -> staged.inputStream().use { it.copyTo(out) } } ?: error("Cannot write the backup file")
+                        output()?.use { out -> staged.inputStream().use { it.copyTo(out) } } ?: error("Cannot write the backup file")
                     }
                 } finally {
                     staged.delete()
                 }
             }
+            val expected = digest.digest().joinToString("") { "%02x".format(it) }
+            if (preview(uri).fingerprint != expected) throw IOException("Backup verification failed")
         } catch (e: Throwable) {
             withContext(NonCancellable) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
             throw e

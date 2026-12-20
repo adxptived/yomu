@@ -125,10 +125,6 @@
     <string name="reader_password_show">Показать пароль</string>
     <string name="reader_password_hide">Скрыть пароль</string>
     <string name="reader_open">Открыть</string>
-    <string name="reader_finished_title">Книга прочитана!</string>
-    <string name="reader_finished_text">Она отмечена прочитанной в библиотеке. Выделения и слова сохранены.</string>
-    <string name="reader_finished_back">В библиотеку</string>
-    <string name="reader_finished_stay">Остаться</string>
 
     <string name="tts_play">Воспроизвести</string>
     <string name="tts_pause">Пауза</string>
@@ -613,4 +609,5 @@
     <string name="stats_heatmap_description">Время чтения с %1$s по %2$s. Дней с чтением: %3$d</string>
     <string name="stats_show_days">Показать время чтения по дням</string>
     <string name="stats_hide_days">Скрыть список дней</string>
+    <string name="reader_end_of_book">Конец книги</string>
 </resources>

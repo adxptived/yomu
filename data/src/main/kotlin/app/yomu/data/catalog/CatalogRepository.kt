@@ -408,6 +408,10 @@ class CatalogRepository(
         // Downloaded chapters stay (their files are still readable); bookmarks stay unless they moved to the new entry.
         val removable = removed.mapNotNull { local[it] }.filter { !it.downloaded && (!it.bookmarked || it.id in carried) }.map { it.id }
         if (removable.isNotEmpty()) dao.deleteChapters(removable)
+        if (inserts.isNotEmpty() || updates.isNotEmpty() || removable.isNotEmpty()) {
+            val reading = ChapterOrder.reading(dao.chapters(entryId).map { it.toDomain() })
+            dao.snapshotChapterCount(entryId, ChapterOrder.slots(reading).size)
+        }
         val fresh = inserts.indices.filter { carriedFrom[it] == null }.mapNotNull { ids.getOrNull(it)?.takeIf { id -> id > 0 } }
         if (fresh.isNotEmpty() && !firstFetch) dao.get(entryId)?.let { dao.update(it.copy(lastUpdateAt = now)) }
         if (firstFetch) emptyList() else fresh
@@ -423,16 +427,28 @@ class CatalogRepository(
     }
 
     /** Called after a chapter is explicitly marked read or finished, once per title: trackers and retention both listen. */
-    val chaptersReadListeners = mutableListOf<suspend (Long) -> Unit>()
+    data class ChaptersRead(
+        val itemId: Long,
+        val chapterIds: Set<Long>,
+        val finishedChapterId: Long? = null,
+    )
+
+    val chaptersReadListeners = mutableListOf<suspend (ChaptersRead) -> Unit>()
 
     suspend fun setRead(ids: Collection<Long>, read: Boolean) {
-        dao.setRead(ids, read)
-        if (read) {
-            ids.mapNotNullTo(HashSet()) { dao.chapter(it)?.itemId }.forEach { itemId ->
-                chaptersReadListeners.forEach { it(itemId) }
+        val changed = db.withTransaction {
+            ids.distinct().chunked(900).flatMap { batch ->
+                val unread = if (read) dao.unreadChapters(batch) else emptyList()
+                dao.setRead(batch, read)
+                unread
             }
         }
+        changed.groupBy { it.itemId }.forEach { (itemId, chapters) ->
+            val event = ChaptersRead(itemId, chapters.mapTo(linkedSetOf()) { it.id })
+            chaptersReadListeners.forEach { it(event) }
+        }
     }
+
     suspend fun setBookmarked(ids: Collection<Long>, bookmarked: Boolean) = dao.setBookmarked(ids, bookmarked)
     suspend fun clearNew(entryId: Long) = dao.clearNew(entryId)
     suspend fun setReaderSettings(entryId: Long, json: String?) = dao.setReaderSettings(entryId, json)
@@ -442,24 +458,28 @@ class CatalogRepository(
         // Incognito: no automatic persistent progress and no automatic read mark — the position lives in the open
         // session only. An explicit "mark read" by the user is a different call and is still honoured.
         if (settings.incognito.get()) return
-        val itemId = db.withTransaction {
-            val id = dao.chapter(chapterId)?.itemId ?: return@withTransaction null
+        val event = db.withTransaction {
+            val chapter = dao.chapter(chapterId) ?: return@withTransaction null
+            val id = chapter.itemId
             dao.saveProgress(chapterId, page, System.currentTimeMillis(), finished)
+            val justFinished = finished && !chapter.read
+            // Older libraries may not have a migration snapshot yet.
+            if (!justFinished && dao.get(id)?.savedChapterCount != 0) return@withTransaction null
             val reading = ChapterOrder.reading(dao.chapters(id).map { it.toDomain() })
             dao.snapshotChapterCount(id, ChapterOrder.slots(reading).size)
-            if (finished) {
+            if (justFinished) {
                 // When numbering is reliable, other releases of the same chapter are marked read with it.
                 val alternatives = ChapterNavigation.alternativeReleases(reading, chapterId)
                 if (alternatives.isNotEmpty()) dao.setRead(alternatives, true)
-            }
-            id
+                ChaptersRead(id, setOf(chapterId) + alternatives, chapterId)
+            } else null
         } ?: return
         if (finished) {
-            val key = itemId.toString()
+            val key = event.itemId.toString()
             if (key !in settings.trackPromptCompletedTitles.get()) {
                 settings.trackPromptCompletedTitles.update { it + key }
             }
-            chaptersReadListeners.forEach { it(itemId) }
+            chaptersReadListeners.forEach { it(event) }
         }
     }
 

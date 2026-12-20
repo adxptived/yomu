@@ -120,7 +120,7 @@ fun GlossaryContent(
             val msg = when (event) {
                 GlossaryEvent.Exported -> exportedText
                 GlossaryEvent.ImportEmpty -> importEmptyText
-                is GlossaryEvent.Imported -> context.resources.getQuantityString(R.plurals.gloss_imported, event.count, event.count)
+                is GlossaryEvent.Imported -> context.getString(R.string.gloss_import_result, event.added, event.merged, event.skipped)
                 is GlossaryEvent.Failed -> errorMessage(context, event.error)
             }
             scope.launch { snackbar.showSnackbar(msg) }
@@ -308,6 +308,32 @@ fun GlossaryContent(
                 adding = false
             },
             onDismiss = { editing = null; adding = false },
+        )
+    }
+    val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
+    importPreview?.let { preview ->
+        val target = preview.target?.let { id -> books.firstOrNull { it.first == id }?.second ?: "#$id" }
+            ?: stringResource(R.string.gloss_all_books)
+        val action = if (preview.replace) R.string.gloss_import_replace else R.string.gloss_import_merge
+        YomuDialog(
+            onDismissRequest = viewModel::dismissImport,
+            title = { Text(stringResource(action)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Text(stringResource(R.string.gloss_import_target, target, preview.removed, preview.rejected))
+                    Text(stringResource(R.string.gloss_import_result, preview.added, preview.merged, preview.skipped))
+                    if (preview.singleColumn) Text(stringResource(R.string.gloss_import_column))
+                    if (preview.conflicts > 0) Text(stringResource(R.string.gloss_import_conflict, preview.conflicts))
+                }
+            },
+            confirmButton = {
+                GlassButton(destructive = preview.replace, onClick = { viewModel.confirmImport(preview) }) {
+                    Text(stringResource(if (preview.conflicts > 0) R.string.gloss_import_reassign else action))
+                }
+            },
+            dismissButton = {
+                YomuSecondaryButton(onClick = viewModel::dismissImport) { Text(stringResource(app.yomu.core.ui.R.string.cancel)) }
+            },
         )
     }
     deleting?.let { entry ->

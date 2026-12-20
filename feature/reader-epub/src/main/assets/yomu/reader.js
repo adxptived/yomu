@@ -261,6 +261,7 @@
   }
 
   function applyLayout() {
+    cancelPageTurn();
     // The book may not say it, and the user can force it: the page direction is part of the layout, not the markup.
     if (docRtl === null) {
       try {
@@ -347,41 +348,63 @@
   // The setting multiplies the speed: 2 = half the duration, 0.5 = twice as long. Native smooth scrolling cannot be
   // given a duration, so a page turn is animated here frame by frame.
   function animSpeed() { return Math.max(0.25, Math.min(3, cfg.animationSpeed || 1)); }
+  // Navigation follows the requested page. Progress reports still describe the visible page.
+  var turnPage = null, turnFrame = null, fadeTimer = null;
+  function cancelPageTurn() {
+    if (turnFrame !== null) cancelAnimationFrame(turnFrame);
+    if (fadeTimer !== null) {
+      clearTimeout(fadeTimer);
+      document.documentElement.style.transition = 'none';
+      document.documentElement.style.opacity = '1';
+    }
+    turnPage = turnFrame = fadeTimer = null;
+  }
   function animateScrollLeft(target, duration) {
     var start = se.scrollLeft;
     var delta = target - start;
     var t0 = performance.now();
     function step(now) {
-      var k = Math.min(1, (now - t0) / Math.max(1, duration));
+      var k = Math.max(0, Math.min(1, (now - t0) / Math.max(1, duration)));
       se.scrollLeft = start + delta * (0.5 - Math.cos(Math.PI * k) / 2);
-      if (k < 1) requestAnimationFrame(step); else report();
+      if (k < 1) turnFrame = requestAnimationFrame(step);
+      else { turnFrame = turnPage = null; report(); }
     }
-    requestAnimationFrame(step);
+    turnFrame = requestAnimationFrame(step);
   }
   function setPage(i, smooth) {
     var n = pageCount();
     var step = pageStep();
     i = Math.max(0, Math.min(n - 1, i));
-    var x = i * step * (isRtlDoc() ? -1 : 1);
+    var stride = step * (isRtlDoc() ? -1 : 1);
+    var x = i * stride;
     var anim = cfg.reduceMotion ? 'NONE' : (cfg.pageAnimation || 'SLIDE');
     var speed = animSpeed();
+    // Reuse an in-flight fade-out so repeated taps cannot keep the page invisible.
+    if (smooth && anim === 'FADE' && fadeTimer !== null) { turnPage = i; return; }
+    var sliding = turnFrame !== null;
+    cancelPageTurn();
     if (smooth && anim === 'FADE') {
+      turnPage = i;
       var el = document.documentElement;
       el.style.transition = 'opacity ' + Math.round(110 / speed) + 'ms ease-out';
       el.style.opacity = '0';
-      setTimeout(function () {
-        se.scrollLeft = x;
+      fadeTimer = setTimeout(function () {
+        se.scrollLeft = turnPage * stride;
+        fadeTimer = turnPage = null;
         el.style.transition = 'opacity ' + Math.round(150 / speed) + 'ms ease-in';
         el.style.opacity = '1';
         report();
       }, Math.round(120 / speed));
-      setTimeout(report, Math.round(300 / speed));
       return;
     }
-    if (smooth && anim === 'SLIDE' && Math.abs(Math.abs(se.scrollLeft) - i * step) <= step * 1.5) {
-      animateScrollLeft(x, Math.round(320 / speed));
-    } else se.scrollLeft = x;
-    setTimeout(report, smooth && anim === 'SLIDE' ? Math.round(350 / speed) : 30);
+    var distance = Math.abs(x - se.scrollLeft) / step;
+    if (smooth && anim === 'SLIDE' && distance > 0 && distance <= (sliding ? 2 : 1.5)) {
+      turnPage = i;
+      animateScrollLeft(x, Math.round((sliding ? 220 : 320) / speed));
+    } else {
+      se.scrollLeft = x;
+      setTimeout(report, 30);
+    }
   }
   function progression() {
     if (cfg.vertical) { var mx = se.scrollWidth - pageW; return mx <= 0 ? 1 : Math.min(1, Math.abs(se.scrollLeft) / mx); }
@@ -670,8 +693,12 @@
         return true;
       }
     } else if (spec.offset != null) {
-      local = Math.max(0, Math.min(s.len, spec.offset));
-      hasTarget = true;
+      // A stale offset at or beyond the text length would select the next chapter.
+      // Fall back to this chapter's measured start, including for image-only sections.
+      if (Number.isInteger(spec.offset) && spec.offset >= 0 && spec.offset < s.len) {
+        local = spec.offset;
+        hasTarget = true;
+      }
     } else if (spec.progression != null) {
       local = Math.round(Math.max(0, Math.min(1, spec.progression)) * Math.max(0, s.len - 1));
       hasTarget = true;
@@ -696,7 +723,7 @@
   function scrollBehavior() { return cfg.reduceMotion || cfg.pageAnimation === 'NONE' || cfg.pageAnimation === 'FADE' ? 'auto' : 'smooth'; }
   function next() {
     if (cfg.paged && !cfg.vertical) {
-      var p = currentPage();
+      var p = turnPage === null ? currentPage() : turnPage;
       if (p >= pageCount() - 1) B.onEdge('next'); else setPage(p + 1, true);
     } else {
       var before = cfg.vertical ? Math.abs(se.scrollLeft) : se.scrollTop;
@@ -707,7 +734,7 @@
   }
   function prev() {
     if (cfg.paged && !cfg.vertical) {
-      var p = currentPage();
+      var p = turnPage === null ? currentPage() : turnPage;
       if (p <= 0) B.onEdge('prev'); else setPage(p - 1, true);
     } else {
       var before = cfg.vertical ? Math.abs(se.scrollLeft) : se.scrollTop;

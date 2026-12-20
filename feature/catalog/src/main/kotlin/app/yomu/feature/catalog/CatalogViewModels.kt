@@ -2070,8 +2070,22 @@ class TitleViewModel(
         if (notify) _events.send(CatalogEvent.Message(R.string.title_downloads_deleted))
     }
 
-    /** Deletes downloaded files of read chapters of this title. */
-    fun deleteReadDownloads() = viewModelScope.launch(ScreenErrors) { reportDeleted(downloads.deleteReadDownloads(entryId)) }
+    private val readDeletion = MutableStateFlow<app.yomu.data.download.RetentionPreview?>(null)
+    val readDeletionPreview = readDeletion.asStateFlow()
+
+    fun previewReadDeletion() = viewModelScope.launch(ScreenErrors) {
+        runCatching { downloads.readOnlyPreview(entryId) }
+            .onSuccess { if (it.isEmpty) reportDeleted(0) else readDeletion.value = it }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun dismissReadDeletion() { readDeletion.value = null }
+
+    fun deleteReadDownloads(ids: List<Long>) = viewModelScope.launch(ScreenErrors) {
+        runCatching { downloads.applyRetention(ids, entryId, readOnly = true) }
+            .onSuccess { reportDeleted(it) }
+            .onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
 
     /** Deletes every downloaded chapter of this title and its waiting downloads. */
     fun deleteAllDownloads() = viewModelScope.launch(ScreenErrors) { reportDeleted(downloads.deleteAllDownloads(entryId)) }

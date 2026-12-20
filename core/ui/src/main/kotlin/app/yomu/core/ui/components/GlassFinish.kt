@@ -23,6 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -54,8 +59,8 @@ enum class GlassFinishRole(
 ) {
     Search(18.dp, 0.82f, 0.82f, 0.84f, upperRim = 0.11f, lowerRim = 0.07f, lift = 0.035f),
     Tool(18.dp, 0.80f, 0.80f, 0.84f, upperRim = 0.13f, lowerRim = 0.16f, lift = 0.025f),
-    TopBar(17.dp, 0.82f, 0.80f, 0.88f, upperRim = 0f, lowerRim = 0f, lift = 0f),
-    Dock(28.dp, 0.74f, 0.72f, 0.77f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
+    TopBar(17.dp, 0.32f, 0.32f, 0.38f, upperRim = 0f, lowerRim = 0f, lift = 0f),
+    Dock(28.dp, 0.48f, 0.46f, 0.54f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
     Menu(22.dp, 0.86f, 0.86f, 0.92f, upperRim = 0.17f, lowerRim = 0.24f, lift = 0.022f);
 
     internal fun tint(base: Color, dark: Boolean, page: Color): Color {
@@ -105,14 +110,17 @@ fun Modifier.glassFinish(
         role.tint(base, dark, scheme.background)
     }
     val tail = if (role == GlassFinishRole.TopBar) {
-        remember {
-            // Keep the title and actions protected, then soften the transition into the scrolling content.
-            Brush.verticalGradient(
-                0f to Color.Black,
-                0.82f to Color.Black,
-                0.93f to Color.Black.copy(alpha = 0.65f),
-                1f to Color.Transparent,
-            )
+        // Fade only the bottom margin. A percentage mask reaches into the last
+        // row of a tall catalog header, especially with larger system text.
+        val edge = with(LocalDensity.current) { 12.dp.toPx() }
+        remember(edge) {
+            object : ShaderBrush() {
+                override fun createShader(size: Size) = LinearGradientShader(
+                    from = Offset(0f, (size.height - edge).coerceAtLeast(0f)),
+                    to = Offset(0f, size.height.coerceAtLeast(1f)),
+                    colors = listOf(Color.Black, Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                )
+            }
         }
     } else null
     val fill = when (backdrop) {
@@ -122,7 +130,12 @@ fun Modifier.glassFinish(
             inputScale = HazeInputScale.Auto
             if (HazeDefaults.blurEnabled()) mask = tail
             tints = if (backdrop.untinted) emptyList() else listOf(HazeTint(tint))
-            fallbackTint = HazeTint(if (backdrop.untinted) Color.Transparent else base)
+            fallbackTint = HazeTint(when {
+                role == GlassFinishRole.TopBar && backdrop.untinted -> base.copy(alpha = 0.22f)
+                role == GlassFinishRole.TopBar -> base.copy(alpha = 0.48f)
+                role == GlassFinishRole.Dock -> base.copy(alpha = 0.60f)
+                else -> base
+            })
             noiseFactor = 0f
         }
         GlassBackdrop.AlreadyBlurred -> Modifier.background(tint)

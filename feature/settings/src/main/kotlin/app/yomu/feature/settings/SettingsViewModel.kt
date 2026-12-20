@@ -214,14 +214,21 @@ class SettingsViewModel(
 
     fun createBackup(uri: Uri, includeFiles: Boolean) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
-        runCatchingApp {
+        try {
             appScope.detached {
                 backup.createTo(uri, includeFiles)
                 settings.lastBackupAt.set(System.currentTimeMillis())
             }
-        }.onSuccess { _events.send(SettingsEvent.Message(R.string.set_backup_done)) }
-            .onFailure { _events.send(SettingsEvent.Failure(it)) }
-        busy.value = false
+            _events.send(SettingsEvent.Message(R.string.set_backup_done))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (e: app.yomu.data.backup.BackupManager.FilesLimitExceeded) {
+            _events.send(SettingsEvent.Message(if (includeFiles) R.string.set_backup_omit_files else R.string.set_backup_over_limit))
+        } catch (e: Exception) {
+            _events.send(SettingsEvent.Failure(app.yomu.core.common.AppError.from(e)))
+        } finally {
+            busy.value = false
+        }
     }
 
     /** The manifest of the archive the user picked, shown before anything is written. */

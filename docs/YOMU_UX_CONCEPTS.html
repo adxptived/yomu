@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Yomu · От каталога до последней строки</title>
+<style>
+*{box-sizing:border-box;scrollbar-width:none}body{margin:auto;max-width:1260px;padding:30px 26px 60px;background:#19191e;color:#f3f1fa;font:15px/1.4 "Segoe UI",sans-serif;--a:#d1c5ff;--mut:#b4afc1}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,40px);font-weight:550;letter-spacing:-1px}h2{font-size:22px;font-weight:550;line-height:1.18}h3{font-size:17px;font-weight:550}
+header,.row,nav,footer{display:flex;align-items:center;gap:8px}header,footer{justify-content:space-between;flex-wrap:wrap}small,label,.mut{color:var(--mut)}small{font-size:13px}b{font-weight:600}
+.k{letter-spacing:2px;color:var(--a);font-weight:600;font-size:12px;margin-bottom:8px}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:32px auto 20px}section{min-width:0}section>p{color:var(--mut);min-height:52px;margin:6px 0 10px;font-size:14px}
+button,input,select{font:inherit;color:inherit}button,select,input[type=search],.glass{background:linear-gradient(#ffffff12,#ffffff06),#232329bd;border:0;box-shadow:inset 0 1px 1px #ffffff20,inset 0 -1px 1px #ffffff14;border-radius:32px;padding:0 14px;min-height:42px;cursor:pointer;white-space:nowrap;transition:transform .18s,background-color .24s,color .24s}
+button:hover{background-color:#474550}button:active{transform:scale(.95);transition-duration:90ms}button:focus-visible{outline:2px solid var(--a)}button.on,.on{background-color:#504960;color:#eee8ff}input{accent-color:var(--a)}option{background:#27262f}
+.phone{position:relative;height:742px;overflow:hidden;border-radius:34px;background:#101013;box-shadow:0 0 0 1px #ffffff21,0 12px 35px #0003;font-size:14px;isolation:isolate}
+.scroll{height:100%;overflow:auto;overscroll-behavior:contain}.bar{position:sticky;top:0;z-index:2;padding:14px 12px 0;background:#111116aa;backdrop-filter:blur(22px);}
+.bar:after{content:"";position:absolute;top:100%;left:0;right:0;height:12px;background:linear-gradient(#10101399,transparent);pointer-events:none}
+.tabs{height:48px;overflow:hidden;font-size:19px}.bare{background:none;box-shadow:none;padding:0 4px}.circle{width:42px;flex:none;padding:0}.sp{flex:1}.tools{margin:8px 0}.chips{overflow:auto;padding-bottom:4px}.chips button{min-height:36px}.tools button{padding:0 12px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 10px;padding:12px 14px 100px}
+.book{background:none;box-shadow:none;border-radius:12px;white-space:normal;text-align:left;padding:0;align-self:start;line-height:1.25;animation:reveal .24s both}.book img,.cover{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:13px;margin-bottom:7px}
+nav{position:absolute;bottom:14px;left:12px;right:12px;justify-content:space-around;padding:7px!important;backdrop-filter:blur(24px);z-index:3}nav button{min-width:42px}svg{width:21px;height:21px;vertical-align:middle;fill:none;stroke:currentColor;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.7}
+.hero{padding:1px 16px 0;background:linear-gradient(transparent,#101013),var(--tone)}.cover{width:36%;margin:0;box-shadow:0 9px 24px #0005}.meta{gap:17px;margin:24px 0}.meta small{display:block;margin:9px 0}
+.primary{background:linear-gradient(#d9ceff,#b6a7e3);color:#241d33;font-weight:600;min-height:50px;width:100%}.primary:hover{filter:brightness(1.07)}.panel{margin:18px 16px;padding:16px;border-radius:22px;background:#212126}.track{height:5px;background:#414049;border-radius:10px;margin:13px 0;overflow:hidden}.track i{display:block;height:100%;background:var(--a);transition:width .28s}
+.chapter{display:flex;align-items:center;gap:14px;text-align:left;width:100%;background:none;box-shadow:none;border-radius:14px;min-height:57px;white-space:normal;padding:8px 10px}.chapter small{min-width:20px}.chapter.on{background:#35313f;color:var(--a)}.chapter+.chapter{margin-top:3px}
+#page{background:#19191a;color:#e0dbd3}article{font:19px/1.65 Georgia,serif;padding:10px 23px 0}article p{margin:0 0 1em}article img{width:100%;border-radius:12px;margin:8px 0 18px}.end{padding:0 22px 28px;text-align:center}.orn{display:flex;align-items:center;gap:14px;color:var(--a);margin:28px 0 20px}.orn:before,.orn:after{content:"";height:1px;flex:1;background:#ffffff24}.end p{margin:6px 0 18px;color:var(--mut)}.end button{color:var(--a);min-height:48px}.end h3{font-size:20px}
+.flash{animation:reveal .26s both}@keyframes reveal{from{opacity:.2;transform:translateY(5px)}}.fly{position:fixed;pointer-events:none;z-index:15;border-radius:13px;object-fit:cover}
+footer{padding:18px 0;border-top:1px solid #ffffff1a}header .row,footer .row{flex-wrap:wrap}.below{margin-top:14px;flex-wrap:wrap}#query{width:100%;min-width:0}select{max-width:100%}
+@media(max-width:1100px){main{grid-template-columns:repeat(2,minmax(0,1fr))}section{max-width:420px;width:100%;margin:auto}}@media(max-width:750px){main{grid-template-columns:1fr}body{padding:20px 12px}section>p{min-height:0}header{gap:20px}}
+@media(max-width:370px){.tools button,.chips button{padding:0 9px}.tabs{font-size:17px}.phone{font-size:13px}.row{gap:5px}}
+.phone.scroll{height:742px}.tools{gap:4px}.tools button{padding:0 8px}.tools .sp{min-width:0}.tools #sort{min-width:0;overflow:hidden;text-overflow:ellipsis}.tools .circle{width:42px}.tools{margin-bottom:4px}.bar{padding-bottom:4px}.chips{padding:0}.grid{padding-top:8px}
+.strip{padding:0}.strip img{display:block;margin:0 0 6px;border-radius:0;width:100%;height:270px;object-fit:cover}.frame{position:relative}.caption{background:#fffaf1;color:#222;position:absolute;left:16px;top:22px;font:italic 16px/1.4 Georgia;padding:10px 14px;max-width:68%}.frame:nth-child(2) img{filter:grayscale(1);height:360px;object-position:30%}.frame:nth-child(3) img{object-position:80%;height:310px}.frame:last-child .caption{left:auto;right:20px;top:auto;bottom:22px}
+.still *{transition:none!important;animation:none!important}
+</style>
+<header><div><div class="k">YOMU　 /　 UX 01</div><h1>От каталога до последней строки</h1></div>
+<div class="row"><label><input type="checkbox" id="reduce"> Меньше движения</label><button onclick="location.reload()">Сначала</button></div></header>
+<main>
+<section><h3>01　Каталог</h3><p>Прокручиваются только обложки. Верхняя и нижняя панели остаются на месте.</p>
+<div class="phone"><div class="scroll" id="feed">
+<div class="bar" id="head"><div class="row tabs"><span>Обзор</span><span class="mut">Источники</span><span class="sp"></span><button class="circle" data-icon="search" aria-label="Поиск" onclick="searchMode(true)"></button></div>
+<div class="row tools" id="tools"><button id="filter" onclick="tags.hidden=!tags.hidden;tags.style.display=tags.hidden?'none':'flex'">Фильтры</button><button id="sort" onclick="reverse=!reverse;this.textContent=reverse?'По дате ↑':'По дате ↓';render()">По дате ↓</button><span class="sp"></span><button class="circle" data-icon="grid" aria-label="Сменить сетку" onclick="grid.style.gridTemplateColumns=grid.style.gridTemplateColumns?'':'repeat(2,minmax(0,1fr))'"></button></div>
+<div class="row tools" id="searchbox" style="display:none"><input id="query" type="search" placeholder="Название книги" aria-label="Название книги" oninput="render()"><button onclick="searchMode(false)">Закрыть</button></div>
+<div class="row chips" id="tags"></div></div><div class="grid" id="grid"></div></div>
+<nav class="glass"><button class="bare" data-icon="library" aria-label="К выбранной книге" onclick="focusPhone(detail)"></button><button class="on" onclick="feed.scrollTop=0">Каталог</button><button class="bare" data-icon="bookmark" aria-label="Отложенные" onclick="savedOnly=!savedOnly;this.classList.toggle('on',savedOnly);render()"></button><button class="circle" data-icon="play" aria-label="Продолжить" onclick="openChapter(current)"></button></nav></div>
+<div class="row below"><button onclick="feed.scrollTop=feed.scrollTop?0:276">Прокрутить сетку</button><button onclick="selected.clear();render()">Сбросить жанры</button></div></section>
+<section><h3>02　До чтения</h3><p>Откройте главу или добавьте книгу в отложенные. Акцент шапки зависит от обложки.</p>
+<div class="phone scroll" id="detail"></div><div class="row below"><button onclick="choose((active+1)%names.length)">Другая обложка</button><button onclick="openChapter(7)">Последняя глава</button></div></section>
+<section><h3>03　Конец чтения</h3><p>Прокрутите страницу вверх и вернитесь вниз. Попробуйте разные варианты финала.</p>
+<div class="phone scroll" id="page"></div>
+<div class="row below"><button id="format" onclick="strip=!strip;this.textContent=strip?'Текст':'Вебтун';reader(true)">Вебтун</button><select id="mode" aria-label="Сценарий окончания" onchange="reader(true)">
+<option>Конец книги</option><option>Есть продолжение</option><option>Серия выходит</option><option>Инкогнито</option><option>Ошибка загрузки</option></select><button onclick="page.scrollTop=page.scrollHeight">В конец ↓</button></div></section>
+</main>
+<footer><small>Интерактивный эскиз · Тестовые данные · Изменения действуют до перезагрузки страницы</small><small>Вкладки источников и системные панели показаны схематично.</small></footer>
+<script>
+const $=id=>document.getElementById(id),[feed,head,grid,tags,detail,page,mode,reduce,query,tools,searchbox]=['feed','head','grid','tags','detail','page','mode','reduce','query','tools','searchbox'].map($)
+const icons={search:'M17 17l5 5 M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0',grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',library:'M3 4q5-1 9 2 4-3 9-2v16q-5-1-9 2-4-3-9-2z M12 6v16',bookmark:'M6 3h12v18l-6-4-6 4z',play:'M6 4l13 8-13 8z',back:'M20 12H4m7-7-7 7 7 7',check:'M4 12l5 5L20 6'}
+const icon=n=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[n]+'"/></svg>'
+document.querySelectorAll('[data-icon]').forEach(b=>b.innerHTML=icon(b.dataset.icon))
+const names=['Там, где тихо','Лето в горах','Соль ветра','Дом у реки','К северу','Пепел звёзд','Дальний свет','Письма из мая','Тени долины','Тёплый снег','Зов прилива','На краю ночи','Остров снов','Синий час','Огни порта','По следам луны','До рассвета','Сад облаков']
+const palette=['222348 9982bf f9c1ac 17142d','a72d26 ff8650 ffde99 3f1724','093647 4aaba4 f3e4ac 072a33','85364c d58990 fde5cd 351c37','19364f 5180af d2eafa 0b1932','463356 b75545 f3a564 21172b','264439 9eac63 faf1b8 132729']
+function landscape(i,wide=false){
+ const c=document.createElement('canvas'),w=c.width=wide?820:360,h=c.height=wide?370:540,x=c.getContext('2d'),p=palette[i%7].split(' ').map(s=>'#'+s)
+ let seed=i*91+47;const rnd=()=> (seed=seed*16807%2147483647)/2147483647
+ const g=x.createLinearGradient(0,0,0,h*.76);g.addColorStop(0,p[0]);g.addColorStop(.68,p[1]);g.addColorStop(1,p[2]);x.fillStyle=g;x.fillRect(0,0,w,h)
+ x.fillStyle=p[2];for(let t=0;t<120;t++){x.globalAlpha=rnd();x.fillRect(rnd()*w,rnd()*h*.6,2,2)}
+ x.globalAlpha=1;x.beginPath();x.arc(w*(.27+rnd()*.46),h*(wide?.32:.46),40+rnd()*47,0,7);x.fill()
+ for(let l=0;l<5;l++){
+ x.fillStyle=p[3];x.globalAlpha=.23+l*.18;x.beginPath();x.moveTo(0,h);let noise=0,phase=rnd()*7
+ for(let u=0;u<=w;u+=2){noise=.95*noise+(rnd()-.5)*9;let v=h*(.5+l*.095)+Math.sin(u*.012+phase)*47+noise;x.lineTo(u,v)
+ if(l>=3&&rnd()>.66){let a=6+rnd()**3*85;x.lineTo(u+4,v-a);x.lineTo(u+10,v+5)}}
+ x.lineTo(w,h);x.fill()}
+ x.globalAlpha=1;x.fillStyle='#fff6de';x.textAlign='center'
+ if(!wide){x.font='bold 37px Georgia';x.fillText(names[i].toUpperCase(),w/2,108,w-38);x.font='16px Georgia';x.fillText('И Р А   С Е В Е Р',w/2,492)}
+ const d=x.getImageData(0,0,w,h);for(let k=0;k<d.data.length;k+=4){let f=(rnd()-.5)*22;for(let j=0;j<3;j++)d.data[k+j]+=f}x.putImageData(d,0,0);return c.toDataURL('image/jpeg',.88)
+}
+const covers=names.map((_,i)=>landscape(i)),genres=['Драма','Фэнтези','Роман','Приключения'],selected=new Set(),saved=new Set(),chapters=['Станция','Пустые улицы','Лодка','Лесная тропа','Перевал','За облаками','На берегу','Возвращение']
+let active=0,current=7,reverse=false,savedOnly=false,strip=false
+reduce.checked=matchMedia('(prefers-reduced-motion: reduce)').matches
+reduce.onchange=()=>{document.body.classList.toggle('still',reduce.checked);if(reduce.checked)document.getAnimations().forEach(a=>a.finish())};reduce.onchange()
+function focusPhone(el){if(innerWidth<=1100)el.scrollIntoView({block:'center',behavior:reduce.checked?'instant':'smooth'})}
+function render(){
+ tags.innerHTML=genres.map((n,i)=>'<button aria-pressed="'+selected.has(i)+'" class="'+(selected.has(i)?'on':'')+'" onclick="toggleTag('+i+')">'+n+(selected.has(i)?' ×':'')+'</button>').join('')
+ $('filter').textContent='Фильтры'+(selected.size?' '+selected.size:'')
+ let ids=names.map((_,i)=>i).filter(i=>(!savedOnly||saved.has(i))&&(!selected.size||selected.has(i%4))&&names[i].toLowerCase().includes(query.value.toLowerCase()))
+ if(reverse)ids.reverse()
+ grid.innerHTML=ids.map(i=>'<button class="book" onclick="choose('+i+',this.firstChild)"><img alt="" src="'+covers[i]+'">'+names[i]+'</button>').join('')||'<p style="grid-column:1/-1">'+(savedOnly?'Нет подходящих книг. Нажмите закладку внизу, чтобы вернуться.':'Ничего не найдено. Измените запрос или жанры.')+'</p>'
+ feed.scrollTop=0
+}
+function toggleTag(i){selected.has(i)?selected.delete(i):selected.add(i);render()}
+function searchMode(open){tools.style.display=open?'none':'flex';searchbox.style.display=open?'flex':'none';if(open)query.focus();else{query.value='';render()}}
+query.onkeydown=e=>{if(e.key==='Escape')searchMode(false)}
+function choose(i,img){
+ active=i;current=7;mode.selectedIndex=0;drawDetail();reader(true)
+ if(img&&!reduce.checked&&innerWidth>1100){
+ const a=img.getBoundingClientRect(),b=$('cover').getBoundingClientRect(),f=img.cloneNode();f.className='fly';document.body.append(f)
+ const rect=r=>({left:r.left+'px',top:r.top+'px',width:r.width+'px',height:r.height+'px'})
+ const anim=f.animate([rect(a),rect(b)],{duration:340,easing:'cubic-bezier(.2,.75,.25,1)'});anim.onfinish=()=>f.remove()
+ }
+ focusPhone(detail)
+}
+function drawDetail(){
+ detail.innerHTML='<div class="bar row" style="padding:12px 16px;background:#'+palette[active%7].split(' ')[0]+'"><button class="circle" aria-label="В каталог" onclick="focusPhone(feed)">'+icon('back')+'</button><span class="sp"></span><button class="circle '+(saved.has(active)?'on':'')+'" aria-label="Отложить" aria-pressed="'+saved.has(active)+'" onclick="saveBook(this)">'+icon(saved.has(active)?'check':'bookmark')+'</button></div><div class="hero" style="--tone:#'+palette[active%7].split(' ')[0]+'"><div class="row meta flash"><img class="cover" id="cover" alt="" src="'+covers[active]+'"><div><h2>'+names[active]+'</h2><small>Ира Север</small>'+genres[active%4]+'　·　EPUB</div></div><button class="primary" onclick="openChapter(current)">'+icon('library')+'　Продолжить · Глава '+(current+1)+'</button></div><div class="panel"><div class="row">Прогресс<span class="sp"></span><b>'+Math.round((current+.5)*12.5)+'%</b></div><div class="track"><i style="width:'+((current+.5)*12.5)+'%"></i></div><small>Глава '+(current+1)+' из 8　·　'+chapters[current]+'</small></div><div style="padding:0 16px 24px"><div class="row"><h3>Главы</h3><span class="sp"></span><button class="bare" style="color:var(--a)" onclick="detail.querySelector(\'.chapter.on\').scrollIntoView({block:\'nearest\'})">К текущей ↓</button></div>'+chapters.map((s,i)=>'<button class="chapter '+(i===current?'on':'')+'" onclick="openChapter('+i+')"><small>0'+(i+1)+'</small>'+s+'<span class="sp"></span>'+(i===current?icon('play'):i<current?icon('check'):'')+'</button>').join('')+'</div>'
+ detail.scrollTop=0
+}
+function saveBook(b){saved.has(active)?saved.delete(active):saved.add(active);b.classList.toggle('on',saved.has(active));b.setAttribute('aria-pressed',saved.has(active));b.innerHTML=icon(saved.has(active)?'check':'bookmark');if(savedOnly)render()}
+function openChapter(i){current=i;mode.selectedIndex=i===7?0:1;drawDetail();reader(false);focusPhone(page)}
+function reader(bottom){
+ const m=mode.selectedIndex;if(m===1&&current===7){current=6;drawDetail()}else if(m!==1&&current!==7){current=7;drawDetail()}
+ const [title,sub,action]=[['Конец книги','Отмечено как прочитанное','К книге'],['Конец главы','Дальше · '+chapters[current+1],'Следующая глава →'],['Вы дочитали до конца','Это последняя доступная глава','Все главы'],['Конец книги','Инкогнито · Прогресс не сохранён','К книге'],['Глава не загрузилась','Проверьте подключение','Повторить']][m]
+ page.innerHTML='<div class="bar row" style="padding:10px 14px"><button class="circle" aria-label="Назад" onclick="focusPhone(detail)">'+icon('back')+'</button><span>'+names[active]+'</span><span class="sp"></span><small>'+(current+1)+' / 8</small></div><article><h2 style="margin:18px 0">'+chapters[current]+'</h2><p>Поезд ушёл за поворот, и на несколько секунд стало слышно, как за станцией шумит река.</p><p>Она прошла через пустую площадь и свернула к старому мосту. Там, за елями, уже виднелась крыша дома.</p><img width="820" height="370" style="height:auto" alt="Солнце над лесистыми склонами" src="'+landscape(active,true)+'"><p>На другом берегу зажглось окно. Кто-то ждал её, как обещал, оставив свет на кухне.</p><p>Она убрала в карман билет и впервые за всю дорогу улыбнулась.</p></article><div class="end"><div class="orn">✧</div><h3>'+title+'</h3><p>'+sub+'</p><button onclick="endAction()">'+action+'</button></div>'
+ if(strip){
+ const a=page.querySelector('article');a.className='strip'
+ a.innerHTML=['Поезд ушёл за поворот.','За елями показалась крыша.','В окне всё ещё горел свет.'].map((s,i)=>'<div class="frame"><img alt="" src="'+landscape(active+2-i,true)+'"><span class="caption">'+s+'</span></div>').join('')
+ }
+ page.scrollTop=bottom?page.scrollHeight:0
+}
+function endAction(){if(mode.selectedIndex===1)openChapter(current+1);else if(mode.selectedIndex===4){mode.selectedIndex=0;reader(true)}else{detail.scrollTop=mode.selectedIndex===2?detail.scrollHeight:0;focusPhone(detail);detail.animate([{opacity:.65},{opacity:1}],reduce.checked?0:240)}}
+render();drawDetail();reader(true)
+</script></html>

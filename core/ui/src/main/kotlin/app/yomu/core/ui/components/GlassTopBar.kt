@@ -1,6 +1,5 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,16 +68,15 @@ fun EditorActionBar(
     navigationIcon: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit,
 ) {
-    val colors = glassTopBarColors(solid = true)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().background(colors.containerColor).windowInsetsPadding(TopAppBarDefaults.windowInsets),
+        Modifier.fillMaxWidth().windowInsetsPadding(TopAppBarDefaults.windowInsets),
     ) {
         val titleRoom = maxWidth - Dimens.touch * (actionCount + 1) - 24.dp
         val stacked = titleRoom < 112.dp * LocalDensity.current.fontScale
         Column {
             TopAppBar(
                 windowInsets = WindowInsets(0),
-                colors = colors,
+                colors = glassTopBarColors(),
                 navigationIcon = navigationIcon,
                 title = { if (!stacked) title() },
                 actions = actions,

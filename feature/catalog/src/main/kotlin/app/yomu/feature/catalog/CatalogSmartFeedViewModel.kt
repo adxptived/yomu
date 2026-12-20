@@ -1044,6 +1044,19 @@ class CatalogSmartFeedViewModel(
             }
         }
         viewModelScope.launch {
+            var wasOffline = !network.online.value
+            network.online.collect { connected ->
+                if (connected && wasOffline) {
+                    // Retain successful shelves, search and scroll position. Do not
+                    // reset the hub or automatically retry authentication errors.
+                    hubTargetGroups.value.flatMap { it.shelfKeys() }.forEach { key ->
+                        if (hubSectionCache[key]?.error.isConnectivityFailure()) scheduleHubSectionLoad(key)
+                    }
+                }
+                wasOffline = !connected
+            }
+        }
+        viewModelScope.launch {
             sources.ready.first { it }
             combine(
                 hubTargetGroups.map { list -> list.flatMap { it.shelfKeys() } }.distinctUntilChanged(),

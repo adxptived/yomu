@@ -11,7 +11,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -24,7 +23,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,8 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -57,18 +54,18 @@ import androidx.compose.ui.unit.dp
 
 /** Expressive motion tokens shared by menus, dialogs, tabs, routes and overlays. */
 object YomuMotion {
-    const val SEARCH_OPEN_MS = 600
-    const val SEARCH_CLOSE_MS = 480
-    const val SEARCH_TEXT_DELAY_MS = 58
+    const val SEARCH_OPEN_MS = 400
+    const val SEARCH_CLOSE_MS = 300
     const val SEARCH_TEXT_REVEAL_FRACTION = 0.58f
     const val SEARCH_FOCUS_THRESHOLD = 0.90f
-    const val PRESS_DOWN_MS = 155
-    const val PRESS_UP_MS = 240
+    const val PRESS_DOWN_MS = 90
+    const val PRESS_UP_MS = 180
     const val SELECTION_MARK_MS = 240
     const val SELECTION_COLOR_MS = 250
     const val SELECTION_MOVE_MS = 280
-    const val MENU_OPEN_MS = 500
-    const val MENU_CLOSE_MS = 360
+    const val MENU_OPEN_MS = 300
+    const val MENU_CLOSE_MS = 180
+    const val PAGER_SETTLE_MS = 360
     const val BACK_SETTLE_MS = 180
     const val NAV_BAR_ENTER_MS = 380
     const val NAV_BAR_EXIT_MS = 200
@@ -84,7 +81,7 @@ object YomuMotion {
     const val COLLAPSE_MS = 220
 
     val GlassEase: Easing = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
-    val ScreenEase: Easing = CubicBezierEasing(0.20f, 0.90f, 0.20f, 1f)
+    val ScreenEase: Easing = CubicBezierEasing(0.22f, 0.62f, 0.24f, 1f)
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
@@ -98,7 +95,7 @@ object YomuMotion {
 
     fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.85f, stiffness = 260f)
 
-    fun <T> pressReturnSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.87f, stiffness = 240f)
+    fun <T> pressReturnSpring(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.86f, stiffness = 520f)
 
     fun <T> effectsTween(durationMs: Int = 220): FiniteAnimationSpec<T> = tween(durationMs, easing = GlassEase)
 }
@@ -165,7 +162,7 @@ fun <S> MotionContent(
         modifier = modifier,
         transitionSpec = {
             if (reduce) {
-                EnterTransition.None togetherWith ExitTransition.None
+                (EnterTransition.None togetherWith ExitTransition.None).using(null)
             } else {
                 (fadeIn(tween(220, easing = GlassEase)) + scaleIn(tween(240, easing = GlassEase), initialScale = 0.90f)) togetherWith
                     fadeOut(tween(140, easing = GlassEase))
@@ -228,25 +225,23 @@ fun Modifier.pressPulse(
     val pressed by interaction.collectIsPressedAsState()
     val reduce = LocalReduceMotion.current
     val active = pressed && enabled
-    val duration = if (active) 75 else YomuMotion.PRESS_UP_MS
-    val tone by animateColorAsState(
-        targetValue = if (active) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f) else Color.Transparent,
+    val duration = if (active) YomuMotion.PRESS_DOWN_MS else YomuMotion.PRESS_UP_MS
+    val tone = MaterialTheme.colorScheme.onSurface
+    val pulse by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
         animationSpec = motionSpec(tween(durationMillis = duration, easing = GlassEase)),
-        label = "press-pulse-tone",
-    )
-    val factor by animateFloatAsState(
-        targetValue = if (active && scaleOnPress && !reduce) 0.97f else 1f,
-        animationSpec = motionSpec(tween(durationMillis = duration, easing = GlassEase)),
-        label = "press-pulse-scale",
+        label = "press-pulse",
     )
     return this
         .graphicsLayer {
-            scaleX = factor
-            scaleY = factor
+            if (scaleOnPress && !reduce) {
+                scaleX = 1f - 0.03f * pulse
+                scaleY = scaleX
+            }
             shape = pulseShape
             clip = pulseShape != RectangleShape
         }
-        .background(tone)
+        .drawBehind { if (pulse > 0f) drawRect(tone, alpha = 0.10f * pulse) }
 }
 
 /**
@@ -264,21 +259,29 @@ fun PopIcon(
     offTint: Color = LocalContentColor.current,
 ) {
     val reduce = LocalReduceMotion.current
-    val scale = remember { Animatable(1f) }
+    val scale = remember(reduce) { Animatable(1f) }
     // Only a change pops: the first composition (and returning to the screen) shows the icon as it is.
-    val first = remember { BooleanArray(1) { true } }
-    LaunchedEffect(on) {
-        if (first[0]) { first[0] = false; return@LaunchedEffect }
-        if (reduce || !on) { scale.snapTo(1f); return@LaunchedEffect }
-        scale.snapTo(0.6f)
-        scale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium))
+    val previous = remember(reduce) { booleanArrayOf(on) }
+    LaunchedEffect(on, scale) {
+        if (reduce || previous[0] == on) return@LaunchedEffect
+        previous[0] = on
+        if (on) scale.animateTo(1.14f, tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase))
+        scale.animateTo(1f, YomuMotion.pressReturnSpring())
     }
     val tint by animateColorAsState(
         if (on) onTint else offTint,
         motionSpec(tween(250, easing = GlassEase)),
         label = "pop-tint",
     )
-    Icon(if (on) onIcon else offIcon, contentDescription, modifier.scale(scale.value), tint = tint)
+    Icon(
+        if (on) onIcon else offIcon,
+        contentDescription,
+        modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scaleX
+        },
+        tint = tint,
+    )
 }
 
 /** Morphs corner radius between resting and active states; instant when motion is reduced. */

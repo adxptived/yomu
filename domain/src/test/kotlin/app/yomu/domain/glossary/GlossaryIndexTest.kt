@@ -7,6 +7,24 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class GlossaryIndexTest {
+    @Test fun ignoredRenameDoesNotCaptureAnUnrelatedRow() {
+        val current = GlossaryEntry(term = "Alpha", updatedAt = 10)
+        val stale = GlossaryEntry(term = "Beta", aliases = listOf("Alpha"), updatedAt = 1)
+        val separate = GlossaryEntry(term = "Beta", updatedAt = 20)
+        val result = GlossaryIndex.merge(listOf(current), listOf(stale, separate))
+        assertEquals(listOf("Alpha", "Beta"), result.entries.map { it.term })
+    }
+
+    @Test fun largeMultilineTablePreservesRowsAndAliases() {
+        val rows = List(10_000) { GlossaryEntry(term = "Term $it", aliases = listOf("Alias $it"), note = "line, one\nline two") }
+        val parsed = GlossaryIndex.parseImport(GlossaryIndex.exportDelimited(rows))
+        assertEquals(0, parsed.rejected)
+        assertEquals(rows.last().note, parsed.entries.last().note)
+        val result = GlossaryIndex.merge(rows, parsed.entries)
+        assertEquals(0, result.added)
+        assertEquals(rows.size, result.total)
+    }
+
     @Test
     fun `normalization ignores case accents and extra whitespace`() {
         assertEquals("elena", GlossaryIndex.normalize("  ÉLENA  "))

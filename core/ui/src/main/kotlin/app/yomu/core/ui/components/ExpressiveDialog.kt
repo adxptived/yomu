@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -91,8 +90,14 @@ private fun ExpressiveDialogCard(
 ) {
     AnimatedVisibility(
         visibleState = visibleState,
-        enter = if (reduce) EnterTransition.None else fadeIn(tween(300, easing = GlassEase)) + scaleIn(tween(420, easing = GlassEase), initialScale = 0.90f),
-        exit = if (reduce) ExitTransition.None else fadeOut(tween(230, easing = GlassEase)) + scaleOut(tween(260, easing = GlassEase), targetScale = 0.92f),
+        enter = if (reduce) EnterTransition.None else {
+            fadeIn(YomuMotion.effectsTween(YomuMotion.CONTENT_ENTER_MS)) +
+                scaleIn(YomuMotion.effectsTween(YomuMotion.MODAL_ENTER_MS), initialScale = 0.94f)
+        },
+        exit = if (reduce) ExitTransition.None else {
+            fadeOut(YomuMotion.effectsTween(YomuMotion.CONTENT_EXIT_MS)) +
+                scaleOut(YomuMotion.effectsTween(YomuMotion.COLLAPSE_MS), targetScale = 0.96f)
+        },
         modifier = modifier,
     ) {
         Card(

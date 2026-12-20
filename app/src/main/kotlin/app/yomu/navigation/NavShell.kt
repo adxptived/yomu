@@ -53,7 +53,7 @@ fun NavShell(
     type: NavigationSuiteType,
     visible: Boolean,
     items: List<NavItem>,
-    selected: Int,
+    selected: () -> Int,
     showLabels: Boolean,
     onSelect: (Int) -> Unit,
     onPress: (Int) -> Unit = {},
@@ -83,12 +83,12 @@ fun NavShell(
     val bar: @Composable () -> Unit = {
         if (visible || onScreen) {
             if (horizontal) {
-                YomuNavRail(items, selected, onSelect, slide, onPress = onPress, resume = resume)
+                YomuNavRail(items, selected(), onSelect, slide, onPress = onPress, resume = resume)
             } else if (type == NavigationSuiteType.NavigationBar) {
                 // No scrim and no reserved strip: the pill floats over the page, exactly like on the tabs.
                 FloatingNavBar(
                     items,
-                    selected,
+                    selected(),
                     showLabels,
                     onSelect,
                     slide,

@@ -1,5 +1,7 @@
 package app.yomu
 
+import androidx.core.view.descendants
+
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
@@ -115,6 +117,16 @@ class AppSmokeTest {
     @After
     fun tearDown() {
         stopKoin()
+    }
+
+    private fun awaitWebBridge(name: String): Any {
+        fun attachedBridge() = compose.runOnIdle {
+            (compose.activity.window.decorView as android.view.ViewGroup).descendants.filterIsInstance<android.webkit.WebView>()
+                .mapNotNull { org.robolectric.Shadows.shadowOf(it).getJavascriptInterface(name) }
+                .singleOrNull()
+        }
+        compose.waitUntil(10_000) { attachedBridge() != null }
+        return checkNotNull(attachedBridge())
     }
 
     private fun awaitText(text: String, timeout: Long = 20_000) = compose.awaitText(text, timeout)
@@ -262,28 +274,45 @@ class AppSmokeTest {
         awaitText("Smoke Test Book")
         settle()
         shot("07_library_book")
-        // Tapping the title opens the details; the cover opens the reader.
+        runBlocking {
+            val settings = GlobalContext.get().get<AppSettings>()
+            settings.commonReader.set(settings.commonReader.get().copy(autoHideMenuSeconds = 0))
+            settings.readerHintsShown.set(true)
+        }
         compose.onAllNodes(hasContentDescription("Smoke Test Book", substring = true))[0].performClick()
-        compose.mainClock.advanceTimeBy(2_000)
-        shot("08_reader")
-
-        // Reader chrome and settings sheet (only for the screenshots: the chrome may be hidden until a tap).
-        runCatching {
-            val view = compose.onAllNodes(hasContentDescription("Settings") and hasClickAction())
-            if (view.fetchSemanticsNodes().isNotEmpty()) {
-                view[0].performClick()
-                compose.onNode(hasText("All reading settings") and hasClickAction()).performClick()
-                compose.mainClock.advanceTimeBy(1_000)
-                shot("09_reader_settings")
-                compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-                compose.waitForIdle()
+        awaitText("Read")
+        awaitText("Add tags or choose a shelf")
+        assertTrue(compose.onAllNodesWithText("Tags and tabs").fetchSemanticsNodes().size == 1)
+        shot("08_book_details")
+        compose.onNode(hasText("Read") and hasClickAction()).performClick()
+        awaitText("Laying out the pages…")
+        // Robolectric attaches the real WebView but does not execute reader.js.
+        val bridge = awaitWebBridge("YomuBridge")
+        compose.runOnIdle {
+            bridge.javaClass.getDeclaredMethod("onReady", String::class.java).apply {
+                isAccessible = true
+                invoke(bridge, """{"pages":2,"starts":[0,1]}""")
             }
         }
-
-        // History lists the opened book; statistics open from its toolbar. The WebView reader does not run under
-        // Robolectric, so a few reading sessions are recorded directly.
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Laying out the pages…").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle {
+            bridge.javaClass.getDeclaredMethod("onTap", Float::class.java, Float::class.java).apply {
+                isAccessible = true
+                invoke(bridge, 0.5f, 0.5f)
+            }
+        }
+        val settingsAction = hasContentDescription("Settings") and hasClickAction()
+        compose.awaitNode(settingsAction)
+        shot("08_reader_controls")
+        compose.onNode(settingsAction).performClick()
+        awaitText("All reading settings")
+        shotScreen("09_reader_settings")
+        dialogBack()
+        back()
+        back()
+        awaitText("Tags and tabs")
+        back()
+        // The history also needs several reading sessions for the statistics screen.
         val bookId = (outcome as ImportOutcome.Added).bookId
         runBlocking {
             val stats = GlobalContext.get().get<StatsRepository>()
@@ -316,6 +345,16 @@ class AppSmokeTest {
     fun wordPageLayoutCanSwitchToTextWithLayoutAsTheDefault() {
         openWordFromJournal()
         compose.awaitNode(hasContentDescription("Text mode"))
+        // Robolectric does not run the layout script. Check the registered bridge
+        // and the page chip separately from real-device document rendering.
+        val layout = awaitWebBridge("YomuLayout")
+        compose.runOnIdle {
+            layout.javaClass.getDeclaredMethod("onReady", Int::class.java).apply {
+                isAccessible = true
+                invoke(layout, 1)
+            }
+        }
+        awaitText("Page 1 of 1")
         shot("248_docx_page_layout")
         compose.onNodeWithContentDescription("Text mode").performClick()
         compose.waitUntilDoesNotExist(hasText("Page layout"), 20_000)
@@ -360,13 +399,22 @@ class AppSmokeTest {
     }
 
     /** Generated comic pages: a coloured page with two panels and a big page number. */
-    private fun writeCbz(file: File, pages: Int) {
+    private fun writeCbz(file: File, pages: Int, fullHeight: Boolean = false) {
         val colors = listOf(0xFFF3E9D2, 0xFFDCE6F2, 0xFFE8DDF0, 0xFFE2F0DC)
         ZipOutputStream(file.outputStream()).use { zip ->
             repeat(pages) { i ->
-                val bmp = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888)
+                val bmp = Bitmap.createBitmap(600, if (fullHeight) 1300 else 900, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 canvas.drawColor(colors[i % colors.size].toInt())
+                if (fullHeight) {
+                    // Distinct coloured edges reveal an opaque bar even when the viewer background is black.
+                    val fill = Paint()
+                    fill.color = 0xFF495798.toInt()
+                    canvas.drawRect(0f, 0f, 600f, 200f, fill)
+                    fill.color = 0xFF277D79.toInt()
+                    canvas.drawRect(0f, 1100f, 600f, 1300f, fill)
+                    canvas.translate(0f, 200f)
+                }
                 val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 8f; color = 0xFF222222.toInt() }
                 canvas.drawRect(30f, 30f, 570f, 420f, stroke)
                 canvas.drawRect(30f, 450f, 570f, 870f, stroke)
@@ -626,7 +674,7 @@ class AppSmokeTest {
 
         // Manga: a generated CBZ opens left to right; since 1.8.0 without the tap zones (they are opt-in again).
         val cbz = File(compose.activity.cacheDir, "Smoke Manga.cbz")
-        writeCbz(cbz, 4)
+        writeCbz(cbz, 4, fullHeight = true)
         val outcome = runBlocking { GlobalContext.get().get<ImportService>().importLocalFile(cbz, "Smoke Manga.cbz") }
         assertTrue("import failed: $outcome", outcome is ImportOutcome.Added)
         clickTab("Library")
@@ -637,7 +685,7 @@ class AppSmokeTest {
         compose.onNode(hasText("Read") and hasClickAction()).performClick()
         // The page number shows once the pages are in; the tap zones ("Back / Menu / Forward") are not shown.
         awaitText("1 / 4")
-        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitUntilDoesNotExist(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), 20_000)
         assertTrue("tap zones shown on opening", compose.onAllNodesWithText("Forward").fetchSemanticsNodes().isEmpty())
         shot("23_manga_reader")
         compose.settlePlatform()
@@ -662,6 +710,7 @@ class AppSmokeTest {
         compose.awaitNode(zoomLock, timeoutMillis = 15_000)
         compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
+        shot("ux_reader_bars")
         runCatching {
             val view = compose.onAllNodes(hasContentDescription("Settings") and hasClickAction())
             if (view.fetchSemanticsNodes().isEmpty()) {

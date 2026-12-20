@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Confirms only the displayed plan. Calls are confined to the settings view model's main dispatcher. */
 internal class RetentionDialog(
     private val fetch: suspend () -> RetentionPreview,
-    private val delete: suspend (List<Long>) -> Int,
+    private val delete: suspend (RetentionPreview) -> Int,
 ) {
     private val current = MutableStateFlow<RetentionPreview?>(null)
     val preview = current.asStateFlow()
@@ -31,7 +31,7 @@ internal class RetentionDialog(
         val plan = current.value?.takeUnless { it.isEmpty } ?: return null
         busy = true
         try {
-            val deleted = delete(plan.plan.delete)
+            val deleted = delete(plan)
             current.value = null
             if (!dismissed) {
                 val updated = fetch()

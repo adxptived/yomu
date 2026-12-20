@@ -159,6 +159,11 @@
     <string name="gloss_export_json">Export JSON</string>
     <string name="gloss_export_csv">Export CSV</string>
     <string name="gloss_export_tsv">Export TSV</string>
+    <string name="gloss_import_target">%1$s\nEntries to delete: %2$d. Invalid rows: %3$d.</string>
+    <string name="gloss_import_result">Added: %1$d · Merged: %2$d · Skipped: %3$d</string>
+    <string name="gloss_import_column">This file has one column. Import each row as a term?</string>
+    <string name="gloss_import_conflict">Entries linked to another book: %1$d. Assign them to this book without their reading positions?</string>
+    <string name="gloss_import_reassign">Reassign and import</string>
     <string name="gloss_import_merge">Import (merge)</string>
     <string name="gloss_import_replace">Import (replace)</string>
     <string name="gloss_exported">Glossary exported</string>
