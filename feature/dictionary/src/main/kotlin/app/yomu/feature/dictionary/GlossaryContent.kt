@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +53,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
@@ -67,6 +69,7 @@ import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.rememberCollapsibleSearchHeader
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.glossary.GlossaryEntry
 import app.yomu.domain.glossary.GlossaryIndex
@@ -133,97 +136,108 @@ fun GlossaryContent(
     var bookMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
 
+    val searchHeader = rememberCollapsibleSearchHeader("glossary-search")
+    val hasActiveFilter = query.isNotBlank() || bookFilter != null || kindFilter != null
+    val headerVisible = hasActiveFilter || !searchHeader.compact
+    LaunchedEffect(hasActiveFilter) {
+        if (hasActiveFilter) searchHeader.expand()
+    }
+
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(88.dp))) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Dimens.xs)) {
-                    SearchField(
-                        query = query,
-                        onQueryChange = { viewModel.query.value = it },
-                        placeholder = stringResource(R.string.gloss_search),
-                        modifier = Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s),
-                    )
-                    Box {
-                        GlassIconButton(onClick = { bookMenu = true }) {
-                            Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book))
-                        }
-                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_all_books),
-                                icon = Icons.AutoMirrored.Filled.LibraryBooks,
-                                selected = bookFilter == null,
-                                onClick = { bookMenu = false; viewModel.bookFilter.value = null },
-                            )
-                            booksWithEntries.forEach { (id, title) ->
+        Column(Modifier.fillMaxSize().nestedScroll(searchHeader)) {
+            ExpandVisibility(visible = headerVisible) {
+                Column(Modifier.fillMaxWidth().padding(top = topInset)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = Dimens.xs)) {
+                        SearchField(
+                            query = query,
+                            onQueryChange = { viewModel.query.value = it },
+                            placeholder = stringResource(R.string.gloss_search),
+                            modifier = Modifier.weight(1f).padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s),
+                        )
+                        Box {
+                            GlassIconButton(onClick = { bookMenu = true }) {
+                                Icon(Icons.Default.Book, stringResource(R.string.gloss_filter_book))
+                            }
+                            YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
                                 YomuMenuItem(
-                                    text = title,
-                                    icon = Icons.Default.Book,
-                                    selected = bookFilter == id,
-                                    onClick = { bookMenu = false; viewModel.bookFilter.value = id },
+                                    text = stringResource(R.string.gloss_all_books),
+                                    icon = Icons.AutoMirrored.Filled.LibraryBooks,
+                                    selected = bookFilter == null,
+                                    onClick = { bookMenu = false; viewModel.bookFilter.value = null },
+                                )
+                                booksWithEntries.forEach { (id, title) ->
+                                    YomuMenuItem(
+                                        text = title,
+                                        icon = Icons.Default.Book,
+                                        selected = bookFilter == id,
+                                        onClick = { bookMenu = false; viewModel.bookFilter.value = id },
+                                    )
+                                }
+                            }
+                        }
+                        GlassIconButton(onClick = { adding = true }) { Icon(ActionIcons.Add, stringResource(R.string.gloss_add)) }
+                        Box {
+                            GlassIconButton(onClick = { moreMenu = true }) {
+                                Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more))
+                            }
+                            YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                                if (!incognito) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.gloss_export_json), icon = Icons.Default.FileDownload,
+                                        onClick = {
+                                            moreMenu = false
+                                            exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
+                                        },
+                                    )
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.gloss_export_csv), icon = Icons.Default.FileDownload,
+                                        onClick = {
+                                            moreMenu = false
+                                            exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
+                                        },
+                                    )
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.gloss_export_tsv), icon = Icons.Default.FileDownload,
+                                        onClick = {
+                                            moreMenu = false
+                                            exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
+                                        },
+                                    )
+                                    HorizontalDivider()
+                                }
+                                YomuMenuItem(
+                                    text = stringResource(R.string.gloss_import_merge), icon = Icons.Default.FileUpload,
+                                    onClick = {
+                                        moreMenu = false
+                                        importReplace = false
+                                        importer.launch(arrayOf("*/*"))
+                                    },
+                                )
+                                YomuMenuItem(
+                                    text = stringResource(R.string.gloss_import_replace), icon = Icons.Default.FileUpload,
+                                    onClick = {
+                                        moreMenu = false
+                                        importReplace = true
+                                        importer.launch(arrayOf("*/*"))
+                                    },
                                 )
                             }
                         }
                     }
-                    GlassIconButton(onClick = { adding = true }) { Icon(ActionIcons.Add, stringResource(R.string.gloss_add)) }
-                    Box {
-                        GlassIconButton(onClick = { moreMenu = true }) {
-                            Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more))
-                        }
-                        YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                            if (!incognito) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.gloss_export_json), icon = Icons.Default.FileDownload,
-                                    onClick = {
-                                        moreMenu = false
-                                        exporters[GlossaryExportFormat.JSON]?.launch("glossary.json")
-                                    },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(R.string.gloss_export_csv), icon = Icons.Default.FileDownload,
-                                    onClick = {
-                                        moreMenu = false
-                                        exporters[GlossaryExportFormat.CSV]?.launch("glossary.csv")
-                                    },
-                                )
-                                YomuMenuItem(
-                                    text = stringResource(R.string.gloss_export_tsv), icon = Icons.Default.FileDownload,
-                                    onClick = {
-                                        moreMenu = false
-                                        exporters[GlossaryExportFormat.TSV]?.launch("glossary.tsv")
-                                    },
-                                )
-                                HorizontalDivider()
-                            }
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_import_merge), icon = Icons.Default.FileUpload,
-                                onClick = {
-                                    moreMenu = false
-                                    importReplace = false
-                                    importer.launch(arrayOf("*/*"))
-                                },
-                            )
-                            YomuMenuItem(
-                                text = stringResource(R.string.gloss_import_replace), icon = Icons.Default.FileUpload,
-                                onClick = {
-                                    moreMenu = false
-                                    importReplace = true
-                                    importer.launch(arrayOf("*/*"))
-                                },
-                            )
-                        }
+                    val kindChips = listOf(ChipItem(stringResource(R.string.gloss_kind_all), kindFilter == null, onClick = {
+                        viewModel.kindFilter.value = null
+                    })) + GlossaryKind.entries.map { k ->
+                        ChipItem(stringResource(kindLabel(k)), kindFilter == k, onClick = {
+                            viewModel.kindFilter.value = if (kindFilter == k) null else k
+                        })
                     }
+                    FilterChipsRow(kindChips, modifier = Modifier.padding(bottom = Dimens.xs))
                 }
             }
-            item {
-                val kindChips = listOf(ChipItem(stringResource(R.string.gloss_kind_all), kindFilter == null, onClick = {
-                    viewModel.kindFilter.value = null
-                })) + GlossaryKind.entries.map { k ->
-                    ChipItem(stringResource(kindLabel(k)), kindFilter == k, onClick = {
-                        viewModel.kindFilter.value = if (kindFilter == k) null else k
-                    })
-                }
-                FilterChipsRow(kindChips, modifier = Modifier.padding(bottom = Dimens.xs))
-            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(top = if (headerVisible) 0.dp else topInset, bottom = navBarBottomPadding(88.dp)),
+            ) {
             if (bookFilter != null) {
                 item {
                     ListItem(
@@ -293,6 +307,7 @@ fun GlossaryContent(
                     modifier = Modifier.clickable { editing = entry },
                 )
             }
+        }
         }
         YomuSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.m)))
     }

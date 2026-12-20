@@ -45,78 +45,20 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.CollapsibleSearchHeaderState
+import app.yomu.core.ui.components.CollapsibleSearchMs
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.motionSpec
+import app.yomu.core.ui.components.rememberCollapsibleSearchHeader
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-@Stable
-internal class CatalogHeaderState(
-    private val collapseThreshold: Float,
-    private val expandThreshold: Float = collapseThreshold * 2.6f,
-    private val topPullThreshold: Float = collapseThreshold * 0.65f,
-    private val flingExpandVelocity: Float = Float.POSITIVE_INFINITY,
-) : NestedScrollConnection {
-    var compact by mutableStateOf(false)
-        private set
-    private var distance = 0f
-    private var topPull = 0f
-
-    fun expand() {
-        compact = false
-        distance = 0f
-        topPull = 0f
-    }
-
-    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (source != NestedScrollSource.UserInput) return Offset.Zero
-        if (available.y > 0f) {
-            // Pulling down at the very top expands promptly without requiring a huge gesture.
-            distance = 0f
-            topPull += available.y
-            if (compact && topPull >= topPullThreshold) {
-                expand()
-            }
-        } else if (consumed.y != 0f) {
-            topPull = 0f
-            distance = if (distance * consumed.y < 0f) consumed.y else distance + consumed.y
-            if (!compact && distance <= -collapseThreshold) {
-                compact = true
-                distance = 0f
-            } else if (compact && distance >= expandThreshold) {
-                // Comfortable upward scroll brings the search bar back without reacting to tiny nudges.
-                expand()
-            }
-        }
-        return Offset.Zero
-    }
-
-    override suspend fun onPreFling(available: Velocity): Velocity {
-        if (compact && available.y >= flingExpandVelocity) {
-            // Telegram-style brisk upward flick reveals the search bar immediately.
-            expand()
-        } else {
-            // Never carry leftover upward distance across separate slow short nudges.
-            distance = 0f
-            topPull = 0f
-        }
-        return Velocity.Zero
-    }
-}
+internal typealias CatalogHeaderState = CollapsibleSearchHeaderState
 
 @Composable
-internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState {
-    val density = LocalDensity.current
-    val collapseThreshold = with(density) { 32.dp.toPx() }
-    val expandThreshold = with(density) { 84.dp.toPx() }
-    val topPullThreshold = with(density) { 20.dp.toPx() }
-    val flingExpandVelocity = with(density) { 1100.dp.toPx() }
-    return remember(key, collapseThreshold, expandThreshold, topPullThreshold, flingExpandVelocity) {
-        CatalogHeaderState(collapseThreshold, expandThreshold, topPullThreshold, flingExpandVelocity)
-    }
-}
+internal fun rememberCatalogHeader(key: Any?): CatalogHeaderState = rememberCollapsibleSearchHeader(key)
 
 private class TabSwipe(val managing: Boolean, val switch: () -> Unit)
 private val LocalTabSwipe = compositionLocalOf<TabSwipe?> { null }
@@ -254,7 +196,7 @@ internal fun CatalogHeaderRows(
     }
 }
 
-internal const val CatalogCollapseMs = 420
+internal const val CatalogCollapseMs = CollapsibleSearchMs
 
 private fun smoothStep(value: Float): Float {
     val t = value.coerceIn(0f, 1f)

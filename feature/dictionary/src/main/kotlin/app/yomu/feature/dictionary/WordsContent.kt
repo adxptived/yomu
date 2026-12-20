@@ -3,6 +3,15 @@ package app.yomu.feature.dictionary
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -55,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -68,13 +78,16 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalIncognito
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
@@ -83,11 +96,13 @@ import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
+import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.copyToClipboard
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.motionItem
+import app.yomu.core.ui.components.rememberCollapsibleSearchHeader
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.domain.export.WordFormat
@@ -165,9 +180,30 @@ fun WordsContent(
             }
         }
     }
+    val searchHeader = rememberCollapsibleSearchHeader("words-search")
+    val headerVisible = selection.isNotEmpty() || filtered || !searchHeader.compact
+    LaunchedEffect(selection.isNotEmpty(), filtered) {
+        if (selection.isNotEmpty() || filtered) searchHeader.expand()
+    }
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            if (selection.isNotEmpty()) {
+        Column(Modifier.fillMaxSize().nestedScroll(searchHeader)) {
+            val reduceMotion = LocalReduceMotion.current
+            ExpandVisibility(visible = headerVisible) {
+            AnimatedContent(
+                targetState = selection.isNotEmpty(),
+                transitionSpec = {
+                    if (reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) +
+                            slideInVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase)) { if (targetState) -it / 4 else it / 4 }) togetherWith
+                            (fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)) +
+                                slideOutVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase)) { if (targetState) it / 4 else -it / 4 })
+                    }
+                },
+                label = "words-selection-bar",
+            ) { selecting ->
+            if (selecting) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = Dimens.s, end = Dimens.s, top = topInset),
                     verticalAlignment = Alignment.CenterVertically,
@@ -207,6 +243,7 @@ fun WordsContent(
                     }
                 }
             } else {
+                Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = topInset, end = Dimens.xs)) {
                     SearchField(
                         query,
@@ -280,6 +317,9 @@ fun WordsContent(
                     tags.forEach { t -> add(ChipItem("#$t", tag == t, { viewModel.tag.value = if (tag == t) null else t })) }
                 }
                 FilterChipsRow(chips)
+                }
+            }
+            }
             }
             when (val s = items) {
                 UiState.Loading -> SkeletonList()
@@ -291,7 +331,7 @@ fun WordsContent(
                     onAction = if (filtered) clearFilters else null,
                 )
                 is UiState.Error -> ErrorState(s.error, onRetry = viewModel::retry)
-                is UiState.Data -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding(88.dp))) {
+                is UiState.Data -> LazyColumn(contentPadding = PaddingValues(top = if (headerVisible) 0.dp else topInset, bottom = navBarBottomPadding(88.dp))) {
                     items(s.value, key = { it.id }) { w ->
                         val selected = w.id in selection
                         SwipeActionsBox(

@@ -62,6 +62,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -74,16 +75,22 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -101,7 +108,10 @@ import app.yomu.core.datastore.SecretPref
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.CollapsibleSearchHeaderRows
+import app.yomu.core.ui.components.CollapsibleSearchMs
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
@@ -126,12 +136,15 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.navBarBottomPadding
+import app.yomu.core.ui.components.rememberCollapsibleSearchHeader
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.backup.RestorePhase
 import app.yomu.data.backup.RestoreResult
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Sections of the settings screen. [items] are the titles used by the settings search. */
@@ -236,7 +249,44 @@ fun SettingsScreen(
     BackHandler(enabled = section == null && query.isNotEmpty()) { query = "" }
 
     val rootList = rememberLazyListState()
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val searchHeader = rememberCollapsibleSearchHeader("settings-root")
+    val searchFocusRequester = remember { FocusRequester() }
+    var focusSearchOnExpand by remember { mutableStateOf(false) }
+    val compactAllowed = density.fontScale < 1.5f && configuration.screenWidthDp >= 340
+    val headerCompact = section == null && compactAllowed && searchHeader.compact && query.isBlank()
+    var expandedHeaderPx by remember(density) { mutableIntStateOf(0) }
+    var lastHeaderPx by remember { mutableIntStateOf(0) }
+    var wasHeaderCompact by remember { mutableStateOf(headerCompact) }
+    var headerSettling by remember { mutableStateOf(false) }
+    LaunchedEffect(headerCompact) {
+        if (headerCompact != wasHeaderCompact) {
+            wasHeaderCompact = headerCompact
+            headerSettling = true
+            delay(CollapsibleSearchMs + 60L)
+            headerSettling = false
+        }
+    }
+    LaunchedEffect(lastHeaderPx, headerCompact, headerSettling, section) {
+        if (section == null && !headerCompact && lastHeaderPx > 0) {
+            expandedHeaderPx = if (headerSettling) maxOf(expandedHeaderPx, lastHeaderPx) else lastHeaderPx
+        }
+    }
+    LaunchedEffect(query, compactAllowed, section) {
+        if (query.isNotBlank() || !compactAllowed || section != null) {
+            searchHeader.expand()
+        }
+    }
+    LaunchedEffect(rootList, section) {
+        if (section == null) {
+            snapshotFlow { rootList.firstVisibleItemIndex == 0 && rootList.firstVisibleItemScrollOffset == 0 }
+                .distinctUntilChanged()
+                .collect { atTop -> if (atTop) searchHeader.expand() }
+        }
+    }
     if (section == null && onBack == null) OnTabReselect { reduced ->
+        searchHeader.expand()
         if (reduced) rootList.scrollToItem(0) else rootList.animateScrollToItem(0)
     }
 
@@ -253,24 +303,71 @@ fun SettingsScreen(
             ) { page ->
                 val pageBackdrop = rememberHazeState()
                 val isRootHeader = page == null && onBack == null
+                val rootTopInset = with(density) { expandedHeaderPx.toDp() }
 
                 Scaffold(
+                    modifier = if (page == null) Modifier.nestedScroll(searchHeader) else Modifier,
                     contentWindowInsets = topLevelContentInsets(),
                     topBar = {
                         GlassTopBarBackground(pageBackdrop) {
-                            Column {
+                            Column(
+                                Modifier.fillMaxWidth().onSizeChanged {
+                                    if (page == null) lastHeaderPx = it.height
+                                },
+                            ) {
                                 if (isRootHeader) {
-                                    Box(
-                                        Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        Text(
-                                            stringResource(CoreR.string.settings),
-                                            style = MaterialTheme.typography.headlineSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                    CollapsibleSearchHeaderRows(
+                                        compact = headerCompact,
+                                        collapsedButtonsWidth = 56.dp,
+                                        rowOffset = 48.dp,
+                                        title = {
+                                            Box(
+                                                Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
+                                                contentAlignment = Alignment.CenterStart,
+                                            ) {
+                                                Text(
+                                                    stringResource(CoreR.string.settings),
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        },
+                                    ) { collapsed, _ ->
+                                        LaunchedEffect(focusSearchOnExpand, collapsed) {
+                                            if (focusSearchOnExpand && !collapsed) {
+                                                searchFocusRequester.requestFocus()
+                                                focusSearchOnExpand = false
+                                            }
+                                        }
+                                        if (collapsed) {
+                                            Box(
+                                                Modifier.statusBarsPadding().heightIn(min = 52.dp).padding(end = Dimens.m),
+                                                contentAlignment = Alignment.CenterEnd,
+                                            ) {
+                                                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+                                                    GlassIconButton(
+                                                        onClick = {
+                                                            searchHeader.expand()
+                                                            focusSearchOnExpand = true
+                                                        },
+                                                    ) {
+                                                        Icon(ActionIcons.Search, stringResource(R.string.set_search))
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            SearchField(
+                                                query = query,
+                                                onQueryChange = { query = it },
+                                                placeholder = stringResource(R.string.set_search),
+                                                focusRequester = searchFocusRequester,
+                                                modifier = Modifier
+                                                    .statusBarsPadding()
+                                                    .padding(end = Dimens.l, top = Dimens.xs, bottom = Dimens.s),
+                                            )
+                                        }
                                     }
                                 } else {
                                     TopAppBar(
@@ -288,16 +385,18 @@ fun SettingsScreen(
                                             }
                                         },
                                     )
+                                    if (page == null) {
+                                        SearchField(
+                                            query = query,
+                                            onQueryChange = { query = it },
+                                            placeholder = stringResource(R.string.set_search),
+                                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                        )
+                                    }
                                 }
-                                if (page == null) {
-                                    SearchField(
-                                        query = query,
-                                        onQueryChange = { query = it },
-                                        placeholder = stringResource(R.string.set_search),
-                                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
-                                    )
+                                ExpandVisibility(visible = busy) {
+                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
                                 }
-                                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
                             }
                         }
                     },
@@ -308,7 +407,7 @@ fun SettingsScreen(
                                 query = query,
                                 listState = rootList,
                                 settings = viewModel.settings,
-                                topInset = padding.calculateTopPadding(),
+                                topInset = if (isRootHeader && rootTopInset > 0.dp) rootTopInset else padding.calculateTopPadding(),
                                 update = updateAvailable,
                                 updateReady = updateReady,
                                 onUpdate = {
