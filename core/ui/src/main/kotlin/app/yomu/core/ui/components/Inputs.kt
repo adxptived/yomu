@@ -132,7 +132,12 @@ fun SearchField(
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
     val glassSize = remember { mutableStateOf(IntSize.Zero) }
-    Box(modifier.fillMaxWidth().glassFieldPull(glassSize), contentAlignment = Alignment.Center) {
+    val shared = reveal == null && glass == GlassBackdrop.AlreadyBlurred &&
+        supportsGlassMaterial() && LocalGlassSurfaces.current != null
+    val field = if (shared) {
+        Modifier.glassMaterialPress(null, LocalGlassSurfaces.current, GlassFinishRole.Search, Color.Transparent, glassSize = glassSize)
+    } else Modifier.glassFieldPull(glassSize)
+    Box(modifier.fillMaxWidth().then(field), contentAlignment = Alignment.Center) {
         Box(
             Modifier.matchParentSize().padding(vertical = 4.dp).onSizeChanged { glassSize.value = it }.layout { measurable, constraints ->
                 val full = constraints.maxWidth
@@ -140,7 +145,7 @@ fun SearchField(
                 val width = start + ((full - start) * (reveal?.value ?: 1f)).roundToInt()
                 val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                 layout(full, child.height) { child.placeRelative(full - width, 0) }
-            }.glassFinish(GlassFinishRole.Search, CircleShape, glass),
+            }.then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, glass)),
         )
         BasicTextField(
             value = query,

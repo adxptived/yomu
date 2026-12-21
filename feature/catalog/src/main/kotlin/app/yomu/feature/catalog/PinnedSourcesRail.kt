@@ -55,14 +55,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.components.ActionIcons
-import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalReduceMotion
-import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.theme.Dimens
-import app.yomu.core.ui.components.glassAccent
-import app.yomu.core.ui.components.glassAccentTint
+import app.yomu.core.ui.components.glassBarControl
 import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
@@ -169,8 +165,7 @@ internal fun PinnedSourcesRail(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .size(36.dp)
-                            .glassPress(interaction)
-                            .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                            .glassBarControl(interaction, GlassFinishRole.Tool)
                             .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onAddSource)
                             .semantics { contentDescription = addLabel },
                         contentAlignment = Alignment.Center,
@@ -200,11 +195,6 @@ private fun RailPillSurface(
     val scheme = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
     val contentColor = if (selected) glassAccentContentColor() else scheme.onSurfaceVariant
-    val finish = if (selected) {
-        Modifier.glassAccent(CircleShape)
-    } else {
-        Modifier.glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
-    }
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = source,
@@ -220,8 +210,7 @@ private fun RailPillSurface(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 36.dp)
-            .glassPress(source, contactTint = if (selected) glassAccentTint() else Color.Transparent)
-            .then(finish)
+            .glassBarControl(source, if (selected) GlassFinishRole.Tool else GlassFinishRole.Search, accent = selected)
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {

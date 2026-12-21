@@ -85,7 +85,7 @@ fun PillTabRow(
     onAdd: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
 ) {
-    val glassRow = remember { GlassTabRow() }
+    val glassRow = remember { GlassSurfaceGroup() }
     val selectedTab = remember(selected) { BringIntoViewRequester() }
     var selectedPlaced by remember(selected) { mutableStateOf(false) }
     LaunchedEffect(selectedTab, selectedPlaced) {
@@ -120,7 +120,7 @@ fun PillTabRow(
             Row(
                 reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp)
                     .graphicsLayer { translationY = -1.5.dp.toPx() * 4f * selection * (1f - selection) }
-                    .glassTabPress(interaction, glassRow, GlassFinishRole.Search, bg)
+                    .glassMaterialPress(interaction, glassRow, GlassFinishRole.Search, bg)
                     .combinedClickable(interaction, LocalIndication.current, onClick = { onSelect(tab.key) }, onLongClick = longPress)
                     .clearAndSetSemantics {
                         text = AnnotatedString(spoken)
@@ -151,7 +151,7 @@ fun PillTabRow(
                 Modifier
                     .minimumInteractiveComponentSize()
                     .size(36.dp)
-                    .glassTabPress(addInteraction, glassRow, GlassFinishRole.Tool, Color.Transparent)
+                    .glassMaterialPress(addInteraction, glassRow, GlassFinishRole.Tool, Color.Transparent)
                     .combinedClickable(interactionSource = addInteraction, indication = LocalIndication.current, onClick = onAdd)
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
@@ -191,9 +191,7 @@ fun GlassPill(
         Modifier.clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
     }
     Box(
-        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(source, contactTint = highlight)
-            .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
-            .background(highlight)
+        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassBarControl(source, highlight = highlight)
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {

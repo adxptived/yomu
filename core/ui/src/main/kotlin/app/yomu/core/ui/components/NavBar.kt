@@ -164,6 +164,13 @@ fun FloatingNavBar(
         contentAlignment = Alignment.Center,
     ) {
 
+        val glass = backdrop?.let { GlassBackdrop.Capture(it) }
+            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid
+        val group = if (supportsGlassMaterial()) LocalGlassSurfaces.current else null
+        val tint = palette.dockTint.copy(alpha = palette.dockTint.alpha * incognitoLevel)
+        val dock = rememberGlassMaterial(group, glass, tint)
+        val action = rememberGlassMaterial(group, glass)
+        if (group != null) Spacer(Modifier.matchParentSize().joinedGlass(group, glass))
         val compact = resume != null && maxWidth < 368.dp
         val margin = FloatingNavBarDefaults.sideMargin(maxWidth, resume != null)
         Row(
@@ -175,26 +182,27 @@ fun FloatingNavBar(
                 shape = CircleShape,
                 color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f).glassDockPull(),
+                modifier = Modifier.weight(1f).glassDockPull(dock),
             ) {
-                NavBarItems(
-                    items = items,
-                    selected = selected,
-                    showLabels = showLabels,
-                    onSelect = onSelect,
-                    onPress = onPress,
-                    incognitoLevel = incognitoLevel,
-                    modifier = Modifier.glassFinish(
-                        GlassFinishRole.Dock,
-                        CircleShape,
-                        backdrop?.let { GlassBackdrop.Capture(it) }
-                            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
-                        tintOverlay = if (incognitoLevel > 0f) palette.dockTint.copy(alpha = palette.dockTint.alpha * incognitoLevel) else Color.Transparent,
-                        rimTint = if (incognitoLevel > 0f) palette.rim.copy(alpha = incognitoLevel) else Color.Transparent,
+                Box {
+                    Spacer(
+                        Modifier.matchParentSize().unjoinedGlass(dock).glassFinish(
+                            GlassFinishRole.Dock, CircleShape, glass, tintOverlay = tint,
+                            rimTint = palette.rim.copy(alpha = incognitoLevel),
+                        ),
                     )
-                        .height(FloatingNavBarDefaults.pillHeight(showLabels))
-                        .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 0.dp),
-                )
+                    NavBarItems(
+                        items = items,
+                        selected = selected,
+                        showLabels = showLabels,
+                        onSelect = onSelect,
+                        onPress = onPress,
+                        incognitoLevel = incognitoLevel,
+                        modifier = Modifier
+                            .height(FloatingNavBarDefaults.pillHeight(showLabels))
+                            .padding(horizontal = if (compact) 0.dp else 6.dp, vertical = 0.dp),
+                    )
+                }
             }
             var lastResume by remember { mutableStateOf(resume) }
             if (resume != null) lastResume = resume
@@ -220,6 +228,7 @@ fun FloatingNavBar(
                     NavResumeButton(
                         it,
                         inDock = true,
+                        material = action,
                         backdrop = backdrop,
                         diameter = FloatingNavBarDefaults.pillHeight(showLabels),
                         translucentFallback = translucentFallback,
@@ -235,6 +244,7 @@ fun FloatingNavBar(
 private fun NavResumeButton(
     action: NavResumeAction,
     inDock: Boolean = false,
+    material: GlassMaterial? = null,
     backdrop: HazeState? = null,
     diameter: androidx.compose.ui.unit.Dp = 48.dp,
     translucentFallback: Boolean = false,
@@ -253,19 +263,13 @@ private fun NavResumeButton(
 
     Box {
         Surface(
-            modifier = if (inDock) Modifier.dockActionPull(interaction) else Modifier.glassPress(interaction),
+            modifier = if (inDock) Modifier.dockActionPull(interaction, material) else Modifier.glassPress(interaction),
             shape = shape,
             color = Color.Transparent,
             contentColor = colors.onSurface,
         ) {
             Box(
                 Modifier.size(diameter)
-                    .glassFinish(
-                        GlassFinishRole.Dock,
-                        shape,
-                        backdrop?.let { GlassBackdrop.Capture(it) }
-                            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
-                    )
                     .combinedClickable(
                         interactionSource = interaction,
                         indication = if (LocalReduceMotion.current) LocalIndication.current else null,
@@ -282,6 +286,13 @@ private fun NavResumeButton(
                     },
                 contentAlignment = Alignment.Center,
             ) {
+                Spacer(
+                    Modifier.matchParentSize().unjoinedGlass(material).glassFinish(
+                        GlassFinishRole.Dock, shape,
+                        backdrop?.let { GlassBackdrop.Capture(it) }
+                            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
+                    ),
+                )
                 if (fraction != null) {
                     val sweep by animateMotionFloat(fraction, "resume-progress")
                     Spacer(Modifier.size(diameter - 16.dp).drawBehind {

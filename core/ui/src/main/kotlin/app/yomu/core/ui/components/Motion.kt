@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
@@ -344,32 +346,50 @@ fun Modifier.glassPress(
     }
 
 @Composable
-internal fun Modifier.glassTabPress(
-    source: InteractionSource,
-    row: GlassTabRow,
+internal fun supportsGlassMaterial() = android.os.Build.VERSION.SDK_INT >= 33 && !LocalReduceMotion.current &&
+    LocalGlassOverlayView.current === LocalView.current && LocalView.current.isHardwareAccelerated &&
+    LocalGlassContacts.current != null
+
+/** Shared surface for controls on a bar which already supplies its blur. */
+@Composable
+fun Modifier.glassBarControl(
+    source: InteractionSource? = null,
+    role: GlassFinishRole = GlassFinishRole.Search,
+    accent: Boolean = false,
+    highlight: Color = Color.Transparent,
+): Modifier = glassMaterialPress(source, LocalGlassSurfaces.current, role, highlight, accent)
+
+@Composable
+internal fun Modifier.glassMaterialPress(
+    source: InteractionSource?,
+    row: GlassSurfaceGroup?,
     role: GlassFinishRole,
     highlight: Color,
+    accent: Boolean = false,
+    glassSize: State<IntSize>? = null,
 ): Modifier {
-    if (android.os.Build.VERSION.SDK_INT < 33 || LocalReduceMotion.current ||
-        LocalGlassOverlayView.current !== LocalView.current || !LocalView.current.isHardwareAccelerated ||
-        LocalGlassContacts.current == null
-    ) {
-        return glassPress(source, contactTint = highlight)
-            .glassFinish(role, CircleShape, GlassBackdrop.AlreadyBlurred).background(highlight)
+    val overlay = if (accent) glassAccentOverlay() else Color.Transparent
+    if (android.os.Build.VERSION.SDK_INT < 33 || row == null || !supportsGlassMaterial()) {
+        val press = if (source == null) glassFieldPull(glassSize)
+            else glassPress(source, glassSize = glassSize, contactTint = if (accent) glassAccentTint() else highlight)
+        if (glassSize != null) return press
+        return press.glassFinish(role, CircleShape, GlassBackdrop.AlreadyBlurred, overlay).background(highlight)
     }
     val colors = MaterialTheme.colorScheme
     val dark = isDarkScheme()
-    val tint = role.base(colors.background, colors.surfaceContainerHigh, dark).onBlurredBar(dark)
-    val tab = remember(row, source, role, dark) { GlassTab(row, role, dark) }
-    val pressed by source.collectIsPressedAsState()
-    return liquidPull(source, pressed, GlassTarget.Button, contactTint = highlight, tab = tab)
-        .tabMaterial(tab, tint, highlight).clip(CircleShape)
+    val tint = overlay.compositeOver(role.base(colors.background, colors.surfaceContainerHigh, dark)).onBlurredBar(dark)
+    val material = remember(row, source, role, dark) { GlassMaterial(row, role, dark) }
+    val pressed = source?.collectIsPressedAsState()?.value ?: false
+    val kind = if (source == null) GlassTarget.Field else GlassTarget.Button
+    val surface = liquidPull(source ?: Unit, pressed, kind, glassSize, highlight.compositeOver(tint), material)
+        .drawGlassMaterial(material, tint, highlight)
+    return if (glassSize == null) surface.clip(CircleShape) else surface
 }
 
-/** Applied outside the clipped surface so the rim, backdrop and tab contents travel together. */
+/** Applied outside the clipped surface so the rim, backdrop and material contents travel together. */
 @Composable
-internal fun Modifier.glassDockPull(): Modifier =
-    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Dock)
+internal fun Modifier.glassDockPull(material: GlassMaterial?): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Dock, material = material)
 
 /** Do not consume pointer changes: the field still owns selection, caret and IME gestures. */
 @Composable
@@ -378,10 +398,10 @@ fun Modifier.glassFieldPull(glassSize: State<IntSize>? = null): Modifier =
 
 /** Give the floating action enough travel to meet the dock on a short horizontal pull. */
 @Composable
-internal fun Modifier.dockActionPull(source: InteractionSource): Modifier =
+internal fun Modifier.dockActionPull(source: InteractionSource, material: GlassMaterial?): Modifier =
     if (LocalReduceMotion.current) this else {
         val pressed by source.collectIsPressedAsState()
-        liquidPull(source, pressed, GlassTarget.DockAction)
+        liquidPull(source, pressed, GlassTarget.DockAction, material = material)
     }
 
 private enum class GlassTarget { Button, Field, Dock, DockAction }
@@ -393,7 +413,7 @@ private fun Modifier.liquidPull(
     kind: GlassTarget,
     glassSize: State<IntSize>? = null,
     contactTint: Color = Color.Transparent,
-    tab: GlassTab? = null,
+    material: GlassMaterial? = null,
 ): Modifier {
     // Clickable cancels outside its bounds. Keep tracking the original pointer independently.
     var held by remember(key) { mutableStateOf(false) }
@@ -415,7 +435,7 @@ private fun Modifier.liquidPull(
     val distance = drag.getDistance()
     val resistance = when (kind) {
         GlassTarget.DockAction -> 195f
-        GlassTarget.Button -> 290f
+        GlassTarget.Button -> if (material?.dockTarget?.value != null) 90f else 290f
         GlassTarget.Dock, GlassTarget.Field -> 465f
     }
     val pull by animateOffsetAsState(drag / (distance + resistance), response, label = "glass-pull")
@@ -433,7 +453,7 @@ private fun Modifier.liquidPull(
         tween(if (held) 85 else 330, easing = GlassEase),
         label = "glass-contact",
     )
-    val touch = observeGlassTouch(key, onEnd = {
+    val touch = observeGlassTouch(key, material, kind == GlassTarget.Button, onEnd = {
         held = false
         drag = Offset.Zero
     }) { origin, position, _ ->
@@ -445,7 +465,16 @@ private fun Modifier.liquidPull(
     // semantics in the original row and let the row clip normally during scrolling.
     val scope = LocalSharedTransitionScope.current
     val moving by remember(key) { derivedStateOf { held || pressure != 0f || pull != Offset.Zero || strain != Offset.Zero } }
-    val layer = if (moving && scope != null && LocalGlassOverlayView.current === LocalView.current) {
+    // The dock is drawn above the scrolling page. Lift the stationary label too
+    // while the dock paints its glass, otherwise the blur hides the label.
+    val density = LocalDensity.current
+    val joinedToResume by remember(material, density) {
+        derivedStateOf {
+            material != null && material.role != GlassFinishRole.Dock &&
+                material.row.isResumeAnchor(material, density)
+        }
+    }
+    val layer = if ((moving || joinedToResume) && scope != null && LocalGlassOverlayView.current === LocalView.current) {
         val visible = LocalSharedElementsEnabled.current
         with(scope) { touch.renderInSharedTransitionScopeOverlay { visible.value } }
     } else {
@@ -455,7 +484,7 @@ private fun Modifier.liquidPull(
         { size -> glassPose(kind, size, pressure, pull, strain) }
     }
     val connected = if (LocalGlassOverlayView.current === LocalView.current) {
-        layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, tab) { pressure }
+        layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, material) { pressure }
     } else layer
     return connected.graphicsLayer {
         val transform = pose(size)
@@ -523,19 +552,38 @@ private fun Density.glassPose(
     }
 }
 
-/** Observe without consuming presses, long clicks or a parent scroll gesture. */
+/** Reserve only a direct pull from a nearby button towards the resume action. */
 internal fun Modifier.observeGlassTouch(
     key: Any,
+    material: GlassMaterial?,
+    canReachDock: Boolean,
     onEnd: () -> Unit = {},
     onTouch: androidx.compose.ui.unit.Density.(Offset, Offset, Boolean) -> Unit,
-): Modifier = pointerInput(key) {
+): Modifier = pointerInput(key, material, canReachDock) {
     awaitEachGesture {
         val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        material?.dockTarget?.value = null
+        var decide = canReachDock && material != null
+        var captured = false
         try {
             onTouch(first.position, first.position, true)
             while (true) {
                 val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
-                if (!change.pressed) break
+                if (!change.pressed) {
+                    if (captured) change.consume()
+                    break
+                }
+                val delta = change.position - first.position
+                if (decide && delta.getDistance() >= viewConfiguration.touchSlop) {
+                    decide = false
+                    val source = material?.contact
+                    if (!change.isConsumed && delta.y > abs(delta.x) && source != null) {
+                        val target = material.row.resumeBelow(source, this)
+                        material.dockTarget.value = target
+                        captured = target != null
+                    }
+                }
+                if (captured) change.consume()
                 onTouch(first.position, change.position, false)
             }
         } finally {

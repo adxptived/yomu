@@ -51,6 +51,7 @@ fun GlassOverlayHost(modifier: Modifier = Modifier, content: @Composable () -> U
         CompositionLocalProvider(
             LocalSharedTransitionScope provides this,
             LocalGlassOverlayView provides LocalView.current,
+            LocalGlassSurfaces provides remember { GlassSurfaceGroup() },
             LocalGlassContacts provides remember { linkedSetOf<GlassContact>() },
             LocalNavAnimatedScope provides null,
             content = content,

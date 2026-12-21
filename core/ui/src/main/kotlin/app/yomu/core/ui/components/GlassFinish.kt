@@ -20,6 +20,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,15 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
@@ -154,6 +164,75 @@ fun Modifier.glassFinish(
     return if (role == GlassFinishRole.TopBar) material else material.glassReflection(role, shape, dark, rimTint)
 }
 
+/** A single capture underneath both moving controls. The mask and the tint use
+ * the same distance field, so the blur continues right across the join. */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+internal fun Modifier.joinedGlass(group: GlassSurfaceGroup, backdrop: GlassBackdrop): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 33) return this
+    val renderer = remember { GlassSurfaceBlend() }
+    val mask = remember { GlassSurfaceBlend() }
+    val page = MaterialTheme.colorScheme.background
+    val capture = backdrop as? GlassBackdrop.Capture
+    val layer = layout { measurable, constraints ->
+        // Leave room for the spring outside the untransformed row.
+        val pad = 64.dp.roundToPx()
+        val child = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * pad, constraints.maxHeight + 2 * pad))
+        layout(constraints.maxWidth, constraints.maxHeight) { child.place(-pad, -pad) }
+    }.onPlaced { group.layerCoordinates = it }
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            val pair = group.join(this) ?: return@drawWithContent
+            val dock = pair.dockMaterial ?: return@drawWithContent
+            val origin = group.layerCoordinates?.takeIf { it.isAttached }?.positionInRoot() ?: return@drawWithContent
+            val canvas = drawContext.canvas.nativeCanvas
+            if (!canvas.isHardwareAccelerated) return@drawWithContent
+            val first = pair.primary
+            val second = requireNotNull(pair.moving.material)
+            if (capture != null) {
+                drawContent()
+                mask.mask(canvas, size.toRect(), pair, origin)
+            }
+            renderer.drawMaterial(
+                canvas, first.box.translate(-origin), first.rest, first.material.color.value, dock.role, dock.dark, density,
+                pair.box.translate(-origin), pair.movingRest, second.color.value, first.width, pair.extra, origin,
+            )
+        }
+    return if (capture == null) layer else layer.hazeEffect(capture.state) {
+        backgroundColor = page
+        blurRadius = GlassFinishRole.Dock.blur
+        inputScale = HazeInputScale.Auto
+        tints = emptyList()
+        fallbackTint = HazeTint(page)
+        noiseFactor = 0f
+    }
+}
+
+@Composable
+internal fun rememberGlassMaterial(
+    group: GlassSurfaceGroup?,
+    backdrop: GlassBackdrop,
+    overlay: Color = Color.Transparent,
+): GlassMaterial? {
+    if (group == null) return null
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val role = GlassFinishRole.Dock
+    val base = overlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
+    val color = if (backdrop == GlassBackdrop.Solid) base else role.tint(base, dark, scheme.background)
+    val material = remember(group, dark) { GlassMaterial(group, role, dark) }
+    material.color = rememberUpdatedState(color)
+    return material
+}
+
+internal fun Modifier.unjoinedGlass(material: GlassMaterial?): Modifier =
+    if (material == null) this else drawWithContent {
+        val pair = material.row.join(this)
+        if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated || pair == null ||
+            (!pair.hasAnchor(material) && pair.moving.material !== material)
+        ) drawContent()
+    }
+
 /** A narrow reflection along the shape: two bright arcs, almost no light on the sides, and a darker centre. */
 private fun Modifier.glassReflection(
     role: GlassFinishRole,
@@ -255,6 +334,9 @@ fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier = glassTinted(gla
 fun glassAccentContentColor(): Color = glassLens().ink
 
 @Composable
+internal fun glassAccentOverlay(): Color = glassLens().tint
+
+@Composable
 fun glassAccentTint(): Color = glassLens().contactColor(captured = false)
 
 internal fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.72f else 0.76f)
@@ -267,7 +349,7 @@ private fun GlassLens.contactColor(captured: Boolean): Color {
     val role = GlassFinishRole.Tool
     val base = tint.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
     val finish = if (captured) role.tint(base, dark, scheme.background) else base.onBlurredBar(dark)
-    return finish.compositeOver(scheme.background)
+    return finish
 }
 
 @Composable
@@ -297,9 +379,13 @@ fun GlassIconButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val glassSize = remember { mutableStateOf(IntSize.Zero) }
+    val shared = enabled && supportsGlassMaterial() && LocalGlassSurfaces.current != null
+    val press = if (shared) {
+        modifier.glassMaterialPress(interaction, LocalGlassSurfaces.current, GlassFinishRole.Tool, Color.Transparent, glassSize = glassSize)
+    } else modifier.glassPress(interaction, enabled, glassSize = glassSize)
     IconButton(
         onClick = onClick,
-        modifier = modifier.glassPress(interaction, enabled, glassSize = glassSize),
+        modifier = press,
         colors = IconButtonDefaults.iconButtonColors(
             contentColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.14f),
         ),
@@ -308,7 +394,7 @@ fun GlassIconButton(
     ) {
         Box(
             modifier = Modifier.fillMaxSize().onSizeChanged { glassSize.value = it }
-                .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
+                .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)),
             contentAlignment = Alignment.Center,
         ) { content() }
     }

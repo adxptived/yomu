@@ -1,0 +1,214 @@
+package app.yomu
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.GlassOverlayHost
+import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.NavResumeAction
+import app.yomu.core.ui.components.NavTab
+import app.yomu.core.ui.components.item
+import app.yomu.core.ui.theme.ThemeConfig
+import app.yomu.core.ui.theme.ThemeMode
+import app.yomu.core.ui.theme.YomuTheme
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+@SdkSuppress(minSdkVersion = 33)
+class GlassJoinDeviceTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun saveFrame(name: String, image: androidx.compose.ui.graphics.ImageBitmap) {
+        if (InstrumentationRegistry.getArguments().getString("saveGlassImages") != "true") return
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        dir.resolve("glass-$name.png").outputStream().use {
+            image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    @Test fun threePillsDetachIndependently() {
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlassOverlayHost {
+                        Box(Modifier.fillMaxSize().background(Color.Red), contentAlignment = Alignment.Center) {
+                            GlassPill({}, Modifier.offset(y = (-54).dp).size(48.dp)) { Text("A") }
+                            GlassPill({}, Modifier.offset(x = (-54).dp).size(48.dp), selected = true) { Text("B") }
+                            GlassPill({}, Modifier.size(48.dp)) { Text("C") }
+                        }
+                    }
+                }
+            }
+        }
+        val c = compose.onNodeWithText("C")
+        val center = c.fetchSemanticsNode().boundsInRoot.center
+        val step = center.x - compose.onNodeWithText("B").fetchSemanticsNode().boundsInRoot.center.x
+        val left = Offset(center.x - step * 0.55f, center.y - step * 0.06f)
+        val above = Offset(center.x - step * 0.06f, center.y - step * 0.55f)
+        fun joined(frame: androidx.compose.ui.graphics.ImageBitmap, point: Offset) =
+            frame.toPixelMap()[point.x.toInt(), point.y.toInt()].red < 0.75f
+        c.performTouchInput {
+            down(this.center)
+            moveTo(this.center - Offset(step, step) * 3f)
+        }
+        val three = compose.onRoot().captureToImage()
+        saveFrame("three", three)
+        c.performTouchInput { moveTo(this.center - Offset(0f, step * 3f)) }
+        val two = compose.onRoot().captureToImage()
+        saveFrame("two", two)
+        c.performTouchInput { up() }
+        assertTrue("Both contacts should be filled", joined(three, above) && joined(three, left))
+        assertTrue("Only the upper contact should remain", joined(two, above) && !joined(two, left))
+    }
+
+    @Test fun verticalPullKeepsTheListStillAndRemovesBothRims() {
+        val scroll = ScrollState(160)
+        var clicks = 0
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlassOverlayHost {
+                        val haze = rememberHazeState()
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().hazeSource(haze).background(Color.Red).verticalScroll(scroll)) {
+                                Box(Modifier.height(1600.dp))
+                                GlassPill(
+                                    onClick = { clicks++ },
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 16.dp)
+                                        .offset { androidx.compose.ui.unit.IntOffset(0, 160) },
+                                ) { Text("All", Modifier.padding(horizontal = 16.dp)) }
+                            }
+                            FloatingNavBar(
+                                NavTab.entries.map { it.item() }, 0, false, {},
+                                modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
+                                windowInsets = WindowInsets(0), backdrop = haze,
+                                resume = NavResumeAction("Atlas", {}, {}, 0.45f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val all = compose.onNodeWithText("All")
+        val resume = compose.onNodeWithContentDescription("Atlas", substring = true).fetchSemanticsNode().boundsInRoot
+        val x = resume.center.x.toInt()
+        val y = resume.top.toInt()
+        val button = compose.onNodeWithContentDescription("Atlas", substring = true)
+        val label = all.fetchSemanticsNode().boundsInRoot
+        val allBottom = label.bottom.toInt()
+        button.performTouchInput {
+            down(center)
+            moveTo(center - Offset(0f, resume.height * 2.5f))
+        }
+        val upward = compose.onRoot().captureToImage()
+        button.performTouchInput { moveTo(center - Offset(resume.width * 2f, resume.height * 2.5f)) }
+        val diagonal = compose.onRoot().captureToImage()
+        saveFrame("diagonal", diagonal)
+        val both = diagonal.toPixelMap()
+        val sideX = (resume.left - resume.width * 0.08f).toInt()
+        val sideY = (resume.center.y - resume.height * 0.10f).toInt()
+        val topX = (resume.center.x - resume.width * 0.10f).toInt()
+        assertTrue("Missing dock connection", both[sideX, sideY].red < 0.7f)
+        assertTrue("Missing All connection", both[topX, (allBottom + y) / 2].red < 0.7f)
+        button.performTouchInput { up() }
+        compose.waitForIdle()
+        assertTrue("Pulling Continue scrolled the list", scroll.value == 160)
+        val upPixels = upward.toPixelMap()
+        val readable = (label.top.toInt() until allBottom).any { row ->
+            (label.left.toInt() until label.right.toInt()).any { col -> upPixels[col, row].green > 0.65f }
+        }
+        assertTrue("The joined glass covered the All label", readable)
+        val band = (resume.height * 0.055f).toInt()
+        val seam = (allBottom - band..allBottom + band).map { upPixels[x, it].green }
+        assertTrue("Old All rim: $seam", seam.max() - seam.min() < 0.06f && upPixels[x, allBottom].red < 0.65f)
+        all.performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, resume.height * 1.5f))
+        }
+        val image = compose.onRoot().captureToImage()
+        saveFrame("up", upward)
+        saveFrame("vertical", image)
+        all.performTouchInput { up() }
+        compose.waitForIdle()
+        assertTrue("Scroll changed to ${scroll.value}", scroll.value == 160 && clicks == 0)
+        val pixels = image.toPixelMap()
+        val radius = (resume.height * 0.06f).toInt()
+        val reds = (y - radius..y + radius).map { pixels[x, it].red }
+        assertTrue("Gap or internal rim: $reds", reds.max() < 0.65f && reds.max() - reds.min() < 0.09f)
+    }
+
+    @Test fun dockJoinRetainsTheBackdrop() {
+        val background = mutableStateOf(Color.Red)
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlassOverlayHost {
+                        val haze = rememberHazeState()
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().hazeSource(haze).background(background.value))
+                            FloatingNavBar(
+                                NavTab.entries.map { it.item() }, 0, true, {},
+                                windowInsets = WindowInsets(0), backdrop = haze,
+                                resume = NavResumeAction("Atlas", {}, {}, 0.45f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val button = compose.onNodeWithContentDescription("Atlas", substring = true)
+        val bounds = button.fetchSemanticsNode().boundsInRoot
+        val x = (bounds.left - bounds.width * 0.045f).toInt()
+        val y = bounds.center.y.toInt()
+        fun sample(name: String): Color {
+            val image = compose.onRoot().captureToImage()
+            saveFrame(name, image)
+            return image.toPixelMap()[x, y]
+        }
+        assertTrue("The resting gap should show the background", sample("rest").red > 0.9f)
+        button.performTouchInput {
+            down(center)
+            moveTo(center - Offset(bounds.width * 2.5f, 0f))
+        }
+        val red = sample("red")
+        compose.runOnIdle { background.value = Color.Blue }
+        val blue = sample("blue")
+        button.performTouchInput { up() }
+        assertTrue("The gap should reopen after release", sample("released").blue > 0.9f)
+        // A flat join has no response. An open gap shows the full background.
+        assertTrue("Red backdrop: $red, blue backdrop: $blue", red.red - blue.red in 0.08f..0.5f &&
+            blue.blue - red.blue in 0.08f..0.5f)
+    }
+}

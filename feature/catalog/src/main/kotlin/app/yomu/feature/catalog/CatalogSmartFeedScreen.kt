@@ -166,7 +166,7 @@ import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuSwitch
 import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.glassFieldPull
+import app.yomu.core.ui.components.glassBarControl
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.radialHost
@@ -2088,8 +2088,7 @@ private fun CatalogCompactTopBar(
             color = Color.Transparent,
             modifier = Modifier
                 .weight(1f)
-                .glassFieldPull()
-                .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                .glassBarControl()
                 .then(if (launchSearch) Modifier.clickable(onClick = onFocusSearch) else Modifier)
                 .heightIn(min = 40.dp),
         ) {
