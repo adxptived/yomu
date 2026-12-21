@@ -221,7 +221,7 @@ fun wheelCenter(
     insetRightPx: Float = 0f,
     insetBottomPx: Float = 0f,
 ): Offset {
-    val reach = radiusPx + buttonPx / 2f + marginPx
+    val reach = radiusPx + buttonPx / 2f + marginPx * 2f
     val minX = insetLeftPx + reach
     val maxX = widthPx - insetRightPx - reach
     val x = if (maxX <= minX) (insetLeftPx + widthPx - insetRightPx) / 2f else anchor.x.coerceIn(minX, maxX)

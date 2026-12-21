@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,10 +142,13 @@ fun CoverImage(
                     maxLines = 1,
                 )
             } else {
+                val breakableTitle = remember(title) {
+                    title.take(60).replace("-", "-\u200B").replace("_", "_\u200B")
+                }
                 Text(
-                    text = title.take(60),
+                    text = breakableTitle,
                     color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(hyphens = Hyphens.None),
                     textAlign = TextAlign.Center,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,

@@ -54,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -94,6 +95,7 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalIncognito
+import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.RadialAction
@@ -381,28 +383,24 @@ private fun ActivitySectionsCard(
     onOpenStats: () -> Unit,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
-        PreferenceHeader(stringResource(R.string.activity_sections_title))
-        val arrow: @Composable () -> Unit = {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        CompositionLocalProvider(LocalSettingsStyle provides true) {
+            PreferenceHeader(stringResource(R.string.activity_sections_title))
+            PreferenceItem(
+                title = stringResource(R.string.profile_tab_history),
+                icon = Icons.Outlined.History,
+                onClick = onOpenHistory,
+            )
+            PreferenceItem(
+                title = stringResource(CatalogR.string.catalog_tab_updates),
+                icon = Icons.Outlined.NewReleases,
+                onClick = onOpenUpdates,
+            )
+            PreferenceItem(
+                title = stringResource(R.string.profile_tab_stats),
+                icon = Icons.Outlined.BarChart,
+                onClick = onOpenStats,
+            )
         }
-        PreferenceItem(
-            title = stringResource(R.string.profile_tab_history),
-            icon = Icons.Outlined.History,
-            onClick = onOpenHistory,
-            trailing = arrow,
-        )
-        PreferenceItem(
-            title = stringResource(CatalogR.string.catalog_tab_updates),
-            icon = Icons.Outlined.NewReleases,
-            onClick = onOpenUpdates,
-            trailing = arrow,
-        )
-        PreferenceItem(
-            title = stringResource(R.string.profile_tab_stats),
-            icon = Icons.Outlined.BarChart,
-            onClick = onOpenStats,
-            trailing = arrow,
-        )
     }
 }
 

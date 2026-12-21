@@ -1,6 +1,8 @@
 package app.yomu.feature.library
 
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.LocalSettingsStyle
+import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
 import android.os.Build
@@ -29,6 +31,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
@@ -55,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -638,35 +642,48 @@ private fun BookDetailsContent(
                 }
                 val personalRating = if (current.rating > 0) "${current.rating}/5" else null
                 YomuCard(Modifier.fillMaxWidth()) {
-                    val rowColors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.library_action_rate)) },
-                        leadingContent = { Icon(YomuStarOutline, null) },
-                        trailingContent = personalRating?.let { rating -> { Text(rating) } },
-                        colors = rowColors,
-                        modifier = Modifier.clickable { showRating = true },
-                    )
-                    SheetRowDivider()
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.details_organize)) },
-                        supportingContent = {
-                            if (labels.isEmpty()) Text(stringResource(R.string.details_organize_hint))
-                            else Text(labels.joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Collections, null) },
-                        colors = rowColors,
-                        modifier = Modifier.clickable { showOrganization = true },
-                    )
-                    SheetRowDivider()
-                    ListItem(
-                        headlineContent = { Text(stringResource(R.string.details_annotations)) },
-                        supportingContent = {
-                            Text(stringResource(R.string.details_annotations_summary, extras.highlights, extras.notes, extras.bookmarks))
-                        },
-                        leadingContent = { Icon(Icons.Outlined.Bookmarks, null) },
-                        colors = rowColors,
-                        modifier = Modifier.clickable { onOpenAnnotations(current) },
-                    )
+                    CompositionLocalProvider(LocalSettingsStyle provides true) {
+                        PreferenceItem(
+                            title = stringResource(R.string.library_action_rate),
+                            icon = YomuStarOutline,
+                            onClick = { showRating = true },
+                            trailing = if (personalRating != null) {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                    ) {
+                                        Text(
+                                            personalRating,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Icon(
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            null,
+                                            Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            } else null,
+                        )
+                        SheetRowDivider()
+                        PreferenceItem(
+                            title = stringResource(R.string.details_organize),
+                            summary = if (labels.isEmpty()) stringResource(R.string.details_organize_hint)
+                            else labels.joinToString(" · "),
+                            icon = Icons.Outlined.Collections,
+                            onClick = { showOrganization = true },
+                        )
+                        SheetRowDivider()
+                        PreferenceItem(
+                            title = stringResource(R.string.details_annotations),
+                            summary = stringResource(R.string.details_annotations_summary, extras.highlights, extras.notes, extras.bookmarks),
+                            icon = Icons.Outlined.Bookmarks,
+                            onClick = { onOpenAnnotations(current) },
+                        )
+                    }
                 }
             }
         }

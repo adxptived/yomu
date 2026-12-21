@@ -1570,7 +1570,7 @@ private fun ContinueReading(
                         val displayed = animateMotionFloat(fraction.coerceIn(0f, 1f), "continue-progress")
                         LinearProgressIndicator(
                             progress = { displayed.value },
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.primary,
                             strokeCap = StrokeCap.Round,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                             gapSize = 0.dp,

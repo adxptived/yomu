@@ -300,17 +300,24 @@ private fun NavResumeButton(
                 )
                 if (fraction != null) {
                     val sweep by animateMotionFloat(fraction, "resume-progress")
-                    Spacer(Modifier.size(diameter - 16.dp).drawBehind {
-                        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round)
-                        drawCircle(colors.onSurface.copy(alpha = 0.07f), style = stroke)
-                        drawArc(colors.primary.copy(alpha = 0.65f), -90f, 360f * sweep, false, style = stroke)
+                    Spacer(Modifier.size(diameter - 10.dp).drawBehind {
+                        val stroke = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round)
+                        drawCircle(colors.onSurface.copy(alpha = 0.14f), style = stroke)
+                        drawArc(colors.primary, -90f, 360f * sweep, false, style = stroke)
                     })
                 }
-                Icon(
-                    ResumeGlyph, null,
-                    Modifier.size(minOf(30.dp, diameter - 22.dp)),
-                    tint = lerp(colors.onSurfaceVariant, colors.primary, 0.28f),
-                )
+                Box(
+                    Modifier
+                        .size(minOf(34.dp, diameter - 20.dp))
+                        .background(colors.primary.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        ResumeGlyph, null,
+                        Modifier.size(minOf(22.dp, diameter - 30.dp)),
+                        tint = colors.primary,
+                    )
+                }
             }
         }
         ExpressiveMenu(
