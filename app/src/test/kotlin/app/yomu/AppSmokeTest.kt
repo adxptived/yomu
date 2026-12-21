@@ -547,7 +547,7 @@ class AppSmokeTest {
             }
         }
         try {
-            File("build/outputs/roborazzi/$name.png").outputStream().use {
+            File("build/outputs/roborazzi/$name.png").apply { parentFile?.mkdirs() }.outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         } finally {
