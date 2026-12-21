@@ -536,6 +536,25 @@ class AppSmokeTest {
         captureScreenRoboImage("build/outputs/roborazzi/$name.png")
     }
 
+    // The extensions sheet stays mounted below its confirmation and details windows.
+    private fun shotNestedSheet(name: String, label: String) {
+        awaitText(label)
+        settle()
+        val bitmap = compose.runOnIdle {
+            val view = checkNotNull(ShadowDialog.getLatestDialog().window).decorView
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also {
+                view.draw(Canvas(it))
+            }
+        }
+        try {
+            File("build/outputs/roborazzi/$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     /**
      * Dialogs with text fields never become idle under Robolectric, so the clock is advanced by hand while such a
      * dialog is open, and it is closed with Back.
@@ -648,13 +667,11 @@ class AppSmokeTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("21_extensions")
         compose.onAllNodesWithText("Trust all")[0].performClick()
-        compose.mainClock.advanceTimeBy(500)
-        shotScreen("21b_trust_all")
+        shotNestedSheet("21b_trust_all", "Trust 3 extensions?")
         compose.onAllNodesWithText("Cancel")[0].performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText("Old Reader")[0].performClick()
-        compose.mainClock.advanceTimeBy(1_500)
-        shotScreen("21c_broken_details")
+        shotNestedSheet("21c_broken_details", "Uninstall")
         dialogBack()
         compose.mainClock.advanceTimeBy(1_000)
 
@@ -690,8 +707,8 @@ class AppSmokeTest {
         awaitText("1 / 4")
         compose.waitUntilDoesNotExist(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo), 20_000)
         assertTrue("tap zones shown on opening", compose.onAllNodesWithText("Forward").fetchSemanticsNodes().isEmpty())
-        shot("23_manga_reader")
         compose.settlePlatform()
+        shot("23_manga_reader")
         val gestureHint = compose.onAllNodes(hasText("Got it") and hasClickAction())
         if (gestureHint.fetchSemanticsNodes().isNotEmpty()) {
             gestureHint[0].performClick()
