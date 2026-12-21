@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -104,6 +106,9 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonGrid
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.ToolbarPill
@@ -112,6 +117,7 @@ import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.motionItem
@@ -490,17 +496,81 @@ private fun InlineLanguagePill(
                 Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp))
             }
         }
-        YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            group.variants.forEach { variant ->
-                val selected = variant.id == activeSource.id
-                YomuMenuItem(
-                    text = langLabel(variant.lang, single = true),
-                    icon = Icons.Filled.Translate, selected = selected,
-                    onClick = {
-                        open = false
-                        if (!selected) onSwitchLanguage(variant)
-                    },
-                )
+        if (group.variants.size <= 6) {
+            YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                group.variants.forEach { variant ->
+                    val selected = variant.id == activeSource.id
+                    YomuMenuItem(
+                        text = langLabel(variant.lang, single = true),
+                        icon = Icons.Filled.Translate, selected = selected,
+                        onClick = {
+                            open = false
+                            if (!selected) onSwitchLanguage(variant)
+                        },
+                    )
+                }
+            }
+        }
+    }
+    if (open && group.variants.size > 6) {
+        var query by remember { mutableStateOf("") }
+        val filtered = remember(group.variants, query) {
+            val q = query.trim()
+            if (q.isEmpty()) group.variants
+            else group.variants.filter {
+                val label = java.util.Locale.forLanguageTag(it.lang).displayName
+                label.contains(q, ignoreCase = true) || it.lang.contains(q, ignoreCase = true)
+            }
+        }
+        YomuSheet(onDismiss = { open = false }) {
+            SheetTitle(stringResource(R.string.source_filter_languages_title))
+            SearchField(
+                query = query,
+                onQueryChange = { query = it },
+                placeholder = stringResource(R.string.source_filter_languages_search),
+                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+            )
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            ) {
+                items(filtered, key = { it.id }) { variant ->
+                    val selected = variant.id == activeSource.id
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                open = false
+                                if (!selected) onSwitchLanguage(variant)
+                            }
+                            .heightIn(min = 52.dp)
+                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                    ) {
+                        Icon(
+                            Icons.Filled.Translate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = langLabel(variant.lang, single = true),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (selected) {
+                            Icon(
+                                ActionIcons.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    SheetRowDivider()
+                }
             }
         }
     }
