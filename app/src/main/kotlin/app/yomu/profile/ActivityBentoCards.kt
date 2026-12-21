@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.SendToMobile
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.filled.Pause
@@ -382,7 +383,7 @@ private fun ActivitySectionsCard(
     YomuCard(Modifier.fillMaxWidth()) {
         PreferenceHeader(stringResource(R.string.activity_sections_title))
         val arrow: @Composable () -> Unit = {
-            Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         PreferenceItem(
             title = stringResource(R.string.profile_tab_history),
@@ -504,7 +505,7 @@ private fun ContinueAndRecentCard(
                         )
                     }
                 }
-                Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             if (extraRecent.isNotEmpty()) {
@@ -653,7 +654,7 @@ private fun WeekSparklineBentoCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(ActionIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SparklineBars(
                 values = state.week.map { it.second },
@@ -909,7 +910,7 @@ private fun TrackingBentoCard(
                         }
                     }
                 }
-                Icon(ActionIcons.Forward, null, tint = colors.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
             }
 
             if (accounts.isEmpty() && trackedCount == 0) {

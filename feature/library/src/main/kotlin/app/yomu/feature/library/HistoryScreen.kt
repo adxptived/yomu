@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BarChart
@@ -430,7 +431,7 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
                     }
                 }
             }
-            Icon(ActionIcons.Forward, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.history_stats), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

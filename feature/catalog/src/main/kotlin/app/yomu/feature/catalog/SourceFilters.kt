@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.minimumInteractiveComponentSize
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ToolbarPill
 import androidx.compose.foundation.layout.padding
@@ -222,7 +223,7 @@ fun SearchHistoryRow(
 
 @Composable
 internal fun SourceSavedPill(label: String, removeLabel: String, onPick: () -> Unit, onRemove: () -> Unit) {
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 48.dp) {
         GlassPill(onClick = onPick) {
             Row(
                 Modifier.heightIn(min = 36.dp).padding(start = Dimens.m, end = Dimens.xxs),
@@ -237,7 +238,7 @@ internal fun SourceSavedPill(label: String, removeLabel: String, onPick: () -> U
                     overflow = TextOverflow.Ellipsis,
                 )
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onRemove),
+                    Modifier.minimumInteractiveComponentSize().size(32.dp).clip(CircleShape).clickable(onClick = onRemove),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(ActionIcons.Close, removeLabel, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

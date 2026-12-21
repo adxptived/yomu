@@ -148,7 +148,7 @@ fun OneTimeHint(key: String, text: String, modifier: Modifier = Modifier, after:
     Surface(
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
         shape = shape,
         modifier = modifier.padding(Dimens.l),
     ) {

@@ -467,7 +467,7 @@ internal fun CatalogFiltersSheet(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
                                                     .heightIn(min = 36.dp)
-                                                    .glassBarControl(source, highlight = activeFill, border = adultRim)
+                                                    .glassBarControl(source, highlight = activeFill)
                                                     .toggleable(
                                                         value = adultSection,
                                                         interactionSource = source,

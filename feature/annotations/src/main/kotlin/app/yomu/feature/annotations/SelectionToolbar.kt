@@ -168,7 +168,7 @@ fun SelectionToolbar(
             shape = shape,
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
-            shadowElevation = 10.dp,
+            shadowElevation = 0.dp,
             modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 8.dp),
         ) {
             Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(vertical = 6.dp)) {

@@ -51,7 +51,7 @@ fun CoverTheme(seed: Color?, content: @Composable () -> Unit) {
 private fun animated(s: ColorScheme): ColorScheme {
     // Cover-derived palettes use the same decelerating glass curve as the rest of the shell. The previous
     // linear interpolation made the surface catch up after the cover tint, which read as a brief flash.
-    @Composable fun a(c: Color) = animateColorAsState(c, tween(400, easing = GlassEase), label = "coverTheme").value
+    @Composable fun a(c: Color) = animateColorAsState(c, motionSpec(tween(400, easing = GlassEase)), label = "coverTheme").value
     return s.copy(
         primary = a(s.primary), onPrimary = a(s.onPrimary),
         primaryContainer = a(s.primaryContainer), onPrimaryContainer = a(s.onPrimaryContainer),

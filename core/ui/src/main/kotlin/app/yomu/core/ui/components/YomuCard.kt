@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -231,9 +233,9 @@ fun YomuSectionHeader(
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(actionLabel, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     Icon(
-                        imageVector = ActionIcons.Forward,
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        modifier = Modifier.padding(start = Dimens.xs).size(16.dp),
+                        modifier = Modifier.padding(start = Dimens.xs).size(18.dp),
                     )
                 }
             }

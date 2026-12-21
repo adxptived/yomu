@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
@@ -74,6 +75,7 @@ import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.errorMessage
@@ -156,7 +158,7 @@ fun SourceConnectionScreen(
         when {
             state.step is ConnectionStep.Content && pasted.isBlank() -> LaunchedEffect(incoming) { accept() }
             incoming.trim() == state.address.trim() -> LaunchedEffect(incoming) { dismiss() }
-            else -> androidx.compose.material3.AlertDialog(
+            else -> YomuDialog(
                 onDismissRequest = dismiss,
                 title = { Text(stringResource(R.string.connection_replace_link)) },
                 confirmButton = {
@@ -522,7 +524,7 @@ internal fun SourceLinkField(
                 if (link.isNotBlank() || method != null) {
                     GlassIconButton(onClick = onSubmitLink) {
                         Icon(
-                            ActionIcons.Forward,
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             stringResource(when {
                                 repository -> R.string.ext_repo_check
                                 link.isBlank() -> R.string.title_continue
@@ -871,7 +873,7 @@ private fun ChoiceCard(title: String, hint: String, icon: ImageVector, onClick: 
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 if (LocalSourceView.current.expanded) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

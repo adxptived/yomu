@@ -63,6 +63,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
@@ -1769,7 +1770,7 @@ private fun DiscoverOmnisearchBody(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Icon(ActionIcons.Forward, contentDescription = null)
+                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                                 }
                             }
                         }
@@ -1878,7 +1879,7 @@ private fun DiscoverOmnisearchBody(
                                                         }
                                                     }
                                                     GlassIconButton(onClick = { onOpenSourceById(row.sourceId) }) {
-                                                        Icon(ActionIcons.Forward, stringResource(R.string.global_search_open_source))
+                                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.global_search_open_source))
                                                     }
                                                 }
                                             }

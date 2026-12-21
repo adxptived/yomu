@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -264,7 +265,7 @@ private fun MetadataQuery(
             onSearch = onSearch,
         )
         FilledIconButton(onClick = { onSearch(query) }, enabled = canSearch) {
-            Icon(ActionIcons.Forward, stringResource(R.string.metadata_match_search))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.metadata_match_search))
         }
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -807,8 +808,9 @@ internal fun TagPill(
         }
         Box(
             state
+                .minimumInteractiveComponentSize()
                 .heightIn(min = 36.dp)
-                .glassBarControl(interaction, highlight = overlay, border = rimBorder)
+                .glassBarControl(interaction, highlight = overlay)
                 .combinedClickable(
                     interactionSource = interaction,
                     indication = glassIndication(),
@@ -868,7 +870,7 @@ internal fun TagPill(
             else -> BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f))
         }
         Box(
-            state.heightIn(min = 40.dp).clip(CircleShape).combinedClickable(
+            state.minimumInteractiveComponentSize().heightIn(min = 40.dp).clip(CircleShape).combinedClickable(
                 role = Role.Checkbox,
                 onClick = onClick,
                 onLongClickLabel = if (onLongClick != null) stringResource(R.string.tags_exclude) else null,

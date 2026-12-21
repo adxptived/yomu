@@ -256,7 +256,7 @@ fun YomuDropdownMenu(
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
             tonalElevation = 0.dp,
-            shadowElevation = 8.dp,
+            shadowElevation = 0.dp,
         ) {
             val scrub = remember { MenuScrubState() }
             val scrollState = rememberScrollState()

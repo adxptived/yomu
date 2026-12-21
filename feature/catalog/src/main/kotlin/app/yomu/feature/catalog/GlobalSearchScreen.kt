@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
@@ -413,7 +414,7 @@ fun GlobalSearchScreen(
                                         GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
                                     }
                                     GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
-                                        Icon(ActionIcons.Forward, stringResource(R.string.global_search_open_source))
+                                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.global_search_open_source))
                                     }
                                 }
                                 if (r.items.isNotEmpty()) {

@@ -219,7 +219,7 @@ fun TtsMiniPlayerOverlay(
         shape = MaterialTheme.shapes.extraLarge,
         color = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 6.dp,
+        shadowElevation = 0.dp,
     ) {
         Column(Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

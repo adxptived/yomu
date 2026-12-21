@@ -150,7 +150,7 @@ private fun ListMenu(
                 shape = MaterialTheme.shapes.large,
                 color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 10.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier.widthIn(min = 200.dp, max = 300.dp).heightIn(max = 460.dp),
             ) {
                 val scrub = remember { MenuScrubState() }

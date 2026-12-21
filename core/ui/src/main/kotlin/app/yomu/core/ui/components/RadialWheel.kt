@@ -693,7 +693,7 @@ fun RadialMenu(
                         shape = MaterialTheme.shapes.large,
                         color = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        shadowElevation = 12.dp,
+                        shadowElevation = 0.dp,
                         modifier = Modifier
                             .align(Alignment.Center)
                             .widthIn(min = 210.dp, max = 300.dp)

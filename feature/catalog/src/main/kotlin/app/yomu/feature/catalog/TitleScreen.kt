@@ -49,6 +49,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -1467,7 +1468,7 @@ private fun TitleHeader(
                                 if (sourceInfo != null) SourceIcon(sourceInfo, size = 20.dp)
                                 else Icon(Icons.Outlined.Extension, null, Modifier.size(18.dp))
                                 Text(sourceName, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
-                                if (onOpenSource != null) Icon(ActionIcons.Forward, null, Modifier.size(16.dp))
+                                if (onOpenSource != null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(16.dp))
                             }
                         }
                     }
