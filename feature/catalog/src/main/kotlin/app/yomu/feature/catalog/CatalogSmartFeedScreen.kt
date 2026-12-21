@@ -2256,7 +2256,7 @@ private fun CatalogCompactTopBar(
                 YomuMenuItem(
                     text = stringResource(CoreR.string.incognito_mode),
                     icon = if (isIncognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility,
-                    trailing = { YomuSwitch(checked = isIncognito, onCheckedChange = null) },
+                    selected = isIncognito,
                     onClick = onToggleIncognito,
                 )
                 YomuMenuItem(

@@ -63,6 +63,8 @@ import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuCard
@@ -390,7 +392,7 @@ private fun AccountsCard(
                 ) {
                     Box(
                         Modifier.size(36.dp)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape),
+                            .glassFinish(GlassFinishRole.Tool, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

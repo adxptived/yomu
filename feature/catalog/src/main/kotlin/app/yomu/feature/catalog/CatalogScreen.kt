@@ -263,9 +263,7 @@ fun CatalogScreen(
                                 YomuMenuItem(
                                     text = stringResource(CoreR.string.incognito_mode),
                                     icon = if (incognito) Icons.Filled.VisibilityOff else Icons.Outlined.Visibility,
-                                    trailing = {
-                                        YomuSwitch(checked = incognito, onCheckedChange = null)
-                                    },
+                                    selected = incognito,
                                     onClick = { showMenu = false; viewModel.setIncognito(!incognito) },
                                 )
                                 YomuMenuItem(

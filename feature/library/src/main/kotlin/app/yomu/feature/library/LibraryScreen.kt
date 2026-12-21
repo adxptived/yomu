@@ -631,7 +631,7 @@ fun LibraryScreen(
                                             YomuMenuItem(
                                                 text = stringResource(CoreR.string.incognito_mode),
                                                 icon = Icons.Outlined.VisibilityOff,
-                                                trailing = { YomuSwitch(checked = incognito, onCheckedChange = null) },
+                                                selected = incognito,
                                                 onClick = { showMenu = false; viewModel.setIncognito(!incognito) },
                                             )
                                             YomuMenuItem(

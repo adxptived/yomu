@@ -250,6 +250,7 @@ fun YomuDropdownMenu(
                     this.alpha = alpha
                     transformOrigin = TransformOrigin(origin[0], origin[1])
                 }
+                .glassFieldPull()
                 .widthIn(min = 200.dp, max = 280.dp)
                 .width(IntrinsicSize.Max),
             shape = MaterialTheme.shapes.medium,
@@ -356,8 +357,8 @@ fun YomuMenuItem(
     val itemShape = RoundedCornerShape(14.dp)
     val bg by animateColorAsState(
         targetValue = when {
-            hovered && destructive -> colors.error.copy(alpha = 0.18f)
-            hovered -> colors.primary.copy(alpha = 0.18f)
+            hovered && destructive -> colors.error.copy(alpha = 0.16f)
+            hovered -> colors.onSurface.copy(alpha = 0.12f)
             selected && destructive -> colors.error.copy(alpha = 0.12f)
             selected -> colors.primary.copy(alpha = 0.12f)
             else -> Color.Transparent
@@ -374,13 +375,13 @@ fun YomuMenuItem(
     val contentAlpha = if (enabled) 1f else 0.38f
     val fg = when {
         destructive -> colors.error
-        selected || hovered -> colors.primary
+        selected -> colors.primary
         else -> colors.onSurface
     }.copy(alpha = contentAlpha)
     val iconColor = when {
         destructive -> colors.error
         iconTint != null -> iconTint
-        selected || hovered -> colors.primary
+        selected -> colors.primary
         else -> colors.onSurfaceVariant
     }.copy(alpha = contentAlpha)
 

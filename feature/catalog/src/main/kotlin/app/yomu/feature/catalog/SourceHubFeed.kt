@@ -67,6 +67,8 @@ import app.yomu.core.ui.components.SkeletonGroup
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuCompactCard
 import app.yomu.core.ui.components.YomuOptions
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
@@ -498,13 +500,20 @@ private fun ShelfFormats(
 ) {
     val formatLabel = stringResource(R.string.catalog_shelf_filter)
     val formats = listOf(null) + types
-    YomuOptions(
-        labels = formats.map { stringResource(it?.hubLabelRes() ?: R.string.catalog_all) },
-        selectedIndex = formats.indexOf(selected).coerceAtLeast(0),
-        onSelect = { onSelect(formats[it]) },
+    YomuSegmentedTabs(
+        tabs = formats.map { type ->
+            YomuSegmentedTab(
+                key = type?.name ?: "ALL",
+                label = stringResource(type?.hubLabelRes() ?: R.string.catalog_all),
+            )
+        },
+        selectedKey = selected?.name ?: "ALL",
+        onSelect = { key -> onSelect(formats.firstOrNull { (it?.name ?: "ALL") == key }) },
         modifier = Modifier.padding(horizontal = Dimens.l).semantics {
             contentDescription = formatLabel
         },
+        contentPadding = PaddingValues(0.dp),
+        glass = true,
     )
 }
 
