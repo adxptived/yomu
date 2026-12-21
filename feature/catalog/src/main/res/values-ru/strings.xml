@@ -82,7 +82,7 @@
     <string name="update_schedule_default">Как в настройках</string>
     <string name="update_schedule_hours">Каждые %1$d ч</string>
     <string name="catalog_local_folder">Локальная папка…</string>
-    <string name="upcoming_title">План проверок</string>
+    <string name="upcoming_title">График обновлений</string>
     <string name="upcoming_note">Это план проверок, а не расписание выхода глав: точная минута зависит от системы, а о новых главах сообщает сам источник.</string>
     <string name="upcoming_check_now">Проверить всё сейчас</string>
     <string name="upcoming_loading">Загружаю план…</string>

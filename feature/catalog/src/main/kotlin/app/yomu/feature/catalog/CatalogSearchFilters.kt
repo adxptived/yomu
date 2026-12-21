@@ -27,6 +27,8 @@ import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.glassFinish
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
 import app.yomu.core.ui.components.barBackdrop
@@ -526,12 +528,27 @@ internal fun CatalogFiltersSheet(
                         ) {
                             if (query.isBlank()) {
                                 item("hold-hint") {
-                                    Text(
-                                        text = stringResource(R.string.tags_hold_exclude),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                        modifier = Modifier.padding(bottom = Dimens.xs),
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(bottom = Dimens.s)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Info,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.tags_hold_exclude),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                             val custom = query.trim()

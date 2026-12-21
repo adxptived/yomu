@@ -80,7 +80,7 @@
     <string name="update_schedule_default">App default</string>
     <string name="update_schedule_hours">Every %1$d h</string>
     <string name="catalog_local_folder">Local folder…</string>
-    <string name="upcoming_title">Check plan</string>
+    <string name="upcoming_title">Update schedule</string>
     <string name="upcoming_note">This is a plan of checks, not a release schedule: the exact minute depends on the system, and a source announces its own chapters.</string>
     <string name="upcoming_check_now">Check all now</string>
     <string name="upcoming_loading">Loading the plan…</string>

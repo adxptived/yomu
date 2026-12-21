@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Visibility
@@ -284,7 +285,7 @@ fun CatalogScreen(
                                 )
                                 YomuMenuItem(
                                     text = stringResource(R.string.upcoming_title),
-                                    icon = Icons.Outlined.NewReleases,
+                                    icon = Icons.Outlined.Schedule,
                                     onClick = { showMenu = false; onOpenUpdatesPlan() },
                                 )
                             }

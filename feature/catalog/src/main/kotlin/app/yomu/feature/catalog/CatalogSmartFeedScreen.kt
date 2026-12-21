@@ -81,6 +81,7 @@ import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Visibility
@@ -2262,7 +2263,7 @@ private fun CatalogCompactTopBar(
                 )
                 YomuMenuItem(
                     text = stringResource(R.string.upcoming_title),
-                    icon = Icons.Outlined.NewReleases,
+                    icon = Icons.Outlined.Schedule,
                     onClick = onOpenUpdatesPlan,
                 )
             }
