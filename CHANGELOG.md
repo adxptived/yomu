@@ -2,6 +2,27 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.4
+
+### Added
+
+- Searchable sheet picker for multi-language catalog sources.
+- Clear history action and 18+ badge in catalog search.
+- Hourly update checks with update badges and a vivid glass tint preference.
+
+### Changed
+
+- Refined liquid glass across toolbars, joined tabs, dock resume button, section icons, Discover tabs, and menus with fluid pull gestures.
+- Unified glass contacts and removed redundant shadows, rims, and double gradients across Settings and shared controls.
+- Standardized dialogs, chevron arrows, minimum touch targets, and US English copy across the app.
+
+### Fixed
+
+- Re-queued online and local reader progress after initial incognito emission and guarded empty progress counts.
+- Deduplicated Recently read in Activity and schedule icons in Catalog, and hid empty annotation filters.
+- Added Cancel to the Sources filter sheet, clamped RadialWheel, fixed cover wrap, and improved Activity and Book Details parity.
+- Improved reader tap zone pills, hint theme matching, blank TOC row labels, and accessibility behind the IME.
+
 ## 3.0.3
 
 ### Added

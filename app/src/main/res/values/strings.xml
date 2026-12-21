@@ -52,6 +52,12 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_4">
+        <item>Refined liquid glass across joined tabs, dock controls, Discover tabs, section icons, and menus with fluid pull gestures.</item>
+        <item>Added a searchable picker for multi-language sources, Clear history and 18+ badges in search, and hourly update checks.</item>
+        <item>Fixed reader progress saving after incognito changes, Recently read deduplication, touch targets, and copy polish across the app.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_3">
         <item>Persistent catalog feed cache (Room v22), safer cache clearing, and a detailed storage breakdown.</item>
         <item>Unified source and global search UI with pinned source filters and collapsible search headers in Settings and Dictionary.</item>

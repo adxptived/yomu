@@ -60,7 +60,7 @@ class GlassPlaybackTest {
                 Surface {
                     Column {
                         YomuMenuItem("First", onClick = {}, icon = Icons.Default.PlayArrow, selected = true)
-                        YomuMenuItem("Second", onClick = {})
+                        YomuMenuItem("Second", onClick = {}, icon = Icons.Default.PlayArrow)
                         NowPlayingBar(player, onOpen = {}, onToggle = {}, onStop = {}, onSeek = { seeks.add(it) })
                     }
                 }

@@ -200,13 +200,13 @@ class JournalScreensTest {
             legacy.forEach { (key, entry) -> assertEquals(entry, exported[key]) }
         }
         setJournal()
-        awaitText("Notes and quotes")
+        awaitText("All annotations")
         // Hidden blocks are gone, but the full Statistics section is still reachable from the overview.
         assertTrue(compose.onAllNodes(hasText("Today")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
         awaitText("Time read")
         compose.onNode(hasContentDescription("Back") and hasClickAction()).performClick()
-        awaitText("Notes and quotes")
+        awaitText("All annotations")
         shot("242_journal_hidden_blocks")
     }
 
@@ -256,10 +256,10 @@ class JournalScreensTest {
         val bookId = seedBook()
         seedSession(bookId)
         setJournal()
-        awaitText("Notes and quotes")
+        awaitText("All annotations")
         compose.onNode(hasText("History") and hasClickAction()).performClick()
         compose.awaitNode(hasText("History") and !hasClickAction())
-        assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText("All annotations")).fetchSemanticsNodes().isEmpty())
         awaitText("Blue Lock")
         shot("243_journal_history")
         // Statistics opened from the history come back to the history on back navigation, not to the overview.
@@ -268,9 +268,9 @@ class JournalScreensTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.awaitNode(hasText("History") and !hasClickAction())
         // The statistics returned to the history, not to the overview.
-        assertTrue(compose.onAllNodes(hasText("Notes and quotes")).fetchSemanticsNodes().isEmpty())
+        assertTrue(compose.onAllNodes(hasText("All annotations")).fetchSemanticsNodes().isEmpty())
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitText("Notes and quotes")
+        awaitText("All annotations")
     }
 
     /** The three journal actions are one focus each, tall enough for a finger, and named by their destination. */
@@ -340,7 +340,7 @@ class JournalScreensTest {
     fun reducedMotionReplacesJournalTitleAndBodyWithoutACrossfade() {
         seedSession(seedBook())
         setJournal(reduceMotion = true)
-        awaitText("Notes and quotes")
+        awaitText("All annotations")
         compose.mainClock.autoAdvance = false
         try {
             compose.mainClock.advanceTimeBy(1_000)
@@ -350,7 +350,7 @@ class JournalScreensTest {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
 
             compose.onNode(hasText("History") and !hasClickAction()).assertExists()
-            compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
+            compose.onNode(hasText("All annotations")).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -482,7 +482,7 @@ class JournalScreensTest {
         awaitText("Book Alpha")
         compose.onAllNodesWithText("All history")[0].performClick()
         compose.awaitNode(hasText("History") and !hasClickAction())
-        compose.onNode(hasText("Notes and quotes")).assertDoesNotExist()
+        compose.onNode(hasText("All annotations")).assertDoesNotExist()
     }
 }
 

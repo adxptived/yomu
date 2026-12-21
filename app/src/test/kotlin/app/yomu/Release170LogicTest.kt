@@ -179,7 +179,7 @@ class Release170LogicTest {
         assertEquals(0, calls.get())
 
         settings.updateAutoCheck.set(true)
-        settings.updateCheckedAt.set(System.currentTimeMillis() - 60 * 60 * 1000L)
+        settings.updateCheckedAt.set(System.currentTimeMillis() - 30 * 60 * 1000L)
         updates.checkIfDue()
         delay(300)
         assertEquals(0, calls.get())

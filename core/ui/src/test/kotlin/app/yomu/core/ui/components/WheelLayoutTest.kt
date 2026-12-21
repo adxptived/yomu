@@ -90,9 +90,9 @@ class WheelLayoutTest {
             insetRightPx = 20f,
             insetBottomPx = 80f,
         )
-        // reach = 148 + 54 + 16 = 218
-        assertEquals(258f, center.x, 0.01f)
-        assertEquals(338f, center.y, 0.01f)
+        // reach = 148 + 54 + 16 * 2 = 234
+        assertEquals(274f, center.x, 0.01f)
+        assertEquals(354f, center.y, 0.01f)
     }
 
     @Test

@@ -53,7 +53,7 @@ class RadialSectorTest {
         val radius = 200f
         val button = 100f
         val margin = 20f
-        val reach = radius + button / 2 + margin
+        val reach = radius + button / 2 + margin * 2f
 
         val middle = wheelCenter(Offset(360f, 640f), radius, button, margin, 720f, 1280f)
         assertEquals(360f, middle.x)
