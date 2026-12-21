@@ -276,7 +276,8 @@ fun AnnotationsScreen(
                     )
                 }
             }
-            ExpandVisibility(visible = filter.tab == AnnotationTab.HIGHLIGHTS || filter.tab == AnnotationTab.QUOTES) {
+            val hasFilterableItems = (counts[filter.tab] ?: 0) > 0 || filter.color != null || filter.favoritesOnly
+            ExpandVisibility(visible = (filter.tab == AnnotationTab.HIGHLIGHTS || filter.tab == AnnotationTab.QUOTES) && hasFilterableItems) {
                 val chips = buildList {
                     add(ChipItem(stringResource(R.string.annotations_all_colors), filter.color == null, { viewModel.setColor(null) }))
                     HighlightColor.entries.forEach { c ->

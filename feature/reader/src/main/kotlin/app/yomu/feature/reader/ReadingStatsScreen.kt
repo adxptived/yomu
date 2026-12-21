@@ -514,7 +514,7 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     var selected by remember(s) { mutableStateOf<Int?>(null) }
     val bar = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val goalColor = MaterialTheme.colorScheme.tertiary
+    val goalColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
     val highlight = MaterialTheme.colorScheme.tertiary
     val daily = buckets.none { it.isMonth }
     val goalMs = goalMinutes * 60_000L
@@ -548,7 +548,7 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
         }
         if (daily && goalMs > 0) {
             val y = size.height - size.height * goalMs / max
-            drawLine(goalColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f)))
+            drawLine(goalColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.75.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)))
         }
     }
     // Give each tick its natural width. A two-digit day is wider than a single bar in month view.

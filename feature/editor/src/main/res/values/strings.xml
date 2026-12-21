@@ -108,7 +108,7 @@
     <string name="editor_no_styles">The book has no stylesheets</string>
     <string name="editor_style_presets">Simplify styles</string>
     <string name="editor_style_fonts">Remove embedded fonts</string>
-    <string name="editor_style_colors">Remove text and background colours</string>
+    <string name="editor_style_colors">Remove text and background colors</string>
     <string name="editor_style_inline">Remove inline styles</string>
     <string name="editor_style_confirm">The selected rules will be removed from all stylesheets and chapters. You can undo this.</string>
     <string name="editor_cleanup">Text clean-up</string>
@@ -208,7 +208,7 @@
     <string name="editor_step_rotate">Rotate</string>
     <string name="editor_step_insert_pages">Insert pages</string>
     <string name="editor_step_crop">Crop</string>
-    <string name="editor_step_adjust">Colour correction</string>
+    <string name="editor_step_adjust">Color correction</string>
     <string name="editor_step_recompress">Recompress</string>
     <string name="editor_step_split_page">Split spread</string>
     <string name="editor_step_join_pages">Join pages</string>
@@ -309,11 +309,11 @@
     <string name="editor_typeset_text">Translation</string>
     <string name="editor_typeset_retranslate">Translate again</string>
     <string name="editor_typeset_fill">Cover the original</string>
-    <string name="editor_typeset_fill_auto">Bubble colour</string>
+    <string name="editor_typeset_fill_auto">Bubble color</string>
     <string name="editor_typeset_fill_white">White</string>
     <string name="editor_typeset_fill_black">Black</string>
     <string name="editor_typeset_fill_none">Don’t cover</string>
-    <string name="editor_typeset_ink">Text colour</string>
+    <string name="editor_typeset_ink">Text color</string>
     <string name="editor_typeset_ink_auto">Auto</string>
     <string name="editor_typeset_ink_black">Black</string>
     <string name="editor_typeset_ink_white">White</string>

@@ -115,7 +115,7 @@
         <item>Installed extensions are back in the catalog: packages installed by another app or left without a trust entry are trusted once and listed with the built-in sources.</item>
         <item>The “Installed extensions not in the list” card is gone — every loaded source is a normal row with its language, kind and 18+ badge.</item>
         <item>Top and bottom bars are transparent on every screen: the page scrolls and blurs beneath them like in the library.</item>
-        <item>The new Yomu icon replaces all four old colour variants.</item>
+        <item>The new Yomu icon replaces all four old color variants.</item>
     </string-array>
     <string-array name="whats_new_2_15_0">
         <item>The top and bottom bars share a frosted, theme-tinted blur without the white line, readable on dark and AMOLED screens.</item>
@@ -182,7 +182,7 @@
         <item>YouTube audiobooks fetch only the audio track, and two-pane screens follow the real window width in split-screen.</item>
     </string-array>
     <string-array name="whats_new_2_6_0">
-        <item>Long strip scrolls the whole book: neighbouring chapters flow into one page, up and down, with progress, highlights and read-aloud following along.</item>
+        <item>Long strip scrolls the whole book: neighboring chapters flow into one page, up and down, with progress, highlights and read-aloud following along.</item>
         <item>The page slider holds its place, shows chapter boundaries and names the chapter; “Back to page” only appears after a real jump and hides by itself.</item>
         <item>The audiobook player stays clear of the system bars, opens the whole cover full-screen, and the mini player now floats above the bottom bar with a seek line.</item>
         <item>One long-press wheel for the library, manga pages, selections and audiobook covers.</item>
@@ -419,7 +419,7 @@
     <string name="profile_tab_tracking">Tracking</string>
     <string name="profile_tracking_entry">Accounts and tracked titles</string>
     <string name="profile_downloads_entry">Open the download queue</string>
-    <string name="profile_notes">Notes and quotes</string>
+    <string name="profile_notes">All annotations</string>
     <string name="profile_notes_entry">Highlights, notes and quotes from all books in one list</string>
     <string name="profile_tab_downloads">Downloads</string>
     <string name="profile_track_refresh">Refresh from the services</string>
@@ -435,7 +435,7 @@
     <string name="profile_track_send">Send</string>
     <string name="profile_track_empty">No tracked titles</string>
     <string name="profile_track_empty_hint">Open an online title or a local book and tap Tracking to link it. Online chapter progress updates automatically; for local files, enter chapters manually.</string>
-    <string name="profile_track_empty_signed_out">Sign in to MyAnimeList, AniList or Shikimori, then link titles with the Tracking button on their page.</string>
+    <string name="profile_track_empty_signed_out">Sign in to Shikimori, AniList, MyAnimeList, Kitsu or MangaUpdates, then link titles with the Tracking button on their page.</string>
     <string name="profile_track_sign_in">Sign in</string>
     <string name="profile_track_all">All · %1$d</string>
     <string name="profile_track_refreshed">Tracking entries are up to date</string>

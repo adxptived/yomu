@@ -66,7 +66,7 @@
     <string name="set_catalog_shelf">“From the catalog” row</string>
     <string name="set_catalog_shelf_sum">Online titles under the books; can be hidden or moved from the row itself</string>
     <string name="set_hide_covers">Hide covers</string>
-    <string name="set_hide_covers_sum">Show a coloured placeholder with the title instead of covers in the library, catalog, history and widget</string>
+    <string name="set_hide_covers_sum">Show a colored placeholder with the title instead of covers in the library, catalog, history and widget</string>
     <string name="set_import_mode">When importing files</string>
     <string name="set_import_copy">Copy into the app (safe)</string>
     <string name="set_import_link">Keep a link to the original file</string>
@@ -139,7 +139,7 @@
     <string name="set_font_size_sum">Size of the book text</string>
     <string name="set_line_height_sum">Distance between lines</string>
     <string name="set_margins_sum">Empty space on the left and on the right of the text</string>
-    <string name="set_reader_theme_sum">Paper and text colours</string>
+    <string name="set_reader_theme_sum">Paper and text colors</string>
     <string name="set_chapter_buttons">Chapter buttons</string>
     <string name="set_chapter_buttons_sum">“Previous chapter” and “Next chapter” in continuous scrolling. Off gives an uninterrupted text, like a PDF</string>
     <string name="set_docx_pages">Word documents as printed pages</string>
@@ -675,7 +675,7 @@
     <string name="set_sync_progress">Reading positions</string>
     <string name="set_sync_progress_sum">Where you stopped in each book and its status (reading, finished)</string>
     <string name="set_sync_annotations">Highlights and notes</string>
-    <string name="set_sync_annotations_sum">Highlights with their notes and colours, and standalone notes</string>
+    <string name="set_sync_annotations_sum">Highlights with their notes and colors, and standalone notes</string>
     <string name="set_sync_bookmarks">Bookmarks</string>
     <string name="set_sync_bookmarks_sum">Bookmarks in books</string>
     <string name="set_sync_words">Words and reviews</string>
@@ -773,7 +773,7 @@
 
     <!-- 2.0: tracking -->
     <string name="set_tracking">Tracking</string>
-    <string name="set_tracking_sum">Shikimori, AniList, MyAnimeList</string>
+    <string name="set_tracking_sum">Shikimori, AniList, MyAnimeList, Kitsu, MangaUpdates</string>
     <string name="set_tracking_hint">Sign in to keep your lists up to date: read chapters, status and score. Link a title with the Tracking button on its page.</string>
     <string name="set_track_signed_in">Signed in as %1$s</string>
     <string name="set_track_signed_in_anon">Signed in</string>
@@ -972,7 +972,7 @@
     <string name="set_bionic_reading">Bionic reading</string>
     <string name="set_bionic_reading_sum">Highlight the start of each word while reading</string>
     <string name="set_overscroll_pull">Pull to change chapter</string>
-    <string name="set_overscroll_pull_sum">Pull past the start or end of a chapter to open the neighbour</string>
+    <string name="set_overscroll_pull_sum">Pull past the start or end of a chapter to open the neighbor</string>
     <string name="set_header_redundancy">Remove repeated headers</string>
     <string name="set_header_redundancy_off">Off</string>
     <string name="set_header_redundancy_number">Chapter number</string>

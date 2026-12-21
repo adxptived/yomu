@@ -91,7 +91,7 @@
     <string name="tts_sample_summary">Hear the current voice, speed and pitch without starting the book.</string>
     <string name="reader_chapter_of">Chapter %1$d of %2$d</string>
     <string name="reader_chapter_n">Chapter %1$d</string>
-    <string name="reader_chapter_neighbour_failed">The neighbouring chapter could not be loaded; the next one will be tried when you reach it</string>
+    <string name="reader_chapter_neighbour_failed">The neighboring chapter could not be loaded; the next one will be tried when you reach it</string>
     <string name="reader_chapter_window_failed">The next chapter could not be prepared; turn the page to try again</string>
     <string name="reader_page_of">Page %1$d of %2$d</string>
     <string name="reader_page_n">Page %1$d</string>
@@ -210,7 +210,7 @@
     <string name="rs_scope_global">All books</string>
     <string name="rs_scope_book">This book</string>
     <string name="rs_scope_global_summary">Every title follows these values; a title with its own settings keeps them until you choose it here.</string>
-    <string name="rs_scope_book_summary">Text, theme and page layout for this title. Screen brightness, window behaviour and shared controls are marked below.</string>
+    <string name="rs_scope_book_summary">Text, theme and page layout for this title. Screen brightness, window behavior and shared controls are marked below.</string>
     <string name="rs_scope_common_note">These settings are shared by every book; this title does not keep its own copy.</string>
     <string name="rs_preset_eink">E-ink</string>
     <string name="rs_flash_pages">E-ink flash</string>
@@ -313,14 +313,14 @@
     <string name="rs_group_navigation">Page turning</string>
     <string name="rs_group_navigation_summary">Paged or continuous, animation, chapter buttons</string>
     <string name="rs_group_theme">Theme</string>
-    <string name="rs_group_theme_summary">Paper and text colours</string>
+    <string name="rs_group_theme_summary">Paper and text colors</string>
     <string name="rs_background_image">Reader background image</string>
     <string name="rs_background_image_selected">Custom image selected</string>
     <string name="rs_background_image_none">Choose an image from this device</string>
     <string name="rs_background_image_clear">Clear background image</string>
     <string name="rs_background_image_blur">Background blur</string>
     <string name="rs_group_night">Night theme</string>
-    <string name="rs_group_night_summary">Dark colours in the evening</string>
+    <string name="rs_group_night_summary">Dark colors in the evening</string>
     <string name="rs_group_screen">Screen</string>
     <string name="rs_group_screen_summary">Brightness, warm light, full screen</string>
     <string name="rs_group_status">Status line</string>
@@ -369,7 +369,7 @@
     <string name="rs_pdf_group_image">Image</string>
     <string name="rs_pdf_group_image_summary">Contrast, grayscale, zoom</string>
     <string name="rs_pdf_contrast_summary">Higher values make a faint scan darker</string>
-    <string name="rs_pdf_grayscale_summary">Drop the colours of the scan</string>
+    <string name="rs_pdf_grayscale_summary">Drop the colors of the scan</string>
 
     <!-- Reading statistics -->
     <string name="stats_title">Reading statistics</string>
@@ -600,7 +600,7 @@
     <string name="rs_header_redundancy_name">Chapter title</string>
     <string name="rs_header_redundancy_both">Number and title</string>
     <string name="rs_overscroll_pull">Pull to change chapter</string>
-    <string name="rs_overscroll_pull_summary">Pull past the start or end of a chapter to open the neighbour</string>
+    <string name="rs_overscroll_pull_summary">Pull past the start or end of a chapter to open the neighbor</string>
     <string name="reader_release_next_chapter">Release for next chapter</string>
     <string name="reader_release_previous_chapter">Release for previous chapter</string>
     <string name="stats_heatmap_description">Reading time from %1$s to %2$s. Days with reading: %3$d</string>

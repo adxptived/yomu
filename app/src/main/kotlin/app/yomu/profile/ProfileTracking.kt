@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
@@ -292,6 +293,7 @@ fun TrackingPane(
                 busy = busy,
                 onSend = viewModel::sendPending,
                 onSyncAll = viewModel::syncLibrary,
+                onOpenSettings = onOpenSettings,
             )
         }
         if (s.titles.isEmpty() && remoteGroups.isEmpty()) {
@@ -366,6 +368,7 @@ private fun AccountsCard(
     busy: Boolean,
     onSend: () -> Unit,
     onSyncAll: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = Dimens.m)) {
@@ -376,9 +379,25 @@ private fun AccountsCard(
             )
             s.accounts.forEach { a ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = Dimens.l),
+                    Modifier.fillMaxWidth()
+                        .clickable(onClick = onOpenSettings)
+                        .heightIn(min = 52.dp)
+                        .padding(horizontal = Dimens.l, vertical = Dimens.xxs),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
+                    Box(
+                        Modifier.size(36.dp)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.TrackChanges,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = if (a.signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(a.service.displayName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Text(
                         when {
@@ -390,6 +409,12 @@ private fun AccountsCard(
                         color = if (a.signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

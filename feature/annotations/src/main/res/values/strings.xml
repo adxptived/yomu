@@ -63,7 +63,7 @@
     <string name="annotations_favorite">Add to favorites</string>
     <string name="annotations_unfavorite">Remove from favorites</string>
     <string name="annotations_favorites_only">Favorites</string>
-    <string name="annotations_all_colors">All colours</string>
+    <string name="annotations_all_colors">All colors</string>
     <string name="annotations_sort_position">By position</string>
     <string name="annotations_sort_date">By date</string>
     <string name="annotations_mark_quote">Mark as quote</string>

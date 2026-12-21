@@ -123,7 +123,7 @@
     <string name="catalog_opds_probe_ok">Address recognised</string>
     <string name="catalog_opds_probe_auth">The server asks for a login: enter the user and password and try again</string>
     <string name="catalog_opds_probe_browser">The site wants a browser check first: open it in a browser, pass the check and try again</string>
-    <string name="catalog_opds_probe_unsupported">This address is not an OPDS catalogue</string>
+    <string name="catalog_opds_probe_unsupported">This address is not an OPDS catalog</string>
     <string name="catalog_opds_probe_network">The server did not answer: check the address and the connection</string>
     <string name="catalog_local_configured">Local folder connected</string>
     <string name="catalog_updates_started">Checking for new chapters…</string>
@@ -237,7 +237,7 @@
     <string name="migrate_category_progress">Read progress</string>
     <string name="migrate_category_bookmarks">Bookmarks</string>
     <string name="migrate_category_tabs">Shelves</string>
-    <string name="migrate_category_favorite">Favourite</string>
+    <string name="migrate_category_favorite">Favorite</string>
     <string name="migrate_apply">Migrate</string>
     <string name="migrate_cancel">Cancel</string>
 
@@ -592,7 +592,7 @@
     <string name="track_link_on">Find on %1$s</string>
     <string name="track_linked">Linked to %1$s</string>
     <string name="track_signed_out">Not signed in</string>
-    <string name="track_sign_in_hint">Sign in to Shikimori, AniList or MyAnimeList under Settings → Tracking, then link the title here.</string>
+    <string name="track_sign_in_hint">Sign in to Shikimori, AniList, MyAnimeList, Kitsu or MangaUpdates under Settings → Tracking, then link the title here.</string>
     <string name="track_status_reading">Reading</string>
     <string name="track_status_plan">Plan to read</string>
     <string name="track_status_completed">Completed</string>
@@ -672,22 +672,22 @@
     <!-- Connection wizard (S01) -->
     <string name="connection_title">Add a source</string>
     <string name="connection_paste_title">Have a link?</string>
-    <string name="connection_paste_hint">Paste the address of a catalogue, a podcast feed or an audio file. Yomu will say what it found before anything is saved.</string>
+    <string name="connection_paste_hint">Paste the address of a catalog, a podcast feed or an audio file. Yomu will say what it found before anything is saved.</string>
     <string name="connection_paste_label">Link (URL)</string>
     <string name="connection_paste_button">Check the link</string>
     <string name="connection_paste_or">Or choose what you are adding:</string>
     <string name="connection_page_links">This page links to:</string>
-    <string name="connection_page_choose">Choose the catalogue or feed itself:</string>
-    <string name="connection_page_none">This is a web page, not a catalogue or a feed. Find the OPDS or RSS address on the site and paste it here.</string>
+    <string name="connection_page_choose">Choose the catalog or feed itself:</string>
+    <string name="connection_page_none">This is a web page, not a catalog or a feed. Find the OPDS or RSS address on the site and paste it here.</string>
     <string name="connection_use_audio">Add as an audio link</string>
     <string name="connection_action_login">Enter your login</string>
     <string name="connection_action_address">Change the address</string>
     <string name="connection_action_retry">Try again</string>
     <string name="connection_action_browser">Open in the browser</string>
-    <string name="connection_action_catalog">Use the catalogue address</string>
+    <string name="connection_action_catalog">Use the catalog address</string>
     <string name="connection_what">What do you want to add?</string>
     <string name="connection_content_books">Books</string>
-    <string name="connection_content_books_hint">EPUB, PDF, OPDS catalogues</string>
+    <string name="connection_content_books_hint">EPUB, PDF, OPDS catalogs</string>
     <string name="connection_content_comics">Comics and manga</string>
     <string name="connection_content_comics_hint">CBZ, folders, extensions, OPDS</string>
     <string name="connection_content_audio">Audiobooks and podcasts</string>
@@ -695,8 +695,8 @@
     <string name="connection_content_files">Files and folders</string>
     <string name="connection_content_files_hint">A folder of books or images</string>
     <string name="connection_how">How should it be added?</string>
-    <string name="connection_method_opds">OPDS catalogue</string>
-    <string name="connection_method_opds_hint">The address of a catalogue</string>
+    <string name="connection_method_opds">OPDS catalog</string>
+    <string name="connection_method_opds_hint">The address of a catalog</string>
     <string name="connection_method_audio">Audio link</string>
     <string name="connection_method_audio_hint">One file, feed or YouTube video</string>
     <string name="connection_method_extension">Extension</string>
@@ -707,7 +707,7 @@
     <string name="connection_method_files_hint">Books, PDFs, comics</string>
     <string name="connection_method_folder">Folder</string>
     <string name="connection_method_folder_hint">A folder of books or images</string>
-    <string name="connection_address_title">Catalogue address</string>
+    <string name="connection_address_title">Catalog address</string>
     <string name="connection_audio_title">Audio link</string>
     <string name="connection_audio_placeholder">https://example.org/book.mp3</string>
     <string name="connection_audio_url">Link (URL)</string>
@@ -715,17 +715,17 @@
     <string name="connection_feed_url">Feed address (URL)</string>
     <string name="connection_feed_placeholder">https://example.org/feed.xml</string>
     <string name="connection_help_feed">An RSS or Atom feed with audio episodes. After adding, the feed is checked once a day and new episodes appear in the audiobook without moving your place.</string>
-    <string name="connection_help_opds">An OPDS address is a link to a catalogue. It is usually the server address with /opds at the end: Calibre, Standard Ebooks, Flibusta, your own server.</string>
+    <string name="connection_help_opds">An OPDS address is a link to a catalog. It is usually the server address with /opds at the end: Calibre, Standard Ebooks, Flibusta, your own server.</string>
     <string name="connection_help_audio">A file, a podcast feed or a YouTube link. It is imported once as an audiobook; a subscription that updates itself is not available yet.</string>
     <string name="connection_signin">The server needs a login</string>
     <string name="connection_check">Check connection</string>
     <string name="connection_checking">Checking the address…</string>
     <string name="connection_preview_title">What was found</string>
-    <string name="connection_kind_opds">OPDS catalogue</string>
+    <string name="connection_kind_opds">OPDS catalog</string>
     <string name="connection_kind_rss">RSS or Atom feed</string>
     <string name="connection_kind_audio">Audio</string>
-    <string name="connection_kind_page">A web page, not a catalogue</string>
-    <string name="connection_preview_note">The first page is checked; a catalogue with several pages is shown completely when opened.</string>
+    <string name="connection_kind_page">A web page, not a catalog</string>
+    <string name="connection_preview_note">The first page is checked; a catalog with several pages is shown completely when opened.</string>
     <string name="connection_feed_preview_note">The episodes appear as chapters of an audiobook in your library.</string>
     <string name="connection_subscribe">Subscribe</string>
     <plurals name="connection_audio_samples">
@@ -733,8 +733,8 @@
         <item quantity="other">%d playable episodes found</item>
     </plurals>
     <string name="connection_add">Add</string>
-    <string name="connection_open_existing">Open existing catalogue</string>
-    <string name="connection_add_catalog">Add catalogue</string>
+    <string name="connection_open_existing">Open existing catalog</string>
+    <string name="connection_add_catalog">Add catalog</string>
     <string name="connection_add_audio">Add audio</string>
     <string name="connection_saving">Adding…</string>
     <string name="connection_failed">The source was not added</string>
