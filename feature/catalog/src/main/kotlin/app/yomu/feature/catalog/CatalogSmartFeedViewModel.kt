@@ -60,6 +60,7 @@ import app.yomu.source.Status
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -2251,7 +2252,7 @@ class CatalogSmartFeedViewModel(
             }
             return null
         }
-        val job = viewModelScope.launch(Dispatchers.IO) {
+        val job = viewModelScope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
             val browseMode = if (browseTab == BrowseTab.LATEST) BrowseMode.LATEST else BrowseMode.POPULAR
             val result = hubLoadSemaphore.withPermit {
                 runCatching { catalog.browsePreview(sourceId, browseMode) }
@@ -2294,6 +2295,7 @@ class CatalogSmartFeedViewModel(
             }
         }
         hubLoadJobs[key] = job
+        job.start()
         return job
     }
 

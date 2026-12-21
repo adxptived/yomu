@@ -860,9 +860,17 @@ class CatalogSmartFeedScreensTest {
             compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_sources_${layout.name.lowercase()}.png")
         }
         val switch = compose.onNodeWithContentDescription("Change source layout")
-        for (mode in listOf(SourcesListLayout.COMPACT, SourcesListLayout.CARDS, SourcesListLayout.GRID, SourcesListLayout.LIST)) {
+        val layoutLabels = mapOf(
+            SourcesListLayout.COMPACT to "Compact",
+            SourcesListLayout.CARDS to "Cards",
+            SourcesListLayout.GRID to "Grid",
+            SourcesListLayout.LIST to "List",
+        )
+        for ((mode, label) in layoutLabels) {
             switch.assertIsDisplayed().performClick()
+            // Wait for both DataStore persistence and UI recomposition so the next click never cycles from a stale ordinal.
             compose.waitUntil(5_000) { runBlocking { settings.catalogSourcesLayout.get() == mode } }
+            compose.awaitNode(hasContentDescription("Change source layout") and androidx.compose.ui.test.hasStateDescription(label))
             compose.waitForIdle()
         }
         selectLayout("Compact", SourcesListLayout.COMPACT)

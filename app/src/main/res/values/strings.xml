@@ -52,7 +52,7 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
-    <string-array name="whats_new_3_1_0">
+    <string-array name="whats_new_3_0_3">
         <item>Persistent catalog feed cache (Room v22), safer cache clearing, and a detailed storage breakdown.</item>
         <item>Unified source and global search UI with pinned source filters and collapsible search headers in Settings and Dictionary.</item>
         <item>Refined catalog header collapse, sources rail, reader overlays, navigation, and softer incognito glass palette.</item>

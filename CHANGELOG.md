@@ -2,7 +2,7 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
-## 3.1.0
+## 3.0.3
 
 ### Added
 
@@ -13,6 +13,7 @@ All notable changes to Yomu are documented in this file. Each version lists what
 
 ### Changed
 
+- Restored the Activity tab layout to match the Yomu design code (Continue reading above analytics, separate Today and Last 7 days cards with linear goal progress).
 - Restored catalog header collapse, compacted the Sources tab, and refined the sources rail, tags sheet, and reader overlays.
 - Aligned reader, player, and browser controls with the standard top bar.
 - Refined metadata matching, navigation, and shared controls across the app.

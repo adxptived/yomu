@@ -216,11 +216,15 @@ class CatalogSmartFeedViewModelTest {
         every { sources.capabilitiesOf(src) } returns SourceCapabilities()
         coEvery { catalog.browse(10L, any(), any(), any(), any(), any()) } returns ItemsPage(emptyList(), false)
         val vm = createVm()
-        assertFalse(vm.openSourceRoute(999L, null, null))
-        assertTrue(vm.openSourceRoute(10L, "DC", null))
-        val state = vm.uiState.first { it.mode is CatalogMode.SourceScope }
-        assertEquals(10L, (state.mode as CatalogMode.SourceScope).sourceId)
-        assertEquals("DC", state.searchQuery)
+        try {
+            assertFalse(vm.openSourceRoute(999L, null, null))
+            assertTrue(vm.openSourceRoute(10L, "DC", null))
+            val state = vm.uiState.first { it.mode is CatalogMode.SourceScope }
+            assertEquals(10L, (state.mode as CatalogMode.SourceScope).sourceId)
+            assertEquals("DC", state.searchQuery)
+        } finally {
+            vm.clearAndAwaitForTest()
+        }
     }
 
     @Test

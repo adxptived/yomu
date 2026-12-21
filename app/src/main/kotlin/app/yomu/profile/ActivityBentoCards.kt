@@ -273,15 +273,8 @@ internal fun ActivityOverviewPane(
         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.m, bottom = navBarBottomPadding(Dimens.xl)),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        // Keep one stable first item while the statistics and reading history load
-        // independently. Inserting a new keyed item above Continue scrolls it off-screen.
-        if (showRecent || (state != null && showStats && !isFreshStart)) {
-            item(key = "overview") {
-                if (state != null && showStats && !isFreshStart) {
-                    ReadingOverview(state, showMilestones, onOpenStats)
-                    if (showRecent) Spacer(Modifier.height(Dimens.m))
-                }
-                if (!showRecent) return@item
+        if (showRecent) {
+            item(key = "continue") {
                 when {
                     recent == null || state == null -> ContinuePlaceholder()
                     recent.isNotEmpty() -> ContinueAndRecentCard(
@@ -302,6 +295,16 @@ internal fun ActivityOverviewPane(
         }
         item(key = "activity-sections") {
             ActivitySectionsCard(onOpenHistory, onOpenUpdates, onOpenStats)
+        }
+        if (state != null && showStats && !isFreshStart) {
+            item(key = "rhythm-bento") {
+                BentoPairRow(
+                    leftWeight = 1.05f,
+                    rightWeight = 0.95f,
+                    left = { mod -> TodayGoalBentoCard(state, onOpenStats, mod) },
+                    right = { mod -> WeekSparklineBentoCard(state, showMilestones, onOpenStats, mod) },
+                )
+            }
         }
         item(key = "downloads-notes-bento") {
             if (onOpenNotes != null) {
@@ -458,7 +461,7 @@ private fun ContinueAndRecentCard(
         }
         if (primary.bookId == null) primary.sourceName?.takeIf { it.isNotBlank() }?.let(::add)
     }.joinToString(" · ")
-    val extraRecent = recent.take(8)
+    val extraRecent = recent.drop(1).take(7)
 
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {
@@ -504,63 +507,53 @@ private fun ContinueAndRecentCard(
                 Icon(ActionIcons.Forward, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-        }
-    }
-    if (extraRecent.size > 1) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = Dimens.s),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                stringResource(R.string.profile_recent),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onOpenAllHistory) {
-                Text(stringResource(R.string.profile_all_history))
-            }
-        }
-        LazyRow(
-            contentPadding = PaddingValues(bottom = Dimens.m),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        ) {
-            items(extraRecent, key = { "${it.day}:${it.key}" }) { item ->
+            if (extraRecent.isNotEmpty()) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = Dimens.l),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
                 Row(
-                    modifier = Modifier.width(226.dp).clip(MaterialTheme.shapes.medium)
-                        .combinedClickable(onClick = { onOpen(item) }, onLongClick = { onLongClick(item) })
-                        .padding(vertical = Dimens.xs),
+                    modifier = Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.xs, top = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
-                    CoverImage(
-                        item.cover?.let { c -> if (item.bookId != null) File(c) else c },
-                        item.title,
-                        Modifier.width(76.dp).aspectRatio(0.67f),
+                    Text(
+                        stringResource(R.string.profile_recent),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                        Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        val progress = if (item.finished) 1f else item.progress
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress.coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.xs).height(7.dp),
-                                strokeCap = StrokeCap.Round,
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                gapSize = 0.dp,
-                                drawStopIndicator = {},
+                    TextButton(onClick = onOpenAllHistory) {
+                        Text(stringResource(R.string.profile_all_history))
+                    }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, bottom = Dimens.m),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    items(extraRecent, key = { "${it.day}:${it.key}" }) { item ->
+                        Column(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .clip(MaterialTheme.shapes.medium)
+                                .combinedClickable(
+                                    onClick = { onOpen(item) },
+                                    onLongClick = { onLongClick(item) },
+                                )
+                                .padding(Dimens.xs),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            CoverImage(
+                                item.cover?.let { c -> if (item.bookId != null) File(c) else c },
+                                item.title,
+                                Modifier.fillMaxWidth().aspectRatio(0.68f),
+                            )
+                            Text(
+                                item.title,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        val page = item.pageNumber?.let { stringResource(LibraryR.string.library_continue_page, it) }
-                        item.subtitle?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Text(
-                            listOfNotNull(page, android.text.format.DateUtils.getRelativeTimeSpanString(item.readAt).toString())
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
             }
@@ -569,63 +562,125 @@ private fun ContinueAndRecentCard(
 }
 
 @Composable
-private fun ReadingOverview(state: ProfileUi, showMilestones: Boolean, onOpenStats: () -> Unit) {
+private fun TodayGoalBentoCard(state: ProfileUi, onOpenStats: () -> Unit, modifier: Modifier = Modifier) {
     val minutes = (state.todayMs / 60_000).toInt()
     val goal = state.goalMinutes.coerceAtLeast(1)
-    val weekTotal = state.week.sumOf { it.second }
-    val colors = MaterialTheme.colorScheme
     val label = stringResource(R.string.profile_open_stats)
-    YomuCard(onClick = onOpenStats, modifier = Modifier.fillMaxWidth().semantics { onClick(label = label, action = null) }) {
-        BentoPairRow(
-            leftWeight = 1.1f,
-            left = { mod ->
-                Column(mod.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    Text(stringResource(R.string.profile_today_goal), style = MaterialTheme.typography.titleSmall)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        CircularProgressIndicator(
-                            progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
-                            modifier = Modifier.size(44.dp),
-                            trackColor = colors.surfaceContainerHighest,
-                            strokeWidth = 5.dp,
-                        )
-                        Column {
-                            Text(minutes.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                            Text(stringResource(R.string.profile_today_of_goal, goal), style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant)
-                        }
-                    }
-                    if (state.streakDays > 0) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(16.dp), tint = colors.tertiary)
-                            Text(stringResource(R.string.profile_header_streak, state.streakDays),
-                                style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
-                        }
-                    }
-                }
-            },
-            right = { mod ->
-                Column(mod.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(stringResource(R.string.activity_week_title), style = MaterialTheme.typography.titleSmall)
-                    SparklineBars(
-                        values = state.week.map { it.second },
-                        todayColor = colors.primary,
-                        activeColor = colors.primary.copy(alpha = 0.58f),
-                        idleColor = colors.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth().height(44.dp),
-                    )
+    YomuCard(
+        onClick = onOpenStats,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.semantics { onClick(label = label, action = null) },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(Dimens.l),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.profile_today_goal),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (state.streakDays > 0) {
+                    Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.tertiary)
+                    Spacer(Modifier.width(Dimens.xxs))
                     Text(
-                        if (weekTotal > 0L) duration(LocalContext.current, weekTotal) else stringResource(R.string.activity_week_empty),
-                        style = MaterialTheme.typography.titleSmall,
+                        stringResource(R.string.profile_header_streak, state.streakDays),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        maxLines = 1,
                     )
-                    if (showMilestones) {
-                        Text(
-                            stringResource(R.string.activity_week_milestones, state.milestones.sumOf { it.level }, state.milestones.sumOf { it.maxLevel }),
-                            style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant,
-                        )
-                    }
                 }
-            },
-        )
+            }
+            Column(Modifier.padding(top = Dimens.s)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text("$minutes", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.profile_today_of_goal, goal),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = Dimens.xs, bottom = 3.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                    modifier = Modifier.fillMaxWidth().padding(top = Dimens.s).height(8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekSparklineBentoCard(
+    state: ProfileUi,
+    showMilestones: Boolean,
+    onOpenStats: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val weekTotalMs = remember(state.week) { state.week.sumOf { it.second } }
+    val reached = state.milestones.sumOf { it.level }
+    val total = state.milestones.sumOf { it.maxLevel }
+    val primary = MaterialTheme.colorScheme.primary
+    val mid = MaterialTheme.colorScheme.primary.copy(alpha = 0.52f)
+    val idle = MaterialTheme.colorScheme.surfaceContainerHighest
+    val label = stringResource(R.string.profile_open_stats)
+
+    YomuCard(
+        onClick = onOpenStats,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.semantics { onClick(label = label, action = null) },
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(Dimens.l),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.activity_week_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Icon(ActionIcons.Forward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SparklineBars(
+                values = state.week.map { it.second },
+                todayColor = primary,
+                activeColor = mid,
+                idleColor = idle,
+                modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.s).height(34.dp),
+            )
+            Column {
+                Text(
+                    if (weekTotalMs > 0L) duration(context, weekTotalMs) else stringResource(R.string.activity_week_empty),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showMilestones) {
+                    Text(
+                        stringResource(R.string.activity_week_milestones, reached, total),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -645,13 +700,7 @@ private fun SparklineBars(
         val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(4.dp.toPx())
         val radius = barWidth / 2f
         bars.forEachIndexed { index, v ->
-            drawRoundRect(
-                color = idleColor,
-                topLeft = Offset(index * (barWidth + gap), 0f),
-                size = Size(barWidth, size.height),
-                cornerRadius = CornerRadius(radius, radius),
-            )
-            val ratio = if (v <= 0L) 0f else (v.toFloat() / max).coerceIn(0.22f, 1f)
+            val ratio = if (v <= 0L) 0.14f else (v.toFloat() / max).coerceIn(0.22f, 1f)
             val h = size.height * ratio
             val x = index * (barWidth + gap)
             val color = when {

@@ -657,6 +657,14 @@ class CatalogScreensTest {
             signatures = listOf("fixture"), isPrivate = true, isBundled = false, status = ExtensionStatus.LOADED,
             sources = catalogs,
         )
+        val ids = catalogs.map { it.id }
+        runBlocking {
+            kotlinx.coroutines.withTimeout(5_000) {
+                while (ids.any { sources.get(it) == null }) {
+                    kotlinx.coroutines.delay(5)
+                }
+            }
+        }
         return catalogs
     }
 
