@@ -1,9 +1,11 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -35,7 +37,7 @@ fun FilterActionOverlay(
     val density = LocalDensity.current
     var height by remember { mutableStateOf(Dimens.touch + Dimens.l) }
     Box(modifier.fillMaxWidth()) {
-        content(height + Dimens.s, backdrop)
+        content(height + Dimens.l, backdrop)
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -50,13 +52,29 @@ fun ColumnScope.FilterSheetBody(
     actionLabel: String,
     onAction: () -> Unit,
     scroll: ScrollState = rememberScrollState(),
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     FilterActionOverlay(
         modifier = Modifier.weight(1f, fill = false),
         action = { backdrop ->
-            GlassButton(onClick = onAction, accent = true, backdrop = backdrop, modifier = Modifier.fillMaxWidth()) {
-                Text(actionLabel)
+            if (secondaryLabel != null && onSecondary != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    GlassButton(onClick = onSecondary, backdrop = backdrop, modifier = Modifier.weight(1f)) {
+                        Text(secondaryLabel)
+                    }
+                    GlassButton(onClick = onAction, accent = true, backdrop = backdrop, modifier = Modifier.weight(1f)) {
+                        Text(actionLabel)
+                    }
+                }
+            } else {
+                GlassButton(onClick = onAction, accent = true, backdrop = backdrop, modifier = Modifier.fillMaxWidth()) {
+                    Text(actionLabel)
+                }
             }
         },
     ) { bottom, backdrop ->

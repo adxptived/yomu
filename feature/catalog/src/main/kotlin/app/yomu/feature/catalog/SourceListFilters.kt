@@ -328,8 +328,19 @@ internal fun SourceFilterSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val initialFilter = remember { filter }
+    val initialSort = remember { sort }
     YomuSheet(onDismiss = onDismiss) {
-        FilterSheetBody(stringResource(CoreR.string.done), onDismiss) {
+        FilterSheetBody(
+            actionLabel = stringResource(CoreR.string.done),
+            onAction = onDismiss,
+            secondaryLabel = stringResource(CoreR.string.cancel),
+            onSecondary = {
+                onUpdate { initialFilter }
+                onSort(initialSort)
+                onDismiss()
+            },
+        ) {
             SheetTitle(
                 text = stringResource(R.string.source_filters_title),
                 trailing = {
