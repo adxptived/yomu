@@ -1,13 +1,15 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -28,9 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RadioButtonChecked
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,7 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -87,6 +88,8 @@ internal class MenuScrubState {
     var containerCoords: LayoutCoordinates? = null
     private val entries = LinkedHashMap<Any, MenuScrubEntry>()
     var hoveredId by mutableStateOf<Any?>(null)
+    var highlight by mutableStateOf(Rect.Zero)
+        private set
 
     fun register(key: Any, coords: LayoutCoordinates, enabled: Boolean, onClick: () -> Unit) {
         val existing = entries[key]
@@ -120,6 +123,7 @@ internal class MenuScrubState {
             if (!entry.enabled || !entry.coords.isAttached) continue
             val box = container.localBoundingBoxOf(entry.coords, clipBounds = false)
             if (localOffset.y >= box.top && localOffset.y <= box.bottom) {
+                highlight = box
                 return key
             }
         }
@@ -127,7 +131,47 @@ internal class MenuScrubState {
     }
 }
 
+internal val DropdownShape = RoundedCornerShape(26.dp)
+
+@Composable
+internal fun MenuContent(scrub: MenuScrubState, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val palette = remember(colors) { colors.copy(outlineVariant = colors.onSurface.copy(alpha = 0.055f)) }
+    MaterialTheme(colorScheme = palette) {
+        CompositionLocalProvider(LocalMenuScrubState provides scrub, content = content)
+    }
+}
+
 internal val LocalMenuScrubState = compositionLocalOf<MenuScrubState?> { null }
+
+/** A single moving capsule follows measured item bounds, including variable-height rows. */
+@Composable
+private fun Modifier.menuHighlight(scrub: MenuScrubState): Modifier {
+    val box = scrub.highlight
+    val active = scrub.hoveredId != null
+    val color = MaterialTheme.colorScheme.onSurface
+    val top = remember(scrub) { Animatable(0f) }
+    val opacity = remember(scrub) { Animatable(0f) }
+    val reduce = LocalReduceMotion.current
+    LaunchedEffect(active, box, reduce) {
+        if (active && (reduce || opacity.value == 0f)) top.snapTo(box.top)
+        if (active && !reduce && top.value != box.top) {
+            top.animateTo(box.top, tween(100, easing = GlassEase))
+        }
+    }
+    LaunchedEffect(active, reduce) {
+        val target = if (active) 0.09f else 0f
+        if (reduce) opacity.snapTo(target) else opacity.animateTo(target, tween(if (active) 85 else 150))
+    }
+    return drawBehind {
+        if (opacity.value > 0f && !box.isEmpty) {
+            drawRoundRect(
+                color, Offset(box.left, top.value), box.size,
+                cornerRadius = CornerRadius(box.height / 2f), alpha = opacity.value,
+            )
+        }
+    }
+}
 
 @Composable
 internal fun Modifier.verticalMenuScrub(
@@ -135,12 +179,14 @@ internal fun Modifier.verticalMenuScrub(
     scrollState: ScrollState,
     haptic: Haptic = rememberHaptic(),
 ): Modifier = this
+    .menuHighlight(scrub)
     .onGloballyPositioned { if (it.isAttached) scrub.containerCoords = it }
     .pointerInput(scrub, scrollState) {
         val slop = viewConfiguration.touchSlop
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             var scrubbing = false
+            if (scrollState.maxValue == 0) scrub.hoveredId = scrub.findAt(down.position, size.width.toFloat())
             try {
                 if (scrollState.maxValue > 0) {
                     val interrupted = withTimeoutOrNull(220L) {
@@ -237,45 +283,54 @@ fun YomuDropdownMenu(
         label = "menu-alpha",
     ) { shown -> if (shown) 1f else 0f }
 
+    val dismiss by rememberUpdatedState(onDismissRequest)
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
+        properties = PopupProperties(focusable = true, clippingEnabled = false),
     ) {
-        Surface(
-            modifier = modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                    transformOrigin = TransformOrigin(origin[0], origin[1])
-                }
-                .glassFieldPull()
-                .widthIn(min = 200.dp, max = 280.dp)
-                .width(IntrinsicSize.Max),
-            shape = MaterialTheme.shapes.medium,
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-        ) {
-            val scrub = remember { MenuScrubState() }
-            val scrollState = rememberScrollState()
-            val haptic = rememberHaptic()
-            val finish = Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.medium)
-            CompositionLocalProvider(LocalMenuScrubState provides scrub) {
-                Box(modifier = finish.verticalMenuScrub(scrub, scrollState, haptic)) {
-                    Column(
-                        modifier = Modifier
-                            .verticalScroll(scrollState)
-                            .padding(vertical = 6.dp),
-                        content = content,
-                    )
+        Box {
+            // The transparent travel area belongs to the popup window, but
+            // touches there still count as outside taps.
+            Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { dismiss() } })
+            Surface(
+                modifier = Modifier.padding(MenuPullSpace).then(modifier)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                        transformOrigin = TransformOrigin(origin[0], origin[1])
+                    }
+                    .glassMenuPull()
+                    .widthIn(min = 200.dp, max = 280.dp)
+                    .width(IntrinsicSize.Max),
+                shape = DropdownShape,
+                color = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+            ) {
+                val scrub = remember { MenuScrubState() }
+                val scrollState = rememberScrollState()
+                val haptic = rememberHaptic()
+                val finish = Modifier.glassDropdownFinish(DropdownShape)
+                MenuContent(scrub) {
+                    Box(modifier = finish.verticalMenuScrub(scrub, scrollState, haptic)) {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(scrollState)
+                                .padding(vertical = 6.dp),
+                            content = content,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+// Reserve room in the native popup for translation, stretch and spring overshoot.
+private val MenuPullSpace = 32.dp
 
 @Immutable
 private class YomuMenuPositionProvider(
@@ -289,39 +344,42 @@ private class YomuMenuPositionProvider(
         layoutDirection: LayoutDirection,
         popupContentSize: IntSize,
     ): IntOffset {
+        val space = with(density) { MenuPullSpace.roundToPx() }
+        val width = (popupContentSize.width - 2 * space).coerceAtLeast(0)
+        val height = (popupContentSize.height - 2 * space).coerceAtLeast(0)
         val marginPx = with(density) { 8.dp.roundToPx() }
         val offsetXPx = with(density) { offset.x.roundToPx() }
         val offsetYPx = with(density) { offset.y.roundToPx() }
         val ltr = layoutDirection == LayoutDirection.Ltr
         val directedOffsetX = if (ltr) offsetXPx else -offsetXPx
 
-        val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
+        val maxX = (windowSize.width - width - marginPx).coerceAtLeast(marginPx)
         val toStart = anchorBounds.left + directedOffsetX
-        val toEnd = anchorBounds.right - popupContentSize.width + directedOffsetX
+        val toEnd = anchorBounds.right - width + directedOffsetX
         val rawX = if (ltr) {
-            if (toStart + popupContentSize.width <= windowSize.width - marginPx) toStart else toEnd
+            if (toStart + width <= windowSize.width - marginPx) toStart else toEnd
         } else {
             if (toEnd >= marginPx) toEnd else toStart
         }
         val x = rawX.coerceIn(marginPx, maxX)
 
-        val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
+        val maxY = (windowSize.height - height - marginPx).coerceAtLeast(marginPx)
         val below = anchorBounds.bottom + offsetYPx
-        val above = anchorBounds.top - popupContentSize.height - offsetYPx
+        val above = anchorBounds.top - height - offsetYPx
         val y = when {
-            below + popupContentSize.height <= windowSize.height - marginPx -> below
+            below + height <= windowSize.height - marginPx -> below
             above >= marginPx -> above
             else -> below.coerceIn(marginPx, maxY)
         }
 
         val anchorCenterX = (anchorBounds.left + anchorBounds.right) / 2f
-        origin[0] = if (popupContentSize.width > 0) {
-            ((anchorCenterX - x) / popupContentSize.width.toFloat()).coerceIn(0f, 1f)
+        origin[0] = if (width > 0) {
+            ((anchorCenterX - x) / width.toFloat()).coerceIn(0f, 1f)
         } else {
             0.5f
         }
         origin[1] = if (y >= anchorBounds.top) 0f else 1f
-        return IntOffset(x, y)
+        return IntOffset(x - space, y - space)
     }
 }
 
@@ -353,12 +411,14 @@ fun YomuMenuItem(
         onDispose { scrub?.unregister(scrubKey) }
     }
 
-    val hovered = scrub?.hoveredId == scrubKey
-    val itemShape = RoundedCornerShape(14.dp)
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered = if (scrub == null) pressed else scrub.hoveredId == scrubKey
+    val itemShape = RoundedCornerShape(50)
     val bg by animateColorAsState(
         targetValue = when {
-            hovered && destructive -> colors.error.copy(alpha = 0.16f)
-            hovered -> colors.onSurface.copy(alpha = 0.12f)
+            hovered && destructive -> colors.error.copy(alpha = 0.08f)
+            hovered && scrub == null -> colors.onSurface.copy(alpha = 0.085f)
+            hovered -> Color.Transparent
             selected && destructive -> colors.error.copy(alpha = 0.12f)
             selected -> colors.primary.copy(alpha = 0.12f)
             else -> Color.Transparent
@@ -372,7 +432,7 @@ fun YomuMenuItem(
         label = "menu-item-scale",
     )
 
-    val contentAlpha = if (enabled) 1f else 0.38f
+    val contentAlpha = if (enabled) 0.92f else 0.38f
     val fg = when {
         destructive -> colors.error
         selected -> colors.primary
@@ -383,15 +443,15 @@ fun YomuMenuItem(
         iconTint != null -> iconTint
         selected -> colors.primary
         else -> colors.onSurfaceVariant
-    }.copy(alpha = contentAlpha)
+    }.copy(alpha = if (enabled && iconTint == null && !selected && !destructive) 0.80f else contentAlpha)
 
     val resolvedTrailing: (@Composable () -> Unit)? = when {
         trailing != null -> trailing
-        selected && icon != null -> ({ Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = iconColor) })
+        selected -> ({ Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = iconColor) })
         else -> null
     }
     val baseStyle = textStyle ?: MaterialTheme.typography.bodyLarge
-    val itemStyle = if (selected || hovered) baseStyle.copy(fontWeight = FontWeight.Medium) else baseStyle
+    val itemStyle = if (selected) baseStyle.copy(fontWeight = FontWeight.Medium) else baseStyle
 
     Row(
         modifier = modifier
@@ -410,7 +470,7 @@ fun YomuMenuItem(
             .semantics(mergeDescendants = true) { if (selected) this.selected = true }
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -419,8 +479,7 @@ fun YomuMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        val fallback = if (selected) Icons.Filled.RadioButtonChecked else Icons.Filled.RadioButtonUnchecked
-        Icon(icon ?: fallback, null, Modifier.size(20.dp), tint = iconColor)
+        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = iconColor)
         Text(
             text = text,
             style = itemStyle,

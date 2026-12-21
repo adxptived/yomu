@@ -120,8 +120,13 @@ class GlassInteractionsTest {
         compose.mainClock.advanceTimeBy(300)
         compose.waitForIdle()
 
-        val oneCenter = compose.onNode(hasText("Item One")).fetchSemanticsNode().boundsInRoot.center
+        val oneBounds = compose.onNode(hasText("Item One")).fetchSemanticsNode().boundsInRoot
+        val oneCenter = oneBounds.center
         val twoBounds = compose.onNode(hasText("Item Two")).fetchSemanticsNode().boundsInRoot
+        val window = popup.fetchSemanticsNode().boundsInRoot
+        val travel = with(compose.density) { 28.dp.toPx() }
+        assertTrue("Popup clips top or bottom", oneBounds.top >= travel && window.bottom - twoBounds.bottom >= travel)
+        assertTrue("Popup clips sides", oneBounds.left >= travel && window.right - oneBounds.right >= travel)
         popup.performTouchInput {
             down(oneCenter)
             moveTo(twoBounds.center)
@@ -140,6 +145,12 @@ class GlassInteractionsTest {
         compose.waitForIdle()
         assertEquals(0, firstClicks)
         assertEquals(1, secondClicks)
+        popup.performTouchInput {
+            down(Offset(travel / 2f, oneCenter.y))
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue("Transparent space must dismiss the menu", !expanded)
     }
 
     @Test

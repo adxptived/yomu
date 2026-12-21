@@ -522,7 +522,13 @@ class ReaderViewModel(
         viewModelScope.launch(ScreenErrors) {
             settings.incognito.flow.collect { enabled ->
                 if (pendingProgress.setIncognito(enabled)) {
-                    onlineProgress.discard()
+                    if (enabled) {
+                        onlineProgress.discard()
+                    } else if (lastChapterId > 0 && lastChapterCount > 0) {
+                        queueOnlineProgress(lastChapterId, lastChapterPage, finished = lastChapterPage >= lastChapterCount - 1)
+                    } else if (args.bookId > 0) {
+                        hereLocator?.let(::scheduleSave)
+                    }
                     if (sessionStart != 0L) onResume()
                     lastOffset = null
                     lastPage = -1
@@ -1708,7 +1714,7 @@ class ReaderViewModel(
                 bookPage = local + 1, bookPages = count, chapterTitle = chapterOf,
             )
             // Incognito: an online chapter is not marked read either.
-            queueOnlineProgress(chapter.id, local, finished = local >= count - 1)
+            queueOnlineProgress(chapter.id, local, finished = count > 0 && local >= count - 1)
             return
         }
         // A local publication: the pager spans the whole file.

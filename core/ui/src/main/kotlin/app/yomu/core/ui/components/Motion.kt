@@ -528,7 +528,11 @@ internal fun Modifier.dockActionPull(source: InteractionSource, material: GlassM
         liquidPull(source, pressed, GlassTarget.DockAction, material = material)
     }
 
-private enum class GlassTarget { Button, Field, Dock, DockAction }
+@Composable
+internal fun Modifier.glassMenuPull(): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu)
+
+private enum class GlassTarget { Button, Field, Dock, DockAction, Menu }
 
 @Composable
 private fun Modifier.liquidPull(
@@ -561,7 +565,7 @@ private fun Modifier.liquidPull(
     val resistance = when (kind) {
         GlassTarget.DockAction -> 195f
         GlassTarget.Button -> if (material?.dockTarget?.value != null) 90f else 290f
-        GlassTarget.Dock, GlassTarget.Field -> 465f
+        GlassTarget.Dock, GlassTarget.Field, GlassTarget.Menu -> 465f
     }
     val pull by animateOffsetAsState(drag / (distance + resistance), response, label = "glass-pull")
     // Animate strain separately: taking abs() after the spring would squash the glass
@@ -572,7 +576,9 @@ private fun Modifier.liquidPull(
         label = "glass-strain",
     )
     var contact by remember(key) { mutableStateOf(Offset.Zero) }
-    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkScheme()) 0.21f else 0.10f)
+    val ink = MaterialTheme.colorScheme.onSurface.copy(
+        alpha = if (kind == GlassTarget.Menu) 0.055f else if (isDarkScheme()) 0.21f else 0.10f,
+    )
     val light by animateFloatAsState(
         if (held) 1f else 0f,
         tween(if (held) 85 else 330, easing = GlassEase),
@@ -640,6 +646,17 @@ private fun Density.glassPose(
             val scaleX = 1f - 0.05f * pressure + 0.08f * strain.x - 0.14f * strain.y + 0.05f * diagonal
             val scaleY = 1f - 0.075f * pressure + 0.15f * strain.y - 0.10f * strain.x - 0.04f * diagonal
             GlassPose(translationX, translationY, scaleX, scaleY)
+        }
+        GlassTarget.Menu -> {
+            // Bound growth in dp even for a menu as tall as the screen.
+            val stretch = 18.dp.toPx()
+            val dx = minOf(0.055f, stretch / size.width.coerceAtLeast(1f))
+            val dy = minOf(0.055f, stretch / size.height.coerceAtLeast(1f))
+            GlassPose(
+                pull.x * 16.dp.toPx(), pull.y * 18.dp.toPx(),
+                1f - 0.009f * pressure + dx * (strain.x - 0.65f * strain.y),
+                1f - 0.009f * pressure + dy * (strain.y - 0.65f * strain.x),
+            )
         }
         GlassTarget.Field -> {
             val translationX = pull.x * 16.dp.toPx()

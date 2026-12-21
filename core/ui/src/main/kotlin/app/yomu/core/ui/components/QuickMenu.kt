@@ -17,7 +17,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,7 +146,7 @@ private fun ListMenu(
     Layout(
         content = {
             Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = DropdownShape,
                 color = Color.Transparent,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 0.dp,
@@ -156,10 +155,10 @@ private fun ListMenu(
                 val scrub = remember { MenuScrubState() }
                 val scrollState = rememberScrollState()
                 val haptic = rememberHaptic()
-                CompositionLocalProvider(LocalMenuScrubState provides scrub) {
+                MenuContent(scrub) {
                     Box(
                         Modifier
-                            .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large)
+                            .glassDropdownFinish(DropdownShape)
                             .verticalMenuScrub(scrub, scrollState, haptic),
                     ) {
                         Column(Modifier.verticalScroll(scrollState).padding(vertical = 6.dp)) {
