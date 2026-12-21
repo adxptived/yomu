@@ -154,11 +154,14 @@ import app.yomu.feature.reader.DocxLayoutScreen
 import app.yomu.feature.reader.ReaderArgs
 import app.yomu.feature.reader.ReaderScreen
 import app.yomu.feature.reader.ReadingStatsScreen
+import app.yomu.core.ui.components.AppUpdateBadgeState
+import app.yomu.core.ui.components.LocalAppUpdateBadge
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.CatalogUpdateBanner
 import app.yomu.feature.settings.SettingsLinks
 import app.yomu.feature.settings.SettingsScreen
 import app.yomu.feature.settings.SettingsSection
+import app.yomu.feature.settings.UpdateDialog
 import app.yomu.feature.translator.LanguagePacksScreen
 import app.yomu.profile.ProfileScreen
 import dev.chrisbanes.haze.HazeState
@@ -255,9 +258,26 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     }
 
     val adaptive = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
+    val appUpdates: AppUpdates = koinInject()
     val update by main.updateAvailable.collectAsStateWithLifecycle()
+    val updateDialog by appUpdates.dialog.collectAsStateWithLifecycle()
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
     val latest by main.continueReading.collectAsStateWithLifecycle()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner, appUpdates) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) appUpdates.checkIfDue()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val updateBadgeState = update?.let { version ->
+        remember(version, appUpdates) {
+            AppUpdateBadgeState(version = version, onClick = appUpdates::openDetails)
+        }
+    }
+    val currentTab = tabsState.selected.tab
+    val hostUpdateDialog = !onHome || (currentTab != NavTab.SETTINGS && currentTab != NavTab.CATALOG)
     val items = shown.map { top -> top.tab.item().let { if (top.tab == NavTab.SETTINGS && update != null) it.copy(badge = true) else it } }
     // A top-level screen can hide the bar for a while (the library's own bar for selected books takes its place).
     val barHidden = remember { mutableStateOf(false) }
@@ -288,6 +308,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     // recomposes while the numbers move.
     val nowPlaying by audio.nowPlaying.collectAsStateWithLifecycle(null)
     val playing = nowPlaying?.takeIf { !onMetadataMatch && entry?.destination?.hasRoute(ReaderRoute::class) != true }
+    androidx.compose.runtime.CompositionLocalProvider(LocalAppUpdateBadge provides updateBadgeState) {
     Box(Modifier.fillMaxSize()) {
         // The mini player floats above the navigation bar; the screens leave room for it in their lists.
         val density = LocalDensity.current
@@ -357,6 +378,10 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                 modifier = Modifier.onSizeChanged { if (it.height > 0) indicatorHeight = with(density) { it.height.toDp() } },
             )
         }
+        if (hostUpdateDialog) {
+            updateDialog?.let { release -> UpdateDialog(release, appUpdates) }
+        }
+    }
     }
 }
 

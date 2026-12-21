@@ -149,6 +149,7 @@ import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.UpdateTopBarBadge
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OnTabReselect
 import app.yomu.core.ui.components.RadialAction
@@ -2181,6 +2182,9 @@ private fun CatalogCompactTopBar(
             managingSources && sourcesEditing -> "check"
             managingSources -> "sources_more"
             else -> "discover_more"
+        }
+        if (!searchActive && !managingSources && !collapsed) {
+            UpdateTopBarBadge()
         }
         Box {
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {

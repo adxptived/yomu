@@ -66,6 +66,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.TopBarTitle
+import app.yomu.core.ui.components.UpdateTopBarBadge
 import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.HierarchicalDeck
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -228,14 +229,20 @@ fun ProfileScreen(
                                     .heightIn(min = 52.dp).padding(horizontal = Dimens.l),
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(
-                                    stringResource(activePage.title),
-                                    modifier = titleMotion.title(translate = false),
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        stringResource(activePage.title),
+                                        modifier = Modifier.weight(1f).then(titleMotion.title(translate = false)),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (activePage == ActivitySection.OVERVIEW) UpdateTopBarBadge()
+                                }
                             }
                         } else TopAppBar(
                             colors = glassTopBarColors(),
@@ -248,6 +255,7 @@ fun ProfileScreen(
                             },
                             title = { TopBarTitle(stringResource(activePage.title)) },
                             actions = {
+                                if (activePage == ActivitySection.OVERVIEW) UpdateTopBarBadge()
                                 when (activePage) {
                                     ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
                                     ActivitySection.HISTORY -> {

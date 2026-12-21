@@ -1,35 +1,52 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarColors
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.HazeState
 
@@ -93,6 +110,56 @@ fun EditorActionBar(
 }
 
 val LocalDimTopBars = compositionLocalOf { false }
+
+/** State for the app-wide top-bar update badge shown whenever a newer release is available. */
+@Immutable
+data class AppUpdateBadgeState(
+    val version: String,
+    val onClick: () -> Unit,
+)
+
+val LocalAppUpdateBadge = compositionLocalOf<AppUpdateBadgeState?> { null }
+
+/** Compact Liquid Glass pill badge in top bars indicating a new version is available. */
+@Composable
+fun UpdateTopBarBadge(
+    modifier: Modifier = Modifier,
+    state: AppUpdateBadgeState? = LocalAppUpdateBadge.current,
+) {
+    val badge = state ?: return
+    val interaction = remember { MutableInteractionSource() }
+    val label = stringResource(R.string.update_available_badge, badge.version)
+    Surface(
+        onClick = badge.onClick,
+        interactionSource = interaction,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier
+            .padding(horizontal = Dimens.xs)
+            .glassPress(interaction)
+            .semantics { contentDescription = label },
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = badge.version,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
 
 /**
  * Colours of a top bar drawn on a glass backdrop: the material container is transparent, so the blurred layer

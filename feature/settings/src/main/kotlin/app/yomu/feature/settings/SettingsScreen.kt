@@ -117,6 +117,7 @@ import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.UpdateTopBarBadge
 import app.yomu.core.ui.components.HierarchicalDeck
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.NavTab
@@ -321,9 +322,9 @@ fun SettingsScreen(
                                         collapsedButtonsWidth = 56.dp,
                                         rowOffset = 48.dp,
                                         title = {
-                                            Box(
+                                            Row(
                                                 Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = Dimens.l),
-                                                contentAlignment = Alignment.CenterStart,
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
                                                     stringResource(CoreR.string.settings),
@@ -331,7 +332,9 @@ fun SettingsScreen(
                                                     fontWeight = FontWeight.SemiBold,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
                                                 )
+                                                UpdateTopBarBadge()
                                             }
                                         },
                                     ) { collapsed, _ ->

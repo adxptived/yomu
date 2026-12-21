@@ -633,8 +633,8 @@ class AppUpdates(
     }
 
     companion object {
-        /** A little less than a day, so a phone opened at about the same time every morning checks every day. */
-        const val CHECK_EVERY_MS = 20L * 60 * 60 * 1000
+        /** Check roughly once an hour so new releases appear promptly while staying well under GitHub's rate limit. */
+        const val CHECK_EVERY_MS = 1L * 60 * 60 * 1000
 
         /** Two taps, or a start and a tap, within this window share one answer. */
         const val SUCCESS_INTERVAL_MS = 60_000L

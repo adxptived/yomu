@@ -963,6 +963,7 @@ fun ReaderScreen(
                             animationSpeed = common.animationSpeed,
                             preloadAllowed = viewModel::mayPreload,
                             verticalChapterNavigator = verticalChapterNavigator,
+                            chromeVisible = visibleBars,
                         )
                     }
                 }

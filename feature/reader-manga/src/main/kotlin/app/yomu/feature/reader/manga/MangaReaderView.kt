@@ -304,6 +304,8 @@ fun MangaReaderView(
     preloadAllowed: () -> Boolean = { true },
     /** Opt-in vertical chapter rail for long-strip (webtoon) reading. */
     verticalChapterNavigator: Boolean = false,
+    /** When reader bars are visible, hide the bottom page pill so it never sits behind the glass dock. */
+    chromeVisible: Boolean = false,
 ) {
     val s = controller.settings
     val reduceMotion = LocalReduceMotion.current
@@ -419,12 +421,17 @@ fun MangaReaderView(
         ) {
             TapZonesOverlay(s.tapZones, s.zonesInvertedX, s.zonesInvertedY, rtl = s.direction == MangaDirection.RTL)
         }
-        if (s.showPageNumber && controller.count > 0) {
+        AnimatedVisibility(
+            visible = s.showPageNumber && controller.count > 0 && !chromeVisible,
+            enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180, easing = GlassEase)),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120, easing = GlassEase)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
             Text(
                 "${controller.localPage + 1} / ${controller.localCount}",
                 color = Color.White,
                 fontSize = 12.sp,
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 6.dp)
+                modifier = Modifier.navigationBarsPadding().padding(bottom = 6.dp)
                     .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
             )
         }

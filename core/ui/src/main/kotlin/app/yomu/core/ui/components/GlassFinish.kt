@@ -179,44 +179,28 @@ private fun Modifier.glassReflection(
     val glow = Stroke(width = 5.dp.toPx())
     val bevel = Stroke(width = 2.dp.toPx())
     val contour = Stroke(width = 2f) // The shape clips the outer half, leaving one physical pixel.
-    val accentRim = if (strength > 0f) {
-        val hue = rimTint.copy(alpha = 1f)
-        Brush.verticalGradient(
-            0f to hue.copy(alpha = (if (dark) 0.56f else 0.44f) * strength),
-            0.28f to hue.copy(alpha = (if (dark) 0.24f else 0.18f) * strength),
-            0.55f to hue.copy(alpha = (if (dark) 0.16f else 0.13f) * strength),
-            0.82f to hue.copy(alpha = (if (dark) 0.28f else 0.20f) * strength),
-            1f to hue.copy(alpha = (if (dark) 0.44f else 0.30f) * strength),
+    // Concentrate the reflection on the facing edges of the privacy button and the dock.
+    val accent = if (strength > 0f) {
+        val button = size.width <= size.height
+        val end = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) size.width - 24.dp.toPx() else 24.dp.toPx()
+        Brush.radialGradient(
+            0f to rimTint,
+            0.42f to rimTint.copy(alpha = strength * 0.42f),
+            1f to rimTint.copy(alpha = 0f),
+            center = if (button) Offset(size.width / 2, size.height) else Offset(end, 0f),
+            radius = if (button) size.width * 0.74f else 84.dp.toPx(),
         )
-    } else {
-        null
-    }
-    val accentSheen = if (strength > 0f) {
-        val hue = rimTint.copy(alpha = 1f)
-        Brush.verticalGradient(
-            0f to hue.copy(alpha = (if (dark) 0.08f else 0.045f) * strength),
-            0.26f to Color.Transparent,
-            0.78f to Color.Transparent,
-            1f to hue.copy(alpha = (if (dark) 0.06f else 0.035f) * strength),
-        )
-    } else {
-        null
-    }
-    val accentHaloOuter = Stroke(width = 10.dp.toPx())
-    val accentHaloMid = Stroke(width = 6.dp.toPx())
-    val accentHaloInner = Stroke(width = 3.dp.toPx())
-    val accentContour = Stroke(width = 2.2f)
+    } else null
+    val highlight = Stroke(width = 3.dp.toPx())
     onDrawBehind {
         drawRect(reflection)
         drawOutline(outline, rim, alpha = 0.16f * neutralScale, style = glow)
         drawOutline(outline, rim, alpha = 0.22f * neutralScale, style = bevel)
         drawOutline(outline, rim, alpha = neutralScale, style = contour)
-        if (accentRim != null && accentSheen != null) {
-            drawRect(accentSheen)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.05f else 0.035f, style = accentHaloOuter)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.10f else 0.07f, style = accentHaloMid)
-            drawOutline(outline, accentRim, alpha = if (dark) 0.20f else 0.15f, style = accentHaloInner)
-            drawOutline(outline, accentRim, alpha = 0.78f, style = accentContour)
+        if (accent != null) {
+            drawRect(accent, alpha = if (dark) 0.26f else 0.14f)
+            drawOutline(outline, accent, alpha = 0.24f, style = glow)
+            drawOutline(outline, accent, alpha = 0.88f, style = highlight)
         }
     }
 }

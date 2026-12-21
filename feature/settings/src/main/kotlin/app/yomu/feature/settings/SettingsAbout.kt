@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,9 +49,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,15 +65,19 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
+import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.theme.Dimens
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
 
@@ -214,72 +227,143 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
 
 /**
  * The release found by a check: its notes and "Download and install". Shown by [SettingsScreen] over any section, so the
- * card on the settings root can open it too.
+ * card on the settings root can open it too, and by the app shell when the top-bar update badge is tapped.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
+fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
     val uri = LocalUriHandler.current
     val context = LocalContext.current
     val notes = remember(release.notes) { ReleaseNotes.blocks(release.notes) }
     val mustAllow = remember {
         Build.VERSION.SDK_INT >= 26 && runCatching { !context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
     }
-    YomuDialog(
-        onDismissRequest = updates::dismissDialog,
-        equalActions = false,
-        icon = { Icon(Icons.Outlined.SystemUpdate, null) },
-        title = { Text(stringResource(R.string.set_update_dialog_title, release.version)) },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                if (notes.isEmpty() && !release.metadataUnavailable) {
-                    Text(stringResource(R.string.set_update_no_notes), style = MaterialTheme.typography.bodyMedium)
-                }
-                notes.forEach { block ->
-                    when (block.kind) {
-                        NoteBlock.Kind.HEADING -> Text(block.text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Dimens.xs))
-                        NoteBlock.Kind.BULLET -> Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                            Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-                            Text(block.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+    val sheetBackdrop = rememberHazeState()
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerPadding = with(density) { headerHeightPx.toDp() }.coerceAtLeast(48.dp)
+    val sheetFadeColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+    YomuSheet(onDismiss = updates::dismissDialog) {
+        Column(
+            Modifier.fillMaxWidth().imePadding(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .hazeSource(sheetBackdrop)
+                        .verticalScroll(scrollState)
+                        .padding(start = 20.dp, end = 20.dp, top = headerPadding + Dimens.s, bottom = Dimens.l),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    if (notes.isEmpty() && !release.metadataUnavailable) {
+                        Text(stringResource(R.string.set_update_no_notes), style = MaterialTheme.typography.bodyMedium)
+                    }
+                    notes.forEach { block ->
+                        when (block.kind) {
+                            NoteBlock.Kind.HEADING -> Text(
+                                block.text,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = Dimens.s),
+                            )
+                            NoteBlock.Kind.BULLET -> Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                                Text("•", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                                Text(block.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            }
+                            NoteBlock.Kind.TEXT -> Text(block.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            NoteBlock.Kind.NOTE -> Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                                Row(Modifier.fillMaxWidth().padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                                    Text(block.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
-                        NoteBlock.Kind.TEXT -> Text(block.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        NoteBlock.Kind.NOTE -> Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
-                            Row(Modifier.fillMaxWidth().padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                                Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                Text(block.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+                    }
+                    val hints = buildList {
+                        if (release.metadataUnavailable) add(stringResource(R.string.set_update_metadata_unavailable))
+                        else if (release.apkUrl == null) add(stringResource(R.string.set_update_no_apk))
+                        else {
+                            if (release.apkSize > 0) add(stringResource(R.string.set_update_size, Formatter.formatShortFileSize(context, release.apkSize)))
+                            if (updates.isDebugBuild) add(stringResource(R.string.set_update_debug_note))
+                            if (mustAllow) add(stringResource(R.string.set_update_allow_note))
+                        }
+                    }
+                    hints.forEach { hint ->
+                        Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.xs))
+                    }
+                }
+                GlassTopBarBackground(
+                    state = sheetBackdrop,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .onSizeChanged { if (it.height > 0) headerHeightPx = it.height },
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = Dimens.s, bottom = Dimens.m),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.SystemUpdate, null, tint = MaterialTheme.colorScheme.primary)
+                        Text(
+                            stringResource(R.string.set_update_dialog_title, release.version),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (release.apkSize > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            ) {
+                                Text(
+                                    Formatter.formatShortFileSize(context, release.apkSize),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xxs),
+                                )
                             }
                         }
                     }
                 }
-                val hints = buildList {
-                    if (release.metadataUnavailable) add(stringResource(R.string.set_update_metadata_unavailable))
-                    else if (release.apkUrl == null) add(stringResource(R.string.set_update_no_apk))
-                    else {
-                        if (release.apkSize > 0) add(stringResource(R.string.set_update_size, Formatter.formatShortFileSize(context, release.apkSize)))
-                        if (updates.isDebugBuild) add(stringResource(R.string.set_update_debug_note))
-                        if (mustAllow) add(stringResource(R.string.set_update_allow_note))
-                    }
-                }
-                hints.forEach { hint ->
-                    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.xs))
-                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, sheetFadeColor))),
+                )
             }
-        },
-        confirmButton = {
-            if (release.apkUrl != null) {
-                GlassButton(accent = true, onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
-            } else {
-                GlassButton(accent = true, onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
-            }
-        },
-        dismissButton = {
+            Spacer(Modifier.height(Dimens.xs))
             val hide = LocalSheetDismiss.current ?: updates::dismissDialog
-            if (release.apkUrl != null) {
-                YomuSecondaryButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (release.apkUrl != null) {
+                    YomuSecondaryButton(onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_page)) }
+                }
+                YomuSecondaryButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
+                if (release.apkUrl != null) {
+                    GlassButton(accent = true, onClick = { updates.download(release) }) { Text(stringResource(R.string.set_update_download)) }
+                } else {
+                    GlassButton(accent = true, onClick = { updates.dismissDialog(); runCatching { uri.openUri(release.pageUrl) } }) { Text(stringResource(R.string.set_update_open_page)) }
+                }
             }
-            YomuSecondaryButton(onClick = { updates.skipVersion(release) }) { Text(stringResource(R.string.set_update_skip)) }
-            YomuSecondaryButton(onClick = hide) { Text(stringResource(R.string.set_later)) }
-        },
-    )
+        }
+    }
 }
 
 /** On top of the settings root while a newer version is out; [ready] says the APK is already downloaded. */

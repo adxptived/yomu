@@ -2,6 +2,7 @@ package app.yomu.feature.library
 
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
+import app.yomu.core.ui.components.UpdateTopBarBadge
 import app.yomu.core.ui.components.YomuStar
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1316,6 +1317,7 @@ private fun LibraryHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            UpdateTopBarBadge()
             if (summary.visible) DownloadsButton(summary, onDownloads)
             if (onDisplay != null) {
                 BadgedBox(badge = { if (activeFilters > 0) Badge() }) {
