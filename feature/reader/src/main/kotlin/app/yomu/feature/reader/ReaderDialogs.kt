@@ -76,7 +76,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import app.yomu.core.ui.components.GlassDialogWindow
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ActionIcons
@@ -544,7 +544,7 @@ internal fun FootnoteDialog(html: String, onDismiss: () -> Unit) {
 /** Full-screen illustration viewer with pinch zoom, double tap and panning. */
 @Composable
 internal fun ImageViewerDialog(model: Any, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GlassDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             ZoomableAsyncImage(
                 model = model,

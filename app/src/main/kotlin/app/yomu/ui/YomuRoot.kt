@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.AppLockController
 import app.yomu.MainViewModel
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.HintStore
 import app.yomu.core.ui.components.LauncherIcons
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
@@ -164,10 +165,12 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                                     }
                                 },
                             ) {
-                                if (done) {
-                                    YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
-                                } else {
-                                    OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
+                                GlassOverlayHost {
+                                    if (done) {
+                                        YomuNavigation(viewModel, reduceMotion, s.navLabels, s.navTabs)
+                                    } else {
+                                        OnboardingScreen(viewModel.settings, onDone = viewModel::finishOnboarding)
+                                    }
                                 }
                             }
                         }
@@ -179,7 +182,10 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                                     }
                                 },
                             ) {
-                                AppLockScreen(viewModel.settings, onUnlocked = lock::unlock)
+                                // Never draw content from the underlying window over the lock screen.
+                                GlassOverlayHost {
+                                    AppLockScreen(viewModel.settings, onUnlocked = lock::unlock)
+                                }
                             }
                             // Settings not read yet: cover the content instead of flashing it.
                             null -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}

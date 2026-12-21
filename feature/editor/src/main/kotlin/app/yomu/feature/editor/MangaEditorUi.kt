@@ -87,7 +87,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import app.yomu.core.ui.components.GlassDialogWindow
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
@@ -412,7 +412,7 @@ private fun Modifier.rotated(degrees: Int): Modifier = if (degrees == 0) this el
 private fun PagePreview(s: MangaState, start: Int, onTranslate: (Int) -> Unit, onDismiss: () -> Unit) {
     val pager =
         rememberPagerState(initialPage = start.coerceIn(0, (s.pages.size - 1).coerceAtLeast(0))) { s.pages.size }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GlassDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { s.pages[it].file }) { i ->
                 val page = s.pages[i]

@@ -125,7 +125,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
+import app.yomu.core.ui.components.GlassDialogWindow
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
@@ -176,6 +176,7 @@ import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentTint
 import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
@@ -1062,7 +1063,7 @@ private fun PlayerCover(
 /** The whole artwork, uncropped and zoomable: for covers whose interesting part is not in the middle. */
 @Composable
 private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GlassDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             if (model != null) {
                 ZoomableAsyncImage(
@@ -1473,14 +1474,14 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
             onClick = onClick,
             enabled = s != null && enabled,
             interactionSource = interaction,
-            modifier = Modifier.size(48.dp).glassPress(interaction),
+            modifier = Modifier.size(48.dp).glassPress(interaction, s != null && enabled),
             colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
         ) { drawGlyph() }
     } else {
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .glassPress(interaction)
+                .glassPress(interaction, s != null && enabled, contactTint = glassAccentTint())
                 .glassAccent(CircleShape)
                 .alpha(if (s != null && enabled) 1f else 0.5f)
                 .clickable(
@@ -1507,7 +1508,7 @@ private fun SkipButton(seconds: Int, forward: Boolean, enabled: Boolean, onClick
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(48.dp)
-            .glassPress(interaction)
+            .glassPress(interaction, enabled)
             .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(
@@ -2221,7 +2222,7 @@ private fun FullscreenVideoDialog(
     onOpenSpeed: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
+    GlassDialogWindow(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {

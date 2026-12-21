@@ -45,7 +45,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.CancelableSearchField
@@ -55,6 +58,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import app.yomu.core.ui.components.FloatingNavBar
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.HeaderMotion
@@ -239,18 +243,28 @@ class TitleGlassScreensTest {
         compose.setContent {
             YomuTheme(theme) {
                 var query by remember { mutableStateOf("") }
-                SearchField(query, { query = it }, "Find a map", onSearch = { submitted = it }, focusRequester = focus,
-                    glass = GlassBackdrop.Solid, trailing = {
-                        GlassIconButton(onClick = { trailing++ }) { Icon(Icons.Filled.MoreVert, "Extra action") }
-                    },
-                )
+                GlassOverlayHost {
+                    SearchField(query, { query = it }, "Find a map", onSearch = { submitted = it }, focusRequester = focus,
+                        glass = GlassBackdrop.Solid, trailing = {
+                            GlassIconButton(onClick = { trailing++ }) { Icon(Icons.Filled.MoreVert, "Extra action") }
+                        },
+                    )
+                }
             }
         }
         compose.runOnIdle { focus.requestFocus() }
         val field = compose.onNode(hasSetTextAction())
         field.assertIsFocused().performTextReplacement("Winter sea")
+        field.performTouchInput {
+            down(center)
+            moveTo(center.copy(y = center.y * 5f))
+            up()
+        }
+        compose.waitForIdle()
+        field.assertIsFocused().performTextInputSelection(TextRange(0, 6))
+        field.performTextInput("Summer")
         field.performImeAction()
-        assertEquals("Winter sea", submitted)
+        assertEquals("Summer sea", submitted)
         compose.onNodeWithContentDescription("Clear").performClick()
         field.assertIsFocused()
         compose.onNodeWithText("Find a map").assertExists()

@@ -1,6 +1,7 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
@@ -23,8 +25,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
@@ -32,6 +40,45 @@ import kotlinx.coroutines.launch
 
 /** Shared element support: NavHost provides both scopes, screens use [Modifier.sharedCover]. */
 val LocalSharedTransitionScope = staticCompositionLocalOf<SharedTransitionScope?> { null }
+
+// Dialogs and popups inherit composition locals but have a separate coordinate space.
+internal val LocalGlassOverlayView = staticCompositionLocalOf<android.view.View?> { null }
+
+/** One overlay per window, outside scrolling, shape and fade masks. */
+@Composable
+fun GlassOverlayHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    SharedTransitionLayout(modifier) {
+        CompositionLocalProvider(
+            LocalSharedTransitionScope provides this,
+            LocalGlassOverlayView provides LocalView.current,
+            LocalGlassContacts provides remember { linkedSetOf<GlassContact>() },
+            LocalNavAnimatedScope provides null,
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun GlassDialogWindow(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties = DialogProperties(),
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest, properties) { GlassOverlayHost(content = content) }
+}
+
+@Composable
+fun GlassPopupWindow(
+    popupPositionProvider: PopupPositionProvider,
+    onDismissRequest: () -> Unit,
+    properties: PopupProperties,
+    content: @Composable () -> Unit,
+) {
+    Popup(popupPositionProvider, onDismissRequest, properties) {
+        GlassOverlayHost(Modifier.padding(vertical = 10.dp), content)
+    }
+}
+
 val LocalNavAnimatedScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /**

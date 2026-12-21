@@ -555,8 +555,8 @@
     <string name="set_accent_hue">Hue</string>
     <string name="set_accent_saturation">Saturation</string>
     <string name="set_interface">Interface</string>
-    <string name="set_nav_labels">Labels in the navigation bar</string>
-    <string name="set_nav_labels_sum">Show the names of all sections, not only of the open one</string>
+    <string name="set_nav_labels">Larger navigation labels</string>
+    <string name="set_nav_labels_sum">Use larger text and allow two lines under each icon</string>
     <string name="set_preview_continue">Continue reading</string>
     <string name="set_preview_book">The Night Library</string>
     <string name="set_preview_meta">Chapter 12 · 42%</string>

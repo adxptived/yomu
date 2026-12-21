@@ -95,7 +95,7 @@ fun IncognitoIndicator(
                 Box(
                     Modifier
                         .size(Dimens.touch)
-                        .glassPress(interaction)
+                        .glassPress(interaction, contactTint = palette.indicatorTint)
                         .glassFinish(
                             GlassFinishRole.Dock,
                             CircleShape,

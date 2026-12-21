@@ -117,8 +117,8 @@ class AppSettings(
     val accentCustom = long("accent_custom", 0xFF8F7FD6)
 
     /**
-     * Labels under every icon of the navigation bar; off: only the selected tab shows its name. Off by default since
-     * 2.5.0: five icons alone keep the bar low and the content on screen gets the space back.
+     * Allow larger, two-line navigation labels. Compact labels keep the same preference key as
+     * 2.5.0 so existing choices of bar height are preserved.
      */
     val navLabels = bool("nav_labels", false)
     val navContinue = bool("nav_continue", true)
@@ -187,7 +187,7 @@ class AppSettings(
     val ttsLanguageVoicesJson = string("tts_language_voices_json", "{}")
     val paperPressIndicationEnabled = bool("paper_press_indication_enabled", true)
     val navCompanionModeButton = bool("nav_companion_mode_button", false)
-    val tabSlideTransition = bool("tab_slide_transition", true)
+    val tabSlideTransition = bool("tab_slide_transition", false)
     val discoverBannerStyle = string("discover_banner_style", "CARD")
     val discoverBannerAutoRotate = bool("discover_banner_auto_rotate", false)
     val discoverHiddenCarousels = bool("discover_hidden_carousels", false)

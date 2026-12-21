@@ -47,10 +47,10 @@ object FloatingNavBarDefaults {
         else -> Dimens.xs
     }
 
-    fun iconSize(showLabels: Boolean): Dp = if (showLabels) 22.dp else 24.dp
+    fun iconSize(showLabels: Boolean): Dp = if (showLabels) 22.dp else 21.dp
 
     /** Height of the pill itself. */
-    fun pillHeight(showLabels: Boolean): Dp = if (showLabels) 68.dp else Dimens.navBar
+    fun pillHeight(showLabels: Boolean): Dp = if (showLabels) 68.dp else 56.dp
 
     /** Height of the bar over the system navigation: the pill and the space above and below it. */
     fun height(showLabels: Boolean): Dp = pillHeight(showLabels) + Dimens.xs + Dimens.m

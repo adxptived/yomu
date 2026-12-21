@@ -466,7 +466,7 @@ internal fun CatalogFiltersSheet(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
                                                     .heightIn(min = 36.dp)
-                                                    .glassPress(source)
+                                                    .glassPress(source, contactTint = activeFill)
                                                     .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                                                     .background(activeFill)
                                                     .then(if (adultRim != null) Modifier.border(adultRim, CircleShape) else Modifier)

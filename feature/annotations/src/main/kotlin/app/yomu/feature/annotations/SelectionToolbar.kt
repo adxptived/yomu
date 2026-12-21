@@ -54,7 +54,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
+import app.yomu.core.ui.components.GlassPopupWindow
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import app.yomu.core.ui.components.GlassFinishRole
@@ -163,7 +163,7 @@ fun SelectionToolbar(
 ) {
     val provider = remember(anchor) { AboveAnchor(anchor, 12) }
     val shape = MaterialTheme.shapes.extraLarge
-    Popup(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
+    GlassPopupWindow(popupPositionProvider = provider, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
         Surface(
             shape = shape,
             color = Color.Transparent,

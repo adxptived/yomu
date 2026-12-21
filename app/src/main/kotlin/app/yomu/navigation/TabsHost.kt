@@ -208,7 +208,11 @@ fun TabsHost(
         )
         onTop = selected
         progress.snapTo(0f)
-        val duration = if (reversing) YomuMotion.BACK_SETTLE_MS else YomuMotion.TAB_SWITCH_MS
+        val duration = when {
+            reversing -> YomuMotion.BACK_SETTLE_MS
+            slideTransition -> YomuMotion.TAB_SWITCH_MS
+            else -> YomuMotion.TAB_FADE_MS
+        }
         progress.animateTo(1f, tween(duration, easing = YomuMotion.ScreenEase))
         blend = null
     }

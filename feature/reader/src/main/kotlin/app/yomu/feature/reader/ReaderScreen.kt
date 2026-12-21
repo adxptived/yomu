@@ -179,6 +179,7 @@ import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.radialHost
@@ -1312,12 +1313,14 @@ fun ReaderScreen(
                 ReaderControlsTheme(common.transparentBars, readingLight) {
                     Column(Modifier.fillMaxWidth()) {
                         if (canLockZoom && sheet == ReaderSheet.NONE && !quickPanel) {
+                            val zoomInteraction = remember { MutableInteractionSource() }
                             Surface(
                                 onClick = toggleZoom,
+                                interactionSource = zoomInteraction,
                                 shape = CircleShape,
                                 color = Color.Transparent,
                                 modifier = Modifier.align(Alignment.End).padding(end = Dimens.l, bottom = Dimens.s)
-                                    .size(Dimens.touch)
+                                    .size(Dimens.touch).glassPress(zoomInteraction)
                                     .glassFinish(GlassFinishRole.Tool, CircleShape, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
@@ -2048,12 +2051,14 @@ private fun ReaderBottomBar(
                         }
                     }
                 }
-                PulseClickable(
+                val moreInteraction = remember { MutableInteractionSource() }
+                Surface(
                     onClick = onMore,
-                    modifier = Modifier.size(diameter).paperPanel(preview, CircleShape)
+                    interactionSource = moreInteraction,
+                    modifier = Modifier.size(diameter).glassPress(moreInteraction).paperPanel(preview, CircleShape)
                         .glassFinish(GlassFinishRole.Dock, CircleShape, material),
                     shape = CircleShape,
-                    scaleOnPress = true,
+                    color = Color.Transparent,
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(ActionIcons.More, stringResource(CoreR.string.more))

@@ -807,7 +807,7 @@ internal fun TagPill(
         Box(
             state
                 .heightIn(min = 36.dp)
-                .glassPress(interaction)
+                .glassPress(interaction, contactTint = overlay)
                 .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                 .background(overlay)
                 .then(if (rimBorder != null) Modifier.border(rimBorder, CircleShape) else Modifier)

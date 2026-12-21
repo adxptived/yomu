@@ -62,27 +62,34 @@ fun YomuFilterChip(
     trailingIcon: (@Composable () -> Unit)? = null,
     shape: Shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape,
     colors: SelectableChipColors? = null,
+    selectedFill: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val normal = scheme.onSurface.copy(alpha = 0.075f)
+    val active = selectedFill ?: scheme.glassSelection()
+    val palette = colors ?: FilterChipDefaults.filterChipColors(
+        containerColor = normal,
+        labelColor = scheme.onSurfaceVariant,
+        selectedContainerColor = active,
+        selectedLabelColor = scheme.onSurface,
+        selectedLeadingIconColor = scheme.onSurface,
+    )
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = label,
-        modifier = modifier.glassPress(interaction),
+        modifier = modifier.glassPress(
+            interaction, enabled,
+            contactTint = if (selected) active else normal,
+        ),
         enabled = enabled,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         interactionSource = interaction,
         shape = shape,
         border = null,
-        colors = colors ?: FilterChipDefaults.filterChipColors(
-            containerColor = scheme.onSurface.copy(alpha = 0.075f),
-            labelColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.glassSelection(),
-            selectedLabelColor = scheme.onSurface,
-            selectedLeadingIconColor = scheme.onSurface,
-        ),
+        colors = palette,
     )
 }
 
@@ -97,27 +104,34 @@ fun YomuInputChip(
     trailingIcon: (@Composable () -> Unit)? = null,
     shape: Shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape,
     colors: SelectableChipColors? = null,
+    selectedFill: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val normal = scheme.onSurface.copy(alpha = 0.075f)
+    val active = selectedFill ?: scheme.glassSelection()
+    val palette = colors ?: InputChipDefaults.inputChipColors(
+        containerColor = normal,
+        labelColor = scheme.onSurfaceVariant,
+        selectedContainerColor = active,
+        selectedLabelColor = scheme.onSurface,
+        selectedLeadingIconColor = scheme.onSurface,
+    )
     InputChip(
         selected = selected,
         onClick = onClick,
         label = label,
-        modifier = modifier.glassPress(interaction),
+        modifier = modifier.glassPress(
+            interaction, enabled,
+            contactTint = if (selected) active else normal,
+        ),
         enabled = enabled,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         interactionSource = interaction,
         shape = shape,
         border = null,
-        colors = colors ?: InputChipDefaults.inputChipColors(
-            containerColor = scheme.onSurface.copy(alpha = 0.075f),
-            labelColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.glassSelection(),
-            selectedLabelColor = scheme.onSurface,
-            selectedLeadingIconColor = scheme.onSurface,
-        ),
+        colors = palette,
     )
 }
 
@@ -134,7 +148,7 @@ fun YomuAssistChip(
     AssistChip(
         onClick = onClick,
         label = label,
-        modifier = modifier.glassPress(interaction),
+        modifier = modifier.glassPress(interaction, contactTint = scheme.onSurface.copy(alpha = 0.08f)),
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         interactionSource = interaction,
@@ -167,7 +181,7 @@ fun YomuSecondaryButton(
     val scheme = MaterialTheme.colorScheme
     Button(
         onClick = onClick,
-        modifier = modifier.glassPress(interaction),
+        modifier = modifier.glassPress(interaction, enabled, contactTint = scheme.onSurface.copy(alpha = 0.10f)),
         enabled = enabled,
         border = border,
         contentPadding = contentPadding,
@@ -207,7 +221,7 @@ fun YomuSwitch(
     )
     Box(modifier.then(target).alpha(if (enabled) 1f else 0.42f), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(42.dp, 24.dp).glassPress(interaction).background(track.value, CircleShape).padding(3.dp),
+            Modifier.size(42.dp, 24.dp).glassPress(interaction, enabled, contactTint = track.value).background(track.value, CircleShape).padding(3.dp),
         ) {
             Box(
                 Modifier.offset { IntOffset((18.dp.toPx() * progress.value).roundToInt(), 0) }

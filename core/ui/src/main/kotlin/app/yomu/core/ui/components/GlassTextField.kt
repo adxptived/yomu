@@ -90,6 +90,7 @@ fun GlassTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier
+            .glassFieldPull()
             .semantics(mergeDescendants = true) { if (isError) error(invalid) }
             .defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = if (label != null) 56.dp else Dimens.touch),
         singleLine = singleLine,

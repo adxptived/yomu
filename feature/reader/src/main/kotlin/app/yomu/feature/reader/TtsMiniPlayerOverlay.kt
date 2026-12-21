@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -52,6 +53,7 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.components.rememberHaptic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -85,8 +87,10 @@ fun TtsMiniPlayerOverlay(
 
     if (collapsed) {
         val upThresholdPx = with(density) { 36.dp.toPx() }
+        val interaction = remember { MutableInteractionSource() }
         FloatingActionButton(
             onClick = onExpand,
+            interactionSource = interaction,
             modifier = modifier
                 .padding(12.dp)
                 .pointerInput(Unit) {
@@ -106,6 +110,7 @@ fun TtsMiniPlayerOverlay(
                         if (dragY < -12f) change.consume()
                     }
                 }
+                .glassPress(interaction)
                 .glassFinish(GlassFinishRole.Tool, CircleShape),
             shape = CircleShape,
             elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),

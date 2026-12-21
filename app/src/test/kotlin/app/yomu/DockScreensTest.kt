@@ -1,6 +1,24 @@
 package app.yomu
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.glassFieldPull
+import app.yomu.core.ui.components.GlassOverlayHost
+import app.yomu.core.ui.components.glassPress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +37,8 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.yomu.core.ui.components.FloatingNavBar
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -75,13 +95,63 @@ class DockScreensTest {
         compose.mainClock.autoAdvance = false
         compose.mainClock.advanceTimeBy(500)
         captureScreenRoboImage("build/outputs/roborazzi/dock_accent_start.png")
-        compose.onNodeWithText("Activity").performClick()
+        compose.onNodeWithText("Activity").performTouchInput { click() }
         compose.mainClock.advanceTimeBy(96)
         captureScreenRoboImage("build/outputs/roborazzi/dock_accent_mid.png")
         compose.onNodeWithText("Library").performClick()
         compose.mainClock.advanceTimeBy(800)
         compose.onNodeWithText("Library").assertIsSelected()
         captureScreenRoboImage("build/outputs/roborazzi/dock_accent_end.png")
+        val library = compose.onNodeWithText("Library")
+        library.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(100)
+        library.performTouchInput { moveTo(center.copy(y = -center.y * 6f)) }
+        compose.mainClock.advanceTimeBy(650)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_vertical.png")
+        library.performTouchInput { moveTo(center.copy(x = center.x * 13f, y = -center.y)) }
+        compose.mainClock.advanceTimeBy(450)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_horizontal.png")
+        library.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(800)
+        library.assertIsSelected()
+        captureScreenRoboImage("build/outputs/roborazzi/dock_return.png")
+        val resume = compose.onNodeWithContentDescription("Continue: Atlas")
+        // Track the play glyph in the original hit area, independent of the animated outline.
+        val bounds = resume.fetchSemanticsNode().boundsInRoot
+        fun playCentreX() = compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(bounds.right.toInt() + 1, bounds.bottom.toInt() + 1, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(bitmap))
+                val y = bounds.center.y.toInt()
+                (bounds.left.toInt() until bounds.right.toInt())
+                    .filter { android.graphics.Color.green(bitmap.getPixel(it, y)) > 125 }
+                    .average()
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val idleX = playCentreX()
+        resume.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(112)
+        resume.performTouchInput { moveTo(center.copy(x = center.x - 420f)) }
+        compose.mainClock.advanceTimeBy(700)
+        org.junit.Assert.assertTrue("Continue should follow the finger towards the dock", playCentreX() < idleX - 12)
+        resume.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(idleX, playCentreX(), 2.0)
+        compose.mainClock.autoAdvance = false
+        resume.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(112)
+        resume.performTouchInput { moveTo(center.copy(y = -center.y * 5f)) }
+        compose.mainClock.advanceTimeBy(900)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_accent_pull.png")
+        resume.performTouchInput { moveTo(center.copy(x = -center.x * 5f, y = -center.y * 5f)) }
+        compose.mainClock.advanceTimeBy(200)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_accent_diagonal.png")
+        resume.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(0, clicks)
         reduce = true
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("Catalog").performClick()
@@ -93,6 +163,182 @@ class DockScreensTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "64%"))
             .performClick()
         assertEquals(1, clicks)
+    }
+
+    @Test
+    fun glassPullEscapesClippedParentAndReturns() {
+        compose.setContent {
+            GlassOverlayHost(Modifier.size(160.dp).background(Color.Black)) {
+                Box(Modifier.size(48.dp).clipToBounds()) {
+                    Box(
+                        Modifier.size(48.dp).testTag("pull")
+                            .glassPress(remember { MutableInteractionSource() })
+                            .background(Color.White),
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        // At xhdpi the row ends at y=96. Sample the pulled button below that boundary.
+        fun belowRow() = compose.runOnIdle {
+            val image = Bitmap.createBitmap(120, 150, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(image))
+                android.graphics.Color.red(image.getPixel(48, 106))
+            } finally {
+                image.recycle()
+            }
+        }
+        val button = compose.onNodeWithTag("pull")
+        assertEquals(0, belowRow())
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(128)
+        button.performTouchInput { moveTo(center.copy(y = 360f)) }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(255, belowRow())
+        button.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(0, belowRow())
+    }
+
+    @Test
+    fun approachingGlassConnectsAcrossAnEmptyGapAndSeparatesOnRelease() {
+        compose.setContent {
+            GlassOverlayHost(Modifier.size(160.dp).background(Color.Black)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    repeat(2) { i ->
+                        Box(
+                            Modifier.size(48.dp).testTag("glass-$i")
+                                .glassPress(
+                                    remember { MutableInteractionSource() },
+                                    contactTint = if (i == 0) Color.Red else Color.Blue,
+                                )
+                                .background(if (i == 0) Color.Red else Color.Blue, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        // The first circle ends at x=96. Even during this pull the other starts past x=105.
+        fun gap(y: Int, x: Int = 101) = compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(220, 100, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(bitmap))
+                bitmap.getPixel(x, y)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val button = compose.onNodeWithTag("glass-1")
+        assertEquals(android.graphics.Color.BLACK, gap(48))
+        button.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(120)
+        button.performTouchInput { moveTo(center.copy(x = center.x - 280f)) }
+        compose.mainClock.advanceTimeBy(600)
+        val left = gap(48, 98)
+        val right = gap(48, 104)
+        org.junit.Assert.assertTrue(android.graphics.Color.red(left) > android.graphics.Color.red(right))
+        org.junit.Assert.assertTrue(android.graphics.Color.blue(right) > android.graphics.Color.blue(left))
+        org.junit.Assert.assertTrue(android.graphics.Color.red(right) > 0 && android.graphics.Color.blue(left) > 0)
+        assertEquals(android.graphics.Color.BLACK, gap(12))
+        button.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(android.graphics.Color.BLACK, gap(48))
+    }
+
+    @Test
+    fun stackedPillsJoinAcrossTheirSharedEdgeWithoutRelayout() {
+        compose.setContent {
+            GlassOverlayHost(Modifier.size(160.dp).background(Color.Black)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    repeat(2) { i ->
+                        Box(
+                            Modifier.size(if (i == 0) 146.dp else 120.dp, 48.dp)
+                                .testTag("stack-$i")
+                                .glassPress(remember { MutableInteractionSource() })
+                                .background(Color.White, CircleShape),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        // Sample the gap outside both bodies, well away from the midpoint of the pills.
+        fun edgePixels() = compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(300, 225, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(bitmap))
+                listOf(65, 120, 175, 275).map { bitmap.getPixel(it, 101) != android.graphics.Color.BLACK }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        val separated = List(4) { false }
+        val lower = compose.onNodeWithTag("stack-1")
+        assertEquals(separated, edgePixels())
+        lower.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(120)
+        lower.performTouchInput { moveTo(center.copy(y = center.y - 280f)) }
+        compose.mainClock.advanceTimeBy(600)
+        assertEquals(listOf(true, true, true, false), edgePixels())
+        lower.performTouchInput { up() }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertEquals(separated, edgePixels())
+    }
+
+    @Test
+    fun glassIconContactFollowsVisibleSizeInCompactAndPaddedRows() {
+        compose.setContent {
+            GlassOverlayHost(Modifier.size(200.dp).background(Color.Black)) {
+                Column {
+                    for (target in listOf(40, 48)) {
+                        CompositionLocalProvider(
+                            androidx.compose.material3.LocalMinimumInteractiveComponentSize provides target.dp,
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(if (target == 40) 8.dp else 4.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(100.dp, 40.dp).glassFieldPull().background(Color.White, CircleShape))
+                                GlassIconButton({}, Modifier.testTag("menu-$target")) {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Both rows have the same 16 px gap at xhdpi. The compact icon has no outer padding.
+        fun joined(y: Int) = compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(bitmap))
+                android.graphics.Color.red(bitmap.getPixel(202, y)) > 0
+            } finally {
+                bitmap.recycle()
+            }
+        }
+        for ((target, y) in listOf(40 to 40, 48 to 128)) {
+            val menu = compose.onNodeWithTag("menu-$target")
+            assertEquals(false, joined(y))
+            compose.mainClock.autoAdvance = false
+            menu.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(112)
+            menu.performTouchInput { moveTo(center.copy(x = center.x - 156f)) }
+            compose.mainClock.advanceTimeBy(600)
+            assertEquals(true, joined(y))
+            menu.performTouchInput { up() }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            assertEquals(false, joined(y))
+        }
     }
 
     @Test fun standard() = render("dock_accent_standard")

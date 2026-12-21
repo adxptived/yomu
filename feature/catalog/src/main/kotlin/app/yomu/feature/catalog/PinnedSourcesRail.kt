@@ -62,6 +62,7 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentTint
 import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
@@ -104,6 +105,8 @@ internal fun PinnedSourcesRail(
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
         LazyRow(
             state = listState,
+            // Platform edge stretch distorts the row after the glass overlay measures it.
+            overscrollEffect = null,
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("pinned-sources-rail")
@@ -217,7 +220,7 @@ private fun RailPillSurface(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .heightIn(min = 36.dp)
-            .glassPress(source)
+            .glassPress(source, contactTint = if (selected) glassAccentTint() else Color.Transparent)
             .then(finish)
             .then(clickMod),
         contentAlignment = Alignment.Center,

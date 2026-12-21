@@ -7,7 +7,6 @@ import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -88,7 +87,6 @@ import app.yomu.core.ui.components.LocalNavAnimatedScope
 import app.yomu.core.ui.components.LocalNavBarHidden
 import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.LocalReduceMotion
-import app.yomu.core.ui.components.LocalSharedTransitionScope
 import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.SkeletonList
@@ -211,7 +209,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val shown = remember(tabs) { tabs.ifEmpty { defaultNavTabs }.map(TopLevel::of) }
-    val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = true)
+    val tabSlide by main.settings.tabSlideTransition.flow.collectAsStateWithLifecycle(initialValue = false)
     // The tab the app opens with is fixed for the lifetime of the screen: a new order applies from the next start.
     val tabsState = rememberSaveable(saver = TabsState.Saver) { TabsState(shown.first()) }
     val onHome = entry?.destination?.hasRoute(HomeRoute::class) == true
@@ -451,16 +449,13 @@ private fun Shell(
         // A press already composes a tab never opened: by the time the finger lifts, it is ready to be shown.
         onPress = { index -> shown.getOrNull(index)?.let(tabsState::prepare) },
     ) {
-        SharedTransitionLayout {
-            CompositionLocalProvider(
-                LocalSharedTransitionScope provides this,
-                LocalNavBarHidden provides barHidden,
-                LocalTabBarInset provides barInset,
-                // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.
-                LocalNavBarInset provides if (barVisible) barInset else 0.dp,
-            ) {
-                YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide)
-            }
+        CompositionLocalProvider(
+            LocalNavBarHidden provides barHidden,
+            LocalTabBarInset provides barInset,
+            // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.
+            LocalNavBarInset provides if (barVisible) barInset else 0.dp,
+        ) {
+            YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide)
         }
     }
 }

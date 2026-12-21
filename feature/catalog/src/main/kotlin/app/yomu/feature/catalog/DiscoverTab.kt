@@ -429,6 +429,7 @@ private fun DiscoverGenreFilterRow(
                     excluded -> { { Icon(ActionIcons.Close, null, Modifier.size(16.dp)) } }
                     else -> null
                 },
+                selectedFill = if (excluded) MaterialTheme.colorScheme.errorContainer else null,
                 colors = if (excluded) {
                     FilterChipDefaults.filterChipColors(
                         selectedContainerColor = MaterialTheme.colorScheme.errorContainer,

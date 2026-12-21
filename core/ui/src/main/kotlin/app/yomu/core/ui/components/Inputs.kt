@@ -82,6 +82,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
@@ -129,9 +131,10 @@ fun SearchField(
 ) {
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    val glassSize = remember { mutableStateOf(IntSize.Zero) }
+    Box(modifier.fillMaxWidth().glassFieldPull(glassSize), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.matchParentSize().padding(vertical = 4.dp).layout { measurable, constraints ->
+            Modifier.matchParentSize().padding(vertical = 4.dp).onSizeChanged { glassSize.value = it }.layout { measurable, constraints ->
                 val full = constraints.maxWidth
                 val start = constraints.maxHeight.coerceAtMost(full)
                 val width = start + ((full - start) * (reveal?.value ?: 1f)).roundToInt()
@@ -266,10 +269,12 @@ fun YomuSheet(
         dragHandle = { SheetDragHandle() },
     ) {
         CompositionLocalProvider(LocalSheetDismiss provides dismiss) {
-            Column(
-                Modifier.fillMaxWidth().nestedScroll(SheetFlingBoundary).navigationBarsPadding().padding(bottom = Dimens.l),
-                content = content,
-            )
+            GlassOverlayHost {
+                Column(
+                    Modifier.fillMaxWidth().nestedScroll(SheetFlingBoundary).navigationBarsPadding().padding(bottom = Dimens.l),
+                    content = content,
+                )
+            }
         }
     }
 }

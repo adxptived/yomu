@@ -559,8 +559,8 @@
     <string name="set_accent_hue">Оттенок</string>
     <string name="set_accent_saturation">Насыщенность</string>
     <string name="set_interface">Интерфейс</string>
-    <string name="set_nav_labels">Подписи в панели навигации</string>
-    <string name="set_nav_labels_sum">Показывать названия всех разделов, а не только открытого</string>
+    <string name="set_nav_labels">Крупные подписи в панели навигации</string>
+    <string name="set_nav_labels_sum">Увеличить текст под значками и разрешить перенос на две строки</string>
     <string name="set_preview_continue">Продолжить чтение</string>
     <string name="set_preview_book">Ночная библиотека</string>
     <string name="set_preview_meta">Глава 12 · 42%</string>

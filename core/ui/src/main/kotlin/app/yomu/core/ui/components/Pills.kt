@@ -91,7 +91,7 @@ fun PillTabRow(
         if (selectedPlaced) selectedTab.bringIntoView()
     }
     Row(
-        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(contentPadding),
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), overscrollEffect = null).padding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -119,7 +119,7 @@ fun PillTabRow(
             Row(
                 reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp)
                     .graphicsLayer { translationY = -1.5.dp.toPx() * 4f * selection * (1f - selection) }
-                    .glassPress(interaction)
+                    .glassPress(interaction, contactTint = bg)
                     .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                     .background(bg)
                     .combinedClickable(interaction, LocalIndication.current, onClick = { onSelect(tab.key) }, onLongClick = longPress)
@@ -193,7 +193,7 @@ fun GlassPill(
         Modifier.clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
     }
     Box(
-        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(source)
+        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassPress(source, contactTint = highlight)
             .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
             .background(highlight)
             .then(clickMod),

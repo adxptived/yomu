@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.LocalThemeConfig
@@ -113,7 +116,7 @@ fun Modifier.glassFinish(
     val neutral = role.base(scheme.background, scheme.surfaceContainerHigh, dark)
     val base = if (tintOverlay == Color.Transparent) neutral else tintOverlay.compositeOver(neutral)
     val tint = if (backdrop == GlassBackdrop.AlreadyBlurred && (role == GlassFinishRole.Tool || role == GlassFinishRole.Search)) {
-        base.copy(alpha = if (dark) 0.72f else 0.76f)
+        base.onBlurredBar(dark)
     } else {
         role.tint(base, dark, scheme.background)
     }
@@ -252,6 +255,22 @@ fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier = glassTinted(gla
 fun glassAccentContentColor(): Color = glassLens().ink
 
 @Composable
+fun glassAccentTint(): Color = glassLens().contactColor(captured = false)
+
+private fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.72f else 0.76f)
+
+/** Match both passes of the tinted tool glass, including the translucent backdrop. */
+@Composable
+private fun GlassLens.contactColor(captured: Boolean): Color {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val role = GlassFinishRole.Tool
+    val base = tint.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
+    val finish = if (captured) role.tint(base, dark, scheme.background) else base.onBlurredBar(dark)
+    return finish.compositeOver(scheme.background)
+}
+
+@Composable
 fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier = glassTinted(glassLens(destructive = true), shape)
 
 /** Same glass, contour and reflection as GlassIconButton. Only the tint and content colour change. */
@@ -277,9 +296,10 @@ fun GlassIconButton(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val glassSize = remember { mutableStateOf(IntSize.Zero) }
     IconButton(
         onClick = onClick,
-        modifier = modifier.glassPress(interaction),
+        modifier = modifier.glassPress(interaction, enabled, glassSize = glassSize),
         colors = IconButtonDefaults.iconButtonColors(
             contentColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.14f),
         ),
@@ -287,7 +307,8 @@ fun GlassIconButton(
         interactionSource = interaction,
     ) {
         Box(
-            modifier = Modifier.fillMaxSize().glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
+            modifier = Modifier.fillMaxSize().onSizeChanged { glassSize.value = it }
+                .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred),
             contentAlignment = Alignment.Center,
         ) { content() }
     }
@@ -315,20 +336,21 @@ fun GlassButton(
         destructive || accent -> glassLens(destructive, captured = backdrop != null)
         else -> null
     }
+    val fill = if (paired) colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f) else colors.glassSelection()
     val finish = when {
         tint != null -> Modifier.glassTinted(tint, shape, backdrop)
         !enabled && backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
         !enabled && (accent || destructive) -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.12f))
         paired && enabled -> {
-            val fill = colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)
             Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
         }
-        enabled -> Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, dark)
+        enabled -> Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
         else -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.08f))
     }
     Button(
         onClick = onClick,
-        modifier = modifier.minimumInteractiveComponentSize().glassPress(interaction).then(finish),
+        modifier = modifier.minimumInteractiveComponentSize()
+            .glassPress(interaction, enabled, contactTint = tint?.contactColor(backdrop != null) ?: fill).then(finish),
         enabled = enabled,
         shape = shape,
         elevation = ButtonDefaults.buttonElevation(

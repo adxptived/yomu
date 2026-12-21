@@ -13,6 +13,7 @@ import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -24,6 +25,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -37,20 +40,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.withSaveLayer
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.isDarkScheme
+import kotlin.math.abs
 
 /** Expressive motion tokens shared by menus, dialogs, tabs, routes and overlays. */
 object YomuMotion {
@@ -59,6 +83,9 @@ object YomuMotion {
     const val SEARCH_TEXT_REVEAL_FRACTION = 0.58f
     const val SEARCH_FOCUS_THRESHOLD = 0.90f
     const val PRESS_DOWN_MS = 90
+    const val GLASS_FOLLOW_STIFFNESS = 900f
+    const val GLASS_RETURN_STIFFNESS = 265f
+    const val GLASS_RETURN_DAMPING = 0.38f
     const val PRESS_UP_MS = 180
     const val SELECTION_MARK_MS = 240
     const val SELECTION_COLOR_MS = 250
@@ -69,6 +96,7 @@ object YomuMotion {
     const val BACK_SETTLE_MS = 180
     const val NAV_BAR_ENTER_MS = 380
     const val NAV_BAR_EXIT_MS = 200
+    const val TAB_FADE_MS = 240
     const val TAB_SWITCH_MS = 280
     const val SCREEN_ENTER_MS = 340
     const val SCREEN_EXIT_MS = 300
@@ -301,8 +329,193 @@ fun rememberMorphingShape(
 
 /** Animate only the drawing layer so the hit area and surrounding layout stay put. */
 @Composable
-fun Modifier.glassPress(source: InteractionSource): Modifier =
-    glassPressScale(source, pressedScale = 0.94f, label = "glass-press")
+fun Modifier.glassPress(
+    source: InteractionSource,
+    enabled: Boolean = true,
+    glassSize: State<IntSize>? = null,
+    contactTint: Color = Color.Transparent,
+): Modifier =
+    if (!enabled || LocalReduceMotion.current) this else {
+        val pressed by source.collectIsPressedAsState()
+        liquidPull(source, pressed, GlassTarget.Button, glassSize = glassSize, contactTint = contactTint)
+    }
+
+/** Applied outside the clipped surface so the rim, backdrop and tab contents travel together. */
+@Composable
+internal fun Modifier.glassDockPull(): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Dock)
+
+/** Do not consume pointer changes: the field still owns selection, caret and IME gestures. */
+@Composable
+fun Modifier.glassFieldPull(glassSize: State<IntSize>? = null): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Field, glassSize = glassSize)
+
+/** Give the floating action enough travel to meet the dock on a short horizontal pull. */
+@Composable
+internal fun Modifier.dockActionPull(source: InteractionSource): Modifier =
+    if (LocalReduceMotion.current) this else {
+        val pressed by source.collectIsPressedAsState()
+        liquidPull(source, pressed, GlassTarget.DockAction)
+    }
+
+private enum class GlassTarget { Button, Field, Dock, DockAction }
+
+@Composable
+private fun Modifier.liquidPull(
+    key: Any,
+    pressed: Boolean,
+    kind: GlassTarget,
+    glassSize: State<IntSize>? = null,
+    contactTint: Color = Color.Transparent,
+): Modifier {
+    // Clickable cancels outside its bounds. Keep tracking the original pointer independently.
+    var held by remember(key) { mutableStateOf(false) }
+    var drag by remember(key) { mutableStateOf(Offset.Zero) }
+    val active = held || pressed
+    // Keep the physical response tied to the finger even on devices with accelerated
+    // animators. Compose still handles scale zero and intentional slow motion.
+    val clock = rememberCoroutineScope().coroutineContext[MotionDurationScale]
+    val speed = (clock?.scaleFactor ?: 1f).coerceIn(0.1f, 1f)
+    val stiffness = (if (active) YomuMotion.GLASS_FOLLOW_STIFFNESS else YomuMotion.GLASS_RETURN_STIFFNESS) * speed * speed
+    val damping = if (active) 0.81f else YomuMotion.GLASS_RETURN_DAMPING
+    val pressure by animateFloatAsState(
+        if (active) 1f else 0f,
+        animationSpec = spring(damping, stiffness, visibilityThreshold = 0.001f),
+        label = "glass-pressure",
+    )
+    val response = spring(damping, stiffness, visibilityThreshold = Offset(0.001f, 0.001f))
+    // The outline yields early, but the centre continues to travel over a long drag.
+    val distance = drag.getDistance()
+    val resistance = when (kind) {
+        GlassTarget.DockAction -> 195f
+        GlassTarget.Button -> 290f
+        GlassTarget.Dock, GlassTarget.Field -> 465f
+    }
+    val pull by animateOffsetAsState(drag / (distance + resistance), response, label = "glass-pull")
+    // Animate strain separately: taking abs() after the spring would squash the glass
+    // again on rebound instead of letting it overshoot its original dimensions.
+    val strain by animateOffsetAsState(
+        Offset(abs(drag.x), abs(drag.y)) / (distance + 125f),
+        response,
+        label = "glass-strain",
+    )
+    var contact by remember(key) { mutableStateOf(Offset.Zero) }
+    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkScheme()) 0.21f else 0.10f)
+    val light by animateFloatAsState(
+        if (held) 1f else 0f,
+        tween(if (held) 85 else 330, easing = GlassEase),
+        label = "glass-contact",
+    )
+    val touch = observeGlassTouch(key, onEnd = {
+        held = false
+        drag = Offset.Zero
+    }) { origin, position, _ ->
+        contact = position
+        held = true
+        drag = (position - origin) / 1.dp.toPx()
+    }
+    // Draw outside parent masks only while the glass moves. Keep pointer input and
+    // semantics in the original row and let the row clip normally during scrolling.
+    val scope = LocalSharedTransitionScope.current
+    val moving by remember(key) { derivedStateOf { held || pressure != 0f || pull != Offset.Zero || strain != Offset.Zero } }
+    val layer = if (moving && scope != null && LocalGlassOverlayView.current === LocalView.current) {
+        val visible = LocalSharedElementsEnabled.current
+        with(scope) { touch.renderInSharedTransitionScopeOverlay { visible.value } }
+    } else {
+        touch
+    }
+    val pose: Density.(Size) -> GlassPose = remember(key, kind) {
+        { size -> glassPose(kind, size, pressure, pull, strain) }
+    }
+    val connected = if (LocalGlassOverlayView.current === LocalView.current) {
+        layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction) { pressure }
+    } else layer
+    return connected.graphicsLayer {
+        val transform = pose(size)
+        translationX = transform.x
+        translationY = transform.y
+        scaleX = transform.sx
+        scaleY = transform.sy
+    }.drawWithContent {
+        val radius = size.minDimension * 2f
+        val bounds = size.toRect()
+        // A long field can keep the pointer within its bounds throughout a pull.
+        // Fade the contact light before it reaches the seam with a neighbouring control.
+        val intensity = light * (1f - strain.getDistance() * 1.85f).coerceIn(0f, 1f)
+        if (intensity <= 0f || radius <= 0f || !bounds.inflate(radius).contains(contact)) {
+            drawContent()
+        } else {
+            // Mask the light to the painted pixels, including inset fields and small icons.
+            // Leave the moving layer itself unclipped when the finger travels outside.
+            drawIntoCanvas { canvas ->
+                canvas.withSaveLayer(bounds, Paint()) {
+                    drawContent()
+                    drawCircle(
+                        Brush.radialGradient(listOf(ink, ink.copy(alpha = 0f)), contact, radius),
+                        radius, contact, alpha = intensity, blendMode = BlendMode.SrcAtop,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun Density.glassPose(
+    kind: GlassTarget,
+    size: Size,
+    pressure: Float,
+    pull: Offset,
+    strain: Offset,
+): GlassPose {
+    val diagonal = minOf(strain.x, strain.y).coerceAtLeast(0f)
+    // Keep glyphs upright. Diagonal pulls change both dimensions without shearing the content.
+    return when (kind) {
+        GlassTarget.Dock -> {
+            val translationX = pull.x * 24.dp.toPx()
+            val translationY = pull.y * 25.dp.toPx()
+            val scaleX = 1f - 0.05f * pressure + 0.08f * strain.x - 0.14f * strain.y + 0.05f * diagonal
+            val scaleY = 1f - 0.075f * pressure + 0.15f * strain.y - 0.10f * strain.x - 0.04f * diagonal
+            GlassPose(translationX, translationY, scaleX, scaleY)
+        }
+        GlassTarget.Field -> {
+            val translationX = pull.x * 16.dp.toPx()
+            val translationY = pull.y * 24.dp.toPx()
+            val scaleX = 1f - 0.035f * pressure + 0.10f * strain.x - 0.11f * strain.y
+            val scaleY = 1f - 0.015f * pressure + 0.105f * strain.y - 0.095f * strain.x
+            GlassPose(translationX, translationY, scaleX, scaleY)
+        }
+        GlassTarget.Button, GlassTarget.DockAction -> {
+            val travel = if (kind == GlassTarget.DockAction) 27.dp.toPx() else minOf(size.minDimension * 0.58f, 25.dp.toPx())
+            val translationX = pull.x * travel
+            val translationY = pull.y * travel
+            val aspect = size.minDimension / size.maxDimension.coerceAtLeast(1f)
+            val scaleX = 1f + aspect * (0.145f * strain.x - 0.135f * strain.y - 0.09f * pressure + 0.05f * diagonal)
+            val scaleY = 1f - 0.09f * pressure + 0.15f * strain.y - aspect * (0.14f * strain.x + 0.055f * diagonal)
+            GlassPose(translationX, translationY, scaleX, scaleY)
+        }
+    }
+}
+
+/** Observe without consuming presses, long clicks or a parent scroll gesture. */
+internal fun Modifier.observeGlassTouch(
+    key: Any,
+    onEnd: () -> Unit = {},
+    onTouch: androidx.compose.ui.unit.Density.(Offset, Offset, Boolean) -> Unit,
+): Modifier = pointerInput(key) {
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        try {
+            onTouch(first.position, first.position, true)
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                if (!change.pressed) break
+                onTouch(first.position, change.position, false)
+            }
+        } finally {
+            onEnd()
+        }
+    }
+}
 
 /** Gentler press compression for full-width cards so tiles feel responsive without excessive shrink. */
 @Composable

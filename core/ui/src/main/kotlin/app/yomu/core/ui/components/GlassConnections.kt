@@ -1,0 +1,247 @@
+package app.yomu.core.ui.components
+
+import android.os.Build
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.isDarkScheme
+import kotlin.math.sqrt
+
+internal class GlassPose(val x: Float, val y: Float, val sx: Float, val sy: Float)
+
+internal val LocalGlassContacts = staticCompositionLocalOf<MutableSet<GlassContact>?> { null }
+
+/** Coordinates are outside the animated layer. Look them up only while a neighbour moves. */
+internal class GlassContact(
+    val visible: State<Boolean>,
+    val fill: State<Color>,
+    val protectRing: Boolean,
+    private val glassSize: State<IntSize>?,
+    val pose: Density.(Size) -> GlassPose,
+) {
+    var coordinates: LayoutCoordinates? = null
+
+    // The painted child is centred inside a potentially larger Material touch target.
+    // Read its measurement at draw time, independently for every control in this window.
+    val inset: Offset
+        get() {
+            val visual = glassSize?.value ?: return Offset.Zero
+            val target = coordinates?.size ?: return Offset.Zero
+            return Offset(
+                (target.width - visual.width).coerceAtLeast(0) / 2f,
+                (target.height - visual.height).coerceAtLeast(0) / 2f,
+            )
+        }
+
+    fun bounds(): Rect? {
+        val c = coordinates ?: return null
+        if (!visible.value || !c.isAttached) return null
+        val inset = this.inset
+        val start = c.positionInRoot() + inset
+        val size = Size(c.size.width - 2 * inset.x, c.size.height - 2 * inset.y)
+        return if (size.isEmpty()) null else Rect(start, size)
+    }
+
+    fun transformed(rect: Rect, density: Density): Rect {
+        val size = coordinates?.size ?: return rect
+        val p = pose(density, Size(size.width.toFloat(), size.height.toFloat()))
+        val half = Offset(rect.width * p.sx, rect.height * p.sy) / 2f
+        val centre = rect.center + Offset(p.x, p.y)
+        return Rect(centre - half, centre + half)
+    }
+}
+
+@Composable
+internal fun Modifier.glassContacts(
+    moving: Boolean,
+    glassSize: State<IntSize>?,
+    tint: Color,
+    pose: Density.(Size) -> GlassPose,
+    protectRing: Boolean,
+    pressure: () -> Float,
+): Modifier {
+    val group = LocalGlassContacts.current ?: return this
+    val visible = LocalSharedElementsEnabled.current
+    val colors = MaterialTheme.colorScheme
+    val base = GlassFinishRole.Tool.base(colors.background, colors.surfaceContainerHigh, isDarkScheme())
+    val fill = rememberUpdatedState(tint.compositeOver(base))
+    val contact = remember(group, visible, glassSize, pose, protectRing) {
+        GlassContact(visible, fill, protectRing, glassSize, pose)
+    }
+    DisposableEffect(group, contact) {
+        group.add(contact)
+        onDispose { group.remove(contact) }
+    }
+    val placed = onPlaced { contact.coordinates = it }
+    if (!moving) return placed
+    val renderer = remember {
+        if (Build.VERSION.SDK_INT >= 33) GlassSurfaceBlend() else null
+    }
+    return placed.drawWithContent {
+        drawContent()
+        // A small rebound after release should not create a second connection.
+        val adhesion = ((pressure() - 0.12f) / 0.55f).coerceIn(0f, 1f)
+        if (adhesion == 0f) return@drawWithContent
+        val rest = contact.bounds() ?: return@drawWithContent
+        val current = contact.transformed(rest, this)
+        val origin = rest.topLeft - contact.inset
+        for (other in group) {
+            if (other === contact) continue
+            val neighbour = other.bounds() ?: continue
+            val dx = maxOf(rest.left - neighbour.right, neighbour.left - rest.right)
+            val dy = maxOf(rest.top - neighbour.bottom, neighbour.top - rest.bottom)
+            // Skip nested controls. For diagonal neighbours measure the actual rounded ends.
+            if (maxOf(dx, dy) < 0f || maxOf(dx, dy) > 22.dp.toPx()) continue
+            if (other.coordinates?.boundsInRoot()?.contains(neighbour.center) != true) continue
+            val target = other.transformed(neighbour, this)
+            val a = current.translate(-origin)
+            val b = target.translate(-origin)
+            val from = a.capTowards(b)
+            val to = b.capTowards(a)
+            val r1 = a.minDimension / 2f
+            val r2 = b.minDimension / 2f
+            val gap = (to - from).getDistance() - r1 - r2
+            val radius = minOf(r1, r2)
+            if (radius <= 1f) continue
+            val initialGap = (rest.capTowards(neighbour) - neighbour.capTowards(rest)).getDistance() -
+                (rest.minDimension + neighbour.minDimension) / 2f
+            val reach = minOf(11.dp.toPx(), radius * 0.62f, initialGap + 4.dp.toPx())
+            if (gap >= reach || gap >= initialGap || reach <= 0f) continue
+            val approach = ((initialGap - gap) / minOf(5.dp.toPx(), radius * 0.3f)).coerceIn(0f, 1f)
+            val canvas = drawContext.canvas.nativeCanvas
+            if (Build.VERSION.SDK_INT >= 33 && renderer != null && canvas.isHardwareAccelerated) {
+                renderer.draw(
+                    canvas, a, b, rest, neighbour, fill.value, other.fill.value,
+                    reach, adhesion * approach, contact.protectRing, other.protectRing,
+                )
+            } else {
+                drawNeck(a, b, from, to, gap, reach, fill.value, other.fill.value, adhesion * approach)
+            }
+        }
+    }
+}
+
+// A capsule is a line segment swept by a circle. Use the nearest points on the two segments.
+private fun Rect.capTowards(other: Rect): Offset {
+    fun nearest(mid: Float, half: Float, opposite: Float, span: Float): Float {
+        val low = maxOf(mid - half, opposite - span)
+        val high = minOf(mid + half, opposite + span)
+        return if (low <= high) (low + high) / 2f else opposite.coerceIn(mid - half, mid + half)
+    }
+    // A stretched circle may be taller than it is wide. Its ends then move vertically.
+    return Offset(
+        nearest(center.x, (width - minDimension) / 2f, other.center.x, (other.width - other.minDimension) / 2f),
+        nearest(center.y, (height - minDimension) / 2f, other.center.y, (other.height - other.minDimension) / 2f),
+    )
+}
+
+private fun DrawScope.drawNeck(
+    first: Rect, second: Rect, a: Offset, b: Offset, gap: Float, reach: Float,
+    fromColor: Color, toColor: Color, adhesion: Float,
+) {
+    val ra = first.minDimension / 2f
+    val rb = second.minDimension / 2f
+    val radius = minOf(ra, rb)
+    // A pair of stacked pills can share a whole straight edge.
+    val sharedHalf = ((minOf(first.right - ra, second.right - rb) -
+        maxOf(first.left + ra, second.left + rb)) / 2f).coerceAtLeast(0f)
+    // Blend the facing arcs in their own coordinate system. Grow the cross section
+    // continuously through contact instead of switching from a line to overlapping discs.
+    val overlap = (-gap / radius).coerceAtLeast(0f)
+    if (overlap >= 0.85f) return
+    val direction = (b - a) / (b - a).getDistance()
+    val normal = Offset(-direction.y, direction.x)
+    val onset = ((reach - gap) / (0.55f * reach)).coerceIn(0f, 1f)
+    val opacity = adhesion * onset * onset * (3f - 2f * onset) * ((0.85f - overlap) / 0.25f).coerceIn(0f, 1f)
+    val waist = sqrt(adhesion * radius * (reach - gap) * (0.55f + 0.22f * overlap))
+        .coerceAtMost(radius * 0.88f)
+    val middle = a + direction * (ra + gap / 2f)
+    val path = Path()
+    val rim = Path()
+    fun edge(start: Offset, end: Offset, firstRect: Rect, secondRect: Rect, sign: Float) {
+        val along = direction * sign
+        val across = normal * sign
+        val tangent = 0.53f - 0.34f * overlap
+        val height = sqrt(1f - tangent * tangent)
+        val m = middle + across * (waist + sharedHalf)
+        // Land tangent to a flat side when one pill extends beyond the other's corner.
+        fun attachment(center: Offset, rect: Rect, inward: Offset): Pair<Offset, Offset> {
+            val r = rect.minDimension / 2f
+            val anchor = center + across * sharedHalf
+            val extension = if (across.x > 0f) rect.right - r - anchor.x else anchor.x - rect.left - r
+            val flat = if (a.x == b.x) (extension / r).coerceIn(0f, 1f) else 0f
+            val arc = anchor + (inward * tangent + across * height) * (r * 0.95f)
+            val handle = ((1f - tangent) * r + gap / 2f) * 0.50f
+            val curve = arc + (inward * height - across * tangent) * handle
+            val side = anchor + inward * r + across * (waist + radius * 0.56f)
+            val control = side - across * (radius * 0.40f)
+            return (arc + (side - arc) * flat) to (curve + (control - curve) * flat)
+        }
+        val (p, c) = attachment(start, firstRect, along)
+        val (q, d) = attachment(end, secondRect, -along)
+        fun handleLength(v: Offset) = (v.x * along.x + v.y * along.y).coerceAtLeast(0f) * 0.36f
+        val h1 = m - along * handleLength(m - p)
+        val h2 = m + along * handleLength(q - m)
+        fun Path.trace() {
+            cubicTo(c.x, c.y, h1.x, h1.y, m.x, m.y)
+            cubicTo(h2.x, h2.y, d.x, d.y, q.x, q.y)
+        }
+        if (sign > 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+        path.trace()
+        rim.moveTo(p.x, p.y)
+        rim.trace()
+    }
+    edge(a, b, first, second, 1f)
+    edge(b, a, second, first, -1f)
+    path.close()
+
+    // Feather over both facing rims. Limit the blend to the outer glass so progress,
+    // icons and labels remain visible even at maximum overlap.
+    val inset = when {
+        a.x == b.x -> 0.24f
+        fromColor == toColor -> 0.30f
+        else -> 0.43f
+    }
+    val span = radius * inset + gap.coerceAtLeast(0f) / 2f
+    val edge = direction * span
+    val feather = 0.085f * radius / span
+    val midColor = lerp(fromColor, toColor, 0.5f)
+    val brush = Brush.linearGradient(
+        0f to fromColor.copy(alpha = 0f),
+        feather to fromColor,
+        0.5f to midColor,
+        1f - feather to toColor,
+        1f to toColor.copy(alpha = 0f),
+        start = middle - edge, end = middle + edge,
+    )
+    drawPath(path, brush, alpha = opacity)
+    val highlight = Brush.linearGradient(
+        listOf(Color.Transparent, Color.White, Color.Transparent),
+        start = middle - edge, end = middle + edge,
+    )
+    drawPath(rim, highlight, alpha = opacity * 0.105f, style = Stroke(0.6.dp.toPx()))
+}

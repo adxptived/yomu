@@ -246,11 +246,16 @@ class MotionTransitionsScreensTest {
     }
 
     @Test
-    fun reversingTabSwitchDoesNotFlashTheInterruptedDestination() {
+    fun reversingTabSwitchDoesNotFlashTheInterruptedDestination() = checkReversal(slide = true)
+
+    @Test
+    fun reversingTabFadeKeepsTheCurrentBlend() = checkReversal(slide = false)
+
+    private fun checkReversal(slide: Boolean) {
         val state = TabsState(TopLevel.LIBRARY)
         compose.setContent {
             YomuTheme(dark) {
-                TabsHost(state, reduceMotion = false, slideTransition = true) { tab ->
+                TabsHost(state, reduceMotion = false, slideTransition = slide) { tab ->
                     Surface(Modifier.fillMaxSize(), color = if (tab == TopLevel.LIBRARY) Color.Black else Color.White) {}
                 }
             }

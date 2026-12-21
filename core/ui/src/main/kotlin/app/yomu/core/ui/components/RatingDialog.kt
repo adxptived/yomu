@@ -16,7 +16,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,7 +40,7 @@ import app.yomu.core.ui.R as CoreR
 /** Five stars for the reader's own score; supports tapping or sliding across the star row. */
 @Composable
 fun RatingDialog(title: String, current: Int, onRate: (Int) -> Unit, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss) {
+    GlassDialogWindow(onDismissRequest = onDismiss) {
         YomuCard(Modifier.fillMaxWidth()) {
             Column(
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Dimens.l),

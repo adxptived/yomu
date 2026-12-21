@@ -60,7 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import app.yomu.core.ui.components.GlassDialogWindow
 import androidx.compose.ui.window.DialogProperties
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EditorActionBar
@@ -135,7 +135,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
     }
 
     val dismiss = { if (blocks.isEmpty()) onClose() else confirmClose = true }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    GlassDialogWindow(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { if (drawing) drawing = false else dismiss() }
         Scaffold(
             topBar = {
