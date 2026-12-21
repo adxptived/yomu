@@ -460,7 +460,10 @@ private fun ContinueAndRecentCard(
         }
         if (primary.bookId == null) primary.sourceName?.takeIf { it.isNotBlank() }?.let(::add)
     }.joinToString(" · ")
-    val extraRecent = recent.drop(1).take(7)
+    val extraRecent = recent.drop(1)
+        .distinctBy { it.title.trim().lowercase() }
+        .filterNot { it.title.trim().equals(primary.title.trim(), ignoreCase = true) }
+        .take(7)
 
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth()) {

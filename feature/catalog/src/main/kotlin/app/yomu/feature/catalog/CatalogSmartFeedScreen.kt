@@ -97,6 +97,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1920,6 +1921,13 @@ private fun DiscoverOmnisearchBody(
                                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                                     SourceContentBadge(group.active)
                                     SourceKindBadge(group.active.kind)
+                                    if (group.isNsfw) {
+                                        SourceBadge(
+                                            stringResource(R.string.ext_nsfw),
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            MaterialTheme.colorScheme.onErrorContainer,
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier
@@ -1948,12 +1956,22 @@ private fun DiscoverOmnisearchBody(
                 ) {
                     if (historyResults.isNotEmpty()) {
                         item(key = "hist-hdr") {
-                            Text(
-                                stringResource(R.string.catalog_search_history_section),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                            )
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.catalog_search_history_section),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (recentQueries.isNotEmpty()) {
+                                    TextButton(onClick = onClearHistory) {
+                                        Text(stringResource(R.string.search_history_clear))
+                                    }
+                                }
+                            }
                         }
                         items(historyResults, key = { "h-${it.chapter.id}-${it.readAt}" }) { entry ->
                             ListItem(
