@@ -1000,15 +1000,19 @@ fun ReaderScreen(
                     force = tapZonesForced,
                 )
             } else {
-                OneTimeHint(
-                    "reader_gestures", stringResource(R.string.hint_reader_gestures), Modifier.align(Alignment.Center).widthIn(max = 420.dp),
-                    after = "reader_tap_zones",
-                )
-                if (common.edgeGestures && (data is ReaderContent.Text || data is ReaderContent.Pdf)) {
-                    OneTimeHint(
-                        "reader_edge_gestures", stringResource(R.string.hint_reader_edges),
-                        Modifier.align(Alignment.Center).widthIn(max = 420.dp), after = "reader_gestures",
-                    )
+                Box(Modifier.align(Alignment.Center)) {
+                    ReaderControlsTheme(common.transparentBars, readingLight) {
+                        OneTimeHint(
+                            "reader_gestures", stringResource(R.string.hint_reader_gestures), Modifier.widthIn(max = 420.dp),
+                            after = "reader_tap_zones",
+                        )
+                        if (common.edgeGestures && (data is ReaderContent.Text || data is ReaderContent.Pdf)) {
+                            OneTimeHint(
+                                "reader_edge_gestures", stringResource(R.string.hint_reader_edges),
+                                Modifier.widthIn(max = 420.dp), after = "reader_gestures",
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1131,9 +1135,15 @@ fun ReaderScreen(
                     paper = readingBackground,
                     preview = paperPreview,
                     title = title,
-                    subtitle = if (!viewModel.isOnline && data !is ReaderContent.Manga &&
-                        position.total >= 1f && position.bookPages > 0 && !position.approximate
-                    ) stringResource(R.string.reader_end_of_book) else position.chapterTitle,
+                    subtitle = when {
+                        !viewModel.isOnline && data !is ReaderContent.Manga &&
+                            position.total >= 1f && position.bookPages > 0 && !position.approximate ->
+                            stringResource(R.string.reader_end_of_book)
+                        position.bookPages > 0 && position.chapterCount > 1 &&
+                            position.chapterTitle?.trim()?.matches(Regex("^Page\\s+\\d+$", RegexOption.IGNORE_CASE)) == true ->
+                            stringResource(R.string.reader_chapter_of, position.chapter + 1, position.chapterCount)
+                        else -> position.chapterTitle
+                    },
                     bookmarked = bookmarkedHere,
                     onBack = onBack,
                     onBookmark = { haptic.perform(); viewModel.toggleBookmark() },

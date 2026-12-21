@@ -180,7 +180,8 @@ internal fun TocSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            item.title, Modifier.weight(1f),
+                                            item.title.ifBlank { stringResource(R.string.reader_chapter_n, item.chapter + 1) },
+                                            Modifier.weight(1f),
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = if (current || root) FontWeight.SemiBold else FontWeight.Normal,
                                             color = when {

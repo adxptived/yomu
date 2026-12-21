@@ -104,7 +104,7 @@
     <string name="reader_online_no_annotations">Добавьте тайтл в библиотеку, чтобы сохранять аннотации онлайн-глав</string>
     <string name="reader_app_not_found">Нет приложения для этого действия</string>
     <string name="reader_wrong_password">Неверный пароль</string>
-    <string name="hint_reader_gestures">Тап по центру открывает меню, по краям листает страницы. Удерживайте слово, чтобы выделить его.</string>
+    <string name="hint_reader_gestures">Удерживайте слово, чтобы выделить его или найти перевод.</string>
     <string name="hint_manga_gestures">Тап по центру открывает меню, по краям листает страницы. Двойной тап или щипок меняет масштаб. Направление и настройки чтения доступны в меню «Вид».</string>
 
     <string name="reader_search">Поиск по книге</string>

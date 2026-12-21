@@ -105,7 +105,7 @@
     <string name="reader_online_no_annotations">Add the title to the library to keep annotations for online chapters</string>
     <string name="reader_app_not_found">No app can handle this action</string>
     <string name="reader_wrong_password">Wrong password</string>
-    <string name="hint_reader_gestures">Tap the center to show the menu, the edges to turn pages. Long-press a word to select it.</string>
+    <string name="hint_reader_gestures">Long-press a word to select, highlight, or look it up.</string>
     <string name="hint_manga_gestures">Tap the center for the menu and the sides to turn pages. Double-tap or pinch to zoom. Open View to change the direction and reading settings.</string>
 
     <!-- Search -->
