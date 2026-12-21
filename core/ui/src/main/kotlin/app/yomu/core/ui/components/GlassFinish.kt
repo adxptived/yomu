@@ -257,7 +257,7 @@ fun glassAccentContentColor(): Color = glassLens().ink
 @Composable
 fun glassAccentTint(): Color = glassLens().contactColor(captured = false)
 
-private fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.72f else 0.76f)
+internal fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.72f else 0.76f)
 
 /** Match both passes of the tinted tool glass, including the translucent backdrop. */
 @Composable

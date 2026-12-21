@@ -24,6 +24,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -33,6 +34,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridItemScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -50,26 +52,27 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.withSaveLayer
-import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.withSaveLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -340,6 +343,29 @@ fun Modifier.glassPress(
         liquidPull(source, pressed, GlassTarget.Button, glassSize = glassSize, contactTint = contactTint)
     }
 
+@Composable
+internal fun Modifier.glassTabPress(
+    source: InteractionSource,
+    row: GlassTabRow,
+    role: GlassFinishRole,
+    highlight: Color,
+): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 33 || LocalReduceMotion.current ||
+        LocalGlassOverlayView.current !== LocalView.current || !LocalView.current.isHardwareAccelerated ||
+        LocalGlassContacts.current == null
+    ) {
+        return glassPress(source, contactTint = highlight)
+            .glassFinish(role, CircleShape, GlassBackdrop.AlreadyBlurred).background(highlight)
+    }
+    val colors = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val tint = role.base(colors.background, colors.surfaceContainerHigh, dark).onBlurredBar(dark)
+    val tab = remember(row, source, role, dark) { GlassTab(row, role, dark) }
+    val pressed by source.collectIsPressedAsState()
+    return liquidPull(source, pressed, GlassTarget.Button, contactTint = highlight, tab = tab)
+        .tabMaterial(tab, tint, highlight).clip(CircleShape)
+}
+
 /** Applied outside the clipped surface so the rim, backdrop and tab contents travel together. */
 @Composable
 internal fun Modifier.glassDockPull(): Modifier =
@@ -367,6 +393,7 @@ private fun Modifier.liquidPull(
     kind: GlassTarget,
     glassSize: State<IntSize>? = null,
     contactTint: Color = Color.Transparent,
+    tab: GlassTab? = null,
 ): Modifier {
     // Clickable cancels outside its bounds. Keep tracking the original pointer independently.
     var held by remember(key) { mutableStateOf(false) }
@@ -428,7 +455,7 @@ private fun Modifier.liquidPull(
         { size -> glassPose(kind, size, pressure, pull, strain) }
     }
     val connected = if (LocalGlassOverlayView.current === LocalView.current) {
-        layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction) { pressure }
+        layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, tab) { pressure }
     } else layer
     return connected.graphicsLayer {
         val transform = pose(size)

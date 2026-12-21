@@ -1,6 +1,10 @@
 package app.yomu.core.ui.components
 
 import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -10,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -37,6 +42,8 @@ internal val LocalGlassContacts = staticCompositionLocalOf<MutableSet<GlassConta
 
 /** Coordinates are outside the animated layer. Look them up only while a neighbour moves. */
 internal class GlassContact(
+    val tab: GlassTab?,
+    val pressure: () -> Float,
     val visible: State<Boolean>,
     val fill: State<Color>,
     val protectRing: Boolean,
@@ -82,6 +89,7 @@ internal fun Modifier.glassContacts(
     tint: Color,
     pose: Density.(Size) -> GlassPose,
     protectRing: Boolean,
+    tab: GlassTab?,
     pressure: () -> Float,
 ): Modifier {
     val group = LocalGlassContacts.current ?: return this
@@ -89,14 +97,21 @@ internal fun Modifier.glassContacts(
     val colors = MaterialTheme.colorScheme
     val base = GlassFinishRole.Tool.base(colors.background, colors.surfaceContainerHigh, isDarkScheme())
     val fill = rememberUpdatedState(tint.compositeOver(base))
-    val contact = remember(group, visible, glassSize, pose, protectRing) {
-        GlassContact(visible, fill, protectRing, glassSize, pose)
+    val contact = remember(group, visible, glassSize, pose, protectRing, tab) {
+        GlassContact(tab, pressure, visible, fill, protectRing, glassSize, pose)
     }
     DisposableEffect(group, contact) {
         group.add(contact)
-        onDispose { group.remove(contact) }
+        tab?.row?.members?.add(contact)
+        onDispose {
+            group.remove(contact)
+            tab?.row?.members?.remove(contact)
+        }
     }
-    val placed = onPlaced { contact.coordinates = it }
+    val placed = onPlaced {
+        contact.coordinates = it
+        tab?.contact = contact
+    }
     if (!moving) return placed
     val renderer = remember {
         if (Build.VERSION.SDK_INT >= 33) GlassSurfaceBlend() else null
@@ -110,7 +125,7 @@ internal fun Modifier.glassContacts(
         val current = contact.transformed(rest, this)
         val origin = rest.topLeft - contact.inset
         for (other in group) {
-            if (other === contact) continue
+            if (other === contact || (tab != null && tab.row === other.tab?.row)) continue
             val neighbour = other.bounds() ?: continue
             val dx = maxOf(rest.left - neighbour.right, neighbour.left - rest.right)
             val dy = maxOf(rest.top - neighbour.bottom, neighbour.top - rest.bottom)
@@ -141,6 +156,68 @@ internal fun Modifier.glassContacts(
             } else {
                 drawNeck(a, b, from, to, gap, reach, fill.value, other.fill.value, adhesion * approach)
             }
+        }
+    }
+}
+
+internal class GlassTabRow {
+    val members = mutableStateListOf<GlassContact>()
+}
+
+internal class GlassTab(val row: GlassTabRow, val role: GlassFinishRole, val dark: Boolean) {
+    var contact: GlassContact? = null
+    lateinit var color: State<Color>
+}
+
+// The stationary tab paints the entire joined material under both labels. Splitting
+// a translucent join across two independently rounded layers leaves a one-pixel seam.
+@RequiresApi(33)
+@Composable
+internal fun Modifier.tabMaterial(tab: GlassTab, tint: Color, highlight: Color): Modifier {
+    tab.color = rememberUpdatedState(highlight.compositeOver(tint))
+    val renderer = remember { GlassSurfaceBlend() }
+    return drawBehind {
+        val canvas = drawContext.canvas.nativeCanvas
+        val contact = tab.contact
+        val rest = contact?.bounds()
+        if (contact == null || rest == null || !canvas.isHardwareAccelerated) {
+            drawRoundRect(tab.color.value, cornerRadius = CornerRadius(size.minDimension / 2f))
+            return@drawBehind
+        }
+        val box = contact.transformed(rest, this)
+        val origin = box.topLeft
+        withTransform({ scale(rest.width / box.width, rest.height / box.height, Offset.Zero) }) {
+            val local = box.translate(-origin)
+            for (other in tab.row.members) {
+                if (other === contact) continue
+                val moving = contact.pressure() > 0.12f
+                if (moving == (other.pressure() > 0.12f)) continue
+                val pressure = if (moving) contact.pressure() else other.pressure()
+                val next = other.bounds() ?: continue
+                val gap = maxOf(rest.left - next.right, next.left - rest.right)
+                if (gap !in 0f..22.dp.toPx()) continue
+                val anchor = if (moving) other else contact
+                val center = if (moving) next.center else rest.center
+                if (anchor.coordinates?.boundsInRoot()?.contains(center) != true) continue
+                val target = other.transformed(next, this)
+                val distance = (box.capTowards(target) - target.capTowards(box)).getDistance() -
+                    (box.minDimension + target.minDimension) / 2f
+                val radius = minOf(box.minDimension, target.minDimension) / 2f
+                val reach = minOf(11.dp.toPx(), radius * 0.62f, gap + 4.dp.toPx())
+                val approach = ((gap - distance) / minOf(5.dp.toPx(), radius * 0.3f)).coerceIn(0f, 1f)
+                if (approach <= 0f) continue
+                if (moving) return@withTransform
+                val width = 2.18f * reach * approach * ((pressure - 0.12f) / 0.55f).coerceIn(0f, 1f)
+                renderer.drawTab(
+                    canvas, local, rest, tab.color.value, tab.role, tab.dark, density,
+                    target.translate(-origin), next, requireNotNull(other.tab).color.value, width,
+                )
+                return@withTransform
+            }
+            renderer.drawTab(
+                canvas, local, rest, tab.color.value, tab.role, tab.dark, density,
+                local, rest, tab.color.value, 0f,
+            )
         }
     }
 }
