@@ -570,7 +570,7 @@ fun PrefIcon(icon: ImageVector, enabled: Boolean = true) {
 }
 
 @Composable
-fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, showChevron: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
+fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null, showChevron: Boolean = true) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
             .clip(RoundedCornerShape(16.dp))

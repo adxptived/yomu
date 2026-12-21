@@ -27,7 +27,6 @@ import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.glassFinish
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput

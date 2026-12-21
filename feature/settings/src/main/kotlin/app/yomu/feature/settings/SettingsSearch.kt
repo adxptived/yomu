@@ -193,7 +193,8 @@ internal fun PreferenceItem(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
-) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceItem(title, summary, icon, enabled, onClick, trailing) }
+    showChevron: Boolean = true,
+) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceItem(title, summary, icon, enabled, onClick, trailing, showChevron) }
 
 @Composable
 internal fun PreferenceSwitch(
