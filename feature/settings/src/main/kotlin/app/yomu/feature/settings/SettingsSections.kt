@@ -335,7 +335,6 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
         SwitchPref(vm, s.haptics, R.string.set_haptics)
         SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
         SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
-        SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
     }
     PreferenceHeader(stringResource(R.string.set_discover_preferences))
     val bannerStyle by s.discoverBannerStyle.state()
@@ -614,11 +613,15 @@ private fun ThemePreview(tabs: List<NavTab>, modifier: Modifier = Modifier) {
                 tabs.forEach { tab ->
                     val active = current == tab
                     Box(
-                        Modifier.weight(1f).height(36.dp)
-                            .background(if (active) c.glassSelection() else Color.Transparent, CircleShape),
+                        Modifier.weight(1f).height(36.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(if (active) tab.selectedIcon else tab.icon, null, Modifier.size(20.dp), tint = c.onSurface)
+                        Icon(
+                            if (active) tab.selectedIcon else tab.icon,
+                            null,
+                            Modifier.size(20.dp),
+                            tint = if (active) c.onSurface else c.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -1393,6 +1396,7 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
             SwitchPref(vm, s.concealAdultSearchTags, R.string.conceal_adult_search_tags, R.string.conceal_adult_search_tags_sum)
         }
     }
+    SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
     SwitchPref(vm, s.incognito, R.string.set_incognito, R.string.set_incognito_sum)
     PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
     val hiddenSources by s.hiddenSources.state()

@@ -40,7 +40,7 @@
     <string name="set_amoled">Pure black</string>
     <string name="set_amoled_sum">Black background in the dark theme for OLED screens</string>
     <string name="set_accent">Accent color</string>
-    <string name="set_accent_yomu_hint">Lavender: soft violet on graphite — Yomu’s own palette since 1.5.</string>
+    <string name="set_accent_yomu_hint">Lavender: soft violet — Yomu’s own palette since 1.5.</string>
     <string name="set_accent_dynamic_hint">The accent is used when dynamic colors are off.</string>
     <string name="set_language">App language</string>
     <string name="set_language_system">System language</string>
@@ -254,7 +254,7 @@
     <string name="set_review_translation">Translation → word</string>
     <string name="set_review_cloze">Fill the gap in a sentence</string>
 
-    <string name="set_catalog">Catalogs</string>
+    <string name="set_catalog">Catalog</string>
     <string name="set_catalog_sum">Updates, extensions, 18+ content</string>
     <string name="set_update_interval">Check for new chapters</string>
     <string name="set_update_restrictions">Check automatically</string>
@@ -397,7 +397,7 @@
     <string name="set_clear_chapters_text">Every downloaded chapter file will be deleted. Titles, progress and local books stay; chapters can be downloaded again.</string>
     <string name="set_chapters_cleared">Downloaded chapters deleted: %1$d</string>
 
-    <string name="set_backup">Backup and sync</string>
+    <string name="set_backup">Backup</string>
     <string name="set_backup_sum">Backup file, automatic backups, folder sync</string>
     <string name="set_backup_create">Create backup</string>
     <string name="set_backup_create_sum">Library, progress, notes, words, catalogs and settings</string>

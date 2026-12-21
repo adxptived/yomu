@@ -203,6 +203,7 @@ internal fun NavigationSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
             PreferenceItem(
                 stringResource(R.string.set_nav_reset),
                 icon = Icons.Outlined.RestartAlt,
+                showChevron = false,
                 onClick = {
                     vm.set(s.navTabOrder, emptyList())
                     vm.set(s.navTabsHidden, s.navTabsHidden.default)

@@ -42,7 +42,7 @@
     <string name="set_amoled">Чистый чёрный</string>
     <string name="set_amoled_sum">Чёрный фон в тёмной теме для OLED-экранов</string>
     <string name="set_accent">Акцентный цвет</string>
-    <string name="set_accent_yomu_hint">Лаванда: мягкий фиолетовый на графите — собственная палитра Yomu с версии 1.5.</string>
+    <string name="set_accent_yomu_hint">Лаванда: мягкий фиолетовый — собственная палитра Yomu с версии 1.5.</string>
     <string name="set_accent_dynamic_hint">Акцент используется, когда динамические цвета выключены.</string>
     <string name="set_language">Язык приложения</string>
     <string name="set_language_system">Язык системы</string>
@@ -256,7 +256,7 @@
     <string name="set_review_translation">Перевод → слово</string>
     <string name="set_review_cloze">Пропуск в предложении</string>
 
-    <string name="set_catalog">Каталоги</string>
+    <string name="set_catalog">Каталог</string>
     <string name="set_catalog_sum">Обновления, расширения, контент 18+</string>
     <string name="set_update_interval">Проверять новые главы</string>
     <string name="set_update_restrictions">Проверять автоматически</string>
@@ -401,7 +401,7 @@
     <string name="set_clear_chapters_text">Будут удалены файлы всех скачанных глав. Тайтлы, прогресс и локальные книги останутся; главы можно скачать снова.</string>
     <string name="set_chapters_cleared">Скачанных глав удалено: %1$d</string>
 
-    <string name="set_backup">Резервные копии и синхронизация</string>
+    <string name="set_backup">Резервные копии</string>
     <string name="set_backup_sum">Файл копии, автокопии, синхронизация через папку</string>
     <string name="set_backup_create">Создать резервную копию</string>
     <string name="set_backup_create_sum">Библиотека, прогресс, заметки, слова, каталоги и настройки</string>

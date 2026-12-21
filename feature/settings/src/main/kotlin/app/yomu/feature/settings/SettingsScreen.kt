@@ -158,7 +158,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
             R.string.set_theme, R.string.set_dynamic_color, R.string.set_cover_accent, R.string.set_dim_top_bars, R.string.set_amoled,
             R.string.set_accent, R.string.set_accent_custom, R.string.set_vivid_glass, R.string.set_app_icon, R.string.set_language,
             R.string.set_time_format, R.string.set_haptics, R.string.set_reduce_motion, R.string.set_paper_press,
-            R.string.set_always_open_browser, R.string.set_discover_preferences, R.string.set_discover_banner_style,
+            R.string.set_discover_preferences, R.string.set_discover_banner_style,
             R.string.set_discover_auto_rotate, R.string.set_discover_hide_carousels,
         ),
     ),
@@ -170,7 +170,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
     SELECTION(R.string.set_selection, R.string.set_selection_sum, Icons.Outlined.TextFields, listOf(R.string.set_selection_actions, R.string.set_custom_actions)),
     QUICK_ACTIONS(R.string.set_quick, R.string.set_quick_sum, Icons.Outlined.TouchApp, listOf(R.string.set_radial_drag, R.string.set_radial_labels, R.string.set_page_menu_style, R.string.set_selection_menu_style, R.string.set_page_actions, R.string.set_reader_bar)),
     TRANSLATION(R.string.set_translation, R.string.set_translation_sum, Icons.Outlined.Translate, listOf(R.string.set_translation_mode, R.string.set_engine, R.string.set_target_lang, R.string.set_source_lang, R.string.set_deepl_key, R.string.set_libre_url, R.string.set_llm_url, R.string.set_llm_model, R.string.set_llm_prompt, R.string.set_language_packs, R.string.set_online_dictionary, R.string.set_dictionaries, R.string.set_daily_goal, R.string.set_reminder, R.string.set_review_modes)),
-    CATALOG(R.string.set_catalog, R.string.set_catalog_sum, Icons.Outlined.Public, listOf(R.string.set_metadata_provider, R.string.set_metadata_provider_manga, R.string.set_metadata_provider_novel, R.string.set_update_interval, R.string.set_update_restrictions, R.string.set_update_restriction_started, R.string.set_update_restriction_unread, R.string.set_update_restriction_unstarted, R.string.set_update_restriction_completed, R.string.set_update_restriction_publication_ended, R.string.set_update_excluded_shelves, R.string.set_update_wifi, R.string.set_show_nsfw, R.string.set_catalog_hide_nsfw_feed, R.string.set_incognito, R.string.set_extensions, R.string.set_hidden_sources, R.string.set_revoke_trust)),
+    CATALOG(R.string.set_catalog, R.string.set_catalog_sum, Icons.Outlined.Public, listOf(R.string.set_metadata_provider, R.string.set_metadata_provider_manga, R.string.set_metadata_provider_novel, R.string.set_update_interval, R.string.set_update_restrictions, R.string.set_update_restriction_started, R.string.set_update_restriction_unread, R.string.set_update_restriction_unstarted, R.string.set_update_restriction_completed, R.string.set_update_restriction_publication_ended, R.string.set_update_excluded_shelves, R.string.set_update_wifi, R.string.set_show_nsfw, R.string.set_catalog_hide_nsfw_feed, R.string.set_always_open_browser, R.string.set_incognito, R.string.set_extensions, R.string.set_hidden_sources, R.string.set_revoke_trust)),
     YOUTUBE(R.string.set_youtube, R.string.set_youtube_sum, Icons.Outlined.SmartDisplay, listOf(R.string.set_youtube_account, R.string.set_youtube_sign_in, R.string.set_youtube_sign_out)),
     TRACKING(R.string.set_tracking, R.string.set_tracking_sum, Icons.Outlined.TrackChanges, listOf(R.string.set_track_auto, R.string.set_track_align, R.string.set_track_push, R.string.set_track_keys)),
     DOWNLOADS(R.string.set_downloads, R.string.set_downloads_sum, ActionIcons.Download, listOf(R.string.set_download_wifi, R.string.set_parallel, R.string.set_page_threads, R.string.set_auto_download_new, R.string.set_download_ahead, R.string.set_download_retries, R.string.set_auto_delete, R.string.set_pack_cbz, R.string.set_storage, R.string.set_clear_cache)),
@@ -622,7 +622,6 @@ private fun PersonalizationCards(
             ) {
                 Column(
                     Modifier.glassFinish(GlassFinishRole.Tool, MaterialTheme.shapes.extraLarge)
-                        .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.14f), Color.Transparent)))
                         .padding(Dimens.m),
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
@@ -638,7 +637,8 @@ private fun PersonalizationCards(
                             }
                         } else {
                             Row(
-                                Modifier.fillMaxWidth().height(36.dp).glassFinish(GlassFinishRole.Dock, CircleShape)
+                                Modifier.fillMaxWidth().height(36.dp)
+                                    .background(colors.surfaceContainerHighest.copy(alpha = 0.65f), CircleShape)
                                     .padding(horizontal = Dimens.xs),
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                                 verticalAlignment = Alignment.CenterVertically,
@@ -646,13 +646,15 @@ private fun PersonalizationCards(
                                 tabs.forEach { tab ->
                                     val selected = tab == NavTab.SETTINGS
                                     Box(
-                                        Modifier.weight(1f).height(26.dp).then(
-                                            if (selected) Modifier.background(colors.onSurface.copy(alpha = 0.16f), CircleShape)
-                                            else Modifier,
-                                        ),
+                                        Modifier.weight(1f).height(26.dp),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(if (selected) tab.selectedIcon else tab.icon, null, Modifier.size(16.dp))
+                                        Icon(
+                                            if (selected) tab.selectedIcon else tab.icon,
+                                            null,
+                                            Modifier.size(16.dp),
+                                            tint = if (selected) colors.onSurface else colors.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }

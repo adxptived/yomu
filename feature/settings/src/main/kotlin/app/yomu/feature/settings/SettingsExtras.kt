@@ -140,17 +140,20 @@ internal fun SliderSettingRow(
     onCommit: (Float) -> Unit,
 ) {
     var local by remember(value) { mutableFloatStateOf(value) }
-    Row(
+    Column(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
     ) {
-        if (icon != null) SettingsIcon(icon)
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                Text(label(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            if (icon != null) SettingsIcon(icon)
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(label(local), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        Column(Modifier.fillMaxWidth().padding(start = if (icon != null) 48.dp else 0.dp)) {
             ExpressiveSlider(
                 value = local,
                 onValueChange = { local = it },

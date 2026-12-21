@@ -570,7 +570,7 @@ fun PrefIcon(icon: ImageVector, enabled: Boolean = true) {
 }
 
 @Composable
-fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null) {
+fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, showChevron: Boolean = true, trailing: @Composable (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
             .clip(RoundedCornerShape(16.dp))
@@ -588,7 +588,7 @@ fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = 
         }
         if (trailing != null) {
             trailing()
-        } else if (LocalSettingsStyle.current && onClick != null) {
+        } else if (LocalSettingsStyle.current && onClick != null && showChevron) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
