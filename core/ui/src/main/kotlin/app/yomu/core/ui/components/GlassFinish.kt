@@ -333,6 +333,7 @@ fun GlassButton(
     }
     val finish = when {
         tint != null -> Modifier.glassTinted(tint, shape, backdrop)
+        !enabled && backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
         !enabled && (accent || destructive) -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.12f))
         paired && enabled -> {
             val fill = colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)

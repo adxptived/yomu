@@ -20,24 +20,28 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import app.yomu.core.ui.theme.Dimens
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 
 /** Keep the action floating and reserve its measured height inside the scrollable content. */
 @Composable
 fun FilterActionOverlay(
     modifier: Modifier,
-    action: @Composable () -> Unit,
-    content: @Composable (bottomInset: Dp) -> Unit,
+    action: @Composable (HazeState) -> Unit,
+    content: @Composable (bottomInset: Dp, backdrop: HazeState) -> Unit,
 ) {
+    val backdrop = rememberHazeState()
     val density = LocalDensity.current
     var height by remember { mutableStateOf(Dimens.touch + Dimens.l) }
     Box(modifier.fillMaxWidth()) {
-        content(height + Dimens.s)
+        content(height + Dimens.s, backdrop)
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { height = with(density) { it.height.toDp() } }
                 .padding(horizontal = Dimens.l, vertical = Dimens.s),
-        ) { action() }
+        ) { action(backdrop) }
     }
 }
 
@@ -50,14 +54,14 @@ fun ColumnScope.FilterSheetBody(
 ) {
     FilterActionOverlay(
         modifier = Modifier.weight(1f, fill = false),
-        action = {
-            GlassButton(onClick = onAction, accent = true, modifier = Modifier.fillMaxWidth()) {
+        action = { backdrop ->
+            GlassButton(onClick = onAction, accent = true, backdrop = backdrop, modifier = Modifier.fillMaxWidth()) {
                 Text(actionLabel)
             }
         },
-    ) { bottom ->
+    ) { bottom, backdrop ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = bottom),
+            Modifier.fillMaxWidth().hazeSource(backdrop).verticalScroll(scroll).padding(bottom = bottom),
             content = content,
         )
     }

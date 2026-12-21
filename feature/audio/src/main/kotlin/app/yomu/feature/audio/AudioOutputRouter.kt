@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.FilterActionOverlay
+import dev.chrisbanes.haze.hazeSource
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassPill
@@ -203,10 +204,11 @@ internal fun AudioOutputSheet(
         SheetTitle(stringResource(R.string.audio_output), subtitle = output.active.displayName())
         FilterActionOverlay(
             modifier = Modifier.weight(1f, fill = false),
-            action = {
+            action = { backdrop ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     GlassButton(
                         accent = true,
+                        backdrop = backdrop,
                         onClick = {
                             if (!openSystemOutputSwitcher(context)) openBluetoothSettings(context)
                             onDismiss()
@@ -220,6 +222,7 @@ internal fun AudioOutputSheet(
                 } else {
                     GlassButton(
                         accent = true,
+                        backdrop = backdrop,
                         onClick = onDismiss,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -227,8 +230,8 @@ internal fun AudioOutputSheet(
                     }
                 }
             },
-        ) { bottom ->
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = bottom)) {
+        ) { bottom, backdrop ->
+            Column(Modifier.hazeSource(backdrop).verticalScroll(rememberScrollState()).padding(bottom = bottom)) {
                 SheetSectionHeader(stringResource(R.string.audio_output_active))
                 SettingsGroup {
                     output.devices.forEachIndexed { index, device ->

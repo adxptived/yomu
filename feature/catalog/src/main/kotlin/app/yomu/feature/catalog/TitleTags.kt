@@ -3,6 +3,7 @@ package app.yomu.feature.catalog
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import app.yomu.core.ui.components.FilterActionOverlay
+import dev.chrisbanes.haze.hazeSource
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.clickable
@@ -207,21 +208,22 @@ private fun TitleTagsSheet(
             )
             FilterActionOverlay(
                 modifier = Modifier.weight(1f),
-                action = {
+                action = { backdrop ->
                     if (onSearchTags != null) {
                         GlassButton(
                             onClick = { onDismiss(); onSearchTags(selection) },
                             modifier = Modifier.fillMaxWidth(),
                             accent = true, enabled = selection.isNotEmpty(),
+                            backdrop = backdrop,
                         ) {
                             Icon(ActionIcons.Search, null, Modifier.size(20.dp))
                             Text(stringResource(R.string.tag_search_count, selection.size), Modifier.padding(start = Dimens.s))
                         }
                     }
                 },
-            ) { bottom ->
+            ) { bottom, backdrop ->
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().hazeSource(backdrop),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottom),
                 ) {
                     if (filtered.isEmpty()) item {

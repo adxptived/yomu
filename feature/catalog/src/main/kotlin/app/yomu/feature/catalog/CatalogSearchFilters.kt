@@ -30,7 +30,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.ui.input.pointer.pointerInput
 import app.yomu.core.ui.components.barBackdrop
 import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.Color
@@ -204,7 +203,6 @@ internal fun CatalogFiltersSheet(
 
     YomuSheet(onDismiss = onDismiss) {
         val focus = LocalFocusManager.current
-        val backdrop = rememberHazeState()
         if (showFavorites) {
             SelectedTagsSheet(
                 visibleDraft, visibleFavorites, true,
@@ -267,14 +265,19 @@ internal fun CatalogFiltersSheet(
             }
             FilterActionOverlay(
                 modifier = Modifier.weight(1f),
-                action = {
-                    GlassButton(onClick = { onApply(if (showGenres) draft else selected) }, modifier = Modifier.fillMaxWidth(), accent = true) {
+                action = { backdrop ->
+                    GlassButton(
+                        onClick = { onApply(if (showGenres) draft else selected) },
+                        modifier = Modifier.fillMaxWidth(),
+                        accent = true,
+                        backdrop = backdrop,
+                    ) {
                         val active = optionCount + if (showGenres) draft.size else 0
                         val count = if (active > 0) " · $active" else ""
                         Text(stringResource(R.string.filters_apply) + count)
                     }
                 },
-            ) { footer ->
+            ) { footer, backdrop ->
                 if (tab == "saved" && allowPresets) {
                     LazyColumn(
                         Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
