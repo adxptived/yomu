@@ -3,7 +3,6 @@ package app.yomu.core.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -85,7 +84,6 @@ fun PillTabRow(
     onAdd: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
 ) {
-    val glassRow = remember { GlassSurfaceGroup() }
     val selectedTab = remember(selected) { BringIntoViewRequester() }
     var selectedPlaced by remember(selected) { mutableStateOf(false) }
     LaunchedEffect(selectedTab, selectedPlaced) {
@@ -120,8 +118,8 @@ fun PillTabRow(
             Row(
                 reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp)
                     .graphicsLayer { translationY = -1.5.dp.toPx() * 4f * selection * (1f - selection) }
-                    .glassMaterialPress(interaction, glassRow, GlassFinishRole.Search, bg)
-                    .combinedClickable(interaction, LocalIndication.current, onClick = { onSelect(tab.key) }, onLongClick = longPress)
+                    .glassBarControl(interaction, highlight = bg)
+                    .combinedClickable(interaction, glassIndication(), onClick = { onSelect(tab.key) }, onLongClick = longPress)
                     .clearAndSetSemantics {
                         text = AnnotatedString(spoken)
                         role = Role.Tab
@@ -151,8 +149,8 @@ fun PillTabRow(
                 Modifier
                     .minimumInteractiveComponentSize()
                     .size(36.dp)
-                    .glassMaterialPress(addInteraction, glassRow, GlassFinishRole.Tool, Color.Transparent)
-                    .combinedClickable(interactionSource = addInteraction, indication = LocalIndication.current, onClick = onAdd)
+                    .glassBarControl(addInteraction, GlassFinishRole.Tool)
+                    .combinedClickable(interactionSource = addInteraction, indication = glassIndication(), onClick = onAdd)
                     .semantics { addLabel?.let { contentDescription = it }; role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
@@ -182,13 +180,13 @@ fun GlassPill(
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = source,
-            indication = LocalIndication.current,
+            indication = glassIndication(),
             role = Role.Button,
             onClick = onClick,
             onLongClick = onLongClick,
         )
     } else {
-        Modifier.clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
+        Modifier.clickable(source, glassIndication(), role = Role.Button, onClick = onClick)
     }
     Box(
         modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassBarControl(source, highlight = highlight)

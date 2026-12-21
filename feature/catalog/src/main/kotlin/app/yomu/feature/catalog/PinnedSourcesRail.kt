@@ -1,7 +1,6 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +58,7 @@ import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
@@ -166,7 +166,7 @@ internal fun PinnedSourcesRail(
                             .minimumInteractiveComponentSize()
                             .size(36.dp)
                             .glassBarControl(interaction, GlassFinishRole.Tool)
-                            .clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onAddSource)
+                            .clickable(interaction, glassIndication(), role = Role.Button, onClick = onAddSource)
                             .semantics { contentDescription = addLabel },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -198,13 +198,13 @@ private fun RailPillSurface(
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(
             interactionSource = source,
-            indication = LocalIndication.current,
+            indication = glassIndication(),
             role = Role.Button,
             onClick = onClick,
             onLongClick = onLongClick,
         )
     } else {
-        Modifier.clickable(source, LocalIndication.current, role = Role.Button, onClick = onClick)
+        Modifier.clickable(source, glassIndication(), role = Role.Button, onClick = onClick)
     }
     Box(
         modifier = modifier

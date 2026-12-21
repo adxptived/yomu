@@ -22,6 +22,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
@@ -63,7 +66,7 @@ internal class GlassContact(
             val target = coordinates?.size ?: return Offset.Zero
             return Offset(
                 (target.width - visual.width).coerceAtLeast(0) / 2f,
-                (target.height - visual.height).coerceAtLeast(0) / 2f,
+                if (material?.topAligned == true) 0f else (target.height - visual.height).coerceAtLeast(0) / 2f,
             )
         }
 
@@ -72,7 +75,9 @@ internal class GlassContact(
         if (!visible.value || !c.isAttached) return null
         val inset = this.inset
         val start = c.positionInRoot() + inset
-        val size = Size(c.size.width - 2 * inset.x, c.size.height - 2 * inset.y)
+        // Supporting text is laid out below a form field, outside its surface.
+        val height = if (material?.topAligned == true) glassSize?.value?.height?.toFloat() else null
+        val size = Size(c.size.width - 2 * inset.x, height ?: (c.size.height - 2 * inset.y))
         return if (size.isEmpty()) null else Rect(start, size)
     }
 
@@ -172,8 +177,17 @@ internal class GlassSurfaceGroup {
     var layerCoordinates: LayoutCoordinates? = null
     private val active = derivedStateOf { members.firstOrNull { it.pressure() > 0.12f } }
 
-    fun isResumeAnchor(material: GlassMaterial, density: Density): Boolean =
-        active.value?.protectRing == true && join(density)?.hasAnchor(material) == true
+    // A stationary surface can be inside a clipped scrolling row. Lift its
+    // shared fill below the moving content and any third label in the overlay.
+    fun overlayOrder(material: GlassMaterial, density: Density): Float? {
+        val pair = join(density) ?: return null
+        return when {
+            !pair.hasAnchor(material) -> null
+            pair.dockMaterial != null -> 0f
+            pair.primary.material === material -> -1f
+            else -> 0f
+        }
+    }
 
     // Decide at touch slop, before a scrolling parent can move the source under the dock.
     fun resumeBelow(source: GlassContact, density: Density): GlassContact? = with(density) {
@@ -253,6 +267,8 @@ internal class GlassJoin(
     val primary: GlassLink,
     val extra: GlassLink?,
 ) {
+    fun contains(material: GlassMaterial) = moving.material === material || hasAnchor(material)
+
     val dockMaterial = moving.material?.takeIf { it.role == GlassFinishRole.Dock }
         ?: primary.material.takeIf { it.role == GlassFinishRole.Dock }
         ?: extra?.material?.takeIf { it.role == GlassFinishRole.Dock }
@@ -260,7 +276,22 @@ internal class GlassJoin(
     fun hasAnchor(material: GlassMaterial) = primary.material === material || extra?.material === material
 }
 
-internal class GlassMaterial(val row: GlassSurfaceGroup, val role: GlassFinishRole, val dark: Boolean) {
+internal class GlassMaterial(
+    val row: GlassSurfaceGroup,
+    val role: GlassFinishRole,
+    val dark: Boolean,
+    private val shape: Shape? = null,
+    val topAligned: Boolean = false,
+) {
+    fun radius(box: Rect, density: Density, direction: LayoutDirection): Float {
+        val outline = shape?.createOutline(box.size, direction, density)
+        return when (outline) {
+            is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+            is Outline.Rectangle -> 0f
+            else -> box.minDimension / 2f
+        }
+    }
+
     var contact: GlassContact? = null
     val dockTarget = mutableStateOf<GlassContact?>(null)
     lateinit var color: State<Color>
@@ -269,7 +300,12 @@ internal class GlassMaterial(val row: GlassSurfaceGroup, val role: GlassFinishRo
 // Paint once underneath both labels. Inset visuals keep their original touch bounds.
 @RequiresApi(33)
 @Composable
-internal fun Modifier.drawGlassMaterial(material: GlassMaterial, tint: Color, highlight: Color): Modifier {
+internal fun Modifier.drawGlassMaterial(
+    material: GlassMaterial,
+    tint: Color,
+    highlight: Color,
+    joinedOnly: Boolean = false,
+): Modifier {
     material.color = rememberUpdatedState(highlight.compositeOver(tint))
     val renderer = remember { GlassSurfaceBlend() }
     return drawBehind {
@@ -277,10 +313,11 @@ internal fun Modifier.drawGlassMaterial(material: GlassMaterial, tint: Color, hi
         val contact = material.contact
         val rest = contact?.bounds()
         if (contact == null || rest == null || !canvas.isHardwareAccelerated) {
-            drawRoundRect(material.color.value, cornerRadius = CornerRadius(size.minDimension / 2f))
+            if (!joinedOnly) drawRoundRect(material.color.value, cornerRadius = CornerRadius(size.minDimension / 2f))
             return@drawBehind
         }
         val pair = material.row.join(this)
+        if (joinedOnly && pair?.contains(material) != true) return@drawBehind
         if (pair?.moving === contact || pair?.extra?.contact === contact ||
             (pair?.primary?.contact === contact && pair.dockMaterial != null)
         ) return@drawBehind
@@ -295,6 +332,9 @@ internal fun Modifier.drawGlassMaterial(material: GlassMaterial, tint: Color, hi
                     canvas, local, rest, material.color.value, material.role, material.dark, density,
                     other?.box?.translate(-origin) ?: local, other?.movingRest ?: rest,
                     other?.moving?.material?.color?.value ?: material.color.value, other?.primary?.width ?: 0f, other?.extra, origin,
+                    firstRadius = material.radius(rest, this, layoutDirection),
+                    secondRadius = other?.moving?.material?.radius(other.movingRest, this, layoutDirection),
+                    thirdRadius = other?.extra?.let { it.material.radius(it.rest, this, layoutDirection) },
                 )
             }
         }

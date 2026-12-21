@@ -46,6 +46,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -99,6 +101,7 @@ fun YomuSegmentedTabs(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
     transparent: Boolean = false,
+    glass: Boolean = false,
 ) {
     if (tabs.isEmpty()) return
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
@@ -107,7 +110,9 @@ fun YomuSegmentedTabs(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
-    val trackColor = if (transparent) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
+    val trackSize = remember { mutableStateOf(IntSize.Zero) }
+    val shared = glass && supportsGlassMaterial() && LocalGlassSurfaces.current != null
+    val trackColor = if (transparent || glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
     val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
     val indicatorPos = remember(tabs.size) { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
     var draggingPos by remember(tabs.size) { mutableStateOf<Float?>(null) }
@@ -207,9 +212,16 @@ fun YomuSegmentedTabs(
         modifier = modifier
             .fillMaxWidth()
             .padding(contentPadding)
-            .heightIn(min = Dimens.touch),
+            .heightIn(min = Dimens.touch)
+            .then(if (shared) Modifier.glassTrack(trackSize) else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
+        if (glass) {
+            Box(
+                Modifier.matchParentSize().padding(vertical = 4.dp).onSizeChanged { trackSize.value = it }
+                    .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -336,7 +348,7 @@ private fun SegmentedTabCell(
         modifier = Modifier
             .then(if (selected) Modifier.bringIntoViewRequester(requester).onPlaced { placed = true } else Modifier)
             .heightIn(min = Dimens.touch)
-            .glassPress(interaction)
+            .glassCardPress(interaction)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,

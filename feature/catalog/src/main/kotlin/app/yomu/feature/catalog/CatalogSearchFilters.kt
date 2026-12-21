@@ -17,7 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.minimumInteractiveComponentSize
 import app.yomu.core.ui.components.GlassPill
-import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.motionSpec
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.VerticalDivider
@@ -466,14 +467,11 @@ internal fun CatalogFiltersSheet(
                                                 modifier = Modifier
                                                     .minimumInteractiveComponentSize()
                                                     .heightIn(min = 36.dp)
-                                                    .glassPress(source, contactTint = activeFill)
-                                                    .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
-                                                    .background(activeFill)
-                                                    .then(if (adultRim != null) Modifier.border(adultRim, CircleShape) else Modifier)
+                                                    .glassBarControl(source, highlight = activeFill, border = adultRim)
                                                     .toggleable(
                                                         value = adultSection,
                                                         interactionSource = source,
-                                                        indication = LocalIndication.current,
+                                                        indication = glassIndication(),
                                                         role = Role.Switch,
                                                     ) { adultSection = it }
                                                     .semantics { contentDescription = action },

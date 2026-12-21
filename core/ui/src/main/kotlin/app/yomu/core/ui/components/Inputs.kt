@@ -132,10 +132,10 @@ fun SearchField(
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
     val glassSize = remember { mutableStateOf(IntSize.Zero) }
-    val shared = reveal == null && glass == GlassBackdrop.AlreadyBlurred &&
+    val shared = (reveal == null || reveal.value >= 1f) && glass == GlassBackdrop.AlreadyBlurred &&
         supportsGlassMaterial() && LocalGlassSurfaces.current != null
     val field = if (shared) {
-        Modifier.glassMaterialPress(null, LocalGlassSurfaces.current, GlassFinishRole.Search, Color.Transparent, glassSize = glassSize)
+        Modifier.glassMaterialPress(null, GlassFinishRole.Search, Color.Transparent, glassSize = glassSize)
     } else Modifier.glassFieldPull(glassSize)
     Box(modifier.fillMaxWidth().then(field), contentAlignment = Alignment.Center) {
         Box(

@@ -32,7 +32,7 @@ fun YomuFab(
         text = { Text(text) },
         icon = { Icon(icon, contentDescription = text) },
         onClick = onClick,
-        modifier = modifier.glassPress(interaction).glassFinish(GlassFinishRole.Dock, CircleShape),
+        modifier = modifier.glassFinishedPress(interaction, GlassFinishRole.Dock),
         interactionSource = interaction,
         elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
         shape = CircleShape,

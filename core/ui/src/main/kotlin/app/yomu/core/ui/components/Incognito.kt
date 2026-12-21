@@ -95,10 +95,8 @@ fun IncognitoIndicator(
                 Box(
                     Modifier
                         .size(Dimens.touch)
-                        .glassPress(interaction, contactTint = palette.indicatorTint)
-                        .glassFinish(
-                            GlassFinishRole.Dock,
-                            CircleShape,
+                        .glassFinishedPress(
+                            interaction, GlassFinishRole.Dock,
                             backdrop?.let { GlassBackdrop.Capture(it) }
                                 ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
                             tintOverlay = palette.indicatorTint,
@@ -106,7 +104,7 @@ fun IncognitoIndicator(
                         )
                         .clickable(
                             interactionSource = interaction,
-                            indication = LocalIndication.current,
+                            indication = glassIndication(),
                             role = Role.Button,
                             onClick = {
                                 haptic.perform()

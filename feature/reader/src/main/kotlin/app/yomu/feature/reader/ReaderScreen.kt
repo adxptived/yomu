@@ -179,7 +179,7 @@ import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.glassFinishedPress
 import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.radialHost
@@ -1320,8 +1320,8 @@ fun ReaderScreen(
                                 shape = CircleShape,
                                 color = Color.Transparent,
                                 modifier = Modifier.align(Alignment.End).padding(end = Dimens.l, bottom = Dimens.s)
-                                    .size(Dimens.touch).glassPress(zoomInteraction)
-                                    .glassFinish(GlassFinishRole.Tool, CircleShape, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
+                                    .size(Dimens.touch)
+                                    .glassFinishedPress(zoomInteraction, GlassFinishRole.Tool, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(zoomIcon, zoomLabel, Modifier.size(22.dp),
@@ -2055,8 +2055,9 @@ private fun ReaderBottomBar(
                 Surface(
                     onClick = onMore,
                     interactionSource = moreInteraction,
-                    modifier = Modifier.size(diameter).glassPress(moreInteraction).paperPanel(preview, CircleShape)
-                        .glassFinish(GlassFinishRole.Dock, CircleShape, material),
+                    modifier = Modifier.size(diameter).glassFinishedPress(
+                        moreInteraction, GlassFinishRole.Dock, material, underlay = Modifier.paperPanel(preview, CircleShape),
+                    ),
                     shape = CircleShape,
                     color = Color.Transparent,
                 ) {

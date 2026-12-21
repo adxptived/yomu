@@ -11,7 +11,8 @@ import androidx.compose.ui.draw.rotate
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.motionSpec
 
 import androidx.compose.runtime.getValue
@@ -807,13 +808,10 @@ internal fun TagPill(
         Box(
             state
                 .heightIn(min = 36.dp)
-                .glassPress(interaction, contactTint = overlay)
-                .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
-                .background(overlay)
-                .then(if (rimBorder != null) Modifier.border(rimBorder, CircleShape) else Modifier)
+                .glassBarControl(interaction, highlight = overlay, border = rimBorder)
                 .combinedClickable(
                     interactionSource = interaction,
-                    indication = LocalIndication.current,
+                    indication = glassIndication(),
                     role = Role.Checkbox,
                     onClick = onClick,
                     onLongClickLabel = if (onLongClick != null) stringResource(R.string.tags_exclude) else null,

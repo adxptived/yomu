@@ -1,5 +1,6 @@
 package app.yomu.core.ui.components
 
+import app.yomu.core.ui.theme.isDarkScheme
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -257,13 +258,17 @@ private fun NavResumeButton(
     val percent = remember(locale, fraction) {
         fraction?.let { java.text.NumberFormat.getPercentInstance(locale).format(it) }
     }
+    val rail = if (!inDock) Modifier.controlPaint(
+        interaction, GlassFinishRole.Dock.base(colors.background, colors.surfaceContainerHigh, isDarkScheme()),
+        CircleShape, enabled = true,
+    ) else null
     val shape = CircleShape
     var companionOpen by remember { mutableStateOf(false) }
     val haptic = rememberHaptic()
 
     Box {
         Surface(
-            modifier = if (inDock) Modifier.dockActionPull(interaction, material) else Modifier.glassPress(interaction),
+            modifier = rail?.surface ?: Modifier.dockActionPull(interaction, material),
             shape = shape,
             color = Color.Transparent,
             contentColor = colors.onSurface,
@@ -286,7 +291,7 @@ private fun NavResumeButton(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Spacer(
+                if (rail?.joined != true) Spacer(
                     Modifier.matchParentSize().unjoinedGlass(material).glassFinish(
                         GlassFinishRole.Dock, shape,
                         backdrop?.let { GlassBackdrop.Capture(it) }

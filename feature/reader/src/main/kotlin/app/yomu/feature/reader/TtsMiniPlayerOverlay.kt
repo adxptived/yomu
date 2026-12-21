@@ -53,7 +53,7 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.glassFinishedPress
 import app.yomu.core.ui.components.rememberHaptic
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -110,8 +110,7 @@ fun TtsMiniPlayerOverlay(
                         if (dragY < -12f) change.consume()
                     }
                 }
-                .glassPress(interaction)
-                .glassFinish(GlassFinishRole.Tool, CircleShape),
+                .glassFinishedPress(interaction, GlassFinishRole.Tool),
             shape = CircleShape,
             elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
             containerColor = Color.Transparent,

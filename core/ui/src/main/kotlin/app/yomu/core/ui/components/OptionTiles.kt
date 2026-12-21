@@ -136,40 +136,44 @@ fun <T> OptionTiles(
                     motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                     label = "tile-selection",
                 )
-                Surface(
-                    selected = isSelected,
-                    onClick = { onSelect(o.value) },
-                    interactionSource = interaction,
-                    shape = MaterialTheme.shapes.large,
-                    color = fill.value,
-                    contentColor = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                    border = if (isSelected) BorderStroke(1.dp, scheme.onSurface.copy(alpha = 0.32f)) else null,
-                    modifier = Modifier.weight(1f).heightIn(min = 76.dp)
-                        .onGloballyPositioned { if (it.isAttached) tileBounds[index] = it.boundsInParent() }
-                        .glassPress(interaction).semantics { role = Role.RadioButton },
-                ) {
-                    Column(
-                        Modifier.padding(horizontal = Dimens.xs, vertical = Dimens.s),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterVertically),
+                GlassControlSurface(
+                    Modifier.weight(1f).heightIn(min = 76.dp)
+                        .onGloballyPositioned { if (it.isAttached) tileBounds[index] = it.boundsInParent() },
+                    interaction, fill.value, MaterialTheme.shapes.large,
+                ) { surface, joined ->
+                    Surface(
+                        selected = isSelected,
+                        onClick = { onSelect(o.value) },
+                        interactionSource = interaction,
+                        shape = MaterialTheme.shapes.large,
+                        color = if (joined) Color.Transparent else fill.value,
+                        contentColor = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
+                        border = if (!joined && isSelected) BorderStroke(1.dp, scheme.onSurface.copy(alpha = 0.32f)) else null,
+                        modifier = surface.semantics { role = Role.RadioButton },
                     ) {
-                        Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
-                            when {
-                                o.preview != null -> o.preview.invoke(isSelected)
-                                o.icon != null -> Icon(
-                                    o.icon,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(26.dp).rotate(o.iconRotation),
-                                )
+                        Column(
+                            Modifier.padding(horizontal = Dimens.xs, vertical = Dimens.s),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterVertically),
+                        ) {
+                            Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.Center) {
+                                when {
+                                    o.preview != null -> o.preview.invoke(isSelected)
+                                    o.icon != null -> Icon(
+                                        o.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(26.dp).rotate(o.iconRotation),
+                                    )
+                                }
                             }
+                            Text(
+                                o.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Text(
-                            o.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
             }

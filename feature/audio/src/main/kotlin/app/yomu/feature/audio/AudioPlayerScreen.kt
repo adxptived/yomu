@@ -175,8 +175,8 @@ import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.coverPlaceholderColor
-import app.yomu.core.ui.components.glassAccent
-import app.yomu.core.ui.components.glassAccentTint
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
@@ -1481,12 +1481,11 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .glassPress(interaction, s != null && enabled, contactTint = glassAccentTint())
-                .glassAccent(CircleShape)
+                .glassBarControl(interaction, GlassFinishRole.Tool, accent = true, enabled = s != null && enabled)
                 .alpha(if (s != null && enabled) 1f else 0.5f)
                 .clickable(
                     interactionSource = interaction,
-                    indication = LocalIndication.current,
+                    indication = glassIndication(),
                     enabled = s != null && enabled,
                     role = Role.Button,
                     onClick = onClick,
@@ -1508,12 +1507,11 @@ private fun SkipButton(seconds: Int, forward: Boolean, enabled: Boolean, onClick
         modifier = Modifier
             .minimumInteractiveComponentSize()
             .size(48.dp)
-            .glassPress(interaction, enabled)
-            .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+            .glassBarControl(interaction, GlassFinishRole.Tool, enabled = enabled)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(
                 interactionSource = interaction,
-                indication = LocalIndication.current,
+                indication = glassIndication(),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,

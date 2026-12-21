@@ -705,19 +705,14 @@ fun CatalogSmartFeedScreen(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(Modifier.weight(1f)) {
-                                        Box(
-                                            Modifier.matchParentSize().padding(vertical = Dimens.xs)
-                                                .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred),
-                                        )
-                                        YomuSegmentedTabs(
-                                            tabs = CatalogSearchScope.entries.map { YomuSegmentedTab(it.name, stringResource(it.labelRes())) },
-                                            selectedKey = state.searchScope.name,
-                                            onSelect = { viewModel.setSearchScope(CatalogSearchScope.valueOf(it)) },
-                                            contentPadding = PaddingValues(0.dp),
-                                            transparent = true,
-                                        )
-                                    }
+                                    YomuSegmentedTabs(
+                                        tabs = CatalogSearchScope.entries.map { YomuSegmentedTab(it.name, stringResource(it.labelRes())) },
+                                        selectedKey = state.searchScope.name,
+                                        onSelect = { viewModel.setSearchScope(CatalogSearchScope.valueOf(it)) },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(0.dp),
+                                        glass = true,
+                                    )
                                     CatalogFilterButton(filterCount) {
                                         focusManager.clearFocus()
                                         keyboard?.hide()

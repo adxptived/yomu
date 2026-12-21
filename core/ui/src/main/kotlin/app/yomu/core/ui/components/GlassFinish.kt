@@ -14,6 +14,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -109,6 +112,24 @@ sealed interface GlassBackdrop {
     data class Capture(val state: HazeState, val untinted: Boolean = false) : GlassBackdrop
     data object AlreadyBlurred : GlassBackdrop
     data object Solid : GlassBackdrop
+}
+
+@Composable
+fun Modifier.glassFinishedPress(
+    interaction: MutableInteractionSource,
+    role: GlassFinishRole,
+    backdrop: GlassBackdrop = GlassBackdrop.Solid,
+    tintOverlay: Color = Color.Transparent,
+    rimTint: Color = Color.Transparent,
+    underlay: Modifier = Modifier,
+): Modifier {
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val base = tintOverlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
+    val fill = if (backdrop == GlassBackdrop.Solid) base else role.tint(base, dark, scheme.background)
+    return glassControlPress(
+        interaction, fill, underlay.glassFinish(role, CircleShape, backdrop, tintOverlay, rimTint),
+    )
 }
 
 /** Applies the material without blurring the control or capturing a second time on top of a blurred toolbar. */
@@ -229,7 +250,7 @@ internal fun Modifier.unjoinedGlass(material: GlassMaterial?): Modifier =
     if (material == null) this else drawWithContent {
         val pair = material.row.join(this)
         if (!drawContext.canvas.nativeCanvas.isHardwareAccelerated || pair == null ||
-            (!pair.hasAnchor(material) && pair.moving.material !== material)
+            !pair.contains(material)
         ) drawContent()
     }
 
@@ -369,7 +390,8 @@ private fun Modifier.glassTinted(lens: GlassLens, shape: Shape, backdrop: HazeSt
 fun ColorScheme.glassSelection(): Color =
     onSurface.copy(alpha = 0.16f).compositeOver(surfaceContainerHigh)
 
-/** Keep Material's ripple, semantics and minimum touch target outside the 40 dp visual. */
+/** Keep semantics and the minimum touch target outside the 40 dp visual. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassIconButton(
     onClick: () -> Unit,
@@ -381,22 +403,27 @@ fun GlassIconButton(
     val glassSize = remember { mutableStateOf(IntSize.Zero) }
     val shared = enabled && supportsGlassMaterial() && LocalGlassSurfaces.current != null
     val press = if (shared) {
-        modifier.glassMaterialPress(interaction, LocalGlassSurfaces.current, GlassFinishRole.Tool, Color.Transparent, glassSize = glassSize)
+        modifier.glassMaterialPress(interaction, GlassFinishRole.Tool, Color.Transparent, glassSize = glassSize)
     } else modifier.glassPress(interaction, enabled, glassSize = glassSize)
-    IconButton(
-        onClick = onClick,
-        modifier = press,
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.14f),
-        ),
-        enabled = enabled,
-        interactionSource = interaction,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().onSizeChanged { glassSize.value = it }
-                .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)),
-            contentAlignment = Alignment.Center,
-        ) { content() }
+    // The shared contact light already handles presses. A Material ripple would
+    // paint a second circle over the joined material until its fade-out ends.
+    val ripple = if (shared) null else LocalRippleConfiguration.current
+    CompositionLocalProvider(LocalRippleConfiguration provides ripple) {
+        IconButton(
+            onClick = onClick,
+            modifier = press,
+            colors = IconButtonDefaults.iconButtonColors(
+                contentColor = lerp(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.primary, 0.14f),
+            ),
+            enabled = enabled,
+            interactionSource = interaction,
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize().onSizeChanged { glassSize.value = it }
+                    .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)),
+                contentAlignment = Alignment.Center,
+            ) { content() }
+        }
     }
 }
 
@@ -433,34 +460,35 @@ fun GlassButton(
         enabled -> Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
         else -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.08f))
     }
-    Button(
-        onClick = onClick,
-        modifier = modifier.minimumInteractiveComponentSize()
-            .glassPress(interaction, enabled, contactTint = tint?.contactColor(backdrop != null) ?: fill).then(finish),
-        enabled = enabled,
-        shape = shape,
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = 0.dp,
-            pressedElevation = 0.dp,
-            focusedElevation = 0.dp,
-            hoveredElevation = 0.dp,
-            disabledElevation = 0.dp,
-        ),
-        interactionSource = interaction,
-        contentPadding = if (paired) {
-            PaddingValues(horizontal = 14.dp, vertical = 4.dp)
-        } else {
-            PaddingValues(horizontal = 16.dp, vertical = 9.dp)
-        },
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Color.Transparent,
-            contentColor = tint?.ink ?: colors.onSurface,
-            disabledContainerColor = Color.Transparent,
-            disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
-        ),
-    ) {
-        val label = MaterialTheme.typography.labelLarge
-        ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) { content() }
+    GlassControlSurface(modifier, interaction, tint?.contactColor(backdrop != null) ?: fill, shape, enabled) { surface, joined ->
+        Button(
+            onClick = onClick,
+            modifier = if (joined) surface else surface.then(finish),
+            enabled = enabled,
+            shape = shape,
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = 0.dp,
+                pressedElevation = 0.dp,
+                focusedElevation = 0.dp,
+                hoveredElevation = 0.dp,
+                disabledElevation = 0.dp,
+            ),
+            interactionSource = interaction,
+            contentPadding = if (paired) {
+                PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+            } else {
+                PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+            },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.Transparent,
+                contentColor = tint?.ink ?: colors.onSurface,
+                disabledContainerColor = Color.Transparent,
+                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+            ),
+        ) {
+            val label = MaterialTheme.typography.labelLarge
+            ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) { content() }
+        }
     }
 }
 

@@ -129,34 +129,35 @@ fun UpdateTopBarBadge(
     val badge = state ?: return
     val interaction = remember { MutableInteractionSource() }
     val label = stringResource(R.string.update_available_badge, badge.version)
-    Surface(
-        onClick = badge.onClick,
-        interactionSource = interaction,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = modifier
-            .padding(horizontal = Dimens.xs)
-            .glassPress(interaction)
-            .semantics { contentDescription = label },
-    ) {
-        Row(
-            modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+    val fill = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
+    GlassControlSurface(modifier.padding(horizontal = Dimens.xs), interaction, fill) { surface, joined ->
+        Surface(
+            onClick = badge.onClick,
+            interactionSource = interaction,
+            shape = CircleShape,
+            color = if (joined) Color.Transparent else fill,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = surface
+                .semantics { contentDescription = label },
         ) {
-            Icon(
-                imageVector = Icons.Outlined.SystemUpdate,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = badge.version,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
+            Row(
+                modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdate,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                )
+                Text(
+                    text = badge.version,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }

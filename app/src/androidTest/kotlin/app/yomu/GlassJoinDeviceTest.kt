@@ -1,9 +1,19 @@
 package app.yomu
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuFilterChip
+import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -34,6 +44,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.yomu.core.ui.components.FloatingNavBar
 import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.GlassPill
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.PillTabRow
+import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.YomuSegmentedTab
+import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.NavResumeAction
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.item
@@ -56,6 +71,135 @@ class GlassJoinDeviceTest {
         dir.resolve("glass-$name.png").outputStream().use {
             image.asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
         }
+    }
+
+    @Test fun outlinedButtonMeetsChip() = checkMixedJoin(ThemeMode.DARK, chip = true)
+
+    @Test fun outlinedButtonMeetsButton() = checkMixedJoin(ThemeMode.LIGHT, chip = false)
+
+    @Test fun outlinedButtonMeetsFormField() = checkMixedJoin(ThemeMode.DARK, chip = false, field = true)
+
+    private fun checkMixedJoin(mode: ThemeMode, chip: Boolean, field: Boolean = false) {
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = mode)) {
+                GlassOverlayHost {
+                    Row(
+                        Modifier.fillMaxSize().background(Color.Red).padding(24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (field) {
+                            GlassTextField("A", {}, Modifier.width(110.dp), readOnly = true)
+                        } else if (chip) {
+                            YomuFilterChip(true, {}, { Text("A") }, Modifier.width(90.dp))
+                        } else {
+                            GlassButton({}, Modifier.width(90.dp)) { Text("A") }
+                        }
+                        YomuSecondaryButton({}, Modifier.width(90.dp), border = BorderStroke(2.dp, Color.Green)) {
+                            Text("B")
+                        }
+                    }
+                }
+            }
+        }
+        val a = compose.onNodeWithText("A")
+        val b = compose.onNodeWithText("B").fetchSemanticsNode().boundsInRoot
+        val edge = b.left.toInt()
+        val y = b.center.y.toInt()
+        val band = (b.height * 0.08f).toInt()
+        fun hasRim(frame: androidx.compose.ui.graphics.ImageBitmap): Boolean {
+            val pixels = frame.toPixelMap()
+            return (edge - band..edge + band).any { pixels[it, y].green > 0.8f }
+        }
+        assertTrue("Missing initial border", hasRim(compose.onRoot().captureToImage()))
+        a.performTouchInput {
+            down(center)
+            moveTo(center + Offset(b.height * 3f, 0f))
+        }
+        val frame = compose.onRoot().captureToImage()
+        saveFrame(if (field) "field" else "mixed-$mode", frame)
+        a.performTouchInput { up() }
+        assertTrue("Separate border inside shared surface", !hasRim(frame))
+        assertTrue("Border did not return after release", hasRim(compose.onRoot().captureToImage()))
+    }
+
+    @Test fun segmentedTrackJoinsAcrossItsWidthAndStillSelectsHorizontally() {
+        val selected = mutableStateOf("History")
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                GlassOverlayHost {
+                    Column(Modifier.fillMaxSize().background(Color(0xff101012)).padding(16.dp)) {
+                        SearchField("p", {}, "Search")
+                        YomuSegmentedTabs(
+                            listOf("Global", "Sources", "History").map { YomuSegmentedTab(it, it) },
+                            selected.value, { selected.value = it }, contentPadding = PaddingValues(0.dp), glass = true,
+                        )
+                    }
+                }
+            }
+        }
+        val tab = compose.onNodeWithContentDescription("History")
+        val rect = tab.fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithContentDescription("Global").fetchSemanticsNode().boundsInRoot
+        val y = rect.top.toInt()
+        fun gap(frame: androidx.compose.ui.graphics.ImageBitmap): List<Float> {
+            val pixels = frame.toPixelMap()
+            return (first.center.x.toInt()..rect.center.x.toInt()).map { pixels[it, y].red }
+        }
+        assertTrue("Missing gap at rest", gap(compose.onRoot().captureToImage()).all { it < 0.08f })
+        tab.performTouchInput {
+            down(center)
+            moveTo(center - Offset(0f, rect.height * 4f))
+        }
+        val frame = compose.onRoot().captureToImage()
+        saveFrame("track", frame)
+        tab.performTouchInput { up() }
+        assertTrue("Only part of the track joined", gap(frame).all { it > 0.09f })
+        // Sample clear glass between the first two labels. A three-level
+        // highlight is visible on the dark page even with no exposed gap.
+        val pixels = frame.toPixelMap()
+        val x = first.right.toInt()
+        val band = (rect.height * 0.24f).toInt()
+        val profile = (y - band..y + band).map { pixels[x, it].red }
+        assertTrue("Residual glass reflection: $profile", profile.max() - profile.min() < 1.6f / 255f)
+        assertTrue("Vertical pull changed tab", selected.value == "History")
+        assertTrue("Track did not separate", gap(compose.onRoot().captureToImage()).all { it < 0.08f })
+        tab.performTouchInput {
+            down(center)
+            moveTo(center + Offset(first.center.x - rect.center.x, 0f))
+            up()
+        }
+        compose.waitForIdle()
+        assertTrue("Horizontal selection blocked", selected.value == "Global")
+    }
+
+    @Test fun toolbarAndScrollingRowShareOneContour() {
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                GlassOverlayHost {
+                    Column(Modifier.fillMaxSize().background(Color.Red).padding(16.dp)) {
+                        GlassIconButton({}) { Text("F") }
+                        PillTabRow(emptyList(), "", {}, addLabel = "Add", onAdd = {}, contentPadding = PaddingValues(0.dp))
+                    }
+                }
+            }
+        }
+        val filter = compose.onNodeWithText("F")
+        val upper = filter.fetchSemanticsNode().boundsInRoot
+        val lower = compose.onNodeWithContentDescription("Add").fetchSemanticsNode().boundsInRoot
+        filter.performTouchInput {
+            down(center)
+            moveTo(center + Offset(0f, upper.height * 4f))
+        }
+        val frame = compose.onRoot().captureToImage()
+        saveFrame("rows", frame)
+        filter.performTouchInput { up() }
+        val pixels = frame.toPixelMap()
+        val band = (lower.height * 0.09f).toInt()
+        val edge = (lower.center.y - lower.height * 0.375f).toInt()
+        val reds = (edge - band..edge + band).map { pixels[lower.center.x.toInt(), it].red }
+        assertTrue("Gap or old rim between rows: $reds", reds.max() < 0.65f && reds.max() - reds.min() < 0.10f &&
+            reds.zipWithNext().all { (a, b) -> kotlin.math.abs(a - b) < 0.025f })
     }
 
     @Test fun threePillsDetachIndependently() {

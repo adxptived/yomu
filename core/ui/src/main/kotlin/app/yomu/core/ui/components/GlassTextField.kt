@@ -19,6 +19,9 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -86,11 +89,12 @@ fun GlassTextField(
         errorLabelColor = scheme.error,
         cursorColor = if (isError) scheme.error else scheme.primary,
     )
+    val fieldSize = remember { mutableStateOf(IntSize.Zero) }
+    val (surface, joined) = modifier.controlPaint(null, containerFill, fieldShape, enabled = true, fieldSize = fieldSize)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier
-            .glassFieldPull()
+        modifier = surface
             .semantics(mergeDescendants = true) { if (isError) error(invalid) }
             .defaultMinSize(minWidth = TextFieldDefaults.MinWidth, minHeight = if (label != null) 56.dp else Dimens.touch),
         singleLine = singleLine,
@@ -125,9 +129,9 @@ fun GlassTextField(
                     PaddingValues(horizontal = 16.dp, vertical = 10.dp)
                 },
                 container = {
+                    val measured = Modifier.onSizeChanged { fieldSize.value = it }
                     Box(
-                        Modifier
-                            .clip(fieldShape)
+                        if (joined) measured else measured.clip(fieldShape)
                             .background(containerFill)
                             .border(if (focused || isError) 1.5.dp else 1.dp, borderColor, fieldShape),
                     )
