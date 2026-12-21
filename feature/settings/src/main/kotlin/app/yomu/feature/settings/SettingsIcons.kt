@@ -157,7 +157,7 @@ internal fun settingIcon(title: Int): ImageVector? = when (title) {
     // Appearance
     R.string.set_theme -> Icons.Outlined.DarkMode
     R.string.set_dynamic_color -> Icons.Outlined.Wallpaper
-    R.string.set_cover_accent -> Icons.Outlined.Palette
+    R.string.set_vivid_glass, R.string.set_cover_accent -> Icons.Outlined.Palette
     R.string.set_dim_top_bars -> Icons.Outlined.DarkMode
     R.string.set_amoled -> Icons.Outlined.Contrast
     R.string.set_language -> Icons.Outlined.Language

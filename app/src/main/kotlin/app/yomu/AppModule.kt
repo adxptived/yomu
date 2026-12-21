@@ -207,7 +207,7 @@ class MainViewModel(
                 accent = runCatching { Accent.valueOf(accent) }.getOrDefault(Accent.YOMU),
                 customColor = custom,
             )
-        },
+        }.combine(settings.vividGlassButtons.flow) { theme, vivid -> theme.copy(vividGlassButtons = vivid) },
         combine(settings.haptics.flow, settings.reduceMotion.flow, settings.dimTopBars.flow, ::Triple),
         combine(settings.navLabels.flow, settings.navTabOrder.flow, settings.navTabsHidden.flow) { labels, order, hidden ->
             labels to NavTab.visible(order, hidden)

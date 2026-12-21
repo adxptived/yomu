@@ -36,10 +36,15 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.Accent
+import app.yomu.core.ui.theme.LocalThemeConfig
+import app.yomu.core.ui.theme.hueSaturation
 import app.yomu.core.ui.theme.isDarkScheme
+import app.yomu.core.ui.theme.onWhite
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeInputScale
@@ -216,27 +221,64 @@ private fun Modifier.glassReflection(
     }
 }
 
-/** A tinted glass lens, with a lit upper edge and the same inset rim as the neutral controls. */
-@Composable
-fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier =
-    glassTinted(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, shape)
-
-/** A semantic destructive glass lens (delete, remove, unlink) with the same lit upper edge. */
-@Composable
-fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier =
-    glassTinted(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError, shape)
+private data class GlassLens(val tint: Color, val ink: Color)
 
 @Composable
-internal fun Modifier.glassTinted(base: Color, contentColor: Color, shape: Shape): Modifier {
+private fun glassLens(destructive: Boolean = false, captured: Boolean = false): GlassLens {
+    val colors = MaterialTheme.colorScheme
+    val accent = if (destructive) colors.error else colors.primary
     val dark = isDarkScheme()
-    val fill = Brush.verticalGradient(
-        0f to lerp(base, Color.White, if (dark) 0.32f else 0.13f),
-        0.43f to base,
-        0.84f to lerp(base, contentColor, 0.08f),
-        1f to base,
-    )
-    return clip(shape).background(fill).glassReflection(GlassFinishRole.Dock, shape, dark)
+    val theme = LocalThemeConfig.current
+    val vivid = theme.vividGlassButtons
+    val lavender = dark && !captured && !destructive && !theme.dynamicColor && theme.accent == Accent.YOMU
+    return remember(accent, dark, vivid, captured, lavender) {
+        val (h, s) = hueSaturation(accent.toArgb().toLong())
+        val saturation = (s * 1.15f).coerceAtMost(0.72f)
+        when {
+            // Compensate for the dark surface showing through the lavender tool glass.
+            lavender && vivid -> GlassLens(
+                onWhite(h, (saturation + 0.15f).coerceAtMost(0.85f), 0.62f, min = 3.7),
+                Color.White,
+            )
+            lavender -> GlassLens(
+                onWhite(h, saturation, 0.66f, min = 3.4).copy(alpha = 0.78f),
+                Color.hsl(h, saturation, 0.94f),
+            )
+            vivid -> GlassLens(
+                // Allow for the light surface visible through the same glass as the toolbar controls.
+                onWhite(h, saturation, 0.54f, min = if (captured || !dark) 9.0 else 4.3),
+                Color.White,
+            )
+            dark -> GlassLens(
+                onWhite(h, saturation, 0.40f, min = if (captured) 10.5 else 7.4).copy(alpha = 0.78f),
+                Color.hsl(h, saturation, 0.94f),
+            )
+            else -> GlassLens(
+                Color.hsl(h, saturation, 0.76f).copy(alpha = 0.82f),
+                Color.hsl(h, saturation, 0.16f),
+            )
+        }
+    }
 }
+
+@Composable
+fun Modifier.glassAccent(shape: Shape = CircleShape): Modifier = glassTinted(glassLens(), shape)
+
+@Composable
+fun glassAccentContentColor(): Color = glassLens().ink
+
+@Composable
+fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier = glassTinted(glassLens(destructive = true), shape)
+
+/** Same glass, contour and reflection as GlassIconButton. Only the tint and content colour change. */
+@Composable
+private fun Modifier.glassTinted(lens: GlassLens, shape: Shape, backdrop: HazeState? = null): Modifier =
+    glassFinish(
+        role = GlassFinishRole.Tool,
+        shape = shape,
+        backdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred,
+        tintOverlay = lens.tint,
+    )
 
 /** A neutral selection that stays legible even when a very bright cover passes behind the dock. */
 fun ColorScheme.glassSelection(): Color =
@@ -277,28 +319,40 @@ fun GlassButton(
     interactionSource: MutableInteractionSource? = null,
     accent: Boolean = false,
     destructive: Boolean = false,
+    backdrop: HazeState? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val paired = LocalPairedAction.current
+    val tint = when {
+        !enabled -> null
+        destructive || accent -> glassLens(destructive, captured = backdrop != null)
+        else -> null
+    }
     val finish = when {
-        enabled && destructive -> Modifier.glassDestructive(shape)
-        enabled && accent -> Modifier.glassAccent(shape)
+        tint != null -> Modifier.glassTinted(tint, shape, backdrop)
         !enabled && (accent || destructive) -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.12f))
         paired && enabled -> {
-            val dark = isDarkScheme()
             val fill = colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f)
             Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
         }
-        enabled -> Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, isDarkScheme())
+        enabled -> Modifier.clip(shape).background(colors.glassSelection()).glassReflection(GlassFinishRole.Tool, shape, dark)
         else -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.08f))
     }
-    val interaction = interactionSource ?: remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         modifier = modifier.minimumInteractiveComponentSize().glassPress(interaction).then(finish),
         enabled = enabled,
         shape = shape,
+        elevation = ButtonDefaults.buttonElevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp,
+            disabledElevation = 0.dp,
+        ),
         interactionSource = interaction,
         contentPadding = if (paired) {
             PaddingValues(horizontal = 14.dp, vertical = 4.dp)
@@ -307,11 +361,7 @@ fun GlassButton(
         },
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
-            contentColor = when {
-                destructive -> colors.onError
-                accent -> colors.onPrimary
-                else -> colors.onSurface
-            },
+            contentColor = tint?.ink ?: colors.onSurface,
             disabledContainerColor = Color.Transparent,
             disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
         ),

@@ -62,6 +62,7 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.domain.catalog.SourceGrouping
 import java.util.Locale
 
@@ -195,7 +196,7 @@ private fun RailPillSurface(
 ) {
     val scheme = MaterialTheme.colorScheme
     val source = remember { MutableInteractionSource() }
-    val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+    val contentColor = if (selected) glassAccentContentColor() else scheme.onSurfaceVariant
     val finish = if (selected) {
         Modifier.glassAccent(CircleShape)
     } else {

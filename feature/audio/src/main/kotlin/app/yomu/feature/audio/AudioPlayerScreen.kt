@@ -176,6 +176,7 @@ import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.components.motionSpec
@@ -1491,7 +1492,7 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimary) {
+            CompositionLocalProvider(LocalContentColor provides glassAccentContentColor()) {
                 drawGlyph()
             }
         }

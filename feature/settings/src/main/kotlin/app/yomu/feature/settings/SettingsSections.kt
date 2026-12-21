@@ -106,6 +106,8 @@ import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.animateMotionFloat
+import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.pressPulse
@@ -306,6 +308,7 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
 
     PreferenceHeader(stringResource(R.string.set_interface))
     SettingsCard {
+        SwitchPref(vm, s.vividGlassButtons, R.string.set_vivid_glass, R.string.set_vivid_glass_sum)
         SwitchPref(vm, s.dimTopBars, R.string.set_dim_top_bars, R.string.set_dim_top_bars_sum)
         SwitchPref(vm, s.amoled, R.string.set_amoled, R.string.set_amoled_sum)
         if (Build.VERSION.SDK_INT >= 31) SwitchPref(vm, s.dynamicColor, R.string.set_dynamic_color, R.string.set_dynamic_color_sum)
@@ -588,13 +591,15 @@ private fun ThemePreview(tabs: List<NavTab>, modifier: Modifier = Modifier) {
                         .background(Brush.linearGradient(listOf(c.primary, c.tertiary))),
                 )
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
-                    Text(stringResource(R.string.set_preview_continue), style = MaterialTheme.typography.labelMedium, color = c.primary)
                     Text(stringResource(R.string.set_preview_book), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.set_preview_meta), style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                     Box(Modifier.padding(top = Dimens.xs).fillMaxWidth().height(6.dp).clip(CircleShape).background(c.surfaceContainerHighest)) {
                         Box(Modifier.fillMaxWidth(0.42f).height(6.dp).clip(CircleShape).background(c.primary))
                     }
                 }
+            }
+            Box(Modifier.fillMaxWidth().glassAccent().padding(Dimens.s), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.set_preview_continue), color = glassAccentContentColor(), style = MaterialTheme.typography.labelLarge)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 PreviewPill(stringResource(R.string.set_preview_all), selected = true)

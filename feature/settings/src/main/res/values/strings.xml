@@ -31,6 +31,8 @@
     <string name="set_theme_dark">Dark</string>
     <string name="set_dynamic_color">Dynamic colors</string>
     <string name="set_dynamic_color_sum">Colors from your wallpaper (Android 12+)</string>
+    <string name="set_vivid_glass">Vivid glass buttons</string>
+    <string name="set_vivid_glass_sum">Use a richer accent and white text on action buttons</string>
     <string name="set_cover_accent">Accent color from book cover</string>
     <string name="set_cover_accent_sum">Tint buttons on book and player screens using the cover colors</string>
     <string name="set_dim_top_bars">Dim top bars</string>

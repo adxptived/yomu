@@ -33,6 +33,8 @@
     <string name="set_theme_dark">Тёмная</string>
     <string name="set_dynamic_color">Динамические цвета</string>
     <string name="set_dynamic_color_sum">Цвета из обоев (Android 12+)</string>
+    <string name="set_vivid_glass">Насыщенные стеклянные кнопки</string>
+    <string name="set_vivid_glass_sum">Более яркий акцент и белый текст на кнопках действий</string>
     <string name="set_cover_accent">Акцентный цвет из обложки</string>
     <string name="set_cover_accent_sum">Подстраивать цвет кнопок на экране книги и в плеере под обложку</string>
     <string name="set_dim_top_bars">Затемнение верхних панелей</string>

@@ -55,6 +55,7 @@ data class ThemeConfig(
     val accent: Accent = Accent.YOMU,
     /** ARGB colour of [Accent.CUSTOM]. */
     val customColor: Long = DEFAULT_CUSTOM_COLOR,
+    val vividGlassButtons: Boolean = false,
     val paperPressEnabled: Boolean = true,
 )
 
@@ -80,7 +81,7 @@ fun hueSaturation(argb: Long): Pair<Float, Float> {
 private fun hsl(h: Float, s: Float, l: Float): Color = Color.hsl(h.mod(360f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
 
 /** The colour at lightness [l] or darker, until white text on it (and it as text on light surfaces) reads well. */
-private fun onWhite(h: Float, s: Float, l: Float, min: Double = 5.4): Color {
+internal fun onWhite(h: Float, s: Float, l: Float, min: Double = 5.4): Color {
     var x = l
     var c = hsl(h, s, x)
     while (contrastRatio(c, Color.White) < min && x > 0.1f) {

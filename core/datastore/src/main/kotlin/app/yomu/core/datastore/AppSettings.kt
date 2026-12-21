@@ -103,6 +103,7 @@ class AppSettings(
     val dynamicColor = bool("dynamic_color", false)
     /** Re-tint book details and audio player buttons from the cover palette (default off: keep app accent). */
     val coverAccentColors = bool("cover_accent_colors", false)
+    val vividGlassButtons = bool("vivid_glass_buttons", false)
     val amoled = bool("amoled", false)
     val accent = string("accent", "YOMU")
 
