@@ -552,8 +552,14 @@ private fun Modifier.liquidPull(
     // animators. Compose still handles scale zero and intentional slow motion.
     val clock = rememberCoroutineScope().coroutineContext[MotionDurationScale]
     val speed = (clock?.scaleFactor ?: 1f).coerceIn(0.1f, 1f)
-    val stiffness = (if (active) YomuMotion.GLASS_FOLLOW_STIFFNESS else YomuMotion.GLASS_RETURN_STIFFNESS) * speed * speed
-    val damping = if (active) 0.81f else YomuMotion.GLASS_RETURN_DAMPING
+    val menu = kind == GlassTarget.Menu
+    val stiffness = when {
+        menu && active -> 730f
+        menu -> 320f
+        active -> YomuMotion.GLASS_FOLLOW_STIFFNESS
+        else -> YomuMotion.GLASS_RETURN_STIFFNESS
+    } * speed * speed
+    val damping = if (active) 0.81f else if (menu) 0.67f else YomuMotion.GLASS_RETURN_DAMPING
     val pressure by animateFloatAsState(
         if (active) 1f else 0f,
         animationSpec = spring(damping, stiffness, visibilityThreshold = 0.001f),
@@ -565,7 +571,8 @@ private fun Modifier.liquidPull(
     val resistance = when (kind) {
         GlassTarget.DockAction -> 195f
         GlassTarget.Button -> if (material?.dockTarget?.value != null) 90f else 290f
-        GlassTarget.Dock, GlassTarget.Field, GlassTarget.Menu -> 465f
+        GlassTarget.Menu -> 135f
+        GlassTarget.Dock, GlassTarget.Field -> 465f
     }
     val pull by animateOffsetAsState(drag / (distance + resistance), response, label = "glass-pull")
     // Animate strain separately: taking abs() after the spring would squash the glass
@@ -577,7 +584,7 @@ private fun Modifier.liquidPull(
     )
     var contact by remember(key) { mutableStateOf(Offset.Zero) }
     val ink = MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (kind == GlassTarget.Menu) 0.055f else if (isDarkScheme()) 0.21f else 0.10f,
+        alpha = if (menu) 0.115f else if (isDarkScheme()) 0.21f else 0.10f,
     )
     val light by animateFloatAsState(
         if (held) 1f else 0f,
@@ -607,11 +614,11 @@ private fun Modifier.liquidPull(
         scaleX = transform.sx
         scaleY = transform.sy
     }.drawWithContent {
-        val radius = size.minDimension * 2f
+        val radius = size.minDimension * (if (menu) 1.25f else 2f)
         val bounds = size.toRect()
         // A long field can keep the pointer within its bounds throughout a pull.
         // Fade the contact light before it reaches the seam with a neighbouring control.
-        val intensity = light * (1f - strain.getDistance() * 1.85f).coerceIn(0f, 1f)
+        val intensity = if (menu) light else light * (1f - strain.getDistance() * 1.85f).coerceIn(0f, 1f)
         if (intensity <= 0f || radius <= 0f || !bounds.inflate(radius).contains(contact)) {
             drawContent()
         } else {

@@ -346,6 +346,20 @@ class TitleViewModelTest {
     }
 
     @Test
+    fun `reopening a manual match searches the linked service even if AniList is preferred`() = runTest(dispatcher) {
+        onlineFlow.value = false
+        val shiki = MetadataProvider.SHIKIMORI
+        val match = sampleMetadata().copy(provider = shiki.displayName)
+        linkFlow.value = match
+        coEvery { metadata.preferred(ContentType.MANGA) } returns MetadataProvider.ANILIST
+        coEvery { metadata.search("Map", shiki, ContentType.MANGA) } returns listOf(match)
+        val vm = createVm()
+        vm.openMetadataSearch("Map")
+        assertEquals(TitleViewModel.MetadataSearchState.Ready(shiki, listOf(match)), vm.metadataSearch.value)
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
     fun `manual search opens once and discards cancelled and stale matches`() = runTest(dispatcher) {
         onlineFlow.value = false
         val ai = MetadataProvider.ANILIST

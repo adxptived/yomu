@@ -2,6 +2,8 @@ package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -84,7 +86,7 @@ internal class MenuScrubEntry(
     var onClick: () -> Unit,
 )
 
-internal class MenuScrubState {
+internal class MenuScrubState(val textFirst: Boolean = false) {
     var containerCoords: LayoutCoordinates? = null
     private val entries = LinkedHashMap<Any, MenuScrubEntry>()
     var hoveredId by mutableStateOf<Any?>(null)
@@ -131,12 +133,12 @@ internal class MenuScrubState {
     }
 }
 
-internal val DropdownShape = RoundedCornerShape(26.dp)
+internal val DropdownShape = RoundedCornerShape(24.dp)
 
 @Composable
 internal fun MenuContent(scrub: MenuScrubState, content: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val palette = remember(colors) { colors.copy(outlineVariant = colors.onSurface.copy(alpha = 0.055f)) }
+    val palette = remember(colors) { colors.copy(outlineVariant = colors.onSurface.copy(alpha = 0.025f)) }
     MaterialTheme(colorScheme = palette) {
         CompositionLocalProvider(LocalMenuScrubState provides scrub, content = content)
     }
@@ -156,12 +158,12 @@ private fun Modifier.menuHighlight(scrub: MenuScrubState): Modifier {
     LaunchedEffect(active, box, reduce) {
         if (active && (reduce || opacity.value == 0f)) top.snapTo(box.top)
         if (active && !reduce && top.value != box.top) {
-            top.animateTo(box.top, tween(100, easing = GlassEase))
+            top.animateTo(box.top, spring(dampingRatio = 0.88f, stiffness = 850f))
         }
     }
     LaunchedEffect(active, reduce) {
-        val target = if (active) 0.09f else 0f
-        if (reduce) opacity.snapTo(target) else opacity.animateTo(target, tween(if (active) 85 else 150))
+        val target = if (active) 0.105f else 0f
+        if (reduce) opacity.snapTo(target) else opacity.animateTo(target, tween(if (active) 100 else 195))
     }
     return drawBehind {
         if (opacity.value > 0f && !box.isEmpty) {
@@ -266,17 +268,17 @@ fun YomuDropdownMenu(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(YomuMotion.MENU_OPEN_MS, easing = GlassEase)
+                targetState -> tween(YomuMotion.MENU_OPEN_MS, easing = CubicBezierEasing(0.17f, 0.52f, 0.29f, 1f))
                 else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
         label = "menu-scale",
-    ) { shown -> if (shown) 1f else 0.82f }
+    ) { shown -> if (shown) 1f else 0.08f }
     val alpha by transition.animateFloat(
         transitionSpec = {
             when {
                 reduce -> snap()
-                targetState -> tween(160, easing = GlassEase)
+                targetState -> tween(145, easing = GlassEase)
                 else -> tween(YomuMotion.MENU_CLOSE_MS, easing = GlassEase)
             }
         },
@@ -299,10 +301,11 @@ fun YomuDropdownMenu(
                         scaleX = scale
                         scaleY = scale
                         this.alpha = alpha
-                        transformOrigin = TransformOrigin(origin[0], origin[1])
+                        // Expand from just inside the edge nearest the anchor.
+                        transformOrigin = TransformOrigin(0.18f + origin[0] * 0.64f, 0.12f + origin[1] * 0.76f)
                     }
                     .glassMenuPull()
-                    .widthIn(min = 200.dp, max = 280.dp)
+                    .widthIn(min = 168.dp, max = 280.dp)
                     .width(IntrinsicSize.Max),
                 shape = DropdownShape,
                 color = Color.Transparent,
@@ -310,7 +313,7 @@ fun YomuDropdownMenu(
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
             ) {
-                val scrub = remember { MenuScrubState() }
+                val scrub = remember { MenuScrubState(textFirst = true) }
                 val scrollState = rememberScrollState()
                 val haptic = rememberHaptic()
                 val finish = Modifier.glassDropdownFinish(DropdownShape)
@@ -432,7 +435,7 @@ fun YomuMenuItem(
         label = "menu-item-scale",
     )
 
-    val contentAlpha = if (enabled) 0.92f else 0.38f
+    val contentAlpha = if (enabled) 0.89f else 0.38f
     val fg = when {
         destructive -> colors.error
         selected -> colors.primary
@@ -450,13 +453,16 @@ fun YomuMenuItem(
         selected -> ({ Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = iconColor) })
         else -> null
     }
-    val baseStyle = textStyle ?: MaterialTheme.typography.bodyLarge
+    // Plain dropdown actions use a single text column. Keep status colours,
+    // destructive cues, selection marks and explicitly supplied trailing actions.
+    val textFirst = scrub?.textFirst == true
+    val baseStyle = textStyle ?: if (textFirst) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
     val itemStyle = if (selected) baseStyle.copy(fontWeight = FontWeight.Medium) else baseStyle
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 1.dp)
+            .padding(horizontal = 7.dp, vertical = 0.dp)
             .onGloballyPositioned { c ->
                 if (c.isAttached) scrub?.register(scrubKey, c, enabled) { latestOnClick() }
             }
@@ -479,7 +485,9 @@ fun YomuMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(20.dp), tint = iconColor)
+        if (icon != null && (!textFirst || iconTint != null || destructive || text.isBlank())) {
+            Icon(icon, null, Modifier.size(20.dp), tint = iconColor)
+        }
         Text(
             text = text,
             style = itemStyle,
