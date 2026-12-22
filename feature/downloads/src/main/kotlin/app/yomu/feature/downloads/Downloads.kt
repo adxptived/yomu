@@ -427,7 +427,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
     item(key = "h-$title") {
         SectionHeader(title, list.size)
     }
-    items(list, key = { it.id }) { d -> DownloadRow(d, vm, d.title, maxRetries, onOpenTitle, motionItem()) }
+    val duplicateTitles = list.groupingBy { it.title }.eachCount().filterValues { it > 1 }.keys
+    items(list, key = { it.id }) { d -> DownloadRow(d, vm, d.title, maxRetries, onOpenTitle, motionItem(), showTimestamp = d.title in duplicateTitles) }
 }
 
 @Composable
@@ -504,7 +505,7 @@ private fun UsageLine(label: Int, size: String) {
 }
 
 @Composable
-private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
+private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier, showTimestamp: Boolean = false) {
     var menu by remember { mutableStateOf(false) }
     val exportCbz = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CBZ_MIME)) { uri ->
         if (uri != null) vm.exportCbz(item, uri)
@@ -527,13 +528,19 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
         item.status == DownloadStatus.DONE -> RowState(Icons.Outlined.CheckCircle, stringResource(R.string.downloads_done))
         else -> RowState(Icons.Outlined.Cancel, stringResource(R.string.downloads_cancelled))
     }
-    val detail = when {
+    val baseDetail = when {
         item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError -> item.error
         item.pagesTotal > 0 -> stringResource(R.string.downloads_pages_of, item.pagesDone, item.pagesTotal)
         item.bytesTotal > 0 -> "${Files.humanSize(item.bytesDownloaded)} / ${Files.humanSize(item.bytesTotal)}"
         item.bytesDownloaded > 0 -> Files.humanSize(item.bytesDownloaded)
         else -> null
     }
+    val timestamp = if (showTimestamp) {
+        remember(item.updatedAt) {
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(item.updatedAt))
+        }
+    } else null
+    val detail = listOfNotNull(baseDetail, timestamp).joinToString(" · ").takeIf { it.isNotEmpty() }
     val failed = item.status == DownloadStatus.FAILED
     val removable = failed || item.status == DownloadStatus.DONE || item.status == DownloadStatus.CANCELLED
     SwipeActionsBox(
@@ -552,7 +559,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 modifier = item.entryId?.takeIf { onOpenTitle != null }?.let { id ->
                     Modifier.clickable(onClickLabel = stringResource(R.string.downloads_open_title)) { onOpenTitle?.invoke(id) }
                 } ?: Modifier,
-                headlineContent = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { Text(label.replace("вЂ”", "—").replace("вЂ¦", "…"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
                         StateLine(state)

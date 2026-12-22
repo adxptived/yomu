@@ -93,13 +93,13 @@
 
     <!-- N04: glossary / character notes and the opt-in text index -->
     <string name="dict_tab_glossary">Glossary</string>
-    <string name="gloss_title">Notes</string>
-    <string name="gloss_search">Search notes</string>
+    <string name="gloss_title">Glossary</string>
+    <string name="gloss_search">Search glossary</string>
     <string name="gloss_filter_book">Filter by book</string>
     <string name="gloss_all_books">All books</string>
-    <string name="gloss_add">Add note</string>
-    <string name="gloss_edit">Edit note</string>
-    <string name="gloss_empty_title">No notes yet</string>
+    <string name="gloss_add">Add entry</string>
+    <string name="gloss_edit">Edit entry</string>
+    <string name="gloss_empty_title">No glossary entries yet</string>
     <string name="gloss_empty_text">Add a character, term or place you want to remember.</string>
     <string name="gloss_term">Name</string>
     <string name="gloss_aliases">Aliases (comma separated)</string>
@@ -113,8 +113,8 @@
     <string name="gloss_no_book">No specific book</string>
     <string name="gloss_note">Note</string>
     <string name="gloss_open_book">Open book</string>
-    <string name="gloss_delete_title">Delete note?</string>
-    <string name="gloss_delete_text">The note for “%1$s” will be removed.</string>
+    <string name="gloss_delete_title">Delete entry?</string>
+    <string name="gloss_delete_text">The glossary entry for “%1$s” will be removed.</string>
     <string name="gloss_index_title">Text index (optional)</string>
     <string name="gloss_index_disabled">Turned off in Settings. Title search stays a title search.</string>
     <string name="gloss_index_state_idle">Not built</string>

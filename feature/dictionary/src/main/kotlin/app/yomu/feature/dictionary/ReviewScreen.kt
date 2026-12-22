@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.EmojiEvents
@@ -136,7 +138,7 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
                     )
                     Row(Modifier.fillMaxWidth().padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
                         YomuSecondaryButton(onClick = { haptic.perform(); viewModel.answer(false) }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
@@ -228,7 +230,10 @@ private fun SwipeCard(
 private fun CardFace(card: ReviewCard, flipped: Boolean, onSpeak: () -> Unit) {
     val w = card.word
     val meaning = w.translation ?: w.definition ?: ""
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(max = 520.dp)) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()),
+    ) {
         Text(stringResource(card.mode.label()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(Dimens.l))
         when (card.mode) {

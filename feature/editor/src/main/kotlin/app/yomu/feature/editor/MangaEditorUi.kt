@@ -219,8 +219,6 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                         GlassIconButton(onClick = { viewModel.rotatePages(selection, 90) }, enabled = enabled) {
                             Icon(Icons.AutoMirrored.Filled.RotateRight, stringResource(R.string.editor_rotate))
                         }
-                        GlassIconButton(onClick = { dialog = MangaDialog.Crop }, enabled = enabled) { Icon(Icons.Default.Crop, stringResource(R.string.editor_crop)) }
-                        GlassIconButton(onClick = { dialog = MangaDialog.Adjust }, enabled = enabled) { Icon(ActionIcons.Adjust, stringResource(R.string.editor_adjust)) }
                         GlassIconButton(onClick = { dialog = MangaDialog.Delete }, enabled = enabled && selection.size < pages.size) {
                             Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
                         }
@@ -310,6 +308,8 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
         )
         MangaDialog.More -> YomuSheet(onDismiss = { dialog = null }) {
             SheetTitle(pluralStringResource(R.plurals.editor_selected, selection.size, selection.size))
+            SheetAction(Icons.Default.Crop, stringResource(R.string.editor_crop)) { dialog = MangaDialog.Crop }
+            SheetAction(ActionIcons.Adjust, stringResource(R.string.editor_adjust)) { dialog = MangaDialog.Adjust }
             SheetAction(Icons.Default.SwapHoriz, stringResource(R.string.editor_move_to_page)) { dialog = MangaDialog.MoveTo }
             SheetAction(Icons.Default.AddPhotoAlternate, stringResource(R.string.editor_insert_after)) {
                 dialog = null

@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.ChipItem
+import app.yomu.core.ui.components.CopyIconButton
 import app.yomu.core.ui.components.FilterChipsRow
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.SkeletonBox
@@ -165,9 +166,12 @@ fun TranslationSheet(
                 GlassIconButton(enabled = translated != null, onClick = { translated?.let { viewModel.speaker.speak(it.translated, it.to) } }) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.tr_speak_translation))
                 }
-                GlassIconButton(enabled = translated != null, onClick = { translated?.let { copyText(context, it.translated, sensitive = incognito) } }) {
-                    Icon(Icons.Default.ContentCopy, stringResource(UiR.string.copy))
-                }
+                CopyIconButton(
+                    text = translated?.translated.orEmpty(),
+                    enabled = translated != null,
+                    sensitive = incognito,
+                    contentDescription = stringResource(UiR.string.copy),
+                )
                 if (!incognito) {
                     GlassIconButton(
                         enabled = translated != null,

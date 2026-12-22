@@ -114,6 +114,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -442,6 +443,7 @@ fun LibraryScreen(
     val strImported = stringResource(R.string.library_import_result)
     val strFailed = stringResource(R.string.library_import_failed)
     val strUndo = stringResource(CoreR.string.undo)
+    val currentInOnline by rememberUpdatedState(inOnline)
     LaunchedEffect(Unit) {
         viewModel.events.collect { e ->
             when (e) {
@@ -457,7 +459,9 @@ fun LibraryScreen(
                 is LibraryEvent.BulkPartial -> scope.launch {
                     snackbar.showSnackbar(resources.getString(R.string.library_bulk_partial, e.succeeded, e.succeeded + e.failed + e.unsupported))
                 }
-                is LibraryEvent.Message -> scope.launch { snackbar.showSnackbar(resources.getString(e.text)) }
+                is LibraryEvent.Message -> if (!(currentInOnline && e.text == R.string.library_no_scan_folders)) {
+                    scope.launch { snackbar.showSnackbar(resources.getString(e.text)) }
+                }
                 is LibraryEvent.OpenBook -> onOpenBook(e.book)
                 is LibraryEvent.ReadChapter -> onReadChapter(e.chapterId)
                 is LibraryEvent.OpenTitle -> onOpenTitle(e.itemId)
@@ -1581,7 +1585,7 @@ private fun ContinueReading(
                     }
                     Surface(
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.glassSelection(),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.clearAndSetSemantics {},
                     ) {
@@ -1597,7 +1601,7 @@ private fun ContinueReading(
                 }
             }
         }
-        val rest = items.drop(1)
+        val rest = if (items.size > 4) items.drop(1) else emptyList()
         if (rest.isNotEmpty()) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = Dimens.s),

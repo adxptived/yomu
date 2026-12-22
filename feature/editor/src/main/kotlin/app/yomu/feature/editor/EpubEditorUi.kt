@@ -74,6 +74,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -215,7 +221,28 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
         snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp, indicator = {}, divider = {}) {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = tab.ordinal,
+                edgePadding = 8.dp,
+                indicator = {},
+                divider = {},
+                modifier = Modifier
+                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent {
+                        drawContent()
+                        val fadeWidth = 24.dp.toPx()
+                        if (size.width > fadeWidth) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Black, Color.Transparent),
+                                    startX = size.width - fadeWidth,
+                                    endX = size.width,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        }
+                    },
+            ) {
                 EpubTab.entries.forEach { t -> YomuTab(selected = tab == t, onClick = { tab = t }, text = { Text(stringResource(t.label)) }) }
             }
             val tasks by viewModel.tasks.collectAsStateWithLifecycle()
@@ -286,7 +313,14 @@ private fun ChaptersTab(
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
             itemsIndexed(s.chapters, key = { i, c -> "$i|${c.path}" }) { i, c ->
                 ListItem(
-                    headlineContent = { Text(c.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                    headlineContent = {
+                        val displayTitle = if (c.title.isBlank() || c.title.equals("nav.xhtml", ignoreCase = true)) {
+                            stringResource(R.string.editor_tab_contents)
+                        } else {
+                            c.title
+                        }
+                        Text(displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    },
                     supportingContent = { Text("${c.path.substringAfterLast('/')} · ${Files.humanSize(c.size)}", maxLines = 1) },
                     leadingContent = { Text("${i + 1}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(28.dp)) },
                     trailingContent = {

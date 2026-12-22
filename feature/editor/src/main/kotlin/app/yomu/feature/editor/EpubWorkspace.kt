@@ -216,8 +216,8 @@ class EpubWorkspace(val root: File) {
     fun chapters(): List<EditorChapter> {
         val toc = toc()
         return pkg.spine.mapIndexed { i, item ->
-            val title = toc.firstOrNull { it.path == item.path && it.fragment == null }?.title
-                ?: toc.firstOrNull { it.path == item.path }?.title
+            val title = toc.firstOrNull { it.path == item.path && it.fragment == null }?.title?.takeIf { it.isNotBlank() }
+                ?: toc.firstOrNull { it.path == item.path }?.title?.takeIf { it.isNotBlank() }
                 ?: docTitle(item.path)
                 ?: item.path.substringAfterLast('/')
             EditorChapter(i, item.path, title, file(item.path).length())

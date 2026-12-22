@@ -570,6 +570,20 @@ fun AudioPlayerScreen(
                         }
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                             controls()
+                            BelowFoldSections(
+                                origin = origin,
+                                chapters = chapters,
+                                chapterLengths = chapterLengths,
+                                chapterIndex = chapterIndex,
+                                bookmarks = settings.bookmarks,
+                                linkedEdition = linkedEdition,
+                                offline = offline,
+                                onSelectChapter = viewModel::jump,
+                                onSelectBookmark = viewModel::jump,
+                                onAddBookmark = addBookmark,
+                                onSheet = { sheet = it },
+                                onOpenLinked = onOpenLinked,
+                            )
                         }
                     }
                 } else {
@@ -1774,7 +1788,7 @@ private fun OfflinePanel(
         isNonBookOrigin(origin) -> stringResource(R.string.audio_offline_plan_all_tracks)
         else -> stringResource(R.string.audio_offline_plan_all)
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             YomuFilterChip(selected = plan is AudioOfflinePlan.All, onClick = { onPlan(AudioOfflinePlan.All) }, label = { Text(allLabel) })
             YomuFilterChip(
@@ -2090,7 +2104,13 @@ private fun VideoViewport(
                             playing -> Icons.Default.Pause
                             else -> Icons.Default.PlayArrow
                         },
-                        contentDescription = stringResource(if (playing) R.string.audio_pause else R.string.audio_play),
+                        contentDescription = stringResource(
+                            when {
+                                s?.error != null -> R.string.audio_retry_now
+                                playing -> R.string.audio_pause
+                                else -> R.string.audio_play
+                            },
+                        ),
                         tint = Color.White,
                         modifier = Modifier.size(30.dp),
                     )

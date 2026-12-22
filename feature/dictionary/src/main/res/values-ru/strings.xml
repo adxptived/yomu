@@ -95,13 +95,13 @@
 
     <!-- N04: глоссарий / заметки и индекс текста -->
     <string name="dict_tab_glossary">Глоссарий</string>
-    <string name="gloss_title">Заметки</string>
-    <string name="gloss_search">Поиск по заметкам</string>
+    <string name="gloss_title">Глоссарий</string>
+    <string name="gloss_search">Поиск по глоссарию</string>
     <string name="gloss_filter_book">Фильтр по книге</string>
     <string name="gloss_all_books">Все книги</string>
-    <string name="gloss_add">Добавить заметку</string>
-    <string name="gloss_edit">Изменить заметку</string>
-    <string name="gloss_empty_title">Заметок пока нет</string>
+    <string name="gloss_add">Добавить запись</string>
+    <string name="gloss_edit">Изменить запись</string>
+    <string name="gloss_empty_title">Записей пока нет</string>
     <string name="gloss_empty_text">Добавьте персонажа, термин или место, которое хотите запомнить.</string>
     <string name="gloss_term">Название</string>
     <string name="gloss_aliases">Другие названия (через запятую)</string>
@@ -115,8 +115,8 @@
     <string name="gloss_no_book">Без определённой книги</string>
     <string name="gloss_note">Заметка</string>
     <string name="gloss_open_book">Открыть книгу</string>
-    <string name="gloss_delete_title">Удалить заметку?</string>
-    <string name="gloss_delete_text">Заметка «%1$s» будет удалена.</string>
+    <string name="gloss_delete_title">Удалить запись?</string>
+    <string name="gloss_delete_text">Запись «%1$s» будет удалена из глоссария.</string>
     <string name="gloss_index_title">Индекс текста (необязательно)</string>
     <string name="gloss_index_disabled">Отключено в настройках. Поиск по названиям остаётся поиском по названиям.</string>
     <string name="gloss_index_state_idle">Не построен</string>

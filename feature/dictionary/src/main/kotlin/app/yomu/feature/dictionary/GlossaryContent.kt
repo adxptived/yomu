@@ -175,7 +175,6 @@ fun GlossaryContent(
                                 }
                             }
                         }
-                        GlassIconButton(onClick = { adding = true }) { Icon(ActionIcons.Add, stringResource(R.string.gloss_add)) }
                         Box {
                             GlassIconButton(onClick = { moreMenu = true }) {
                                 Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more))
@@ -384,52 +383,60 @@ private fun IndexPanel(
             if (!enabled) {
                 Text(stringResource(R.string.gloss_index_disabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (plan.running && plan.fraction != null) {
+            ExpandVisibility(visible = plan.running && plan.fraction != null) {
                 LinearProgressIndicator(progress = { plan.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
             }
             if (estimateSections > 0) {
                 Text(stringResource(R.string.gloss_index_estimate, estimateBooks, estimateSections), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (enabled && !plan.running) {
+            if (enabled) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    YomuSecondaryButton(onClick = { viewModel.estimate() }) {
-                        Text(stringResource(R.string.gloss_index_estimate_btn))
-                    }
-                    GlassButton(onClick = { viewModel.rebuild() }, accent = true) {
-                        Text(stringResource(R.string.gloss_index_rebuild))
+                    if (!plan.running) {
+                        YomuSecondaryButton(onClick = { viewModel.estimate() }) {
+                            Text(stringResource(R.string.gloss_index_estimate_btn))
+                        }
+                        GlassButton(onClick = { viewModel.rebuild() }, accent = true) {
+                            Text(stringResource(R.string.gloss_index_rebuild))
+                        }
+                    } else {
+                        YomuSecondaryButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
                     }
                 }
             } else if (plan.running) {
                 YomuSecondaryButton(onClick = { viewModel.cancel() }) { Text(stringResource(R.string.gloss_index_cancel)) }
             }
-            SearchField(
-                query = searchQuery,
-                onQueryChange = { viewModel.searchQuery.value = it },
-                placeholder = stringResource(R.string.gloss_index_search),
-                onSearch = { viewModel.searchIndexed() },
-                modifier = Modifier.fillMaxWidth().padding(top = Dimens.s),
-            )
-            // Never call a heading search "fulltext": say what is actually searchable.
-            if (IndexPlans.searchKind(enabled, plan) == TextSearchKind.HEADING) {
-                Text(stringResource(R.string.gloss_index_heading_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else if (hits.isNotEmpty()) {
-                Text(stringResource(R.string.gloss_index_results), style = MaterialTheme.typography.titleSmall)
-                hits.take(20).forEach { hit ->
-                    ListItem(
-                        headlineContent = { Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text(
-                                if (hit.key.startsWith("O:") || hit.key.startsWith("T:")) {
-                                    stringResource(R.string.gloss_index_open_saved)
-                                } else {
-                                    stringResource(R.string.gloss_index_source, hit.source)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
+            ExpandVisibility(visible = enabled) {
+                Column {
+                    SearchField(
+                        query = searchQuery,
+                        onQueryChange = { viewModel.searchQuery.value = it },
+                        placeholder = stringResource(R.string.gloss_index_search),
+                        onSearch = { viewModel.searchIndexed() },
+                        modifier = Modifier.fillMaxWidth().padding(top = Dimens.s),
                     )
+                    // Never call a heading search "fulltext": say what is actually searchable.
+                    if (IndexPlans.searchKind(enabled, plan) == TextSearchKind.HEADING) {
+                        Text(stringResource(R.string.gloss_index_heading_only), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (hits.isNotEmpty()) {
+                        Text(stringResource(R.string.gloss_index_results), style = MaterialTheme.typography.titleSmall)
+                        hits.take(20).forEach { hit ->
+                            ListItem(
+                                headlineContent = { Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = {
+                                    Text(
+                                        if (hit.key.startsWith("O:") || hit.key.startsWith("T:")) {
+                                            stringResource(R.string.gloss_index_open_saved)
+                                        } else {
+                                            stringResource(R.string.gloss_index_source, hit.source)
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
+                            )
+                        }
+                    }
                 }
             }
         }
