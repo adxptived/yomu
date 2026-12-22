@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.LiquidActionDock
 import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassIconButton
@@ -239,6 +241,7 @@ class GlassJoinDeviceTest {
 
     @Test fun verticalPullKeepsTheListStillAndRemovesBothRims() {
         val scroll = ScrollState(160)
+        val progress = mutableStateOf<Float?>(null)
         var clicks = 0
         compose.setContent {
             YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
@@ -258,7 +261,7 @@ class GlassJoinDeviceTest {
                                 NavTab.entries.map { it.item() }, 0, false, {},
                                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
                                 windowInsets = WindowInsets(0), backdrop = haze,
-                                resume = NavResumeAction("Atlas", {}, {}, 0.45f),
+                                resume = NavResumeAction("Atlas", {}, {}, progress.value),
                             )
                         }
                     }
@@ -276,16 +279,22 @@ class GlassJoinDeviceTest {
             down(center)
             moveTo(center - Offset(0f, resume.height * 2.5f))
         }
+        // Measure the bare material without sampling the progress arc, which
+        // crosses the old All boundary. Keep the arc in the three-way check.
         val upward = compose.onRoot().captureToImage()
+        compose.runOnIdle { progress.value = 0.45f }
         button.performTouchInput { moveTo(center - Offset(resume.width * 2f, resume.height * 2.5f)) }
         val diagonal = compose.onRoot().captureToImage()
         saveFrame("diagonal", diagonal)
         val both = diagonal.toPixelMap()
         val sideX = (resume.left - resume.width * 0.08f).toInt()
         val sideY = (resume.center.y - resume.height * 0.10f).toInt()
+        // Probe the neck above the progress arc. The midpoint of the original
+        // gap can land on the bright stroke once the action moves upward.
         val topX = (resume.center.x - resume.width * 0.10f).toInt()
+        val neckY = allBottom + (y - allBottom) / 4
         assertTrue("Missing dock connection", both[sideX, sideY].red < 0.7f)
-        assertTrue("Missing All connection", both[topX, (allBottom + y) / 2].red < 0.7f)
+        assertTrue("Missing All connection", both[topX, neckY].red < 0.7f)
         button.performTouchInput { up() }
         compose.waitForIdle()
         assertTrue("Pulling Continue scrolled the list", scroll.value == 160)
@@ -297,6 +306,7 @@ class GlassJoinDeviceTest {
         val band = (resume.height * 0.055f).toInt()
         val seam = (allBottom - band..allBottom + band).map { upPixels[x, it].green }
         assertTrue("Old All rim: $seam", seam.max() - seam.min() < 0.06f && upPixels[x, allBottom].red < 0.65f)
+        compose.runOnIdle { progress.value = null }
         all.performTouchInput {
             down(center)
             moveTo(center + Offset(0f, resume.height * 1.5f))
@@ -313,7 +323,12 @@ class GlassJoinDeviceTest {
         assertTrue("Gap or internal rim: $reds", reds.max() < 0.65f && reds.max() - reds.min() < 0.09f)
     }
 
-    @Test fun dockJoinRetainsTheBackdrop() {
+    @Test fun dockJoinRetainsTheBackdrop() = checkDockBackdrop(reader = false)
+
+    @Test fun readerDockJoinsMoreAndReleasesWithoutOpeningIt() = checkDockBackdrop(reader = true)
+
+    private fun checkDockBackdrop(reader: Boolean) {
+        var clicks = 0
         val background = mutableStateOf(Color.Red)
         compose.setContent {
             YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
@@ -322,7 +337,17 @@ class GlassJoinDeviceTest {
                         val haze = rememberHazeState()
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Box(Modifier.fillMaxSize().hazeSource(haze).background(background.value))
-                            FloatingNavBar(
+                            if (reader) {
+                                LiquidActionDock(
+                                    diameter = 56.dp, backdrop = GlassBackdrop.Capture(haze),
+                                    onAction = { clicks++ }, action = { Text("More") },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                ) {
+                                    Box(Modifier.height(56.dp).width(120.dp), contentAlignment = Alignment.Center) {
+                                        Text("Chapters")
+                                    }
+                                }
+                            } else FloatingNavBar(
                                 NavTab.entries.map { it.item() }, 0, true, {},
                                 windowInsets = WindowInsets(0), backdrop = haze,
                                 resume = NavResumeAction("Atlas", {}, {}, 0.45f),
@@ -332,13 +357,13 @@ class GlassJoinDeviceTest {
                 }
             }
         }
-        val button = compose.onNodeWithContentDescription("Atlas", substring = true)
+        val button = if (reader) compose.onNodeWithText("More") else compose.onNodeWithContentDescription("Atlas", substring = true)
         val bounds = button.fetchSemanticsNode().boundsInRoot
         val x = (bounds.left - bounds.width * 0.045f).toInt()
         val y = bounds.center.y.toInt()
         fun sample(name: String): Color {
             val image = compose.onRoot().captureToImage()
-            saveFrame(name, image)
+            saveFrame(if (reader) "reader-$name" else name, image)
             return image.toPixelMap()[x, y]
         }
         assertTrue("The resting gap should show the background", sample("rest").red > 0.9f)
@@ -351,6 +376,7 @@ class GlassJoinDeviceTest {
         val blue = sample("blue")
         button.performTouchInput { up() }
         assertTrue("The gap should reopen after release", sample("released").blue > 0.9f)
+        assertTrue("Pulling must not activate More", clicks == 0)
         // A flat join has no response. An open gap shows the full background.
         assertTrue("Red backdrop: $red, blue backdrop: $blue", red.red - blue.red in 0.08f..0.5f &&
             blue.blue - red.blue in 0.08f..0.5f)

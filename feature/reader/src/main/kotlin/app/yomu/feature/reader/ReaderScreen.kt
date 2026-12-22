@@ -163,6 +163,7 @@ import app.yomu.core.ui.components.OneTimeHint
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceItem
 import app.yomu.core.ui.components.PulseClickable
+import app.yomu.core.ui.components.LiquidActionDock
 import app.yomu.core.ui.components.QuickActionMenu
 import app.yomu.core.ui.components.QuickMenuItem
 import app.yomu.core.ui.components.RadialAction
@@ -179,6 +180,7 @@ import app.yomu.core.ui.components.barBackdrop
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassPanelPull
 import app.yomu.core.ui.components.glassFinishedPress
 import app.yomu.core.ui.components.glassSelection
 import app.yomu.core.ui.components.motionSpec
@@ -348,7 +350,7 @@ fun ReaderScreen(
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
     LaunchedEffect(landscape) { viewModel.setLandscape(landscape) }
     val data = (content as? UiState.Data)?.value
-    // Match transparent controls to the page, including PDFs opened in a dark app theme.
+    // Page luminance controls the status icons. The toolbar palette is an independent preference.
     val view = LocalView.current
     val readingBackground = when (data) {
         is ReaderContent.Text -> Color(readerText.background)
@@ -1001,7 +1003,7 @@ fun ReaderScreen(
                 )
             } else {
                 Box(Modifier.align(Alignment.Center)) {
-                    ReaderControlsTheme(common.transparentBars, readingLight) {
+                    ReaderControlsTheme(common.barsFollowPage, readingLight) {
                         OneTimeHint(
                             "reader_gestures", stringResource(R.string.hint_reader_gestures), Modifier.widthIn(max = 420.dp),
                             after = "reader_tap_zones",
@@ -1128,7 +1130,7 @@ fun ReaderScreen(
             },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            ReaderControlsTheme(common.transparentBars, readingLight) {
+            ReaderControlsTheme(common.barsFollowPage, readingLight) {
                 ReaderTopBar(
                     backdrop = backdrop,
                     transparent = common.transparentBars,
@@ -1155,7 +1157,7 @@ fun ReaderScreen(
             if (chapterPull?.ready == true) haptic.perform()
         }
         chapterPull?.takeIf { !it.forward }?.let { pull ->
-            ReaderControlsTheme(common.transparentBars, readingLight) {
+            ReaderControlsTheme(common.barsFollowPage, readingLight) {
                 ChapterPullPill(
                     pull,
                     Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = TopBarHeight),
@@ -1169,7 +1171,7 @@ fun ReaderScreen(
         val barsShown = chrome && !quickPanel && data != null
         val overlayNavPadding = if (barsShown) Modifier else Modifier.navigationBarsPadding().padding(bottom = Dimens.s)
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            ReaderControlsTheme(common.transparentBars, readingLight) {
+            ReaderControlsTheme(common.barsFollowPage, readingLight) {
                 Column(overlayNavPadding.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     YomuSnackbarHost(
                         snackbar,
@@ -1320,7 +1322,7 @@ fun ReaderScreen(
                     }
                 }
                 val spread = pdfController?.visiblePages(position.page)?.takeIf { it.first < it.last }
-                ReaderControlsTheme(common.transparentBars, readingLight) {
+                ReaderControlsTheme(common.barsFollowPage, readingLight) {
                     Column(Modifier.fillMaxWidth()) {
                         if (canLockZoom && sheet == ReaderSheet.NONE && !quickPanel) {
                             val zoomInteraction = remember { MutableInteractionSource() }
@@ -1387,7 +1389,7 @@ fun ReaderScreen(
         var radialSelectionOverride by remember(sel?.text) { mutableStateOf(false) }
         if (sel != null && noteFor == null) {
             val currentColor = sel.highlightId?.let { id -> highlights.firstOrNull { it.id == id }?.color }
-            ReaderControlsTheme(onPaper = true, light = readingLight) {
+            ReaderControlsTheme(onPaper = common.barsFollowPage, light = readingLight) {
                 SelectionMenu(
                     style = if (radialSelectionOverride) QuickMenuStyle.RADIAL else selectionMenuStyle,
                     anchor = sel.anchor,
@@ -1404,7 +1406,7 @@ fun ReaderScreen(
             }
         }
         pageMenu?.let { req ->
-            ReaderControlsTheme(onPaper = true, light = readingLight) {
+            ReaderControlsTheme(onPaper = common.barsFollowPage, light = readingLight) {
                 QuickActionMenu(
                     radial = pageMenuStyle == QuickMenuStyle.RADIAL,
                     anchor = req.anchor,
@@ -1663,8 +1665,10 @@ internal fun ReaderTopBar(
                     Column(
                         Modifier
                             .heightIn(min = 40.dp)
-                            .paperPanel(preview, CircleShape)
-                            .glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
+                            .glassFinishedPress(
+                                remember { MutableInteractionSource() }, GlassFinishRole.Search,
+                                GlassBackdrop.AlreadyBlurred, underlay = Modifier.paperPanel(preview, CircleShape),
+                            )
                             .padding(horizontal = Dimens.m, vertical = if (subtitleText != null) 5.dp else 8.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -1764,9 +1768,18 @@ private fun ReaderBottomBar(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
+            val panelOrigin = remember { mutableStateOf(Offset.Zero) }
+            val sliderBounds = remember { mutableStateOf(Rect.Zero) }
             Column(
                 Modifier.fillMaxWidth()
-                    .onGloballyPositioned { onPanelTop(it.boundsInRoot().top) }
+                    .onGloballyPositioned {
+                        val bounds = it.boundsInRoot()
+                        panelOrigin.value = bounds.topLeft
+                        onPanelTop(bounds.top)
+                    }
+                    .glassPanelPull { point ->
+                        position.bookPages <= 1 || !sliderBounds.value.contains(panelOrigin.value + point)
+                    }
                     .paperPanel(preview, MaterialTheme.shapes.extraLarge)
                     .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge, material)
                     // Taps between tools must not turn the page underneath the floating dock.
@@ -1828,10 +1841,8 @@ private fun ReaderBottomBar(
                         }
                         if (position.bookPages > 1) {
                             val action = stringResource(R.string.reader_go_to_percent)
-                            Surface(
+                            ReaderPositionButton(
                                 onClick = { onGoToPage(JumpMode.PERCENT) },
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.glassSelection(),
                                 modifier = Modifier.semantics { contentDescription = action },
                             ) {
                                 Text(
@@ -1892,7 +1903,10 @@ private fun ReaderBottomBar(
                                 },
                                 interactionSource = interactionSource,
                                 modifier = Modifier.fillMaxWidth()
-                                    .onGloballyPositioned { onSliderBounds(it.boundsInRoot()) }
+                                    .onGloballyPositioned {
+                                        sliderBounds.value = it.boundsInRoot()
+                                        onSliderBounds(sliderBounds.value)
+                                    }
                                     .semantics { contentDescription = scopeLabel },
                             )
                         }
@@ -1931,15 +1945,15 @@ private fun ReaderBottomBar(
             }
             val showLabels = navLabels && actions.size <= 3 && LocalDensity.current.fontScale < 1.35f
             val diameter = FloatingNavBarDefaults.pillHeight(navLabels)
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(FloatingNavBarDefaults.actionGap),
-                verticalAlignment = Alignment.CenterVertically,
+            LiquidActionDock(
+                diameter = diameter,
+                backdrop = material,
+                onAction = onMore,
+                action = { Icon(ActionIcons.More, stringResource(CoreR.string.more)) },
+                underlay = Modifier.paperPanel(preview, CircleShape),
             ) {
                 BoxWithConstraints(
-                    Modifier.weight(1f).paperPanel(preview, CircleShape)
-                        .glassFinish(GlassFinishRole.Dock, CircleShape, material)
-                        .height(diameter).padding(horizontal = Dimens.xs),
+                    Modifier.fillMaxWidth().height(diameter).padding(horizontal = Dimens.xs),
                 ) {
                     val itemWidth = (maxWidth / actions.size).coerceAtLeast(Dimens.touch)
                     val canScrub = actions.size > 1 && maxWidth >= Dimens.touch * actions.size
@@ -2059,20 +2073,6 @@ private fun ReaderBottomBar(
                                 )
                             }
                         }
-                    }
-                }
-                val moreInteraction = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = onMore,
-                    interactionSource = moreInteraction,
-                    modifier = Modifier.size(diameter).glassFinishedPress(
-                        moreInteraction, GlassFinishRole.Dock, material, underlay = Modifier.paperPanel(preview, CircleShape),
-                    ),
-                    shape = CircleShape,
-                    color = Color.Transparent,
-                ) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Icon(ActionIcons.More, stringResource(CoreR.string.more))
                     }
                 }
             }

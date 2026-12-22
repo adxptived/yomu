@@ -86,6 +86,8 @@
     <string name="incognito_badge">Инкогнито</string>
     <string name="incognito_banner">История и прогресс не сохраняются</string>
     <string name="incognito_turn_off">Выключить</string>
+    <string name="reader_bars_follow_page">Цвета панелей как в книге</string>
+    <string name="reader_bars_follow_page_summary">Подбирать светлые или тёмные элементы управления по фону страницы вместо темы приложения</string>
     <string name="reader_transparent_bars">Прозрачные панели читалки</string>
     <string name="reader_transparent_bars_summary">Смягчить края панелей, а в PDF и комиксах размыть страницу под ними</string>
     <string name="error_offline_chapter_missing">Офлайн-файл главы отсутствует.</string>

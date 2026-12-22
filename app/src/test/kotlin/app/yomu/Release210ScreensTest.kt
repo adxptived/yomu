@@ -214,9 +214,20 @@ class Release210ScreensTest {
         }
 
         awaitSetting(true)
-        preference.performClick()
+        val follow = compose.onNodeWithText("Match controls to page").performScrollTo()
+        fun awaitPalette(enabled: Boolean) {
+            compose.waitUntil(10_000) { runBlocking { settings.commonReader.get().barsFollowPage } == enabled }
+        }
+        awaitPalette(false)
+        follow.performClick()
+        awaitPalette(true)
+        preference.performScrollTo().performClick()
         awaitSetting(false)
+        awaitPalette(true)
         preference.performClick()
+        awaitSetting(true)
+        follow.performScrollTo().performClick()
+        awaitPalette(false)
         awaitSetting(true)
     }
 

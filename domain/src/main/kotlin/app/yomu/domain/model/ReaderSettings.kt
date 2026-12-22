@@ -214,6 +214,8 @@ data class CommonReaderSettings(
     /** Software flash after every N physical pages for an E-ink screen; 0 = off. Vendor refresh is never assumed. */
     val flashEveryPages: Int = 0,
     val transparentBars: Boolean = true,
+    /** Independent of blur. Existing profiles inherit the app theme unless explicitly opted in. */
+    val barsFollowPage: Boolean = false,
 ) {
     /** The scheme a PDF tap uses: its own, or the text one. */
     fun pdfZones(): TapZoneLayout = pdfTapZones ?: textTapZones

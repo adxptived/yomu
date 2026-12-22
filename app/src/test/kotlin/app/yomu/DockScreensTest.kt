@@ -19,6 +19,8 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.glassFieldPull
 import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.glassPress
+import app.yomu.core.ui.components.glassPanelPull
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -163,6 +165,49 @@ class DockScreensTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "64%"))
             .performClick()
         assertEquals(1, clicks)
+    }
+
+    @Test
+    fun readerPanelMovesOnlyFromFreeSpaceAndReturns() {
+        var hit: androidx.compose.ui.geometry.Offset? = null
+        compose.setContent {
+            GlassOverlayHost(Modifier.size(180.dp).background(Color.Black)) {
+                Box(
+                    Modifier.size(150.dp, 80.dp).testTag("panel")
+                        .glassPanelPull { hit = it; it.y < 100f }
+                        .background(Color.White),
+                ) {
+                    Box(Modifier.size(40.dp).clickable { error("Drag activated a child") })
+                }
+            }
+        }
+        compose.waitForIdle()
+        val panel = compose.onNodeWithTag("panel")
+        fun sample() = compose.runOnIdle {
+            val image = Bitmap.createBitmap(320, 200, Bitmap.Config.ARGB_8888)
+            try {
+                compose.activity.findViewById<View>(android.R.id.content).draw(Canvas(image))
+                android.graphics.Color.red(image.getPixel(150, 170))
+            } finally {
+                image.recycle()
+            }
+        }
+        fun drag(x: Float, y: Float, expected: Int) {
+            compose.mainClock.autoAdvance = false
+            hit = null
+            panel.performTouchInput { down(center.copy(x = x, y = y)) }
+            compose.mainClock.advanceTimeBy(128)
+            panel.performTouchInput { moveTo(center.copy(x = x, y = y + 480f)) }
+            compose.mainClock.advanceTimeBy(650)
+            assertEquals("Start ($x, $y), hit $hit, bounds ${panel.fetchSemanticsNode().boundsInRoot}", expected, sample())
+            panel.performTouchInput { up() }
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            assertEquals(0, sample())
+        }
+        drag(150f, 60f, 255) // panel background
+        drag(150f, 120f, 0) // excluded seek track
+        drag(40f, 40f, 0) // child button
     }
 
     @Test

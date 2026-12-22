@@ -30,6 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import app.yomu.core.ui.components.GlassControlSurface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,20 +101,35 @@ internal fun PageChip(
     } else {
         pageOfText(page, pages, approximate)
     }
-    val colors = MaterialTheme.colorScheme
-    val shape = CircleShape
-    Surface(
-        onClick = onClick,
-        shape = shape,
-        color = if (backdrop != null) Color.Transparent else colors.glassSelection(),
-        contentColor = colors.onSurface,
-        modifier = if (backdrop != null) modifier.clip(shape).readerBarBackdrop(backdrop) else modifier,
-    ) {
+    ReaderPositionButton(onClick, modifier, backdrop) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
+    }
+}
+
+@Composable
+internal fun ReaderPositionButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    content: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val fill = colors.glassSelection()
+    GlassControlSurface(modifier, interaction, fill) { surface, joined ->
+        Surface(
+            onClick = onClick,
+            interactionSource = interaction,
+            shape = CircleShape,
+            color = if (joined || backdrop != null) Color.Transparent else fill,
+            contentColor = colors.onSurface,
+            modifier = if (joined || backdrop == null) surface else surface.clip(CircleShape).readerBarBackdrop(backdrop),
+            content = content,
+        )
     }
 }
 

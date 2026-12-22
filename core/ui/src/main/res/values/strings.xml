@@ -86,6 +86,8 @@
     <string name="incognito_badge">Incognito</string>
     <string name="incognito_banner">History and progress are not saved</string>
     <string name="incognito_turn_off">Turn off</string>
+    <string name="reader_bars_follow_page">Match controls to page</string>
+    <string name="reader_bars_follow_page_summary">Use the page brightness for reader controls instead of the app theme</string>
     <string name="reader_transparent_bars">Transparent reader bars</string>
     <string name="reader_transparent_bars_summary">Blend controls into the page and blur PDF and comic pages behind them</string>
     <string name="error_offline_chapter_missing">The offline chapter file is missing.</string>

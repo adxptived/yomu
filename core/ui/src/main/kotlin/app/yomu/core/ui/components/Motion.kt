@@ -364,7 +364,7 @@ internal fun supportsGlassMaterial() = android.os.Build.VERSION.SDK_INT >= 33 &&
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GlassControlSurface(
+fun GlassControlSurface(
     modifier: Modifier,
     interaction: MutableInteractionSource,
     fill: Color,
@@ -532,6 +532,11 @@ internal fun Modifier.dockActionPull(source: InteractionSource, material: GlassM
 internal fun Modifier.glassMenuPull(): Modifier =
     if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu)
 
+/** The background moves only when a child button or slider does not own the down event. */
+@Composable
+fun Modifier.glassPanelPull(accept: (Offset) -> Boolean): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu, panelHit = accept)
+
 private enum class GlassTarget { Button, Field, Dock, DockAction, Menu }
 
 @Composable
@@ -543,6 +548,7 @@ private fun Modifier.liquidPull(
     contactTint: Color = Color.Transparent,
     material: GlassMaterial? = null,
     verticalOnly: Boolean = false,
+    panelHit: ((Offset) -> Boolean)? = null,
 ): Modifier {
     // Clickable cancels outside its bounds. Keep tracking the original pointer independently.
     var held by remember(key) { mutableStateOf(false) }
@@ -591,7 +597,8 @@ private fun Modifier.liquidPull(
         tween(if (held) 85 else 330, easing = GlassEase),
         label = "glass-contact",
     )
-    val touch = observeGlassTouch(key, material, kind == GlassTarget.Button, verticalOnly, onEnd = {
+    val hit = androidx.compose.runtime.rememberUpdatedState(panelHit)
+    val touch = observeGlassTouch(key, material, kind == GlassTarget.Button, verticalOnly, hit, onEnd = {
         held = false
         drag = Offset.Zero
     }) { origin, position, _ ->
@@ -604,7 +611,7 @@ private fun Modifier.liquidPull(
     val pose: Density.(Size) -> GlassPose = remember(key, kind) {
         { size -> glassPose(kind, size, pressure, pull, strain) }
     }
-    val connected = if (LocalGlassOverlayView.current === LocalView.current) {
+    val connected = if (panelHit == null && LocalGlassOverlayView.current === LocalView.current) {
         layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, material) { pressure }
     } else layer
     return connected.graphicsLayer {
@@ -690,11 +697,15 @@ internal fun Modifier.observeGlassTouch(
     material: GlassMaterial?,
     canReachDock: Boolean,
     verticalOnly: Boolean,
+    panelHit: State<((Offset) -> Boolean)?>,
     onEnd: () -> Unit = {},
     onTouch: androidx.compose.ui.unit.Density.(Offset, Offset, Boolean) -> Unit,
 ): Modifier = pointerInput(key, material, canReachDock, verticalOnly) {
     awaitEachGesture {
-        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val accept = panelHit.value
+        val pass = if (accept == null) PointerEventPass.Initial else PointerEventPass.Final
+        val first = awaitFirstDown(requireUnconsumed = false, pass = pass)
+        if (accept != null && (first.isConsumed || !accept(first.position))) return@awaitEachGesture
         material?.dockTarget?.value = null
         var decide = canReachDock && material != null
         var captured = false
