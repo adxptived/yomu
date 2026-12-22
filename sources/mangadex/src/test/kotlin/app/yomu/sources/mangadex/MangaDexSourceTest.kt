@@ -43,7 +43,7 @@ class MangaDexSourceTest {
         {"result":"ok","limit":20,"offset":0,"total":45,"data":[
           {"id":"m1","type":"manga","attributes":{
              "title":{"en":"Test Manga"},"altTitles":[{"ja":"テスト"}],"description":{"en":"A description"},
-             "status":"ongoing","tags":[{"id":"t1","type":"tag","attributes":{"name":{"en":"Action"}}}]},
+             "status":"ongoing","lastChapter":"42.5","tags":[{"id":"t1","type":"tag","attributes":{"name":{"en":"Action"}}}]},
            "relationships":[
              {"id":"a1","type":"author","attributes":{"name":"Author A"}},
              {"id":"a1","type":"artist","attributes":{"name":"Author A"}},
@@ -78,6 +78,7 @@ class MangaDexSourceTest {
         assertEquals("A description", first.description)
         assertEquals(listOf("Action"), first.genres)
         assertEquals(Status.ONGOING, first.status)
+        assertEquals("42.5", first.lastChapter)
         assertEquals("https://covers.test/covers/m1/cover.jpg.256.jpg", first.thumbnailUrl)
         assertEquals("Romaji Only", page.items[1].title)
         assertEquals(Status.COMPLETED, page.items[1].status)

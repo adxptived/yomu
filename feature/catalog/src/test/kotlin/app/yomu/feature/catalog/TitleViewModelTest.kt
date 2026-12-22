@@ -115,7 +115,7 @@ class TitleViewModelTest {
         every { network.online } returns onlineFlow
 
         every { metadata.observeLink(entryId) } returns linkFlow
-        coEvery { metadata.setLink(entryId, any()) } answers {
+        coEvery { metadata.setAutomaticLink(entryId, any()) } answers {
             val found = arg<ExternalMetadata?>(1)
             linkFlow.value = found
             metadataLinksFlow.value = if (found == null) emptyMap() else mapOf(entryId to found)

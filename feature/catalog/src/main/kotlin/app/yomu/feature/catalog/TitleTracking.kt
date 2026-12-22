@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.material.icons.outlined.Person
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
 import app.yomu.core.ui.components.DroppedGlyph
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -65,7 +65,6 @@ import app.yomu.core.common.Share
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassButton
-import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.SettingsGroup
@@ -81,7 +80,6 @@ import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
-import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.tracking.TrackerManager
 import app.yomu.domain.tracking.MatchReason
@@ -113,6 +111,7 @@ interface TrackingViewModel {
     val trackSearch: StateFlow<TrackSearchState?>
     val localFile: Boolean get() = false
     fun trackerSignedIn(service: TrackService): Boolean
+    fun trackerAccountName(service: TrackService): String? = null
     fun trackerAccountId(service: TrackService): Long
     fun refreshTracks(): Job
     fun openTrackSearch(service: TrackService)
@@ -259,26 +258,33 @@ fun TrackingSheet(
                 }
             }
             var anySignedIn = false
-            val unlinked = mutableListOf<Triple<TrackService, Boolean, Long>>()
+            val unlinked = mutableListOf<Triple<TrackService, Boolean, String>>()
             TrackService.entries.forEach { service ->
                 val signedIn = remember(version, service) { viewModel.trackerSignedIn(service) }
                 val accountId = remember(version, service) { viewModel.trackerAccountId(service) }
+                val account = if (signedIn) {
+                    remember(version, service) { viewModel.trackerAccountName(service)?.trim()?.takeIf { it.isNotEmpty() } }
+                        ?: accountId.takeIf { it > 0 }?.let { stringResource(R.string.track_account_id, it) }
+                        ?: stringResource(R.string.track_signed_in)
+                } else {
+                    stringResource(R.string.track_signed_out)
+                }
                 if (signedIn) anySignedIn = true
                 val track = tracks.firstOrNull { it.service == service.id }
                 if (track != null) {
                     TrackCard(
-                        service, track, signedIn, accountId, viewModel,
+                        service, track, signedIn, accountId, account, viewModel,
                         onUnlink = { unlink = track },
-                        onOpenPage = onOpenTrackerPage?.takeIf { service == TrackService.ANILIST || service == TrackService.MYANIMELIST }
+                        onOpenPage = onOpenTrackerPage?.takeIf { service in setOf(TrackService.ANILIST, TrackService.MYANIMELIST, TrackService.SHIKIMORI) }
                             ?.let { open -> { open(service, track.remoteId) } },
                     )
                 } else {
-                    unlinked += Triple(service, signedIn, accountId)
+                    unlinked += Triple(service, signedIn, account)
                 }
             }
             if (unlinked.isNotEmpty()) {
                 SettingsGroup {
-                    unlinked.forEachIndexed { idx, (service, signedIn, _) ->
+                    unlinked.sortedByDescending { it.second }.forEachIndexed { idx, (service, signedIn, account) ->
                         if (idx > 0) {
                             HorizontalDivider(
                                 Modifier.padding(horizontal = Dimens.l),
@@ -290,33 +296,22 @@ fun TrackingSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                         ) {
-                            Box(
-                                Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.Outlined.TrackChanges,
-                                    null,
-                                    Modifier.size(18.dp),
-                                    tint = if (signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Icon(
+                                if (signedIn) Icons.Outlined.TrackChanges else Icons.Outlined.Person,
+                                null,
+                                Modifier.size(24.dp),
+                                tint = if (signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Column(Modifier.weight(1f)) {
                                 Text(service.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
-                                if (!signedIn) {
-                                    Text(
-                                        stringResource(R.string.track_signed_out),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
+                                Text(
+                                    account,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             if (signedIn) {
                                 GlassButton(accent = true, onClick = { viewModel.openTrackSearch(service) }) {
-                                    Text(stringResource(R.string.track_link))
-                                }
-                            } else {
-                                YomuSecondaryButton(onClick = {}, enabled = false) {
                                     Text(stringResource(R.string.track_link))
                                 }
                             }
@@ -379,6 +374,7 @@ private fun TrackCard(
     track: TrackEntity,
     signedIn: Boolean,
     accountId: Long,
+    account: String,
     viewModel: TrackingViewModel,
     onUnlink: () -> Unit,
     onOpenPage: (() -> Unit)? = null,
@@ -404,6 +400,13 @@ private fun TrackCard(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(service.displayName, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        track.accountId?.takeIf { it > 0 && it != accountId }?.let {
+                            stringResource(R.string.track_account_id, it)
+                        } ?: account,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Text(track.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Row(

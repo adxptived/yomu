@@ -38,7 +38,11 @@
     <string name="metadata_match_empty">В %1$s ничего не найдено</string>
     <string name="metadata_provider">Источник сведений</string>
     <string name="metadata_refresh_failed">Не удалось обновить. Нажмите, чтобы повторить.</string>
-    <string name="metadata_reset_hint">Связь с сервисом будет удалена, а автоподбор для этой книги отключится. Главы и прогресс чтения сохранятся.</string>
+    <string name="metadata_origin">Сейчас · %1$s</string>
+    <string name="metadata_original">Данные источника</string>
+    <string name="metadata_unlink">Отвязать</string>
+    <string name="metadata_current">Текущее совпадение</string>
+    <string name="metadata_reset_hint">Yomu уберёт привязку к %1$s и отключит автоподбор для этого тайтла.</string>
     <string name="metadata_reset_confirm">Вернуть исходные данные</string>
     <string name="metadata_source_option">Вернуть данные источника</string>
     <string name="metadata_preview">Предпросмотр</string>
@@ -1079,4 +1083,9 @@
     <string name="title_my_status">Мой статус</string>
     <string name="title_auto_status">По прогрессу чтения</string>
     <string name="source_auto_detect">Авто</string>
+    <string name="source_last_chapter">Посл. глава %1$s</string>
+    <string name="track_account_id">Аккаунт №%1$d</string>
+    <string name="track_signed_in">Вход выполнен</string>
+    <string name="metadata_reset_keeps">Главы и прогресс чтения сохранятся</string>
+    <string name="metadata_try_service">Искать в %1$s</string>
 </resources>

@@ -86,13 +86,14 @@ fun TitleTags(
     favorites: Set<String> = emptySet(),
     onFavorite: ((String) -> Unit)? = null,
     onSearchTags: ((Set<String>) -> Unit)? = null,
+    modifier: Modifier = Modifier.padding(horizontal = Dimens.l),
 ) {
     val normalized = remember(tags) { normalizeTitleTags(tags) }
     if (normalized.isEmpty()) return
     var showAll by rememberSaveable { mutableStateOf(false) }
     var firstTag by rememberSaveable { mutableStateOf<String?>(null) }
     val saved = remember(favorites) { favorites.mapTo(hashSetOf(), ::favoriteId) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.title_tags), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (onSearchTags != null) {

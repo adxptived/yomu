@@ -106,7 +106,7 @@ class NavigationScreensTest {
         val settings = koin.get<AppSettings>()
         val title = "A Map of the Tides"
         val entryId = runBlocking {
-            settings.metadataProviderManga.set(app.yomu.domain.model.MetadataProvider.MYANIMELIST)
+            settings.metadataProviderManga.set(app.yomu.domain.model.MetadataProvider.ANILIST)
             val db = koin.get<app.yomu.core.database.YomuDatabase>()
             db.catalog().insert(
                 app.yomu.core.database.CatalogItemEntity(
@@ -127,7 +127,7 @@ class NavigationScreensTest {
                     initialized = true,
                 ),
             ).also { id ->
-                settings.setManualMetadataLink(id, app.yomu.domain.model.ExternalMetadata("MangaBaka", 8L, "Winter Sea Atlas"))
+                settings.setManualMetadataLink(id, app.yomu.domain.model.ExternalMetadata("MyAnimeList", 8L, "Winter Sea Atlas"))
             }
         }
         val settingsTab = hasText("Settings") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)

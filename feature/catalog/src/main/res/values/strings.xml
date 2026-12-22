@@ -36,7 +36,11 @@
     <string name="metadata_match_empty">No matches on %1$s</string>
     <string name="metadata_provider">Source of the details</string>
     <string name="metadata_refresh_failed">Could not refresh. Tap to retry.</string>
-    <string name="metadata_reset_hint">This removes the external match and turns off automatic matching for this title. Chapters and reading progress stay the same.</string>
+    <string name="metadata_origin">Currently using %1$s</string>
+    <string name="metadata_original">Source</string>
+    <string name="metadata_unlink">Unlink</string>
+    <string name="metadata_current">Current match</string>
+    <string name="metadata_reset_hint">Yomu will unlink %1$s and stop matching this title automatically.</string>
     <string name="metadata_reset_confirm">Use original data</string>
     <string name="metadata_source_option">Use source details</string>
     <string name="metadata_preview">Preview</string>
@@ -1047,4 +1051,9 @@
     <string name="title_my_status">My status</string>
     <string name="title_auto_status">Use reading progress</string>
     <string name="source_auto_detect">Auto</string>
+    <string name="source_last_chapter">Last ch. %1$s</string>
+    <string name="track_account_id">Account #%1$d</string>
+    <string name="track_signed_in">Signed in</string>
+    <string name="metadata_reset_keeps">Chapters and reading progress stay the same</string>
+    <string name="metadata_try_service">Search on %1$s</string>
 </resources>

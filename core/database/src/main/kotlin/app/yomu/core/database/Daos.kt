@@ -540,6 +540,8 @@ interface HubFeedCacheDao {
     suspend fun deleteAll()
 }
 
+data class CatalogItemWithCount(@Embedded val item: CatalogItemEntity, val chapterCount: Int)
+
 data class CatalogItemWithUnread(
     @Embedded val item: CatalogItemEntity,
     val unread: Int,
@@ -701,8 +703,12 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_items WHERE favorite = 1")
     suspend fun favorites(): List<CatalogItemEntity>
 
-    @Query("SELECT * FROM catalog_items WHERE sourceId = :sourceId ORDER BY favorite DESC, lastUpdateAt DESC, addedAt DESC LIMIT :limit")
-    fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogItemEntity>>
+    @Query(
+        "SELECT i.*, (SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id) AS chapterCount " +
+            "FROM catalog_items i WHERE i.sourceId = :sourceId " +
+            "ORDER BY i.favorite DESC, i.lastUpdateAt DESC, i.addedAt DESC LIMIT :limit",
+    )
+    fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogItemWithCount>>
 
     @Query("SELECT * FROM catalog_items ORDER BY favorite DESC, lastUpdateAt DESC, addedAt DESC LIMIT :limit")
     fun observeRecent(limit: Int = 20): Flow<List<CatalogItemEntity>>

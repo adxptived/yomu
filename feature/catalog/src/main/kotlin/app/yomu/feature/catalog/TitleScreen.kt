@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.layout.Spacer
 import app.yomu.domain.model.ReadingStatus
 import app.yomu.data.source.SourceInfo
 import app.yomu.core.ui.components.FilterSheetBody
@@ -182,7 +183,6 @@ import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
-import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TabOption
 import app.yomu.core.ui.components.TabsPickerSheet
 import app.yomu.core.ui.components.TextInputDialog
@@ -295,7 +295,10 @@ private fun TitleContent(
     val favoriteTags by viewModel.tagFavorites.tags.collectAsStateWithLifecycle()
     val externalMetadata by viewModel.externalMetadata.collectAsStateWithLifecycle()
     val related by viewModel.related.collectAsStateWithLifecycle()
-    val trackerDetails by viewModel.trackerDetails.collectAsStateWithLifecycle()
+    val loadedDetails by viewModel.trackerDetails.collectAsStateWithLifecycle()
+    val trackerDetails = loadedDetails?.takeIf {
+        it.id == externalMetadata?.id && it.service == MetadataRepository.trackServiceOf(externalMetadata?.providerKind)
+    }
     val trackerCharacters by viewModel.trackerCharacters.collectAsStateWithLifecycle()
     val trackerStaff by viewModel.trackerStaff.collectAsStateWithLifecycle()
     val trackerRecommendations by viewModel.trackerRecommendations.collectAsStateWithLifecycle()
@@ -356,7 +359,7 @@ private fun TitleContent(
 
     val e = entry
     // A confirmed external match enriches cover and description; the source keeps the id, chapters and progress.
-    val displayCover = externalMetadata?.coverUrl ?: e?.coverUrl
+    val displayCover = trackerDetails?.coverUrl ?: externalMetadata?.coverUrl ?: e?.coverUrl
     val displayDescription =
         trackerDetails?.description?.takeIf { it.isNotBlank() }
             ?: externalMetadata?.description?.takeIf { it.isNotBlank() }
@@ -730,7 +733,7 @@ private fun TitleContent(
                         }
                     }
                 }
-                val displayGenres = e.genres.ifEmpty { externalMetadata?.tags.orEmpty() }
+                val displayGenres = trackerDetails?.tags.orEmpty().ifEmpty { externalMetadata?.tags.orEmpty() }.ifEmpty { e.genres }
                 if (displayGenres.isNotEmpty()) {
                     item(key = "genres") {
                         TitleTags(
@@ -742,7 +745,7 @@ private fun TitleContent(
                         )
                     }
                 }
-                if (!displayDescription.isNullOrBlank()) item(key = "description") { Description(displayDescription!!) }
+                if (!displayDescription.isNullOrBlank()) item(key = "description") { Description(displayDescription) }
 
                 // C2: one quiet hint after the first read chapter of a title with no tracker, only while a service is
                 // signed in. "Later" waits a week, "Never" keeps it away for this title.
@@ -763,12 +766,15 @@ private fun TitleContent(
                         val openTrackerPage = trackerService?.let { svc ->
                             onOpenTrackerPage?.let { open -> { open(svc, meta.id) } }
                         }
+                        val context = LocalContext.current
                         MetadataSummaryCard(
                             meta = meta,
                             details = trackerDetails,
                             onChange = onOpenMetadataMatch,
                             onReset = { viewModel.linkMetadata(null) },
-                            onOpenTrackerPage = openTrackerPage,
+                            onOpenTrackerPage = openTrackerPage ?: meta.url?.takeIf { it.startsWith("https://") }?.let { url ->
+                                { Share.openUrl(context, url) }
+                            },
                         )
                     }
                 }
@@ -965,7 +971,8 @@ private fun TitleContent(
                             val deletedText = stringResource(R.string.title_downloads_deleted)
                             val undoLabel = stringResource(CoreR.string.undo)
                             val scheme = MaterialTheme.colorScheme
-                            SwipeActionsBox(
+                            ChapterActions(
+                                deleting = downloadState == RowDownload.DONE,
                                 modifier = motionItem(),
                                 enabled = !selecting,
                                 start = SwipeAction.neutral(if (ch.read) Icons.Filled.RemoveDone else Icons.Filled.DoneAll, markLabel) {
@@ -990,7 +997,7 @@ private fun TitleContent(
                                     }
                                     RowDownload.RUNNING, RowDownload.QUEUED -> null
                                 },
-                            ) {
+                            ) { swipingEnd ->
                                 ChapterRow(
                                     hasPages = e.type != ContentType.NOVEL,
                                     chapter = ch,
@@ -998,6 +1005,7 @@ private fun TitleContent(
                                     numberWidth = numberWidth,
                                     pending = task,
                                     downloadState = downloadState,
+                                    showDownload = !swipingEnd,
                                     selected = ch.id in selection,
                                     onClick = { if (selecting) viewModel.toggleSelect(ch.id) else read(ch) },
                                     onLongClick = { viewModel.toggleSelect(ch.id) },
@@ -1642,6 +1650,7 @@ private fun ChapterRow(
     numberWidth: Dp,
     pending: DownloadItem?,
     downloadState: RowDownload,
+    showDownload: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1682,7 +1691,7 @@ private fun ChapterRow(
             }
         },
         trailingContent = {
-            MotionContent(downloadState, label = "chapter-download") { st ->
+            if (!showDownload) Spacer(Modifier.size(Dimens.touch)) else MotionContent(downloadState, label = "chapter-download") { st ->
                 when (st) {
                     RowDownload.FAILED -> GlassIconButton(onClick = onDownload) { Icon(Icons.Filled.ErrorOutline, stringResource(CoreR.string.retry), tint = MaterialTheme.colorScheme.error) }
                     RowDownload.RUNNING -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {

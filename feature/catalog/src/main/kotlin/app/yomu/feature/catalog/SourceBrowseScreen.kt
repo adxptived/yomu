@@ -472,10 +472,7 @@ private fun BrowseList(
                                 subtitle = item.author,
                                 cover = item.thumbnailUrl,
                                 progress = 0f,
-                                meta = listOfNotNull(
-                                    if (item.url in inLibrary) stringResource(R.string.in_library) else null,
-                                    item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
-                                ).joinToString(" · "),
+                                meta = sourceListMetadata(item, item.url in inLibrary),
                                 onClick = { onItem(item) },
                                 onLongClick = { onLongItem(item) },
                                 modifier = motionItem(),

@@ -1,0 +1,217 @@
+package app.yomu.feature.catalog
+
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.SwipeAction
+import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.rememberHaptic
+import app.yomu.core.ui.theme.Dimens
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** Measure actual finger travel after touch slop. Velocity never completes a short drag. */
+internal fun chapterSwipeThreshold(width: Float, density: Float, deleting: Boolean): Float =
+    if (deleting) (width * 0.55f).coerceIn(152f * density, 232f * density)
+    else (width * 0.42f).coerceIn(120f * density, 180f * density)
+
+@Composable
+internal fun ChapterActions(
+    deleting: Boolean,
+    enabled: Boolean,
+    start: SwipeAction,
+    end: SwipeAction?,
+    modifier: Modifier = Modifier,
+    content: @Composable (swipingEnd: Boolean) -> Unit,
+) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reduce = LocalReduceMotion.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+    val currentStart by rememberUpdatedState(start)
+    val currentEnd by rememberUpdatedState(end)
+    var offset by remember(enabled, start.label, end?.label) { mutableFloatStateOf(0f) }
+    var progress by remember(enabled, start.label, end?.label) { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier.fillMaxWidth().clipToBounds()
+            .pointerInput(enabled, start.label, end?.label, rtl, reduce) {
+                if (!enabled) return@pointerInput
+                var returning: Job? = null
+                var travel = 0f
+                fun settle() {
+                    val from = offset
+                    val fraction = progress
+                    if (reduce) {
+                        offset = 0f
+                        progress = 0f
+                    } else {
+                        returning = scope.launch {
+                            animate(1f, 0f, animationSpec = YomuMotion.effectsTween(YomuMotion.PRESS_UP_MS)) { value, _ ->
+                                offset = from * value
+                                progress = fraction * value
+                            }
+                        }
+                    }
+                }
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        returning?.cancel()
+                        travel = 0f
+                        offset = 0f
+                        progress = 0f
+                    },
+                    onDragCancel = { settle() },
+                    onDragEnd = {
+                        val action = if (travel > 0f) currentStart else currentEnd
+                        val committed = progress >= 1f
+                        settle()
+                        if (committed) action?.onTrigger()
+                    },
+                ) { _, delta ->
+                    travel += if (rtl) -delta else delta
+                    if (currentEnd == null) travel = travel.coerceAtLeast(0f)
+                    val threshold = chapterSwipeThreshold(size.width.toFloat(), density, travel < 0f && deleting)
+                    val distance = abs(travel)
+                    val fraction = (distance / threshold).coerceAtMost(1f)
+                    if (fraction == 1f && progress < 1f) haptic.tick()
+                    progress = fraction
+                    // Resist over-travel so the chapter remains identifiable even on a long swipe.
+                    val shift = distance.coerceAtMost(threshold) +
+                        ((distance - threshold).coerceAtLeast(0f) * 0.16f).coerceAtMost(28.dp.toPx())
+                    offset = if (travel < 0f) -shift else shift
+                }
+            },
+    ) {
+        val fromStart = offset > 0f
+        val action = if (fromStart) start else end
+        if (offset != 0f && action != null) {
+            val width = with(LocalDensity.current) { abs(offset).toDp() }
+            ChapterSwipeHint(
+                action = action,
+                progress = progress,
+                destructive = !fromStart && deleting,
+                showLabel = width >= 128.dp && LocalDensity.current.fontScale <= 1.3f,
+                modifier = Modifier.align(if (fromStart) Alignment.CenterStart else Alignment.CenterEnd)
+                    .width(width).padding(horizontal = Dimens.s),
+            )
+        }
+        // On the download side only the trailing control travels the full distance.
+        // Keep chapter identity in view and fade long text before it reaches the glass.
+        val background = MaterialTheme.colorScheme.surface
+        Box(
+            Modifier.drawWithContent {
+                if (offset >= 0f) {
+                    drawContent()
+                } else {
+                    val edge = (-offset).coerceAtMost(size.width)
+                    val left = if (rtl) edge else 0f
+                    val right = if (rtl) size.width else size.width - edge
+                    clipRect(left = left, right = right) { this@drawWithContent.drawContent() }
+                    val boundary = if (rtl) left else right
+                    val inside = boundary + (if (rtl) 1 else -1) * 16.dp.toPx()
+                    drawRect(
+                        Brush.horizontalGradient(
+                            if (rtl) listOf(background, background.copy(alpha = 0f))
+                            else listOf(background.copy(alpha = 0f), background),
+                            startX = minOf(inside, boundary), endX = maxOf(inside, boundary),
+                        ),
+                        topLeft = Offset(minOf(inside, boundary), 0f),
+                        size = size.copy(width = 16.dp.toPx()),
+                    )
+                }
+            }.offset {
+                val shift = if (offset < 0f) -8.dp.toPx() * progress else offset
+                IntOffset(shift.roundToInt(), 0)
+            },
+        ) { content(offset < 0f) }
+    }
+}
+
+@Composable
+private fun ChapterSwipeHint(
+    action: SwipeAction,
+    progress: Float,
+    destructive: Boolean,
+    showLabel: Boolean,
+    modifier: Modifier,
+) {
+    val armed = progress >= 1f
+    val colors = MaterialTheme.colorScheme
+    val ink = when {
+        armed && destructive -> colors.onErrorContainer
+        armed -> glassAccentContentColor()
+        destructive -> colors.error
+        else -> colors.primary
+    }
+    val surface = when {
+        armed && destructive -> Modifier.background(colors.errorContainer, CircleShape)
+        armed -> Modifier.glassAccent()
+        else -> Modifier.glassFinish(GlassFinishRole.Tool, CircleShape)
+    }
+    Row(
+        modifier.height(Dimens.touch).then(surface).padding(horizontal = Dimens.s),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(30.dp)) {
+                val ring = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(ink.copy(alpha = 0.16f), style = ring)
+                drawArc(ink, -90f, 360f * progress, useCenter = false, style = ring)
+            }
+            Icon(action.icon, if (showLabel) null else action.label, Modifier.size(18.dp), tint = ink)
+        }
+        if (showLabel) {
+            Text(
+                action.label, color = ink, style = MaterialTheme.typography.labelMedium,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

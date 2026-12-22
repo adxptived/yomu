@@ -148,7 +148,7 @@ class CatalogRepository(
     }
 
     fun observeBySource(sourceId: Long, limit: Int = 30): Flow<List<CatalogEntry>> = dao.observeBySource(sourceId, limit).map { l ->
-        l.map { it.toDomain() }
+        l.map { it.item.toDomain(chapterCount = it.chapterCount) }
     }.onEach { entries ->
         entries.forEach { rememberCoverHeaders(it.sourceId, it.coverUrl) }
     }

@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuStar
@@ -8,8 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -26,7 +26,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Public
@@ -153,7 +152,7 @@ fun TrackerTitleScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackerTitleContent(
     state: TrackerDetailsState.Ready,
@@ -196,27 +195,29 @@ private fun TrackerTitleContent(
         ) {
             item(key = "header") { TrackerHeader(d) }
             item(key = "actions") {
+                val local = state.localItemId != null || (state.localBookId != null && onOpenLocalBook != null)
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (state.localItemId != null) {
-                        YomuSecondaryButton(onClick = { onOpenLocal(state.localItemId) }) {
-                            Text(stringResource(R.string.tracker_page_open_local))
-                        }
-                    } else if (state.localBookId != null && onOpenLocalBook != null) {
-                        YomuSecondaryButton(onClick = { onOpenLocalBook(state.localBookId) }) {
-                            Text(stringResource(R.string.tracker_page_open_local))
-                        }
-                    } else {
-                        YomuSecondaryButton(onClick = { onFindSource(d.title) }) {
-                            Text(stringResource(R.string.tracker_page_find_source))
-                        }
+                    GlassButton(
+                        modifier = Modifier.weight(1f),
+                        accent = true,
+                        onClick = {
+                            when {
+                                state.localItemId != null -> onOpenLocal(state.localItemId)
+                                state.localBookId != null && onOpenLocalBook != null -> onOpenLocalBook(state.localBookId)
+                                else -> onFindSource(d.title)
+                            }
+                        },
+                    ) {
+                        Text(stringResource(if (local) R.string.tracker_page_open_local else R.string.tracker_page_find_source))
                     }
-                    YomuSecondaryButton(onClick = { onOpenWeb(d.url) }) {
-                        Icon(Icons.Outlined.Public, null, Modifier.size(18.dp))
-                        Text(stringResource(R.string.tracker_page_on_site), Modifier.padding(start = Dimens.s))
+                    if (d.url.isNotBlank()) {
+                        GlassIconButton(onClick = { onOpenWeb(d.url) }) {
+                            Icon(Icons.Outlined.Public, stringResource(R.string.tracker_page_on_site))
+                        }
                     }
                 }
             }
@@ -249,25 +250,7 @@ private fun TrackerTitleContent(
             }
             if (d.tags.isNotEmpty()) {
                 item(key = "tags") {
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                    ) {
-                        d.tags.take(14).forEach { tag ->
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            ) {
-                                Text(
-                                    text = tag,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
+                    TitleTags(d.tags)
                 }
             }
             if (TrackerSection.CHARACTERS in d.sections) {
@@ -383,8 +366,9 @@ private fun TrackerHeader(d: TrackerTitleDetails) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverImage(d.coverUrl, d.title, Modifier.width(120.dp).clip(MaterialTheme.shapes.medium))
+        CoverImage(d.coverUrl, d.title, Modifier.width(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 72.dp else 104.dp).clip(MaterialTheme.shapes.medium))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(
                 d.title,
@@ -393,7 +377,7 @@ private fun TrackerHeader(d: TrackerTitleDetails) {
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            d.altTitles.firstOrNull()?.let {
+            d.altTitles.firstOrNull { it.isNotBlank() && it != d.title }?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
@@ -437,33 +421,12 @@ private fun SectionHeader(
     showMore: Boolean,
     onMore: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 36.dp)
-            .padding(start = Dimens.l, end = Dimens.s, top = Dimens.m),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            if (count != null && count > 0) {
-                Text(
-                    text = if (hasMore) "$count+" else count.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (showMore) {
-            TextButton(onClick = onMore) {
-                Text(stringResource(R.string.tracker_page_more))
-            }
-        }
-    }
+    YomuSectionHeader(
+        title = title,
+        countLabel = count?.takeIf { it > 0 }?.let { if (hasMore) "$it+" else it.toString() },
+        actionLabel = if (showMore) stringResource(R.string.tracker_page_more) else null,
+        onAction = if (showMore) onMore else null,
+    )
 }
 
 @Composable

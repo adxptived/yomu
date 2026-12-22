@@ -272,6 +272,7 @@ class MangaDexSource(
             artist = e.relationships.filter { it.type == "artist" }.mapNotNull { r -> r.attributes?.name?.let { localized(it) } }.distinct().joinToString(", ").ifBlank { null },
             description = localized(a?.description).trim().ifBlank { null },
             genres = a?.tags.orEmpty().map { localized(it.attributes?.name) }.filter { it.isNotBlank() },
+            lastChapter = a?.lastChapter?.trim()?.takeIf { it.isNotEmpty() },
             status = when (a?.status) {
                 "ongoing" -> Status.ONGOING
                 "completed" -> Status.COMPLETED

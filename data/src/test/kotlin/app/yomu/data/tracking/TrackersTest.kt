@@ -338,6 +338,23 @@ class TrackersTest {
     }
 
     @Test
+    fun shikimoriSearchDistinguishesAnOutageFromNoMatches() = runBlocking {
+        val tracker = ShikimoriTracker(store, keys, { client }, baseUrl = url())
+        answer = { _, _ -> MockResponse().setResponseCode(503) }
+        assertTrue(runCatching { tracker.search("Map") }.isFailure)
+        answer = { request, _ ->
+            if (request.requestUrl!!.encodedPath == "/api/mangas") {
+                json("""[{"id":5,"name":"Map","url":"/mangas/5-map","kind":"manga"}]""")
+            } else {
+                MockResponse().setResponseCode(503)
+            }
+        }
+        assertEquals(5L, tracker.search("Map").single().remoteId)
+        answer = { _, _ -> json("[]") }
+        assertTrue(tracker.search("Map").isEmpty())
+    }
+
+    @Test
     fun shikimoriBrowseDiscoverPageAndTitleDetailsWorkWithoutAccount() = runBlocking {
         val t = ShikimoriTracker(store, keys, { client }, baseUrl = url())
         answer = { r, _ ->

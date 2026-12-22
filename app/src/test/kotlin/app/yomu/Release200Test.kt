@@ -1,5 +1,15 @@
 package app.yomu
 
+import app.yomu.feature.catalog.TrackingViewModel
+import app.yomu.feature.catalog.TrackingSheet
+import app.yomu.feature.catalog.TitleViewModel
+import app.yomu.domain.model.ExternalMetadata
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.onNodeWithText
+import kotlinx.coroutines.flow.first
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.net.Uri
@@ -23,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -300,6 +309,166 @@ class Release200Test {
             },
         )
         id
+    }
+
+    @Test
+    fun chapterSwipeRequiresDistanceAndAllowsReversal() {
+        val id = seedTitle()
+        runBlocking { settings.metadataLinks.update { it - id } }
+        val cached = runBlocking { db.catalog().observeBySource(MISSING_SOURCE).first() }
+        assertEquals(10, cached.first { it.item.id == id }.chapterCount)
+        compose.setContent {
+            YomuTheme(dark) {
+                TitleScreen(
+                    viewModel = koinViewModel { parametersOf(id) },
+                    onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
+                )
+            }
+        }
+        compose.awaitNode(hasScrollToIndexAction())
+        val chapter = hasText("Chapter 7")
+        val chapterId = runBlocking { db.catalog().chapters(id).first { it.name == "Chapter 7" }.id }
+        fun queued() = runBlocking { db.downloads().observeAll().first().filter { it.chapterId == chapterId } }
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(chapter)
+        compose.onNode(chapter).performTouchInput { swipe(center, center - Offset(width * 0.1f, 0f), 80) }
+        compose.onNodeWithText("Download").assertDoesNotExist()
+        val bounds = compose.onNode(chapter).fetchSemanticsNode().boundsInRoot
+        val start = Offset(bounds.left + bounds.width * 0.8f, bounds.center.y)
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(start)
+            moveTo(start - Offset(bounds.width * 0.27f, 0f), 160)
+        }
+        screen("chapter_swipe_progress")
+        root.performTouchInput { moveTo(start - Offset(bounds.width * 0.54f, 0f), 140) }
+        compose.onNodeWithText("Download").assertIsDisplayed()
+        screen("chapter_swipe_armed")
+        assertTrue(queued().isEmpty())
+        root.performTouchInput {
+            moveTo(start - Offset(bounds.width * 0.08f, 0f), 140)
+            up()
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.onNodeWithText("Download").assertDoesNotExist()
+        assertEquals(bounds, compose.onNode(chapter).fetchSemanticsNode().boundsInRoot)
+        assertTrue(queued().isEmpty())
+        root.performTouchInput {
+            swipe(Offset(bounds.left + bounds.width * 0.15f, start.y), start, 350)
+        }
+        compose.waitUntil(5_000) {
+            runBlocking { db.catalog().chapters(id).first { it.name == "Chapter 7" }.read }
+        }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        val row = compose.onNode(chapter)
+        row.performTouchInput {
+            down(Offset(width * 0.8f, centerY))
+            moveTo(Offset(width * 0.2f, centerY), 300)
+        }
+        screen("chapter_swipe_before_release")
+        compose.onNodeWithText("Download").assertIsDisplayed()
+        assertTrue(queued().isEmpty())
+        row.performTouchInput { up() }
+        // Let the release and return animation run before polling Room on the test thread.
+        compose.mainClock.advanceTimeBy(500)
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { queued().size == 1 }
+        val taskId = queued().single().id
+        compose.mainClock.advanceTimeBy(400)
+        row.performTouchInput { swipe(Offset(width * 0.8f, centerY), Offset(width * 0.2f, centerY), 300) }
+        compose.mainClock.advanceTimeBy(400)
+        assertEquals(taskId, queued().single().id)
+    }
+
+    @Test
+    fun titleTrackingAccount() {
+        val id = seedTitle()
+        compose.setContent {
+            val vm = koinViewModel<TitleViewModel> { parametersOf(id) }
+            val fixture = androidx.compose.runtime.remember(vm) {
+                object : TrackingViewModel by vm {
+                    override fun trackerSignedIn(service: TrackService) = service == TrackService.SHIKIMORI
+                    override fun trackerAccountName(service: TrackService) = "fixture_reader"
+                }
+            }
+            YomuTheme(dark) {
+                TitleScreen(
+                    viewModel = vm, onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> },
+                    onOpenWebView = {}, onOpenDownloads = {}, onOpenMetadataMatch = {},
+                )
+                TrackingSheet(fixture, onDismiss = {})
+            }
+        }
+        awaitText("fixture_reader")
+        awaitText("Link")
+        screen("title_tracking_account")
+    }
+
+    @Test
+    fun titleMetadataManualChoiceWinsOverLateAutoMatch() {
+        val id = seedTitle()
+        val koin = GlobalContext.get()
+        val choice = ExternalMetadata(provider = "MangaBaka", id = 15, title = "Selected edition", year = 2023)
+        val late = choice.copy(provider = "AniList", title = "Other edition")
+        val repo = app.yomu.data.catalog.MetadataRepository(koin.get(), settings, mangaBakaSearch = { _, _ -> listOf(choice) })
+        val original = runBlocking {
+            settings.setManualMetadataLink(id, null)
+            settings.metadataProviderManga.set(app.yomu.domain.model.MetadataProvider.MANGABAKA)
+            db.catalog().chapters(id)
+        }
+        var closed = false
+        try {
+            compose.setContent {
+                val vm = androidx.lifecycle.viewmodel.compose.viewModel {
+                    app.yomu.feature.catalog.TitleViewModel(
+                        id, koin.get(), koin.get(), koin.get(), settings, koin.get(), koin.get(), koin.get(), repo, koin.get(),
+                    )
+                }
+                YomuTheme(dark) { app.yomu.feature.catalog.MetadataMatchScreen(vm) { closed = true } }
+            }
+            awaitText("Selected edition")
+            compose.onNodeWithText("Selected edition").performClick()
+            compose.onNodeWithText("Apply").performClick()
+            compose.awaitCondition { closed }
+            runBlocking {
+                repo.setAutomaticLink(id, late)
+                assertEquals(choice, settings.metadataLinks.get()[id])
+                repo.setManualLink(id, null)
+                repo.setAutomaticLink(id, late)
+                assertTrue(id !in settings.metadataLinks.get())
+                assertEquals(original, db.catalog().chapters(id))
+            }
+        } finally {
+            runBlocking {
+                settings.metadataProviderManga.reset()
+                settings.metadataAutoMatchDismissed.update { it - id.toString() }
+            }
+        }
+    }
+
+    @Test
+    fun titleMetadataSummary() {
+        val id = seedTitle()
+        runBlocking {
+            settings.setManualMetadataLink(id, ExternalMetadata(
+                provider = "MangaBaka", id = 11, title = "A Map of the Tides", altTitle = "Winter Sea",
+                year = 2020, format = "Manga", url = "https://example.org/11",
+            ))
+        }
+        compose.setContent {
+            YomuTheme(dark) {
+                TitleScreen(
+                    viewModel = koinViewModel { parametersOf(id) },
+                    onBack = {}, onReadChapter = {}, onMigrate = { _, _ -> }, onOpenWebView = {}, onOpenDownloads = {},
+                    onOpenMetadataMatch = {},
+                )
+            }
+        }
+        compose.awaitNode(hasScrollToIndexAction())
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Change match"))
+        awaitText("Details from MangaBaka")
+        screen("title_metadata_summary")
+        runBlocking { settings.metadataLinks.update { it - id } }
     }
 
     @Test

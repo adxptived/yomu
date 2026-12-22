@@ -33,6 +33,7 @@ data class MdAttributes(
     val altTitles: JsonElement? = null,
     val description: JsonElement? = null,
     val status: String? = null,
+    val lastChapter: String? = null,
     val tags: List<MdEntity> = emptyList(),
     val name: JsonElement? = null,
     val group: String? = null,

@@ -130,7 +130,10 @@ class MetadataRepositoryTest {
         )
         coEvery { shiki.search("One") } returns emptyList()
 
-        val repo = MetadataRepository(trackers, mockk<AppSettings>(relaxed = true))
+        val settings = mockk<AppSettings>(relaxed = true)
+        coEvery { settings.metadataProviderManga.get() } returns MetadataProvider.ANILIST
+        coEvery { settings.metadataProviderNovel.get() } returns MetadataProvider.SHIKIMORI
+        val repo = MetadataRepository(trackers, settings)
 
         val confident = repo.autoMatch("Dandadan", ContentType.MANGA)
         assertEquals(MetadataProvider.ANILIST, confident?.providerKind)
@@ -140,6 +143,11 @@ class MetadataRepositoryTest {
 
         val ambiguous = repo.autoMatch("One", ContentType.MANGA)
         assertNull(ambiguous)
+
+        coEvery { shiki.search("Dandadan") } returns listOf(
+            TrackSearchResult(remoteId = 10, title = "Dandadan", url = "https://shikimori.io/mangas/10"),
+        )
+        assertEquals(MetadataProvider.SHIKIMORI, repo.autoMatch("Dandadan", ContentType.NOVEL)?.providerKind)
 
         val ignoredBook = repo.autoMatch("Dandadan", ContentType.BOOK)
         assertNull(ignoredBook)

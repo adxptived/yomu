@@ -145,6 +145,7 @@ class CatalogSmartFeedScreensTest {
                         url = "/manga/fixture-1",
                         title = "Fixture Horizon",
                         author = "Kenji",
+                        lastChapter = "42.5",
                         description = "Preview description text for Smart Feed test.",
                         genres = listOf("Action", "Adventure"),
                         type = SourceContent.MANGA,
@@ -191,7 +192,40 @@ class CatalogSmartFeedScreensTest {
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "w360dp-h800dp-xxhdpi")
-    fun sourceToolbarStaysReachableWhenBooksAndTagsScroll() {
+    fun sourceListShowsLatestChapterWithoutSuggestedFilters() {
+        runBlocking {
+            GlobalContext.get().get<app.yomu.core.datastore.AppSettings>().catalogSourceViewLayout
+                .set(app.yomu.domain.catalog.SourceViewLayout.LIST)
+        }
+        seedSources(extraBooks = 36)
+        compose.setContent {
+            YomuTheme(forceDark = true) {
+                CatalogSmartFeedScreen(
+                    viewModel = koinViewModel<CatalogSmartFeedViewModel>(),
+                    onOpenNavigation = { _, _, _ -> },
+                    onOpenTitle = {},
+                    onReadChapter = {},
+                    onOpenDownloads = {},
+                    onOpenLibrary = {},
+                )
+            }
+        }
+        val rail = hasAnyAncestor(hasTestTag("pinned-sources-rail"))
+        val source = hasText("Fixture Books") and hasClickAction() and rail
+        compose.awaitNode(source)
+        compose.onNode(source).performClick()
+        awaitText("Filters")
+        awaitText("Fixture Horizon")
+        compose.waitForIdle()
+        awaitText("Last ch. 42.5")
+        compose.onNodeWithText("Action").assertDoesNotExist()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/source_chapter_list.png")
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-xxhdpi")
+    fun sourceToolbarStaysReachableAndOnlyAppliedFiltersAreShown() {
         seedSources(extraBooks = 36)
         compose.setContent {
             YomuTheme(forceDark = true) {
@@ -238,7 +272,7 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
         compose.onNodeWithText("Filters").assertIsDisplayed()
-        compose.onNodeWithText("Action").assertIsDisplayed()
+        compose.onNodeWithText("Action").assertDoesNotExist()
         compose.onNode(hasSetTextAction()).performClick()
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput("Fixture")
@@ -246,11 +280,7 @@ class CatalogSmartFeedScreensTest {
         compose.mainClock.advanceTimeBy(500)
         compose.waitForIdle()
         compose.onNodeWithText("Filters").assertIsDisplayed()
-        compose.onNodeWithText("Action").assertIsDisplayed()
-        compose.onNode(hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Action")))
-            .performScrollToIndex(11)
-        compose.onNodeWithText("Genre 9").assertIsDisplayed()
-        compose.onNodeWithText("Filters").assertIsDisplayed()
+        compose.onNodeWithText("Action").assertDoesNotExist()
         compose.onNodeWithText("Filters").performClick()
         awaitText("Apply")
         val dialog = androidx.compose.ui.test.isDialog()
@@ -313,7 +343,7 @@ class CatalogSmartFeedScreensTest {
         // Tap pinned source in Pinned Sources Rail -> enters Source Scope seamlessly
         compose.onNode(hasText("Fixture Books") and hasClickAction() and hasAnyAncestor(hasTestTag("pinned-sources-rail"))).performClick()
         awaitText("Filters")
-        awaitText("Action")
+        compose.onNodeWithText("Action").assertDoesNotExist()
         awaitText("Fixture Horizon")
 
         // Long press item -> opens RadialMenu with "Open" directly instead of redundant "Info" / QuickPreviewSheet

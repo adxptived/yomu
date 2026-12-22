@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -127,7 +125,6 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
-import app.yomu.source.Filter
 import app.yomu.source.SItem
 import app.yomu.source.SourceCapabilities
 import app.yomu.source.SourceContent
@@ -218,7 +215,6 @@ internal fun SourceScopeToolbar(
     state: CatalogSmartFeedUiState,
     onOpenFilters: () -> Unit,
     resultCount: Int = 0,
-    onCycleQuickTag: (List<Int>) -> Unit,
     onRemoveActiveFilter: (List<Int>) -> Unit,
     onResetAllFilters: () -> Unit,
     onSelectSortMode: (BrowseTab) -> Unit,
@@ -235,11 +231,6 @@ internal fun SourceScopeToolbar(
     val applied = schema?.activeFilters.orEmpty()
     val sortPath = schema?.primarySort?.path
     val activeFilters = remember(applied, sortPath) { applied.toolbarFilters(sortPath) }
-    val activePathKeys = remember(activeFilters) { activeFilters.map { it.path }.toSet() }
-    val quickTags = remember(schema, activePathKeys) {
-        schema?.quickTags.orEmpty().filterNot { it.path in activePathKeys }
-    }
-
     // Keep actions stationary even when the tag strip has been scrolled to its end.
     // Wrap tools onto a second line at large system text sizes while preserving 48 dp touch targets.
     val wrapTools = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.5f
@@ -342,7 +333,7 @@ internal fun SourceScopeToolbar(
         }
     }
     if (state.filtersPausedForSearch) FiltersPausedBanner(onClearSearch)
-    if (activeFilters.isEmpty() && quickTags.isEmpty()) return
+    if (activeFilters.isEmpty()) return
     // An applied filter moves to the front, even after browsing the last quick tags.
     key(activeSource?.id) {
         val strip = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -375,17 +366,6 @@ internal fun SourceScopeToolbar(
                             excluded = active.kind == ActiveFilter.Kind.EXCLUDE,
                             removable = true,
                             onClick = { onRemoveActiveFilter(active.path) },
-                        )
-                    }
-                }
-                items(quickTags, key = { "tag-${it.path}" }) { tag ->
-                    Box(motionItem().widthIn(max = 200.dp)) {
-                        TagPill(
-                            label = tag.name,
-                            overCovers = true,
-                            selected = tag.state != Filter.TriState.IGNORE,
-                            excluded = tag.state == Filter.TriState.EXCLUDE,
-                            onClick = { onCycleQuickTag(tag.path) },
                         )
                     }
                 }
@@ -840,6 +820,7 @@ private fun SourceScopeFeedList(
                                     }
                                     CatalogDetailedListCard(
                                         item = merged,
+                                        chapterCount = cachedByUrl[item.url]?.chapterCount,
                                         sourceId = sourceId,
                                         inLibrary = item.url in inLibrary,
                                         predominantlyWide = sourceWide,
@@ -851,13 +832,10 @@ private fun SourceScopeFeedList(
                                 } else {
                                     BookListItem(
                                         title = merged.title,
-                                        subtitle = merged.author,
+                                        subtitle = merged.author ?: merged.artist ?: merged.genres.take(2).joinToString(" · "),
                                         cover = merged.thumbnailUrl,
                                         progress = 0f,
-                                        meta = listOfNotNull(
-                                            if (item.url in inLibrary) stringResource(R.string.in_library) else null,
-                                            item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
-                                        ).joinToString(" · "),
+                                        meta = sourceListMetadata(merged, item.url in inLibrary, cachedByUrl[item.url]?.chapterCount),
                                         onClick = { onClick(item) },
                                         onLongClick = { onLongClick(item) },
                                         modifier = motionItem().catalogCardSwipe(plainCover = true),
@@ -939,6 +917,22 @@ private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
 internal fun SourceViewLayout.isListMode(): Boolean =
     this == SourceViewLayout.LIST || this == SourceViewLayout.DETAILED_LIST
 
+@Composable
+internal fun sourceListMetadata(item: SItem, inLibrary: Boolean, chapterCount: Int? = null): String =
+    listOfNotNull(
+        chapterSummary(chapterCount, item.lastChapter),
+        statusLabel(LocalContext.current, item.status),
+        if (inLibrary) stringResource(R.string.in_library) else null,
+        item.links.map { it.formatLabel }.distinct().joinToString(", ").ifBlank { null },
+    ).joinToString(" · ")
+
+@Composable
+private fun chapterSummary(count: Int?, last: String?): String? = when {
+    count != null && count > 0 -> androidx.compose.ui.res.pluralStringResource(R.plurals.chapters_count, count, count)
+    !last.isNullOrBlank() -> stringResource(R.string.source_last_chapter, last)
+    else -> null
+}
+
 internal fun mergeCatalogItemMetadata(
     item: SItem,
     cached: CatalogEntry?,
@@ -967,6 +961,7 @@ internal fun mergeCatalogItemMetadata(
         ?: cached?.coverUrl?.takeIf { it.isNotBlank() }
         ?: item.thumbnailUrl
     return item.copy(
+        lastChapter = enriched?.lastChapter ?: item.lastChapter,
         author = author,
         artist = artist,
         description = description,
@@ -1069,6 +1064,7 @@ internal fun CatalogDetailedListCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    chapterCount: Int? = null,
 ) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
@@ -1076,9 +1072,11 @@ internal fun CatalogDetailedListCard(
     val coverWidth = if (wide) 108.dp else 88.dp
     val coverAspect = if (item.type == SourceContent.AUDIO) 16f / 10f else if (wide) 4f / 3f else 2f / 3f
     val statusText = statusLabel(context, item.status)
-    val metaLine = remember(item.author, statusText) {
-        listOfNotNull(item.author?.takeIf { it.isNotBlank() }, statusText).joinToString(" · ")
-    }
+    val metaLine = listOfNotNull(
+        chapterSummary(chapterCount, item.lastChapter),
+        item.author?.takeIf { it.isNotBlank() },
+        statusText,
+    ).joinToString(" · ")
     val genres = remember(item.genres) {
         item.genres.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(4)
     }
@@ -1227,7 +1225,11 @@ private fun SourceFallbackColumn(
                     subtitle = entry.author,
                     cover = entry.coverUrl,
                     progress = 0f,
-                    meta = if (entry.favorite) stringResource(R.string.in_library) else "",
+                    meta = listOfNotNull(
+                        chapterSummary(entry.chapterCount, null),
+                        statusLabel(LocalContext.current, entry.status),
+                        if (entry.favorite) stringResource(R.string.in_library) else null,
+                    ).joinToString(" · "),
                     onClick = { onOpenCachedEntry(entry.id) },
                     onLongClick = onLongClickCachedEntry?.let { cb -> { cb(entry) } },
                 )

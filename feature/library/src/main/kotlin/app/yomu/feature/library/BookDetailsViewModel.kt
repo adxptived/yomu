@@ -134,6 +134,7 @@ class BookDetailsViewModel(
     override val trackSearch = MutableStateFlow<TrackSearchState?>(null)
     private var trackSearchJob: Job? = null
     override fun trackerSignedIn(service: TrackService) = trackers.tracker(service).loggedIn()
+    override fun trackerAccountName(service: TrackService): String? = trackers.store.userName(service)
     override fun trackerAccountId(service: TrackService): Long = trackers.store.userId(service)
     override fun refreshTracks() = viewModelScope.launch(ScreenErrors) { runCatchingApp { trackers.refreshBook(bookId) } }
     override fun openTrackSearch(service: TrackService) {

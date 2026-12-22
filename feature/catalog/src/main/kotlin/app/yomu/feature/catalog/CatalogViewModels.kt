@@ -1341,7 +1341,7 @@ class TitleViewModel(
     val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, null)
     val sourceHealth = catalog.health
 
-    /** A confirmed AniList match, shown over the source's cover and description; null = the source's own fields. */
+    /** A confirmed provider match, shown over the source's cover and description; null = the source's own fields. */
     val externalMetadata: StateFlow<ExternalMetadata?> = metadata.observeLink(entryId).state(this, null)
 
     sealed interface MetadataSearchState {
@@ -1421,7 +1421,7 @@ class TitleViewModel(
             val type = entry.value?.type ?: ContentType.MANGA
             val result = try {
                 withTimeoutOrNull(15_000L) {
-                    val chosen = provider ?: metadata.preferred(type)
+                    val chosen = provider ?: metadata.observeLink(entryId).first()?.providerKind ?: metadata.preferred(type)
                     ensureActive()
                     _metadataProvider.value = chosen
                     metadataPages.remove(chosen)
@@ -1698,6 +1698,7 @@ class TitleViewModel(
     }
 
     override fun trackerSignedIn(service: TrackService): Boolean = trackers.tracker(service).loggedIn()
+    override fun trackerAccountName(service: TrackService): String? = trackers.store.userName(service)
     override fun trackerAccountId(service: TrackService): Long = trackers.store.userId(service)
 
     /** Reads the entries from the services again when the sheet opens (quietly: offline is fine). */
@@ -1930,12 +1931,7 @@ class TitleViewModel(
                 if (entryId.toString() in settings.metadataAutoMatchDismissed.get()) return@collect
                 autoMatchAttempted = true
                 val matched = resolveAutoMatch(e, trackList) ?: return@collect
-                if (!settings.incognito.get() &&
-                    settings.metadataLinks.get()[entryId] == null &&
-                    entryId.toString() !in settings.metadataAutoMatchDismissed.get()
-                ) {
-                    metadata.setLink(entryId, matched)
-                }
+                metadata.setAutomaticLink(entryId, matched)
             }
         }
     }

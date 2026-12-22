@@ -1256,7 +1256,6 @@ fun CatalogSmartFeedScreen(
                                                 state = state,
                                                 onOpenFilters = viewModel::openFilterSheet,
                                                 resultCount = resultRules.count,
-                                                onCycleQuickTag = viewModel::cycleQuickTag,
                                                 onRemoveActiveFilter = viewModel::removeActiveFilter,
                                                 onResetAllFilters = ::clearScopeFilters,
                                                 onSelectSortMode = viewModel::setBrowseMode,

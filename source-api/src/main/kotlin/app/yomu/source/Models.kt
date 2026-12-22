@@ -45,6 +45,7 @@ data class SBookLink(val url: String, val mimeType: String, val title: String? =
 
 /** A title in a catalog: manga, web novel or book. [SManga] and [SBook] are aliases of this model. */
 @Serializable
+@OptIn(ExperimentalVersionOverloading::class)
 data class SItem(
     val url: String,
     val title: String,
@@ -63,6 +64,8 @@ data class SItem(
     val initialized: Boolean = false,
     /** Opaque per-title data a source asks the app to keep (JSON object; Tachiyomi "memo"). */
     val memo: String? = null,
+    /** Published chapter label, potentially fractional. Never a count of translated chapters. */
+    @IntroducedAt("1") val lastChapter: String? = null,
 )
 
 typealias SManga = SItem

@@ -90,13 +90,13 @@ class MetadataRepository(
     }
 
     /**
-     * Silently finds a high-confidence metadata match for [title] using AniList first and falling
-     * back to Shikimori. Returns null for books/audio or when no candidate clears [TitleMatcher].
+     * Honour the preferred service, retaining the default AniList to Shikimori fallback. Returns null for books/audio or when no candidate clears [TitleMatcher].
      */
     suspend fun autoMatch(title: String, type: ContentType = ContentType.MANGA): ExternalMetadata? {
         if (title.isBlank() || (type != ContentType.MANGA && type != ContentType.NOVEL)) return null
-        return findBestMatch(title, type, MetadataProvider.ANILIST)
-            ?: findBestMatch(title, type, MetadataProvider.SHIKIMORI)
+        val chosen = preferred(type)
+        return findBestMatch(title, type, chosen)
+            ?: if (chosen == MetadataProvider.ANILIST) findBestMatch(title, type, MetadataProvider.SHIKIMORI) else null
     }
 
     private suspend fun findBestMatch(
@@ -198,12 +198,8 @@ class MetadataRepository(
             .orEmpty()
     }
 
-    /** A null [metadata] removes the match and brings back the source's own cover and description. */
-    suspend fun setLink(entryId: Long, metadata: ExternalMetadata?) {
-        settings.metadataLinks.update { links ->
-            if (metadata == null) links - entryId else links + (entryId to metadata)
-        }
-    }
+    suspend fun setAutomaticLink(entryId: Long, metadata: ExternalMetadata) =
+        settings.setAutomaticMetadataLink(entryId, metadata)
 
     suspend fun setManualLink(entryId: Long, metadata: ExternalMetadata?) = settings.setManualMetadataLink(entryId, metadata)
 

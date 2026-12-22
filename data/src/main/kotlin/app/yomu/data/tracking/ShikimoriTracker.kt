@@ -107,10 +107,18 @@ class ShikimoriTracker(
         val lists = listOf("mangas", "ranobe").map { kind ->
             async {
                 val url = "$baseUrl/api/$kind".toHttpUrl().newBuilder().addQueryParameter("search", q).addQueryParameter("limit", "20").build().toString()
-                runCatching { json.parseToJsonElement(get(url, authorized = false)!!).list() }.getOrDefault(emptyList())
+                try {
+                    Result.success(json.parseToJsonElement(get(url, authorized = false)!!).list())
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
             }
         }.map { it.await() }
-        lists.flatten().mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+        val results = lists.flatMap { it.getOrNull().orEmpty() }.mapNotNull(::parseSearchItem).distinctBy { it.remoteId }
+        if (results.isEmpty()) lists.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        results
     }
 
     /** Public unauthenticated catalog query used as fallback when AniList Discover cannot be reached. */

@@ -2,8 +2,7 @@ package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import app.yomu.core.ui.components.GlassActionRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -16,9 +15,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material3.FilledTonalButton
+import app.yomu.core.ui.components.GlassButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,7 +41,6 @@ import app.yomu.domain.model.TrackerTitleDetails
 
 private const val SECTION_PREVIEW_COUNT = 4
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MetadataSummaryCard(
     meta: ExternalMetadata,
@@ -63,7 +61,8 @@ internal fun MetadataSummaryCard(
             val colors = MaterialTheme.colorScheme
             val subtitle = listOfNotNull(
                 (details?.year ?: meta.year)?.toString(),
-                (details?.format ?: meta.format)?.takeIf { it.isNotBlank() },
+                (details?.format ?: meta.format)?.takeIf { it.isNotBlank() }
+                    ?.lowercase()?.replace('_', ' ')?.replaceFirstChar { it.titlecase() },
                 details?.status?.let { trackerStatusLabel(it) },
             ).joinToString(" · ")
             Row(
@@ -71,20 +70,12 @@ internal fun MetadataSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(
-                        stringResource(R.string.metadata_external_title, meta.provider),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.primary,
-                    )
-                    Text(meta.title, style = MaterialTheme.typography.titleMedium)
-                    meta.altTitle?.takeIf { it.isNotBlank() && it != meta.title }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                }
+                Text(
+                    stringResource(R.string.metadata_external_title, meta.provider),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary,
+                )
                 details?.score?.let { score ->
                     Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.12f), contentColor = colors.primary) {
                         Row(
@@ -98,19 +89,37 @@ internal fun MetadataSummaryCard(
                     }
                 }
                 if (onOpenTrackerPage != null) {
-                    IconButton(onClick = onOpenTrackerPage) {
+                    GlassIconButton(onClick = onOpenTrackerPage) {
                         Icon(Icons.AutoMirrored.Outlined.OpenInNew, stringResource(R.string.tracker_page_open))
                     }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.s, Alignment.End),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                MetadataResetButton(onReset)
-                if (onChange != null) {
-                    FilledTonalButton(onClick = onChange) { Text(stringResource(R.string.metadata_change)) }
+                CoverImage(details?.coverUrl ?: meta.coverUrl, meta.title, Modifier.width(52.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    Text(meta.title, style = MaterialTheme.typography.titleMedium)
+                    meta.altTitle?.takeIf { it.isNotBlank() && it != meta.title }?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
+                    if (subtitle.isNotBlank()) {
+                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
                 }
+            }
+            if (onChange != null) {
+                GlassActionRow(
+                    secondary = { MetadataResetButton(onReset, title = meta.title, provider = meta.provider, labeled = true) },
+                    primary = {
+                        GlassButton(onClick = onChange, accent = true) {
+                            Text(stringResource(R.string.metadata_change))
+                        }
+                    },
+                )
+            } else {
+                MetadataResetButton(onReset, title = meta.title, provider = meta.provider, labeled = true)
             }
         }
     }

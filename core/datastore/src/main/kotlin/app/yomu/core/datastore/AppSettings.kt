@@ -510,7 +510,7 @@ class AppSettings(
     /** The shelf the home-screen "Shelf" widget shows; 0 = the whole online library. */
     val widgetShelfId = long("widget_shelf_id", 0)
 
-    /** Confirmed external metadata per online title (entry id → AniList); shown over the source's own fields. */
+    /** Confirmed external metadata per online title (entry id → provider match); shown over the source's own fields. */
     val metadataLinks = json(
         "metadata_links",
         emptyMap<Long, ExternalMetadata>(),
@@ -519,6 +519,17 @@ class AppSettings(
 
     /** Source entries where the user explicitly reset or dismissed external metadata auto-matching. */
     val metadataAutoMatchDismissed = stringSet("metadata_auto_match_dismissed", emptySet())
+
+    /** The network may finish after a manual selection or reset. Check both inside the same edit. */
+    suspend fun setAutomaticMetadataLink(entryId: Long, match: ExternalMetadata) {
+        store.editOffMain { prefs ->
+            if (prefs[incognito.key] != true && entryId.toString() !in prefs[metadataAutoMatchDismissed.key].orEmpty()) {
+                metadataLinks.updateIn(prefs) { links ->
+                    if (entryId in links) links else links + (entryId to match)
+                }
+            }
+        }
+    }
 
     /** A manual link and its auto-match policy are one write; a failed save changes neither. */
     suspend fun setManualMetadataLink(entryId: Long, match: ExternalMetadata?) {
