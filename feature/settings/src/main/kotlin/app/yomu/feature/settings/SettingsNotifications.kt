@@ -82,6 +82,7 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     val s = vm.settings
     val context = LocalContext.current
     val disabled by s.notifyDisabled.state()
+    val reminderEnabled by s.reminderEnabled.state()
     val quiet by s.quietHours.state()
     val timeFormat by s.timeFormat.state()
     val log = remember { NotificationLog.get(context) }
@@ -112,12 +113,20 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     PreferenceHeader(stringResource(R.string.set_notify_kinds))
     SettingsCard {
         NotifyKind.entries.forEach { k ->
+            val isReminder = k == NotifyKind.REMINDERS
+            val checked = if (isReminder) reminderEnabled && k.name !in disabled else k.name !in disabled
+            val summary = if (isReminder && !reminderEnabled) {
+                stringResource(R.string.set_notify_reminders_off_sum)
+            } else {
+                stringResource(k.summary())
+            }
             PreferenceSwitch(
                 stringResource(k.title()),
-                k.name !in disabled,
+                checked,
                 { on -> vm.set(s.notifyDisabled, if (on) disabled - k.name else disabled + k.name) },
-                stringResource(k.summary()),
+                summary,
                 icon = k.icon(),
+                enabled = !isReminder || reminderEnabled,
             )
         }
     }

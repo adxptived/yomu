@@ -93,6 +93,7 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.AppSettings.Companion.defaultSelectionActions
 import app.yomu.core.datastore.SecretState
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.ChoiceDialog
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveSlider
@@ -512,6 +513,14 @@ internal fun ColumnScope.SecuritySection(vm: SettingsViewModel) {
     val timeout by s.lockTimeoutSeconds.state()
     var setPin by remember { mutableStateOf(false) }
     val canBio = remember { biometricAvailable(context) }
+    var pickTimeout by remember { mutableStateOf(false) }
+    val timeoutOptions = listOf(
+        0 to stringResource(R.string.set_lock_immediately),
+        30 to "30 s",
+        60 to stringResource(R.string.set_minutes, 1),
+        300 to stringResource(R.string.set_minutes, 5),
+        900 to stringResource(R.string.set_minutes, 15),
+    )
     SettingsCard {
         PreferenceSwitch(stringResource(R.string.set_app_lock), lock, { on ->
             if (on && !hasPin) setPin = true else vm.set(s.appLock, on)
@@ -522,14 +531,23 @@ internal fun ColumnScope.SecuritySection(vm: SettingsViewModel) {
             if (canBio) null else stringResource(R.string.set_biometric_unavailable), enabled = lock && canBio,
             icon = settingIcon(R.string.set_biometric),
         )
-        PreferenceChoice(
+        PreferenceItem(
             stringResource(R.string.set_lock_timeout),
-            listOf(0 to stringResource(R.string.set_lock_immediately), 30 to "30 s", 60 to stringResource(R.string.set_minutes, 1), 300 to stringResource(R.string.set_minutes, 5), 900 to stringResource(R.string.set_minutes, 15)),
-            timeout,
-            { vm.set(s.lockTimeoutSeconds, it) },
+            timeoutOptions.firstOrNull { it.first == timeout }?.second,
             icon = settingIcon(R.string.set_lock_timeout),
+            enabled = lock,
+            onClick = { pickTimeout = true },
         )
         SwitchPref(vm, s.secureScreen, R.string.set_secure_screen, R.string.set_secure_screen_sum)
+    }
+    if (pickTimeout) {
+        ChoiceDialog(
+            stringResource(R.string.set_lock_timeout),
+            timeoutOptions,
+            timeout,
+            onSelect = { vm.set(s.lockTimeoutSeconds, it) },
+            onDismiss = { pickTimeout = false },
+        )
     }
     if (setPin) {
         PinSetupDialog(onDismiss = { setPin = false }) { p ->

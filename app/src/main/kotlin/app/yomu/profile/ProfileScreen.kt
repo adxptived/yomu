@@ -599,8 +599,9 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
                 )
                 Text(stringResource(R.string.profile_avatar), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    AvatarChoice(initial(n), selected = a.isEmpty(), onClick = { a = "" })
-                    AVATARS.forEach { e -> AvatarChoice(e, selected = a == e, onClick = { a = e }) }
+                    val defaultAvatar = initial(n)
+                    AvatarChoice(defaultAvatar, selected = a.isEmpty() || a == defaultAvatar, onClick = { a = "" })
+                    AVATARS.filter { it != defaultAvatar }.forEach { e -> AvatarChoice(e, selected = a == e, onClick = { a = e }) }
                 }
             }
         },

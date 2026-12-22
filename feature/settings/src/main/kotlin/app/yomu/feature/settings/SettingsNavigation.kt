@@ -21,6 +21,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.outlined.AllInclusive
+import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -123,18 +127,26 @@ internal fun NavigationSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
     val reduceMotion = LocalReduceMotion.current
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl))) {
-        item(key = "labels") { SwitchPref(vm, s.navLabels, R.string.set_nav_labels, R.string.set_nav_labels_sum) }
-        item(key = "resume") { SwitchPref(vm, s.navContinue, R.string.set_nav_continue, R.string.set_nav_continue_sum) }
-        item(key = "resume-mode") {
-            ChoicePref(
-                vm, s.navContinueMode, R.string.set_nav_continue_mode,
-                listOf(
-                    NavContinueMode.RECENT to stringResource(R.string.set_nav_continue_recent),
-                    NavContinueMode.BOOKS to stringResource(R.string.set_nav_continue_books),
-                    NavContinueMode.MANGA_AND_NOVELS to stringResource(R.string.set_nav_continue_manga),
-                    NavContinueMode.AUDIO to stringResource(R.string.set_nav_continue_audio),
-                ),
-            )
+        item(key = "nav-options") {
+            SettingsCard {
+                SwitchPref(vm, s.navLabels, R.string.set_nav_labels, R.string.set_nav_labels_sum)
+                SwitchPref(vm, s.navContinue, R.string.set_nav_continue, R.string.set_nav_continue_sum)
+                ChoicePref(
+                    vm, s.navContinueMode, R.string.set_nav_continue_mode,
+                    listOf(
+                        NavContinueMode.RECENT to stringResource(R.string.set_nav_continue_recent),
+                        NavContinueMode.BOOKS to stringResource(R.string.set_nav_continue_books),
+                        NavContinueMode.MANGA_AND_NOVELS to stringResource(R.string.set_nav_continue_manga),
+                        NavContinueMode.AUDIO to stringResource(R.string.set_nav_continue_audio),
+                    ),
+                    optionIcons = mapOf(
+                        NavContinueMode.RECENT to Icons.Outlined.AllInclusive,
+                        NavContinueMode.BOOKS to Icons.Outlined.AutoStories,
+                        NavContinueMode.MANGA_AND_NOVELS to Icons.Outlined.Collections,
+                        NavContinueMode.AUDIO to Icons.Outlined.Headphones,
+                    ),
+                )
+            }
         }
         item(key = "tabs-h") { PreferenceHeader(stringResource(R.string.set_nav_tabs)) }
         item(key = "tabs-hint") {
@@ -200,15 +212,17 @@ internal fun NavigationSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
             )
         }
         item(key = "reset") {
-            PreferenceItem(
-                stringResource(R.string.set_nav_reset),
-                icon = Icons.Outlined.RestartAlt,
-                showChevron = false,
-                onClick = {
-                    vm.set(s.navTabOrder, emptyList())
-                    vm.set(s.navTabsHidden, s.navTabsHidden.default)
-                },
-            )
+            SettingsCard {
+                PreferenceItem(
+                    stringResource(R.string.set_nav_reset),
+                    icon = Icons.Outlined.RestartAlt,
+                    showChevron = false,
+                    onClick = {
+                        vm.set(s.navTabOrder, emptyList())
+                        vm.set(s.navTabsHidden, s.navTabsHidden.default)
+                    },
+                )
+            }
         }
     }
 }

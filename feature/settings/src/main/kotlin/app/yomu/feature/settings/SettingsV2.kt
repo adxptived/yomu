@@ -2,6 +2,12 @@ package app.yomu.feature.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -9,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -16,10 +23,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SlowMotionVideo
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -29,6 +38,8 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,6 +102,35 @@ internal fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs))
 }
 
+internal enum class ActionRowState { IDLE, RUNNING, DONE }
+
+internal fun actionRowState(
+    action: SettingsAction,
+    active: SettingsAction?,
+    completed: SettingsAction?,
+): ActionRowState = when {
+    active == action -> ActionRowState.RUNNING
+    completed == action -> ActionRowState.DONE
+    else -> ActionRowState.IDLE
+}
+
+@Composable
+internal fun ActionRowTrailing(state: ActionRowState, showChevron: Boolean = true) {
+    AnimatedContent(
+        targetState = state,
+        transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.8f)) },
+        label = "action-row-trailing",
+    ) { target ->
+        when (target) {
+            ActionRowState.RUNNING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            ActionRowState.DONE -> Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            ActionRowState.IDLE -> if (showChevron) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 // region Sync
 
 @Composable
@@ -125,6 +165,8 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
     val folderPick =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(vm::setSyncFolder) }
 
+    val activeAction by vm.activeAction.collectAsStateWithLifecycle()
+    val completedAction by vm.completedAction.collectAsStateWithLifecycle()
     Hint(stringResource(R.string.set_sync_hint))
     // B03: one guided path through backend → credentials → probe → categories → schedule → preview, plus a
     // recovery line that says what the last failure actually needs instead of a bare error string.
@@ -138,7 +180,15 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
         )
         PreferenceSwitch(stringResource(R.string.set_sync), enabled, { v -> vm.set(s.syncEnabled, v) { vm.rescheduleSync() } }, enabled = configured, icon = settingIcon(R.string.set_sync))
         val last = if (lastSync > 0) TimeFormat.formatDateTime(context, timeFormat, lastSync) else null
-        PreferenceItem(stringResource(R.string.set_sync_now), last?.let { stringResource(R.string.set_last_time, it) }, enabled = configured, onClick = vm::syncNow, icon = settingIcon(R.string.set_sync_now))
+        val syncNowState = actionRowState(SettingsAction.SYNC_NOW, activeAction, completedAction)
+        PreferenceItem(
+            stringResource(R.string.set_sync_now),
+            last?.let { stringResource(R.string.set_last_time, it) },
+            enabled = configured && syncNowState != ActionRowState.RUNNING,
+            onClick = vm::syncNow,
+            icon = settingIcon(R.string.set_sync_now),
+            trailing = { ActionRowTrailing(syncNowState) },
+        )
     }
     val summary by vm.syncSummary.collectAsStateWithLifecycle()
     if (summary.hasRun) {
@@ -199,7 +249,14 @@ internal fun ColumnScope.SyncSection(vm: SettingsViewModel, onOpenProblems: () -
             icon = settingIcon(R.string.set_sync_folder),
         )
     }
-    PreferenceItem(stringResource(R.string.set_sync_check), enabled = configured, onClick = vm::checkSync, icon = settingIcon(R.string.set_sync_check))
+    val checkState = actionRowState(SettingsAction.CHECK_SYNC, activeAction, completedAction)
+    PreferenceItem(
+        stringResource(R.string.set_sync_check),
+        enabled = configured && checkState != ActionRowState.RUNNING,
+        onClick = vm::checkSync,
+        icon = settingIcon(R.string.set_sync_check),
+        trailing = { ActionRowTrailing(checkState) },
+    )
     if (createRepo) {
         TextInputDialog(
             title = stringResource(R.string.set_github_create),
@@ -366,10 +423,20 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
             )
         }
     }
+    val activeAction by vm.activeAction.collectAsStateWithLifecycle()
+    val completedAction by vm.completedAction.collectAsStateWithLifecycle()
     SettingsCard {
         SwitchPref(vm, s.trackAutoUpdate, R.string.set_track_auto, R.string.set_track_auto_sum)
         SwitchPref(vm, s.trackAlignProgress, R.string.set_track_align, R.string.set_track_align_sum)
-        PreferenceItem(stringResource(R.string.set_track_push), stringResource(R.string.set_track_push_sum), onClick = vm::pushTracking, icon = settingIcon(R.string.set_track_push))
+        val pushState = actionRowState(SettingsAction.PUSH_TRACKING, activeAction, completedAction)
+        PreferenceItem(
+            stringResource(R.string.set_track_push),
+            stringResource(R.string.set_track_push_sum),
+            enabled = pushState != ActionRowState.RUNNING,
+            onClick = vm::pushTracking,
+            icon = settingIcon(R.string.set_track_push),
+            trailing = { ActionRowTrailing(pushState) },
+        )
     }
 
     PreferenceHeader(stringResource(R.string.set_track_keys))

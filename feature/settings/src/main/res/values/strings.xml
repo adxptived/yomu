@@ -569,7 +569,7 @@
     <string name="set_navigation">Navigation bar</string>
     <string name="set_navigation_sum">Order and visibility of tabs, labels</string>
     <string name="set_nav_tabs">Tabs</string>
-    <string name="set_nav_tabs_hint">Drag a tab by its handle (or long-press it) to change the order, switch it off to hide it. The first tab opens when the app starts. Settings always stay in the bar so you can come back here.</string>
+    <string name="set_nav_tabs_hint">Drag a tab by its handle (or long-press it) to change the order, switch it off to hide it. The first tab opens when the app starts. Settings always stays in the bar so you can come back here.</string>
     <string name="set_nav_start">Opens at start</string>
     <string name="set_nav_always">Always in the bar</string>
     <string name="set_nav_hidden">Hidden</string>
@@ -870,6 +870,7 @@
     <string name="set_notify_tasks_sum">Book translation and other long tasks</string>
     <string name="set_notify_reminders">Review reminders</string>
     <string name="set_notify_reminders_sum">The daily reminder to review words (its time is in Translation and dictionary)</string>
+    <string name="set_notify_reminders_off_sum">Off in Translation and dictionary — enable it there to schedule daily reminders</string>
     <string name="set_notify_app_update">App updates</string>
     <string name="set_notify_app_update_sum">A downloaded update of Yomu is ready to install, or its download failed</string>
     <string name="notif_update_downloading">Downloading Yomu %1$s</string>
@@ -899,6 +900,7 @@
     <string name="set_group_trackers">Trackers and sync</string>
     <string name="set_group_downloads">Downloads and storage</string>
     <string name="set_group_backup">Backups</string>
+    <string name="set_group_security">Privacy and security</string>
     <string name="set_group_about">About the app</string>
     <string name="set_group_personalization">Personalization</string>
     <string name="set_group_online">Online services</string>

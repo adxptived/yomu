@@ -3,6 +3,12 @@ package app.yomu.profile
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStar
 import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -26,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
@@ -251,10 +258,33 @@ class ProfileTrackingViewModel(
 @Composable
 fun RowScope.TrackingActions(viewModel: ProfileTrackingViewModel, onOpenSettings: () -> Unit) {
     val busy by viewModel.busy.collectAsStateWithLifecycle()
-    if (busy) {
-        CircularProgressIndicator(Modifier.padding(horizontal = Dimens.m).size(20.dp).align(Alignment.CenterVertically), strokeWidth = 2.dp)
-    } else {
-        GlassIconButton(onClick = viewModel::refreshAll) { Icon(ActionIcons.Refresh, stringResource(R.string.profile_track_refresh)) }
+    var wasBusy by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) {
+        if (wasBusy && !busy) {
+            done = true
+            kotlinx.coroutines.delay(1500L)
+            done = false
+        }
+        wasBusy = busy
+    }
+    val actionState = when {
+        busy -> 1
+        done -> 2
+        else -> 0
+    }
+    GlassIconButton(onClick = viewModel::refreshAll, enabled = !busy) {
+        AnimatedContent(
+            targetState = actionState,
+            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.8f)) },
+            label = "tracking-refresh-state",
+        ) { target ->
+            when (target) {
+                1 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                2 -> Icon(Icons.Outlined.Check, stringResource(R.string.profile_track_refresh), tint = MaterialTheme.colorScheme.primary)
+                else -> Icon(ActionIcons.Refresh, stringResource(R.string.profile_track_refresh))
+            }
+        }
     }
     GlassIconButton(onClick = onOpenSettings) { Icon(Icons.Outlined.Settings, stringResource(R.string.profile_track_settings)) }
 }
@@ -423,13 +453,38 @@ private fun AccountsCard(
                 }
             }
             if (s.anySignedIn) {
+                var wasBusy by remember { mutableStateOf(false) }
+                var synced by remember { mutableStateOf(false) }
+                LaunchedEffect(busy) {
+                    if (wasBusy && !busy) {
+                        synced = true
+                        kotlinx.coroutines.delay(1500L)
+                        synced = false
+                    }
+                    wasBusy = busy
+                }
+                val syncIconState = when {
+                    busy -> 1
+                    synced -> 2
+                    else -> 0
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.l, top = Dimens.s),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     YomuSecondaryButton(onClick = onSyncAll, enabled = !busy) {
-                        Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                        AnimatedContent(
+                            targetState = syncIconState,
+                            transitionSpec = { (fadeIn() + scaleIn(initialScale = 0.8f)) togetherWith (fadeOut() + scaleOut(targetScale = 0.8f)) },
+                            label = "tracking-sync-all-icon",
+                        ) { target ->
+                            when (target) {
+                                1 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                2 -> Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                else -> Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
+                            }
+                        }
                         Spacer(Modifier.width(Dimens.xs))
                         Text(stringResource(R.string.profile_track_sync_all))
                     }

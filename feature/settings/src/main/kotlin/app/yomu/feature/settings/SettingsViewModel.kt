@@ -64,6 +64,8 @@ sealed interface SettingsEvent {
     data class Restored(val result: RestoreResult) : SettingsEvent
 }
 
+enum class SettingsAction { SYNC_NOW, CHECK_SYNC, PUSH_TRACKING, CREATE_BACKUP }
+
 class SettingsViewModel(
     private val context: Context,
     val settings: AppSettings,
@@ -88,6 +90,16 @@ class SettingsViewModel(
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
     val busy = MutableStateFlow(false)
+    val activeAction = MutableStateFlow<SettingsAction?>(null)
+    val completedAction = MutableStateFlow<SettingsAction?>(null)
+
+    private fun markCompleted(action: SettingsAction) {
+        completedAction.value = action
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1800L)
+            if (completedAction.value == action) completedAction.value = null
+        }
+    }
     val usage: StateFlow<StorageUsage?> = downloads.storageUsageState
     val fonts = app.yomu.core.common.BookFonts.list
     val logs = MutableStateFlow<List<File>>(emptyList())
@@ -214,11 +226,13 @@ class SettingsViewModel(
 
     fun createBackup(uri: Uri, includeFiles: Boolean) = viewModelScope.launch(ScreenErrors) {
         busy.value = true
+        activeAction.value = SettingsAction.CREATE_BACKUP
         try {
             appScope.detached {
                 backup.createTo(uri, includeFiles)
                 settings.lastBackupAt.set(System.currentTimeMillis())
             }
+            markCompleted(SettingsAction.CREATE_BACKUP)
             _events.send(SettingsEvent.Message(R.string.set_backup_done))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -227,6 +241,7 @@ class SettingsViewModel(
         } catch (e: Exception) {
             _events.send(SettingsEvent.Failure(app.yomu.core.common.AppError.from(e)))
         } finally {
+            activeAction.value = null
             busy.value = false
         }
     }
@@ -317,9 +332,14 @@ class SettingsViewModel(
 
     fun syncNow() = viewModelScope.launch(ScreenErrors) {
         busy.value = true
+        activeAction.value = SettingsAction.SYNC_NOW
         runCatchingApp { appScope.detached { sync.syncNow() } }
-            .onSuccess { n -> _events.send(SettingsEvent.Message(R.string.set_sync_done, listOf(n))) }
+            .onSuccess { n ->
+                markCompleted(SettingsAction.SYNC_NOW)
+                _events.send(SettingsEvent.Message(R.string.set_sync_done, listOf(n)))
+            }
             .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        activeAction.value = null
         busy.value = false
     }
 
@@ -440,9 +460,14 @@ class SettingsViewModel(
 
     fun checkSync() = viewModelScope.launch(ScreenErrors) {
         busy.value = true
+        activeAction.value = SettingsAction.CHECK_SYNC
         runCatchingApp { appScope.detached { sync.check() } }
-            .onSuccess { _events.send(SettingsEvent.Message(R.string.set_sync_check_ok)) }
+            .onSuccess {
+                markCompleted(SettingsAction.CHECK_SYNC)
+                _events.send(SettingsEvent.Message(R.string.set_sync_check_ok))
+            }
             .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        activeAction.value = null
         busy.value = false
     }
 
@@ -615,9 +640,14 @@ class SettingsViewModel(
 
     fun pushTracking() = viewModelScope.launch(ScreenErrors) {
         busy.value = true
+        activeAction.value = SettingsAction.PUSH_TRACKING
         runCatchingApp { trackers.pushPending() }
-            .onSuccess { left -> _events.send(SettingsEvent.Message(if (left == 0) R.string.set_track_pushed else R.string.set_track_push_left, listOf(left))) }
+            .onSuccess { left ->
+                markCompleted(SettingsAction.PUSH_TRACKING)
+                _events.send(SettingsEvent.Message(if (left == 0) R.string.set_track_pushed else R.string.set_track_push_left, listOf(left)))
+            }
             .onFailure { _events.send(SettingsEvent.Failure(it)) }
+        activeAction.value = null
         busy.value = false
     }
 
