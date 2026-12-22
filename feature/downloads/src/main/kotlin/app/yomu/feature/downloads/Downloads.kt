@@ -503,8 +503,17 @@ private fun UsageLine(label: Int, size: String) {
     )
 }
 
+private fun cleanMojibake(text: String): String = text
+    .replace("вЂ“", "–")
+    .replace("вЂ”", "—")
+    .replace("вЂ™", "’")
+    .replace("вЂ˜", "‘")
+    .replace("вЂњ", "“")
+    .replace("вЂќ", "”")
+
 @Composable
 private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
+    val cleanLabel = remember(label) { cleanMojibake(label) }
     var menu by remember { mutableStateOf(false) }
     val exportCbz = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CBZ_MIME)) { uri ->
         if (uri != null) vm.exportCbz(item, uri)
@@ -552,7 +561,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 modifier = item.entryId?.takeIf { onOpenTitle != null }?.let { id ->
                     Modifier.clickable(onClickLabel = stringResource(R.string.downloads_open_title)) { onOpenTitle?.invoke(id) }
                 } ?: Modifier,
-                headlineContent = { Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                headlineContent = { Text(cleanLabel, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     Column {
                         StateLine(state)

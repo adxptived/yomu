@@ -89,11 +89,11 @@ internal fun TagChoice(
         )
         Text(label, Modifier.weight(1f).padding(vertical = Dimens.m), style = MaterialTheme.typography.bodyLarge)
         if (onFavorite != null) {
-            GlassIconButton(onClick = onFavorite, modifier = Modifier.size(36.dp)) {
+            GlassIconButton(onClick = onFavorite) {
                 Icon(
                     if (saved) YomuStar else YomuStarOutline,
                     stringResource(if (saved) R.string.tag_unsave else R.string.tag_save, label),
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = if (saved) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.78f),
                 )
             }

@@ -984,7 +984,7 @@ private val LocalTabBarInset = compositionLocalOf { 0.dp }
 private fun windowWidthDp(): Dp = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 private fun NavDestination.isImmersiveRoute(): Boolean =
-    hasRoute(ReaderRoute::class) || hasRoute(EditorRoute::class) || hasRoute(DocxLayoutRoute::class)
+    hasRoute(ReaderRoute::class) || hasRoute(EditorRoute::class) || hasRoute(DocxLayoutRoute::class) || hasRoute(WebViewRoute::class)
 
 private fun NavDestination.isModalRoute(): Boolean =
     hasRoute(MetadataMatchRoute::class) || hasRoute(SourceConnectionRoute::class) || hasRoute(WebViewRoute::class)

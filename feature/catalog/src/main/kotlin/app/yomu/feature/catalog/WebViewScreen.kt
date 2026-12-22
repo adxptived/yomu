@@ -9,6 +9,14 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Share
@@ -63,8 +73,11 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.glassFieldPull
 import app.yomu.core.ui.components.TopBarHeight
 import app.yomu.core.ui.components.topBarRow
 import app.yomu.core.ui.components.LocalIncognito
@@ -117,7 +130,9 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
     var canGoBack by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
-    var dockToolbar by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var dockToolbar by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var toolbarHidden by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val reduceMotion = LocalReduceMotion.current
     var longPressedLink by remember { mutableStateOf<String?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -186,9 +201,9 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
             // Draw the page behind the floating controls. Docking is an explicit option for
             // sites with a fixed header that would otherwise be covered by the address pill.
             val safeViewport = Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets(bottom = LocalNavBarInset.current)))
-                .padding(top = TopBarHeight)
-            val viewport = if (dockToolbar) safeViewport else Modifier.fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = if (toolbarHidden) 0.dp else TopBarHeight)
+            val viewport = if (dockToolbar && !toolbarHidden) safeViewport else Modifier.fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             RequireWebView(safeViewport) {
                 Box(viewport) {
@@ -366,115 +381,135 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                     }
                 }
             }
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth(),
+            AnimatedVisibility(
+                visible = !toolbarHidden,
+                enter = if (reduceMotion) EnterTransition.None else slideInVertically(tween(220, easing = GlassEase)) { -it } + fadeIn(tween(180, easing = GlassEase)),
+                exit = if (reduceMotion) ExitTransition.None else slideOutVertically(tween(180, easing = GlassEase)) { -it } + fadeOut(tween(150, easing = GlassEase)),
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().topBarRow(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                ) {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                    }
+                Box(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
-                            .clip(CircleShape)
-                            .padding(start = Dimens.m, end = 4.dp),
+                        Modifier.fillMaxWidth().topBarRow(),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                     ) {
-                        Column(
-                            Modifier.weight(1f).clickable { showAddress = true }.padding(vertical = 2.dp),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                title.ifBlank { android.net.Uri.parse(current).host.orEmpty() },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                android.net.Uri.parse(current).host.orEmpty(),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        GlassIconButton(onClick = onBack) {
+                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
                         }
-                        InlineBrowserLoadButton({ progress }) { stop ->
-                            webViewRef.get()?.let { view ->
-                                if (stop) {
-                                    view.stopLoading()
-                                    progress = 0f
-                                    if (!visible) failure = stopped
-                                } else {
-                                    failure = null
-                                    view.reload()
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .glassFieldPull()
+                                .glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)
+                                .clip(CircleShape)
+                                .padding(start = Dimens.m, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(
+                                Modifier.weight(1f).clickable { showAddress = true }.padding(vertical = 2.dp),
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Text(
+                                    title.ifBlank { android.net.Uri.parse(current).host.orEmpty() },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    android.net.Uri.parse(current).host.orEmpty(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            InlineBrowserLoadButton({ progress }) { stop ->
+                                webViewRef.get()?.let { view ->
+                                    if (stop) {
+                                        view.stopLoading()
+                                        progress = 0f
+                                        if (!visible) failure = stopped
+                                    } else {
+                                        failure = null
+                                        view.reload()
+                                    }
                                 }
                             }
                         }
-                    }
-                    GlassIconButton(onClick = onBack) {
-                        Icon(ActionIcons.Check, stringResource(CoreR.string.done))
-                    }
-                    Box {
-                        GlassIconButton(onClick = { showMenu = true }) {
-                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                        GlassIconButton(onClick = { toolbarHidden = true }) {
+                            Icon(Icons.Filled.KeyboardArrowUp, stringResource(CoreR.string.close))
                         }
-                        ExpressiveMenu(
-                            expanded = showMenu,
-                            onDismissRequest = { showMenu = false },
-                            items = buildList {
-                                add(
-                                    ExpressiveMenuItem(
-                                        label = stringResource(if (dockToolbar) R.string.webview_float else R.string.webview_dock),
-                                        icon = Icons.Filled.VerticalAlignTop,
-                                    ) { dockToolbar = !dockToolbar },
-                                )
-                                if (canGoBack) add(
-                                    ExpressiveMenuItem(
-                                        label = stringResource(R.string.webview_back),
-                                        icon = ActionIcons.Back,
-                                    ) { failure = null; webViewRef.get()?.goBack() },
-                                )
-                                if (canGoForward) add(
-                                    ExpressiveMenuItem(
-                                        label = stringResource(R.string.webview_forward),
-                                        icon = ActionIcons.Forward,
-                                    ) { failure = null; webViewRef.get()?.goForward() },
-                                )
-                                add(
-                                    ExpressiveMenuItem(
-                                        label = stringResource(R.string.webview_open_browser),
-                                        icon = Icons.Filled.OpenInBrowser,
-                                    ) { Share.openUrl(context, current) },
-                                )
-                                if (host != null) add(
-                                    ExpressiveMenuItem(
-                                        label = stringResource(R.string.webview_site_cookies),
-                                        icon = ActionIcons.Delete,
-                                    ) { clearHost = host },
-                                )
-                                if (!incognito) {
+                        Box {
+                            GlassIconButton(onClick = { showMenu = true }) {
+                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                            }
+                            ExpressiveMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false },
+                                items = buildList {
                                     add(
                                         ExpressiveMenuItem(
-                                            label = stringResource(CoreR.string.share),
-                                            icon = Icons.Filled.Share,
-                                        ) { Share.shareText(context, current) },
+                                            label = stringResource(if (dockToolbar) R.string.webview_float else R.string.webview_dock),
+                                            icon = Icons.Filled.VerticalAlignTop,
+                                        ) { dockToolbar = !dockToolbar },
                                     )
-                                }
-                            },
-                        )
+                                    if (canGoBack) add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.webview_back),
+                                            icon = ActionIcons.Back,
+                                        ) { failure = null; webViewRef.get()?.goBack() },
+                                    )
+                                    if (canGoForward) add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.webview_forward),
+                                            icon = ActionIcons.Forward,
+                                        ) { failure = null; webViewRef.get()?.goForward() },
+                                    )
+                                    add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.webview_open_browser),
+                                            icon = Icons.Filled.OpenInBrowser,
+                                        ) { Share.openUrl(context, current) },
+                                    )
+                                    if (host != null) add(
+                                        ExpressiveMenuItem(
+                                            label = stringResource(R.string.webview_site_cookies),
+                                            icon = ActionIcons.Delete,
+                                        ) { clearHost = host },
+                                    )
+                                    if (!incognito) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(CoreR.string.share),
+                                                icon = Icons.Filled.Share,
+                                            ) { Share.shareText(context, current) },
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                        BrowserProgress { progress }
                     }
                 }
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    BrowserProgress { progress }
+            }
+            AnimatedVisibility(
+                visible = toolbarHidden,
+                enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(180, easing = GlassEase)),
+                exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(150, easing = GlassEase)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                    .padding(top = Dimens.xs),
+            ) {
+                GlassIconButton(
+                    onClick = { toolbarHidden = false },
+                    modifier = Modifier.glassFieldPull(),
+                ) {
+                    Icon(Icons.Filled.KeyboardArrowDown, stringResource(CoreR.string.more))
                 }
             }
         }

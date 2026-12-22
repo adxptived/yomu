@@ -465,6 +465,7 @@ private fun HistoryRow(
     val meta = buildList {
         add(time)
         if (item.durationMs >= 60_000) add(formatDuration(item.durationMs))
+        else if (item.durationMs >= 1_000) add("< 1 min")
         if (item.bookId != null) {
             item.format?.takeIf { it.isNotBlank() }?.let { add(it.uppercase()) }
             if (item.finished) add(stringResource(R.string.history_finished))

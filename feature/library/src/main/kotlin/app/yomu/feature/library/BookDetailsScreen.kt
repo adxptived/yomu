@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -87,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ChapterPickerDialog
 import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverImage
@@ -95,8 +97,11 @@ import app.yomu.core.ui.components.DroppedGlyph
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
@@ -698,35 +703,102 @@ private fun BookDetailsContent(
     }
     if (showOrganization && current != null) {
         YomuSheet(onDismiss = { showOrganization = false }) {
-            SheetTitle(stringResource(R.string.details_organize))
-            Column(
-                Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Dimens.s),
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SettingsGroup {
-                    Column(Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        Text(stringResource(R.string.library_tags), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.details_organize),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                GlassIconButton(onClick = { showOrganization = false }) {
+                    Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                }
+            }
+            Column(
+                Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                YomuCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                        ) {
+                            Box(
+                                Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Outlined.Bookmarks, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                            }
+                            Text(stringResource(R.string.library_tags), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                             current.tags.forEach { tag ->
-                                YomuInputChip(selected = false, onClick = { viewModel.setTags(current.tags - tag) }, label = { Text("#$tag") }, trailingIcon = { Text("×") })
+                                GlassPill(onClick = { viewModel.setTags(current.tags - tag) }) {
+                                    Row(
+                                        Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                    ) {
+                                        Text("#$tag", style = MaterialTheme.typography.labelLarge)
+                                        Icon(ActionIcons.Close, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
                             }
-                            YomuAssistChip(onClick = { tagDialog = true }, label = { Text(stringResource(R.string.library_add_tag)) })
+                            GlassPill(
+                                onClick = { tagDialog = true },
+                                selected = true,
+                                contentColor = MaterialTheme.colorScheme.primary,
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                ) {
+                                    Icon(ActionIcons.Add, null, Modifier.size(16.dp))
+                                    Text(stringResource(R.string.library_add_tag), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                     }
                 }
                 if (collections.isNotEmpty()) {
-                    SettingsGroup {
-                        Column(Modifier.padding(horizontal = Dimens.m, vertical = Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                            Text(stringResource(R.string.details_collections), style = MaterialTheme.typography.titleSmall)
+                    YomuCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(Dimens.m), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                            ) {
+                                Box(
+                                    Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Outlined.Collections, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+                                }
+                                Text(stringResource(R.string.details_collections), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                                 collections.forEach { collection ->
                                     val member = collection.id in extras.collections
-                                    YomuFilterChip(
+                                    GlassPill(
                                         selected = member,
                                         onClick = { viewModel.toggleCollection(collection.id, member) },
-                                        label = { Text(collection.name) },
-                                        leadingIcon = if (member) ({ Icon(ActionIcons.Check, null) }) else null,
-                                    )
+                                        contentColor = if (member) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                        ) {
+                                            if (member) {
+                                                Icon(ActionIcons.Check, null, Modifier.size(16.dp))
+                                            }
+                                            Text(collection.name, style = MaterialTheme.typography.labelLarge)
+                                        }
+                                    }
                                 }
                             }
                         }
