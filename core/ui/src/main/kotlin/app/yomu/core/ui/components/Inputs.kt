@@ -653,7 +653,15 @@ fun PreferenceSlider(
 }
 
 @Composable
-fun <T> PreferenceChoice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit, icon: ImageVector? = null, summary: String? = null) {
+fun <T> PreferenceChoice(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    icon: ImageVector? = null,
+    summary: String? = null,
+    optionIcons: Map<T, ImageVector> = emptyMap(),
+) {
     var open by remember { mutableStateOf(false) }
     val current = options.firstOrNull { it.first == selected }?.second
     // A description replaces the value under the title, so the value moves to the end of the row.
@@ -664,6 +672,25 @@ fun <T> PreferenceChoice(title: String, options: List<Pair<T, String>>, selected
     } else {
         null
     }
-    PreferenceItem(title, summary ?: current, icon, onClick = { open = true }, trailing = trailing)
-    if (open) ChoiceDialog(title, options, selected, onSelect, onDismiss = { open = false })
+    if (options.size <= 4) {
+        Box {
+            PreferenceItem(title, summary ?: current, icon, onClick = { open = true }, trailing = trailing)
+            YomuDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (value, label) ->
+                    YomuMenuItem(
+                        text = label,
+                        icon = optionIcons[value],
+                        selected = value == selected,
+                        onClick = {
+                            open = false
+                            onSelect(value)
+                        },
+                    )
+                }
+            }
+        }
+    } else {
+        PreferenceItem(title, summary ?: current, icon, onClick = { open = true }, trailing = trailing)
+        if (open) ChoiceDialog(title, options, selected, onSelect, onDismiss = { open = false })
+    }
 }

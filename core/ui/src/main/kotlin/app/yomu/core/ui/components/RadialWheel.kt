@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -66,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -391,7 +394,7 @@ fun RadialMenu(
         val p = progress.value.coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.38f * p))
+                .background(Color.Black.copy(alpha = 0.42f * p))
                 // Steering on the open wheel: preview a sector on press, drag to steer seamlessly, or lift without
                 // moving to trigger the sector/button under the finger (tapping scrim outside closes). While the long-press
                 // gesture that opened the wheel owns the stream, this stays inactive ([wheelGesture] steers instead).
@@ -524,6 +527,49 @@ fun RadialMenu(
                 val disc = radiusPx + buttonPx / 2f + marginPx
                 val revealScale = 0.88f + 0.12f * p
                 if (!showList) {
+                    if (!title.isNullOrBlank()) {
+                        val gapPx = with(density) { 14.dp.toPx() }
+                        val estimatedPillHeightPx = with(density) { 52.dp.toPx() }
+                        val placeBelow = center.y - disc - gapPx - estimatedPillHeightPx < insetTopPx + with(density) { 8.dp.toPx() }
+                        val pillY = if (placeBelow) {
+                            (center.y + disc + gapPx).coerceAtMost(heightPx - insetBottomPx - estimatedPillHeightPx - with(density) { 8.dp.toPx() })
+                        } else {
+                            (center.y - disc - gapPx - estimatedPillHeightPx).coerceAtLeast(insetTopPx + with(density) { 8.dp.toPx() })
+                        }
+                        val maxPillWidthPx = with(density) { 280.dp.toPx() }.coerceAtMost(widthPx - insetLeftPx - insetRightPx - with(density) { 32.dp.toPx() })
+                        val sidePadPx = with(density) { 16.dp.toPx() }
+                        var measuredPillWidthPx by remember(title) { mutableStateOf(0) }
+                        val effectiveWidthPx = if (measuredPillWidthPx > 0) measuredPillWidthPx.toFloat() else maxPillWidthPx
+                        val pillX = (center.x - effectiveWidthPx / 2f)
+                            .coerceIn(
+                                insetLeftPx + sidePadPx,
+                                (widthPx - insetRightPx - effectiveWidthPx - sidePadPx)
+                                    .coerceAtLeast(insetLeftPx + sidePadPx),
+                            )
+                        val pillShape = RoundedCornerShape(18.dp)
+                        Box(
+                            Modifier
+                                .absoluteOffset { IntOffset(pillX.roundToInt(), pillY.roundToInt()) }
+                                .widthIn(max = with(density) { maxPillWidthPx.toDp() })
+                                .onSizeChanged { measuredPillWidthPx = it.width }
+                                .scale(0.94f + 0.06f * p)
+                                .alpha(p)
+                                .background(colors.surfaceContainerHigh.copy(alpha = 0.88f), pillShape)
+                                .glassFinish(GlassFinishRole.Menu, pillShape, GlassBackdrop.AlreadyBlurred)
+                                .border(1.dp, colors.onSurface.copy(alpha = 0.14f), pillShape)
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = title,
+                                color = colors.onSurface,
+                                style = MaterialTheme.typography.labelLarge.copy(lineHeight = 17.sp),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     Box(
                         Modifier.absoluteOffset { IntOffset((center.x - disc).roundToInt(), (center.y - disc).roundToInt()) }
                             .size(with(density) { disc.toDp() } * 2)
@@ -532,6 +578,7 @@ fun RadialMenu(
                         Box(
                             Modifier.matchParentSize()
                                 .glassFinish(GlassFinishRole.Menu, CircleShape)
+                                .border(1.dp, colors.onSurface.copy(alpha = 0.10f), CircleShape)
                                 .drawBehind {
                                     val outerR = size.minDimension / 2f
                                     val innerR = (outerR - RADIAL_BUTTON_DP.toPx() - RADIAL_DISC_MARGIN_DP.toPx() - 4.dp.toPx())
@@ -599,12 +646,12 @@ fun RadialMenu(
                                         }
                                     }
                                     val stroke = 1.dp.toPx()
-                                    drawCircle(colors.onSurface.copy(alpha = 0.09f), innerR, style = Stroke(stroke))
+                                    drawCircle(colors.onSurface.copy(alpha = 0.11f), innerR, style = Stroke(stroke))
                                     if (count > 1) repeat(count) { i ->
                                         val angle = -PI / 2 + (i + 0.5) * 2 * PI / count
                                         val ray = Offset(cos(angle).toFloat(), sin(angle).toFloat())
                                         drawLine(
-                                            colors.onSurface.copy(alpha = 0.10f),
+                                            colors.onSurface.copy(alpha = 0.11f),
                                             this.center + ray * (innerR + 5.dp.toPx()),
                                             this.center + ray * (outerR - 6.dp.toPx()),
                                             stroke,
@@ -612,7 +659,7 @@ fun RadialMenu(
                                     }
                                 },
                         )
-                        val caption = over?.label ?: title
+                        val caption = over?.label
                         val hubIcon = over?.icon ?: ActionIcons.Close
                         val hubTint = when {
                             over?.destructive == true -> colors.error
@@ -641,7 +688,11 @@ fun RadialMenu(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
-                                    Modifier.size(38.dp).clip(CircleShape).glassFinish(GlassFinishRole.Dock, CircleShape),
+                                    Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .glassFinish(GlassFinishRole.Dock, CircleShape)
+                                        .border(1.dp, hubTint.copy(alpha = if (over != null) 0.28f else 0.12f), CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(hubIcon, if (over == null) cancelLabel else null, tint = hubTint, modifier = Modifier.size(19.dp))
@@ -650,10 +701,10 @@ fun RadialMenu(
                             if (caption != null) {
                                 Text(
                                     caption,
-                                    color = if (over != null) hubTint else colors.onSurfaceVariant,
+                                    color = hubTint,
                                     style = MaterialTheme.typography.labelSmall.copy(lineHeight = 12.sp),
                                     textAlign = TextAlign.Center,
-                                    maxLines = if (over != null) 2 else 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(top = 3.dp),
                                 )

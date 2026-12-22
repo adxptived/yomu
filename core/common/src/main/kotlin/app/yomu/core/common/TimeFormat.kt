@@ -23,6 +23,17 @@ object TimeFormat {
     private const val PATTERN_12 = "hh:mm a"
     private const val PATTERN_24 = "HH:mm"
 
+    @Volatile
+    private var appContext: Context? = null
+
+    /** Captures the application context so locale-aware formatters follow the in-app language. */
+    fun install(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    /** The locale the app currently draws in, falling back to the JVM default before [install] or in unit tests. */
+    fun appLocale(): Locale = appContext?.let { localeOf(it) } ?: Locale.getDefault()
+
     /** The forced clock formatter, or null when [setting] means "use the device locale". */
     fun clock(setting: String, locale: Locale): DateTimeFormatter? = when (setting) {
         HOUR_12 -> DateTimeFormatter.ofPattern(PATTERN_12, locale)
@@ -77,6 +88,13 @@ object TimeFormat {
     /** The locale the app actually draws in, including an in-app language change. */
     fun localeOf(context: Context): Locale =
         context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0) ?: Locale.getDefault()
+
+    /** Decimal number locale: English UI uses dot decimals even under regions like en-NL. */
+    fun numberLocale(locale: Locale): Locale = if (locale.language == "en") Locale.US else locale
+
+    fun numberLocale(context: Context): Locale = numberLocale(localeOf(context))
+
+    fun appNumberLocale(): Locale = numberLocale(appLocale())
 
     private fun dateFormat(f: DateFormat, zone: ZoneId): DateFormat = f.apply { timeZone = TimeZone.getTimeZone(zone) }
 }

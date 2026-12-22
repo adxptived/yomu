@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
+import java.util.Locale
 
 object Files {
     fun displayName(context: Context, uri: Uri): String? {
@@ -101,7 +102,9 @@ object Files {
 
     fun dirSize(dir: File): Long = if (!dir.exists()) 0 else dir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
-    fun humanSize(bytes: Long): String {
+    fun humanSize(bytes: Long): String = humanSize(bytes, TimeFormat.appLocale())
+
+    fun humanSize(bytes: Long, locale: Locale): String {
         if (bytes < 1024) return "$bytes B"
         val units = arrayOf("KB", "MB", "GB", "TB")
         var v = bytes / 1024.0
@@ -110,7 +113,7 @@ object Files {
             v /= 1024
             i++
         }
-        return "%.1f %s".format(v, units[i])
+        return "%.1f %s".format(TimeFormat.numberLocale(locale), v, units[i])
     }
 
     const val BUFFER = 64 * 1024

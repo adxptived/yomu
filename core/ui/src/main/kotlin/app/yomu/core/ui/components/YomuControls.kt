@@ -46,10 +46,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.isDarkScheme
 
 @Composable
 fun YomuFilterChip(
@@ -189,17 +191,19 @@ fun YomuSecondaryButton(
     }
     val interaction = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
     val fill = scheme.onSurface.copy(alpha = 0.10f)
     val shape = ButtonDefaults.shape
     GlassControlSurface(modifier, interaction, fill, shape, enabled) { surface, joined ->
+        val glass = !joined && enabled && border == null
         Button(
             onClick = onClick,
-            modifier = surface,
+            modifier = if (glass) surface.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark) else surface,
             enabled = enabled,
             border = if (joined) null else border,
             contentPadding = contentPadding,
             interactionSource = interaction,
-            colors = ButtonDefaults.buttonColors(containerColor = if (joined) Color.Transparent else fill, contentColor = scheme.onSurface),
+            colors = ButtonDefaults.buttonColors(containerColor = if (joined || glass) Color.Transparent else fill, contentColor = scheme.onSurface),
         ) {
             ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
         }
