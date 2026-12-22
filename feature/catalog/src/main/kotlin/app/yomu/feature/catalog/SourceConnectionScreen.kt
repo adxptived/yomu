@@ -73,6 +73,7 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.LocalNavBarInset
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDialog
@@ -161,6 +162,7 @@ fun SourceConnectionScreen(
             else -> YomuDialog(
                 onDismissRequest = dismiss,
                 title = { Text(stringResource(R.string.connection_replace_link)) },
+                text = { Text(incoming, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) },
                 confirmButton = {
                     TextButton(onClick = accept) { Text(stringResource(R.string.connection_paste_button)) }
                 },
@@ -193,7 +195,8 @@ fun SourceConnectionScreen(
         ) { padding ->
             Column(
                 Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()
-                    .hazeSource(topBarBackdrop).verticalScroll(rememberScrollState()).padding(Dimens.l),
+                    .hazeSource(topBarBackdrop).verticalScroll(rememberScrollState())
+                    .padding(start = Dimens.l, end = Dimens.l, top = Dimens.l, bottom = Dimens.l + LocalNavBarInset.current),
                 verticalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 when (val step = state.step) {
@@ -719,7 +722,7 @@ private fun AddressStep(
         keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
         modifier = Modifier.fillMaxWidth(),
     )
-    if (auto || booking) {
+    if (booking) {
         TextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
         if (signedIn) {
             GlassTextField(

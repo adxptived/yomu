@@ -916,7 +916,7 @@ internal fun GroupedSourceTile(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (badge != null) {
+                    if (!editing && badge != null) {
                         Box(
                             Modifier.align(Alignment.TopEnd)
                                 .offset(x = 3.dp, y = 1.dp)
@@ -939,7 +939,7 @@ internal fun GroupedSourceTile(
                             )
                         }
                     }
-                    if (nsfwText != null) {
+                    if (!editing && nsfwText != null) {
                         Box(
                             Modifier.align(Alignment.BottomStart)
                                 .offset(x = (-3).dp, y = 2.dp)

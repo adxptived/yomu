@@ -92,7 +92,7 @@ internal fun languageName(code: String): String {
                 // Sources use "es-la" for Latin American Spanish ("LA" would be Laos in BCP 47).
                 val tag = code.replace('_', '-').let { if (it.equals("es-la", true)) "es-419" else it }
                 val locale = Locale.forLanguageTag(tag)
-                val name = if (locale.country.isNotEmpty()) locale.getDisplayName(device) else locale.getDisplayLanguage(device)
+                val name = if (locale.country.isNotEmpty() || locale.script.isNotEmpty()) locale.getDisplayName(device) else locale.getDisplayLanguage(device)
                 name.replaceFirstChar { it.titlecase() }.ifBlank { code }
             }
         }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -265,7 +266,7 @@ private fun MetadataQuery(
             onSearch = onSearch,
         )
         FilledIconButton(onClick = { onSearch(query) }, enabled = canSearch) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.metadata_match_search))
+            Icon(ActionIcons.Search, stringResource(R.string.metadata_match_search))
         }
     }
 }
@@ -309,6 +310,7 @@ private fun ProviderPicker(
                             }
                         }
                     }
+                    repeat(columns - entries.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

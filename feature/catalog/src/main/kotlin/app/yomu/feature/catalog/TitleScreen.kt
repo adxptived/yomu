@@ -193,6 +193,7 @@ import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.pressPulse
+import app.yomu.core.ui.components.sharedCover
 import app.yomu.core.ui.components.coverTint
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
@@ -464,7 +465,7 @@ private fun TitleContent(
                         }
                     },
                     actions = {
-                        if (e != null) {
+                        if (e != null && compactTitle) {
                             GlassIconButton(onClick = {
                                 toggleFavorite(e)
                             }) {
@@ -1208,7 +1209,7 @@ private fun ChapterProgress(stats: ChapterStats) {
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
         verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
         MetaLine(
             listOfNotNull(
                 MetaItem(Icons.Outlined.TaskAlt, stringResource(R.string.chapters_read_of, stats.read, stats.total)),
@@ -1490,7 +1491,7 @@ private fun TitleHeader(
                     CoverImage(
                         model = coverUrl,
                         title = e.title,
-                        modifier = Modifier.width(coverWidth).clip(MaterialTheme.shapes.extraLarge),
+                        modifier = Modifier.width(coverWidth).clip(MaterialTheme.shapes.extraLarge).sharedCover("title-${e.id}"),
                         adaptiveAspect = true,
                         minAspect = 2f / 3f,
                         maxAspect = 16f / 10f,
@@ -1504,7 +1505,7 @@ private fun TitleHeader(
                     CoverImage(
                         model = coverUrl,
                         title = e.title,
-                        modifier = Modifier.width(coverWidth),
+                        modifier = Modifier.width(coverWidth).sharedCover("title-${e.id}"),
                         adaptiveAspect = true,
                         minAspect = 2f / 3f,
                         maxAspect = 16f / 10f,
