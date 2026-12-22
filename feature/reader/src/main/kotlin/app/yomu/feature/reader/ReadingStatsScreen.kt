@@ -371,7 +371,11 @@ private fun StatsContent(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    LinearProgressIndicator(progress = { t.ms.toFloat() / max }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { t.ms.toFloat() / max },
+                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+                                        drawStopIndicator = {},
+                                    )
                                 }
                             }
                         }
@@ -452,6 +456,7 @@ private fun FavoriteGenresCard(genres: List<GenreReading>) {
                     LinearProgressIndicator(
                         progress = { (genre.readingMs.toFloat() / maxMs).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(4.dp),
+                        drawStopIndicator = {},
                     )
                 }
             }
@@ -540,11 +545,12 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
         val gap = if (buckets.size > 20) 2.dp.toPx() else 6.dp.toPx()
         val step = (size.width + gap) / buckets.size
         val w = (step - gap).coerceIn(1f, 44.dp.toPx())
+        val highlightedIndex = selected ?: buckets.lastIndex
         buckets.forEachIndexed { i, b ->
             val x = step * (i + 0.5f) - (gap + w) / 2
             drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 4))
             val h = size.height * b.ms / max * barReveal.value
-            if (h > 0f) drawRoundRect(if (selected == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
+            if (h > 0f) drawRoundRect(if (highlightedIndex == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
         }
         if (daily && goalMs > 0) {
             val y = size.height - size.height * goalMs / max

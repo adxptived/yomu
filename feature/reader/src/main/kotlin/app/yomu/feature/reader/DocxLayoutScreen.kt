@@ -63,6 +63,7 @@ import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
@@ -71,7 +72,6 @@ import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
-import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.book.Containers
 import app.yomu.data.book.docx.DocxLayout
@@ -359,6 +359,9 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     var goTo by rememberSaveable { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val background = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
+    val relink = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) viewModel.relink(uri) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onPause() }
@@ -447,7 +450,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
             ).fillMaxSize(),
         ) {
             when (val s = state) {
-                UiState.Loading, UiState.Empty -> Column(
+                UiState.Loading -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -455,20 +458,31 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                     CircularProgressIndicator()
                     Text(stringResource(R.string.layout_preparing), style = MaterialTheme.typography.bodyMedium)
                 }
+                UiState.Empty -> EmptyState(
+                    title = title.ifBlank { stringResource(R.string.layout_subtitle) },
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    actionLabel = stringResource(CoreR.string.back),
+                    onAction = onBack,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 is UiState.Error -> {
-                    val relink = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                    ) { uri -> if (uri != null) viewModel.relink(uri) }
                     if (viewModel.canRelink(s.error)) {
                         ErrorState(
                             s.error,
+                            modifier = Modifier.fillMaxSize(),
                             onRetry = { relink.launch(arrayOf("*/*")) },
                             retryLabel = stringResource(R.string.reader_relink),
                             secondaryLabel = stringResource(CoreR.string.back),
                             onSecondary = onBack,
                         )
                     } else {
-                        ErrorState(s.error, onRetry = viewModel::load, secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
+                        ErrorState(
+                            s.error,
+                            modifier = Modifier.fillMaxSize(),
+                            onRetry = viewModel::load,
+                            secondaryLabel = stringResource(CoreR.string.back),
+                            onSecondary = onBack,
+                        )
                     }
                 }
                 is UiState.Data -> {
@@ -496,32 +510,41 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                     if (!laidOut) {
                         LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = documentInset))
                     }
-                    if (pages > 0) {
-                        PageChip(
-                            page = page.coerceIn(1, pages),
-                            pages = pages,
-                            approximate = !laidOut,
-                            onClick = { goTo = true },
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(16.dp)),
-                        )
-                    }
-                    if (ttsActive) {
-                        TtsMiniPlayerOverlay(
-                            playing = ttsPlaying,
-                            collapsed = ttsCollapsed,
-                            chapterTitle = title,
-                            progress = ttsProgress,
-                            onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
-                            onPrevious = viewModel::previousTtsSentence,
-                            onNext = viewModel::nextTtsSentence,
-                            onStop = viewModel::stopTts,
-                            onExpand = { ttsCollapsed = false },
-                            onCollapse = { ttsCollapsed = true },
-                            onSettings = { ttsRulesOpen = true },
-                            speed = common.ttsSpeed,
-                            onSpeed = viewModel::setTtsSpeed,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(68.dp)),
-                        )
+                    if (pages > 0 || ttsActive) {
+                        Column(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.m, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
+                            if (ttsActive) {
+                                TtsMiniPlayerOverlay(
+                                    playing = ttsPlaying,
+                                    collapsed = ttsCollapsed,
+                                    chapterTitle = title,
+                                    progress = ttsProgress,
+                                    onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                                    onPrevious = viewModel::previousTtsSentence,
+                                    onNext = viewModel::nextTtsSentence,
+                                    onStop = viewModel::stopTts,
+                                    onExpand = { ttsCollapsed = false },
+                                    onCollapse = { ttsCollapsed = true },
+                                    onSettings = { ttsRulesOpen = true },
+                                    speed = common.ttsSpeed,
+                                    onSpeed = viewModel::setTtsSpeed,
+                                )
+                            }
+                            if (pages > 0) {
+                                PageChip(
+                                    page = page.coerceIn(1, pages),
+                                    pages = pages,
+                                    approximate = !laidOut,
+                                    onClick = { goTo = true },
+                                )
+                            }
+                        }
                     }
                 }
             }

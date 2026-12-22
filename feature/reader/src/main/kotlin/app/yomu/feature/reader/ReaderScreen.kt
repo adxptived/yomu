@@ -731,7 +731,8 @@ fun ReaderScreen(
     // Recording a hardware WebView into Haze can blank the whole page when the bars appear.
     val backdrop = readerBackdrop.takeIf { common.transparentBars && data !is ReaderContent.Text }
     val visibleBars = bars.currentState || bars.targetState
-    val paperPreview = if (paperControls && visibleBars && textReady) {
+    // Bypass the snapshot bitmap during continuous/long-strip scrolling so stale blurred text never ghosts behind bars.
+    val paperPreview = if (paperControls && visibleBars && textReady && readerText.paged && !readerText.longStrip) {
         rememberPaperPreview(
             data.controller.webView, position.bookPage, position.chapter, readerText, viewportBounds,
         )

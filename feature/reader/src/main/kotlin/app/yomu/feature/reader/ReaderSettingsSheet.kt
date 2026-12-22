@@ -64,8 +64,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import app.yomu.core.common.TimeFormat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -465,8 +467,9 @@ private fun LineHeightOptions(s: TextReaderSettings, vm: ReaderViewModel) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
     )
     if (lineOptions.none { kotlin.math.abs(s.lineHeight - it.first) < 0.02f }) {
+        val locale = TimeFormat.numberLocale(LocalContext.current)
         Text(
-            "${stringResource(R.string.rs_custom_value)} · ${"%.2f×".format(s.lineHeight)}",
+            "${stringResource(R.string.rs_custom_value)} · ${"%.2f×".format(locale, s.lineHeight)}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = Dimens.l),
@@ -716,30 +719,31 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(fontWeight = (v / 100).toInt() * 100) } },
             { it.toInt().toString() }, steps = 3, summary = stringResource(R.string.rs_weight_summary),
         )
+        val locale = TimeFormat.numberLocale(LocalContext.current)
         PreferenceSlider(
             stringResource(R.string.rs_line_height), s.lineHeight, 1f..2.5f,
             { v -> vm.updateText { it.copy(lineHeight = (v * 20).toInt() / 20f) } },
-            { "%.2f".format(it) }, steps = 29, summary = stringResource(R.string.rs_line_height_summary),
+            { "%.2f".format(locale, it) }, steps = 29, summary = stringResource(R.string.rs_line_height_summary),
         )
         PreferenceSlider(
             stringResource(R.string.rs_letter_spacing), s.letterSpacing, 0f..0.2f,
             { v -> vm.updateText { it.copy(letterSpacing = Math.round(v * 100) / 100f) } },
-            { "%.2f".format(it) }, steps = 19, summary = stringResource(R.string.rs_letter_spacing_summary),
+            { "%.2f".format(locale, it) }, steps = 19, summary = stringResource(R.string.rs_letter_spacing_summary),
         )
         PreferenceSlider(
             stringResource(R.string.rs_word_spacing), s.wordSpacing, 0f..0.5f,
             { v -> vm.updateText { it.copy(wordSpacing = Math.round(v * 50) / 50f) } },
-            { "%.2f".format(it) }, steps = 24, summary = stringResource(R.string.rs_word_spacing_summary),
+            { "%.2f".format(locale, it) }, steps = 24, summary = stringResource(R.string.rs_word_spacing_summary),
         )
         PreferenceSlider(
             stringResource(R.string.rs_paragraph), s.paragraphSpacing, 0f..2f,
             { v -> vm.updateText { it.copy(paragraphSpacing = (v * 10).toInt() / 10f) } },
-            { "%.1f".format(it) }, steps = 19, summary = stringResource(R.string.rs_paragraph_summary),
+            { "%.1f".format(locale, it) }, steps = 19, summary = stringResource(R.string.rs_paragraph_summary),
         )
         PreferenceSlider(
             stringResource(R.string.rs_indent), s.indent, 0f..3f,
             { v -> vm.updateText { it.copy(indent = (v * 10).toInt() / 10f) } },
-            { "%.1f".format(it) }, steps = 29, summary = stringResource(R.string.rs_indent_summary),
+            { "%.1f".format(locale, it) }, steps = 29, summary = stringResource(R.string.rs_indent_summary),
         )
         PreferenceSlider(
             stringResource(R.string.rs_margin_h), s.marginHorizontal.toFloat(), 0f..80f,
@@ -1013,12 +1017,13 @@ private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: Strin
             )
         }
         PreferenceSwitch(stringResource(R.string.rs_pdf_night), s.night, { v -> vm.updatePdf { it.copy(night = v) } }, summary = stringResource(R.string.rs_pdf_night_summary))
+        val locale = TimeFormat.numberLocale(LocalContext.current)
         PreferenceSlider(
             stringResource(R.string.rs_pdf_double_tap_zoom),
             s.doubleTapZoom,
             1.1f..2.5f,
             { v -> vm.updatePdf { it.copy(doubleTapZoom = (v * 10).roundToInt() / 10f) } },
-            { "%.1f×".format(it) },
+            { "%.1f×".format(locale, it) },
             steps = 13,
             summary = stringResource(R.string.rs_pdf_double_tap_zoom_sum),
         )
@@ -1052,10 +1057,11 @@ private fun PdfSettingsContent(s: PdfSettings, vm: ReaderViewModel, query: Strin
         summary = stringResource(R.string.rs_pdf_group_image_summary),
         icon = Icons.Outlined.Palette,
     ) {
+        val locale = TimeFormat.numberLocale(LocalContext.current)
         PreferenceSlider(
             stringResource(R.string.rs_pdf_contrast), s.contrast, 0.5f..2f,
             { v -> vm.updatePdf { it.copy(contrast = Math.round(v * 10) / 10f) } },
-            { "%.1f".format(it) }, steps = 15, summary = stringResource(R.string.rs_pdf_contrast_summary),
+            { "%.1f".format(locale, it) }, steps = 15, summary = stringResource(R.string.rs_pdf_contrast_summary),
         )
         PreferenceSwitch(
             stringResource(R.string.rs_pdf_grayscale), s.grayscale,
@@ -1210,12 +1216,13 @@ private fun DisplaySettings(c: CommonReaderSettings, vm: ReaderViewModel, showFo
             c.navigator,
             { v -> vm.updateCommon { it.copy(navigator = v) } },
         )
+        val locale = TimeFormat.numberLocale(LocalContext.current)
         PreferenceSlider(
             stringResource(R.string.rs_animation_speed),
             c.animationSpeed,
             0.5f..2f,
             { v -> vm.updateCommon { it.copy(animationSpeed = (v * 10).toInt() / 10f) } },
-            { "%.1f×".format(it) },
+            { "%.1f×".format(locale, it) },
             steps = 5,
             summary = stringResource(R.string.rs_animation_speed_summary),
         )

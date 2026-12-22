@@ -45,7 +45,9 @@ internal fun rememberPaperPreview(
     bounds: Rect,
 ): PaperPreview? {
     val sizeKey = androidx.compose.ui.unit.IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())
-    val preview by produceState<ImageBitmap?>(null, view, page, chapter, settings, sizeKey) {
+    val scrollX = view?.scrollX ?: 0
+    val scrollY = view?.scrollY ?: 0
+    val preview by produceState<ImageBitmap?>(null, view, page, chapter, scrollX, scrollY, settings, sizeKey) {
         if (view == null || !view.isLaidOut || view.width == 0 || view.height == 0) {
             value = null
             return@produceState
@@ -93,24 +95,30 @@ internal fun Modifier.paperPanel(preview: PaperPreview?, shape: Shape): Modifier
 }
 
 /** Match the manga header tint while keeping the live WebView outside the capture layer. */
-internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boolean): Modifier =
-    graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-        val mask = Brush.verticalGradient(0.76f to Color.Black, 1f to Color.Transparent)
-        val tint = when {
-            // Without a blurred backdrop or preview bitmap, sharp page text shows straight through.
-            // Keep a translucent wash strong enough for title/subtitle legibility in both themes.
-            preview == null -> paper.copy(alpha = if (dim) 0.88f else 0.78f)
-            !dim -> Color.Transparent
-            else -> paper.copy(alpha = 0.32f)
-        }
-        onDrawWithContent {
-            if (preview != null) {
-                val bitmap = preview.bitmap
-                val height = (size.width * bitmap.height / bitmap.width).roundToInt()
-                drawImage(bitmap, alpha = 0.9f, dstSize = IntSize(size.width.roundToInt(), height))
+internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boolean): Modifier {
+    if (preview == null) {
+        return drawWithCache {
+            val scrim = Brush.verticalGradient(
+                0f to paper.copy(alpha = if (dim) 0.90f else 0.80f),
+                0.76f to paper.copy(alpha = if (dim) 0.72f else 0.56f),
+                1f to Color.Transparent,
+            )
+            onDrawWithContent {
+                drawRect(scrim)
+                drawContent()
             }
+        }
+    }
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+        val mask = Brush.verticalGradient(0.76f to Color.Black, 1f to Color.Transparent)
+        val tint = if (dim) paper.copy(alpha = 0.32f) else Color.Transparent
+        onDrawWithContent {
+            val bitmap = preview.bitmap
+            val height = (size.width * bitmap.height / bitmap.width).roundToInt()
+            drawImage(bitmap, alpha = 0.9f, dstSize = IntSize(size.width.roundToInt(), height))
             drawRect(tint)
             drawRect(mask, blendMode = BlendMode.DstIn)
             drawContent()
         }
     }
+}
