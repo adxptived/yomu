@@ -62,6 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
@@ -108,6 +109,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         }
 
         HostHeaders.onUpdated = { CoverCache.notifyHeadersChanged() }
+        SourceImageRegistry.onUpdated = { CoverCache.notifyHeadersChanged() }
 
         // Host objects for Mihon/Tachiyomi extensions (Injekt) must exist before any extension class is loaded.
         TachiyomiCompat.init(
@@ -149,7 +151,9 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         Notifications.watch(appScope, get())
         val appLock = get<AppLockController>()
         appLock.start()
-        get<AppLauncherIcons>().start()
+        val launcherIcons = get<AppLauncherIcons>()
+        launcherIcons.start()
+        appScope.launch(Dispatchers.IO) { launcherIcons.apply() }
         get<AutoSync>().start()
         // Each start queries AppWidgetManager synchronously, even on devices without widgets.
         appScope.launch(Dispatchers.IO) {
@@ -227,6 +231,25 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
                 sourceManager.ready.first { it }
                 catalog.observeFavorites().first().forEach { catalog.rememberCoverHeaders(it.sourceId, it.coverUrl) }
             }.onFailure { Timber.w(it, "Registering favorite cover headers failed") }
+        }
+        // Invalidate persisted Discover hub shelves whenever a source is uninstalled or removed after startup.
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val sourceManager = get<SourceManager>()
+                val hubCache = get<app.yomu.data.catalog.HubFeedCache>()
+                sourceManager.ready.first { it }
+                var previousIds: Set<Long>? = null
+                sourceManager.sources
+                    .map { list -> list.mapTo(HashSet(list.size)) { it.id } }
+                    .distinctUntilChanged()
+                    .collect { currentIds ->
+                        val prev = previousIds
+                        if (prev != null) {
+                            (prev - currentIds).forEach { removedId -> hubCache.invalidateSource(removedId) }
+                        }
+                        previousIds = currentIds
+                    }
+            }.onFailure { Timber.w(it, "Hub cache invalidation watcher failed") }
         }
         // Covers of the online shelf are fetched once the first screen has settled, so a later entry loads them from
         // the device (and they are there offline). Hidden covers are not fetched at all.

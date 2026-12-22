@@ -1642,7 +1642,27 @@ private fun UpdatesFeedPane(
     topInset: androidx.compose.ui.unit.Dp,
 ) {
     val loaded by viewModel.updatesLoaded.collectAsStateWithLifecycle()
-    val updates = loaded
+    UpdatesFeedContent(
+        updates = loaded,
+        onCheckUpdates = viewModel::checkUpdates,
+        onMarkRead = viewModel::setChaptersRead,
+        onDownload = viewModel::downloadChapters,
+        onReadChapter = onReadChapter,
+        onOpenTitle = onOpenTitle,
+        topInset = topInset,
+    )
+}
+
+@Composable
+private fun UpdatesFeedContent(
+    updates: List<HistoryEntry>?,
+    onCheckUpdates: () -> Unit,
+    onMarkRead: (Collection<Long>, Boolean) -> Unit,
+    onDownload: (Collection<Long>) -> Unit,
+    onReadChapter: (Long) -> Unit,
+    onOpenTitle: (Long) -> Unit,
+    topInset: androidx.compose.ui.unit.Dp,
+) {
     if (updates == null) {
         SkeletonList(Modifier.fillMaxSize().padding(top = topInset))
         return
@@ -1655,7 +1675,7 @@ private fun UpdatesFeedPane(
         emptyIcon = Icons.Outlined.NewReleases,
         topInset = topInset,
         header = {
-            YomuSecondaryButton(onClick = viewModel::checkUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
+            YomuSecondaryButton(onClick = onCheckUpdates, modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
                 Icon(ActionIcons.Refresh, null)
                 Text(stringResource(R.string.catalog_check_updates), Modifier.padding(start = Dimens.s))
             }
@@ -1664,20 +1684,29 @@ private fun UpdatesFeedPane(
         onClick = { onReadChapter(it.chapter.id) },
         onOpenTitle = { onOpenTitle(it.chapter.entryId) },
         onRemove = null,
-        onMarkRead = viewModel::setChaptersRead,
-        onDownload = viewModel::downloadChapters,
+        onMarkRead = onMarkRead,
+        onDownload = onDownload,
         onRemoveSelected = null,
     )
 }
 
 @Composable
 fun ActivityUpdatesPane(
-    viewModel: CatalogHomeViewModel,
+    viewModel: UpdatesViewModel,
     snackbar: SnackbarHostState,
     onReadChapter: (Long) -> Unit,
     onOpenTitle: (Long) -> Unit,
     topInset: androidx.compose.ui.unit.Dp,
 ) {
+    val loaded by viewModel.updatesLoaded.collectAsStateWithLifecycle()
     CatalogEventsEffect(viewModel.events, snackbar, onOpenTitle)
-    UpdatesFeedPane(viewModel, onReadChapter, onOpenTitle, topInset)
+    UpdatesFeedContent(
+        updates = loaded,
+        onCheckUpdates = viewModel::checkUpdates,
+        onMarkRead = viewModel::setChaptersRead,
+        onDownload = viewModel::downloadChapters,
+        onReadChapter = onReadChapter,
+        onOpenTitle = onOpenTitle,
+        topInset = topInset,
+    )
 }

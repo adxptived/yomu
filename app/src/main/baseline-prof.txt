@@ -1,0 +1,22 @@
+# Starter Baseline Profile for Yomu cold start and primary navigation paths.
+# Compiled by AGP into assets/dexopt/baseline.prof and installed by androidx.profileinstaller.
+HSPLapp/yomu/YomuApp;->onCreate()V
+HSPLapp/yomu/YomuApp;->newImageLoader(Landroid/content/Context;)Lcoil3/ImageLoader;
+HSPLapp/yomu/YomuActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLapp/yomu/MainViewModel;-><init>(**)**
+HSPLapp/yomu/AppLockController;->start()V
+HSPLapp/yomu/AppLauncherIcons;->start()V
+HSPLapp/yomu/ui/YomuRootKt;->YomuRoot(**)V
+HSPLapp/yomu/ui/YomuRevealOverlayKt;->YomuRevealOverlay(**)V
+HSPLapp/yomu/navigation/YomuNavigationKt;->YomuNavigation(**)V
+HSPLapp/yomu/navigation/TabsHostKt;->**(**)**
+HSPLapp/yomu/feature/catalog/CatalogSmartFeedViewModel;->**(**)**
+HSPLapp/yomu/feature/catalog/CatalogHeroCarouselKt;->**(**)**
+HSPLapp/yomu/data/catalog/HubFeedCache;->**(**)**
+HSPLapp/yomu/feature/library/LibraryViewModel;->**(**)**
+HSPLapp/yomu/feature/library/LibraryScreenKt;->**(**)**
+HSPLapp/yomu/profile/ProfileViewModel;->**(**)**
+HSPLapp/yomu/profile/ProfileScreenKt;->**(**)**
+HSPLapp/yomu/core/ui/components/CoverKt;->**(**)**
+HSPLapp/yomu/core/ui/components/CoverCache;->**(**)**
+HSPLapp/yomu/core/ui/theme/ThemeKt;->**(**)**

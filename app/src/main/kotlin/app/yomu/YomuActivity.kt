@@ -4,12 +4,14 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,8 +40,14 @@ class YomuActivity : AppCompatActivity() {
     private val launcherIcons: LauncherIcons by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        val splashStartMs = SystemClock.elapsedRealtime()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        splashScreen.setKeepOnScreenCondition {
+            val ready = viewModel.state.value != null && lock.locked.value != null
+            !ready && (SystemClock.elapsedRealtime() - splashStartMs) < SPLASH_TIMEOUT_MS
+        }
         WebViewLocaleFix.applicationLocalesProvider = { AppCompatDelegate.getApplicationLocales() }
         WebViewLocaleFix.captureInitial(this)
         // Reopening from the recent apps list delivers the old intent again: the shared file or notification was handled then.
@@ -97,5 +105,9 @@ class YomuActivity : AppCompatActivity() {
         // A page key that was consumed on the way down must not also reach the platform on the way up.
         if (KeyBus.pageHandler != null && app.yomu.domain.reader.ReaderKeys.action(keyCode, KeyBus.rtl) != app.yomu.domain.reader.ReaderKeyAction.IGNORE) return true
         return super.onKeyUp(keyCode, event)
+    }
+
+    private companion object {
+        const val SPLASH_TIMEOUT_MS = 1_500L
     }
 }

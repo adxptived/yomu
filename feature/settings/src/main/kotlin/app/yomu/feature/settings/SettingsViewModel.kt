@@ -88,7 +88,7 @@ class SettingsViewModel(
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
     val busy = MutableStateFlow(false)
-    val usage = MutableStateFlow<StorageUsage?>(null)
+    val usage: StateFlow<StorageUsage?> = downloads.storageUsageState
     val fonts = app.yomu.core.common.BookFonts.list
     val logs = MutableStateFlow<List<File>>(emptyList())
     val shelves = MutableStateFlow<List<app.yomu.domain.model.BookCollection>>(emptyList())
@@ -275,6 +275,7 @@ class SettingsViewModel(
                     }
                 }
             }.onSuccess { r ->
+                runCatching { scheduler.scheduleSubscriptions() }
                 _events.send(SettingsEvent.Restored(r))
             }.onFailure {
                 if (control.phase.value != RestorePhase.CANCELLING) _events.send(SettingsEvent.Failure(it))
@@ -628,7 +629,7 @@ class SettingsViewModel(
     // Storage
 
     fun refreshUsage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
-        usage.value = downloads.cachedStorageUsage(force = force)
+        downloads.cachedStorageUsage(force = force)
     }
 
     fun clearCache() = clearCacheCategory(
@@ -663,7 +664,6 @@ class SettingsViewModel(
         val before = usage.value?.let(readBytes) ?: 0L
         withContext(Dispatchers.IO) { clear() }
         val after = downloads.cachedStorageUsage(force = true)
-        usage.value = after
         val freed = (before - readBytes(after)).coerceAtLeast(0L)
         _events.send(
             if (freed > 0L) {
@@ -676,13 +676,13 @@ class SettingsViewModel(
 
     fun clearConverted() = viewModelScope.launch(ScreenErrors) {
         val files = withContext(Dispatchers.IO) { downloads.clearConverted() }
-        usage.value = downloads.cachedStorageUsage(force = true)
+        downloads.cachedStorageUsage(force = true)
         _events.send(SettingsEvent.Message(R.string.set_converted_cleared, listOf(files)))
     }
 
     fun clearDownloadedChapters() = viewModelScope.launch(ScreenErrors) {
         val chapters = withContext(Dispatchers.IO) { downloads.clearDownloadedChapters() }
-        usage.value = downloads.cachedStorageUsage(force = true)
+        downloads.cachedStorageUsage(force = true)
         _events.send(SettingsEvent.Message(R.string.set_chapters_cleared, listOf(chapters)))
     }
 

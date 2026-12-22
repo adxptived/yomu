@@ -164,7 +164,7 @@ class DownloadsViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val summary: StateFlow<DownloadSummary> = overview.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
-    val usage = MutableStateFlow<StorageUsage?>(null)
+    val usage: StateFlow<StorageUsage?> = repo.storageUsageState
     val maxRetries: StateFlow<Int> = settings.downloadRetries.stateIn(viewModelScope)
     val networkWait: StateFlow<NetworkWait> = overview.networkWait.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NetworkWait.NONE)
     val audio: StateFlow<List<AudioDownload>> = overview.audioQueue.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -178,7 +178,7 @@ class DownloadsViewModel(
         previous?.cancel()
         usageJob = viewModelScope.launch(ScreenErrors) {
             previous?.join()
-            usage.value = repo.cachedStorageUsage(force = force)
+            repo.cachedStorageUsage(force = force)
             lastUsageRefreshMs = android.os.SystemClock.elapsedRealtime()
         }
     }

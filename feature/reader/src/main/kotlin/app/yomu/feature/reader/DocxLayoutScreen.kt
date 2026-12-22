@@ -605,7 +605,7 @@ private class LayoutClient(private val context: Context, private val dir: File, 
                     }
                 }
                 path == "layout.css" || path == "paginate.js" || (path.startsWith("fonts/") && !path.contains("..")) ->
-                    WebResourceResponse(mime(path), if (path.endsWith(".ttf")) null else "UTF-8", context.assets.open("docx/$path"))
+                    WebResourceResponse(mime(path), if (path.endsWith(".ttf") || path.endsWith(".woff2")) null else "UTF-8", context.assets.open("docx/$path"))
                 else -> notFound()
             }
         } catch (e: Exception) {
@@ -630,6 +630,7 @@ private class LayoutClient(private val context: Context, private val dir: File, 
         "js" -> "application/javascript"
         "html" -> "text/html"
         "ttf" -> "font/ttf"
+        "woff2" -> "font/woff2"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "gif" -> "image/gif"

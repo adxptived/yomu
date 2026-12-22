@@ -8,4 +8,10 @@
         <item name="android:windowLightStatusBar">@bool/yomu_light_bars</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="o_mr1">@bool/yomu_light_bars</item>
     </style>
+
+    <style name="Theme.Yomu.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/yomu_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_round</item>
+        <item name="postSplashScreenTheme">@style/Theme.Yomu</item>
+    </style>
 </resources>

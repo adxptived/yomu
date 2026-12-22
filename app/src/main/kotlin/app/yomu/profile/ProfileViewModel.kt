@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -202,8 +203,6 @@ class ProfileViewModel(
         val pendingTracksCount: Int = 0,
     )
 
-    private val storageBytes = MutableStateFlow<Long?>(null)
-    private var lastStorageRefreshMs: Long = 0L
     private val _syncBusy = MutableStateFlow(false)
     val syncBusy: StateFlow<Boolean> = _syncBusy.asStateFlow()
     private val _hubEvents = Channel<ActivityHubEvent>(Channel.BUFFERED)
@@ -227,7 +226,7 @@ class ProfileViewModel(
 
     val hubSummary: StateFlow<ActivityHubSummary> = combine(
         downloadOverview.summary,
-        storageBytes,
+        downloads.storageUsageState.map { it?.total },
         annotations.observeTotalCount(),
         trackSnapshot,
         settings.incognito.flow,
@@ -248,11 +247,7 @@ class ProfileViewModel(
     }
 
     fun refreshStorage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
-        val total = runCatching { downloads.cachedStorageUsage(force = force).total }.getOrNull()
-        if (total != null) {
-            storageBytes.value = total
-            lastStorageRefreshMs = System.currentTimeMillis()
-        }
+        runCatching { downloads.cachedStorageUsage(force = force) }
     }
 
     fun toggleDownloadsPause() = viewModelScope.launch(ScreenErrors) {

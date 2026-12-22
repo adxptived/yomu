@@ -1,13 +1,13 @@
 /* Yomu: print layout of DOCX documents (HTML from DocxLayout.kt, pagination in paginate.js). */
-@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Regular.ttf); font-weight: 400; font-style: normal; }
-@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Bold.ttf); font-weight: 700; font-style: normal; }
-@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Italic.ttf); font-weight: 400; font-style: italic; }
-@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Regular.ttf); font-weight: 400; font-style: normal; }
-@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Bold.ttf); font-weight: 700; font-style: normal; }
-@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Italic.ttf); font-weight: 400; font-style: italic; }
-@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Regular.ttf); font-weight: 400; font-style: normal; }
-@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Bold.ttf); font-weight: 700; font-style: normal; }
-@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Italic.ttf); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Regular.woff2) format("woff2"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Liberation Serif"; src: url(fonts/LiberationSerif-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Regular.woff2) format("woff2"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Liberation Sans"; src: url(fonts/LiberationSans-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; }
+@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Regular.woff2) format("woff2"); font-weight: 400; font-style: normal; }
+@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Bold.woff2) format("woff2"); font-weight: 700; font-style: normal; }
+@font-face { font-family: "Carlito"; src: url(fonts/Carlito-Italic.woff2) format("woff2"); font-weight: 400; font-style: italic; }
 
 html { -webkit-text-size-adjust: none; text-size-adjust: none; }
 body { margin: 0; background: #e3e4e8; font-kerning: none; font-variant-ligatures: none; font-synthesis: weight style; }

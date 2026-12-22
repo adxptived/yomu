@@ -45,6 +45,7 @@ class AudioSubscriptionRepository(
     private val books: BookRepositoryImpl,
     private val audiobooks: AudiobookStore,
     private val client: () -> OkHttpClient,
+    private val onSubscriptionsChanged: (suspend () -> Unit)? = null,
 ) {
     private val dao = db.audioSubscriptions()
 
@@ -85,6 +86,7 @@ class AudioSubscriptionRepository(
             createdAt = System.currentTimeMillis(),
         )
         val id = dao.upsert(row)
+        onSubscriptionsChanged?.invoke()
         Result.success(row.copy(id = if (id > 0) id else dao.byFeedUrl(address)?.id ?: 0).toDomain())
     }
 
@@ -96,9 +98,13 @@ class AudioSubscriptionRepository(
         val row = dao.get(id) ?: return@withContext
         dao.delete(id)
         if (deleteBook) books.delete(listOf(row.bookId), deleteFiles = false)
+        onSubscriptionsChanged?.invoke()
     }
 
-    suspend fun setEnabled(id: Long, enabled: Boolean) = dao.setEnabled(id, enabled)
+    suspend fun setEnabled(id: Long, enabled: Boolean) {
+        dao.setEnabled(id, enabled)
+        onSubscriptionsChanged?.invoke()
+    }
 
     /**
      * Refreshes one subscription with a conditional request.

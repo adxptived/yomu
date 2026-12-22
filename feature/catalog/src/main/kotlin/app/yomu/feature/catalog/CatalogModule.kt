@@ -12,6 +12,7 @@ data class SearchArgs(val query: String? = null, val migrateFrom: Long? = null, 
 
 val catalogModule = module {
     viewModel { CatalogHomeViewModel(androidContext(), get(), get(), get(), get(), get()) }
+    viewModel { UpdatesViewModel(androidContext(), get(), get()) }
     viewModel { params ->
         CatalogSmartFeedViewModel(
             androidContext(),

@@ -3,8 +3,10 @@ import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.withType
+import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 class AndroidComposeConventionPlugin : Plugin<Project> {
@@ -13,6 +15,9 @@ class AndroidComposeConventionPlugin : Plugin<Project> {
         val ext: CommonExtension<*, *, *, *, *, *> =
             extensions.findByType(ApplicationExtension::class.java) ?: extensions.getByType(LibraryExtension::class.java)
         ext.buildFeatures.compose = true
+        extensions.configure<ComposeCompilerGradlePluginExtension> {
+            stabilityConfigurationFiles.add(rootProject.layout.projectDirectory.file("config/compose/stability.conf"))
+        }
         dependencies {
             val bom = platform(libs.lib("compose-bom"))
             add("implementation", bom)

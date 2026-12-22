@@ -80,7 +80,7 @@ import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.feature.catalog.ActivityUpdatesPane
-import app.yomu.feature.catalog.CatalogHomeViewModel
+import app.yomu.feature.catalog.UpdatesViewModel
 import app.yomu.feature.downloads.DownloadsActions
 import app.yomu.feature.downloads.DownloadsContent
 import app.yomu.feature.downloads.DownloadsEventsEffect
@@ -324,7 +324,7 @@ fun ProfileScreen(
                                 topInset = topInset,
                             )
                             ActivitySection.UPDATES -> {
-                                ActivityUpdatesPane(koinViewModel<CatalogHomeViewModel>(), snackbar, onReadChapter, onOpenTitle, topInset)
+                                ActivityUpdatesPane(koinViewModel<UpdatesViewModel>(), snackbar, onReadChapter, onOpenTitle, topInset)
                             }
                             ActivitySection.DOWNLOADS -> downloadsViewModel?.let { vm ->
                                 DownloadsContent(vm, Modifier.fillMaxSize(), onOpenTitle = onOpenTitle, topInset = topInset)

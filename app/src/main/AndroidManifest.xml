@@ -142,6 +142,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
+            android:theme="@style/Theme.Yomu.Starting"
             android:windowSoftInputMode="adjustResize">
             <!-- "Add to Mihon/Tachiyomi" links of extension repositories -->
             <intent-filter android:label="@string/add_extension_repo">
