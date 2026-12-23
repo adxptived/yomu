@@ -1,5 +1,9 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.yomu.core.ui.components.turnOnChange
+import app.yomu.core.ui.components.ResultIcon
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -139,9 +143,10 @@ internal fun CatalogHeroCarousel(
                 modifier = Modifier.weight(1f),
             )
             if (onShuffle != null) {
+                var shuffled by remember { mutableStateOf(false) }
                 val shuffleCd = stringResource(R.string.catalog_spotlight_shuffle)
                 GlassPill(
-                    onClick = onShuffle,
+                    onClick = { shuffled = !shuffled; onShuffle() },
                     modifier = Modifier.semantics { contentDescription = shuffleCd },
                 ) {
                     Row(
@@ -152,7 +157,7 @@ internal fun CatalogHeroCarousel(
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(16.dp).turnOnChange(shuffled, duration = 240),
                         )
                         Text(
                             text = stringResource(R.string.catalog_spotlight_shuffle_short),
@@ -517,11 +522,10 @@ private fun HeroSlideCard(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (inLibrary) Icons.Outlined.BookmarkAdded else ActionIcons.Bookmark,
-                            contentDescription = null,
-                            tint = if (inLibrary) MaterialTheme.colorScheme.onPrimary else Color.White,
-                            modifier = Modifier.size(16.dp),
+                        ResultIcon(
+                            inLibrary, Icons.Outlined.BookmarkAdded, ActionIcons.Bookmark, null,
+                            Modifier.size(16.dp), onTint = MaterialTheme.colorScheme.onPrimary,
+                            offTint = Color.White, fromTop = true,
                         )
                     }
                 }

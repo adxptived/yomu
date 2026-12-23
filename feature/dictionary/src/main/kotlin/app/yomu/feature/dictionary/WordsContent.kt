@@ -76,6 +76,7 @@ import app.yomu.core.common.UiState
 import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ChipItem
+import app.yomu.core.ui.components.CopyActionButton
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.ExpandVisibility
@@ -269,22 +270,53 @@ fun WordsContent(
                             }
                         }
                     }
+                    if (booksWithWords.isNotEmpty()) {
+                        Box {
+                            GlassIconButton(onClick = { bookMenu = true }) {
+                                Icon(Icons.Default.Book, stringResource(R.string.words_filter_book))
+                            }
+                            YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
+                                YomuMenuItem(
+                                    text = stringResource(R.string.words_all_books),
+                                    icon = Icons.AutoMirrored.Filled.LibraryBooks, selected = bookFilter == null,
+                                    onClick = { bookMenu = false; viewModel.bookFilter.value = null },
+                                )
+                                booksWithWords.forEach { (id, title) ->
+                                    YomuMenuItem(
+                                        text = title,
+                                        icon = Icons.Default.Book, selected = bookFilter == id,
+                                        onClick = { bookMenu = false; viewModel.bookFilter.value = id },
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Box {
                         GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (booksWithWords.isNotEmpty()) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.words_filter_book),
-                                    icon = Icons.Default.Book,
-                                    onClick = { menu = false; bookMenu = true },
-                                )
-                            }
                             if (!incognito) {
-                                YomuMenuItem(
-                                    text = stringResource(R.string.words_export),
-                                    icon = Icons.Default.FileDownload,
-                                    onClick = { menu = false; exportDialog = true },
-                                )
+                                listOf(
+                                    WordFormat.ANKI_APKG to R.string.words_export_apkg,
+                                    WordFormat.ANKI_TSV to R.string.words_export_anki,
+                                    WordFormat.CSV to R.string.words_export_csv,
+                                    WordFormat.QUIZLET to R.string.words_export_quizlet,
+                                    WordFormat.JSON to R.string.words_export_json,
+                                    WordFormat.MARKDOWN to R.string.words_export_md,
+                                ).forEach { (f, titleRes) ->
+                                    YomuMenuItem(
+                                        text = stringResource(titleRes),
+                                        icon = Icons.Default.FileDownload,
+                                        onClick = {
+                                            menu = false
+                                            val name = when (f) {
+                                                WordFormat.ANKI_TSV -> "yomu-words-anki"
+                                                WordFormat.QUIZLET -> "yomu-words-quizlet"
+                                                else -> "yomu-words"
+                                            }
+                                            exporters.getValue(f).launch("$name.${f.extension}")
+                                        },
+                                    )
+                                }
                                 YomuMenuItem(
                                     text = stringResource(R.string.words_send_ankidroid),
                                     icon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -292,20 +324,6 @@ fun WordsContent(
                                 )
                             }
                             YomuMenuItem(text = stringResource(R.string.words_import_csv), icon = Icons.Default.FileUpload, onClick = { menu = false; importCsv.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) })
-                        }
-                        YomuDropdownMenu(expanded = bookMenu, onDismissRequest = { bookMenu = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.words_all_books),
-                                icon = Icons.AutoMirrored.Filled.LibraryBooks, selected = bookFilter == null,
-                                onClick = { bookMenu = false; viewModel.bookFilter.value = null },
-                            )
-                            booksWithWords.forEach { (id, title) ->
-                                YomuMenuItem(
-                                    text = title,
-                                    icon = Icons.Default.Book, selected = bookFilter == id,
-                                    onClick = { bookMenu = false; viewModel.bookFilter.value = id },
-                                )
-                            }
                         }
                     }
                 }
@@ -427,15 +445,17 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
                 GlassTextField(tags, { tags = it }, label = { Text(stringResource(R.string.words_tags)) }, modifier = Modifier.fillMaxWidth())
                 word.bookTitle?.let { Text(stringResource(R.string.words_from_book, it), style = MaterialTheme.typography.bodySmall) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    TextButton(
-                        onClick = {
-                            val summary = listOfNotNull(
-                                term.trim().takeIf { it.isNotEmpty() },
-                                translation.trim().takeIf { it.isNotEmpty() } ?: definition.trim().takeIf { it.isNotEmpty() },
-                            ).joinToString(" — ")
-                            if (summary.isNotEmpty()) copyToClipboard(context, term, summary, sensitive = incognito)
-                        },
-                    ) { Text(stringResource(UiR.string.copy)) }
+                    val copySummary = listOfNotNull(
+                        term.trim().takeIf { it.isNotEmpty() },
+                        translation.trim().takeIf { it.isNotEmpty() } ?: definition.trim().takeIf { it.isNotEmpty() },
+                    ).joinToString(" — ")
+                    if (copySummary.isNotEmpty()) {
+                        CopyActionButton(
+                            text = copySummary,
+                            label = term,
+                            sensitive = incognito,
+                        )
+                    }
                     if (onOpenBook != null) TextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
                     TextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
                     TextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }

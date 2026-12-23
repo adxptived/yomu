@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap
 object SourceImageRegistry {
     private val clientsByHost = ConcurrentHashMap<String, () -> Call.Factory?>()
 
+    /** Invoked when a new extension client host is registered so cover loaders can clear pre-ready failures and retry. */
+    @Volatile var onUpdated: (() -> Unit)? = null
+
     fun register(url: String?, source: CatalogSource) {
         registerUrl(url, source)
     }
@@ -50,12 +53,16 @@ object SourceImageRegistry {
     }
 
     private fun registerHost(host: String, source: CatalogSource) {
+        var addedClient = false
         if (source is TachiyomiSource) {
-            clientsByHost[host] = { source.client }
+            addedClient = clientsByHost.put(host) { source.client } == null
         }
         val headers = runCatching { source.imageHeaders() }.getOrNull().orEmpty()
         if (headers.isNotEmpty()) {
             HostHeaders.register(host, headers)
+        }
+        if (addedClient) {
+            onUpdated?.invoke()
         }
     }
 

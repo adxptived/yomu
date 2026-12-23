@@ -56,6 +56,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -90,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Files
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.ChapterPickerDialog
 import app.yomu.core.ui.components.CoverAspectCache
 import app.yomu.core.ui.components.CoverImage
@@ -188,6 +190,10 @@ private fun BookDetailsContent(
     val subscription by viewModel.subscription.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel) {
+        viewModel.messages.collect { msg -> snackbar.showSnackbar(msg, withDismissAction = true) }
+    }
     var menu by rememberSaveable { mutableStateOf(false) }
     var showCoverViewer by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -291,6 +297,7 @@ private fun BookDetailsContent(
     Scaffold(
         modifier = Modifier.radialHost(wheel),
         contentWindowInsets = topLevelContentInsets(),
+        snackbarHost = { YomuSnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 modifier = Modifier.barBackdrop(toolbarBackdrop),
@@ -1091,7 +1098,7 @@ private fun TranslateBookDialog(viewModel: BookDetailsViewModel, onDismiss: () -
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.details_translate_book)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 Text(stringResource(R.string.details_translate_hint), style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     CommonLanguages.forEach { l ->

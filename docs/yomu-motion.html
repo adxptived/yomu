@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Yomu · Этюды движения</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#121117;color:#faf9ff;font:16px/1.5 system-ui;--t:1}
+main{max-width:760px;margin:auto;padding:6vh 18px}
+small{letter-spacing:.14em;color:#c3b8fa;font-weight:650}
+h1{font-size:clamp(30px,6vw,48px);letter-spacing:-.04em;margin:8px 0}
+p{color:#bfbcca;margin:4px 0 22px}
+section{background:radial-gradient(ellipse at 70% 130%,#916354,transparent 53%),radial-gradient(ellipse at 14% 90%,#514786,transparent 60%),#1e1e29;border-radius:28px;padding:24px 12px;margin:18px 0;border:1px solid #ffffff17}
+h2{font-size:17px;margin:0 10px 16px;font-weight:550}
+button{font:inherit;background:none;color:inherit;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:48px;border-radius:40px}
+button:hover{background:#ffffff10}
+svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;overflow:visible}
+.glass{background:linear-gradient(155deg,#ffffff20,transparent 60%),#19172388;box-shadow:inset 0 1px 1px #ffffff55,inset 0 -1px 1px #ffffff25,0 8px 24px #0b08253d;border-radius:34px}
+nav{max-width:396px;padding:5px;display:flex;margin:36px auto 22px;position:relative;isolation:isolate}
+nav button{flex:1;min-width:0;color:#e3deee}
+nav button[aria-pressed=true]{color:white}
+#lens{position:absolute;inset:5px auto 5px 5px;width:calc(20% - 2px);background:#ffffff26;border-radius:40px;z-index:-1;box-shadow:inset 0 1px 1px #ffffff38;transition:transform calc(320ms * var(--t)) cubic-bezier(.23,.86,.33,1.09)}
+output{display:block;text-align:center;font-size:14px}
+#tray{height:72px;display:grid;place-items:center;margin:22px auto}
+#panel{display:flex;align-items:center;width:56px;max-width:100%;overflow:hidden;transition:width calc(260ms * var(--t)) ease-in}
+#panel.open{width:344px;transition:width calc(390ms * var(--t)) cubic-bezier(.22,.84,.29,1)}
+#trigger{min-width:56px;height:56px}
+#options{display:flex;align-items:center;flex:1;justify-content:space-evenly;opacity:0;transition:opacity calc(80ms * var(--t));white-space:nowrap}
+.open #options{opacity:1;transition:opacity calc(140ms * var(--t)) calc(145ms * var(--t))}
+#options button{font-size:14px;min-width:46px}
+#options button[aria-pressed=true]{background:#e1d8ff;color:#241d39}
+#trigger path{transition:transform calc(320ms * var(--t)) ease;transform-origin:12px 12px}
+.open #trigger path:last-child{transform-origin:12px 17px;transform:rotate(-40deg)}
+footer{display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
+input{accent-color:#bfaaff}
+.row{display:flex;gap:8px;align-items:center;max-width:450px;margin:24px auto 14px}
+.row nav{flex:1;margin:0;--n:4}
+#lens{width:calc((100% - 10px)/var(--n))}
+nav button[hidden]{display:none}
+#resume{width:54px;height:54px;border:2px solid #ffffff30;border-top-color:#cdbaff}
+#resume svg{width:20px;fill:currentColor}
+#resume:active svg{transform:translateX(2px)}
+.demo{max-width:410px;margin:18px auto;background:#101012;padding:14px;border-radius:24px;overflow:hidden;font-size:14px}
+.demo button{min-width:44px;min-height:44px}
+.demo svg{width:21px}
+.bar,.scope,.chips,.tabs{display:flex;align-items:center;gap:6px}
+.tabs,.chips,.scope{height:48px;transition:opacity calc(160ms * var(--t)),transform calc(320ms * var(--t))}
+.tabs{font-size:18px;gap:14px}
+.tabs span+span{color:#aaa9b4}
+.bar{transition:transform calc(380ms * var(--t)) cubic-bezier(.2,.8,.2,1)}
+#find{justify-content:start;padding:0 14px;gap:9px;flex:1;color:#c5c3cb}
+.scope{margin-top:-48px;opacity:0;pointer-events:none;transform:translateY(12px)}
+.chips span,.scope span,.tags button{padding:7px 10px;background:#29282f;border-radius:30px;white-space:nowrap;font-size:13px}
+.chips span:first-child,.tags [aria-pressed=true]{background:#6552a2}
+.scope div{display:flex;justify-content:space-around;flex:1;min-width:0;padding:4px}
+.scope span{padding:6px 4px;font-size:clamp(10px,2.5vw,13px);background:none}
+.scope span:first-child{background:#ffffff20;flex:1;text-align:center}
+.searching .bar{transform:translateY(-48px)}
+.searching .tabs,.searching .chips{opacity:0;transform:translateY(-10px)}
+.searching .scope{opacity:1;pointer-events:auto;transform:translateY(-42px);transition-delay:calc(100ms * var(--t))}
+#filter{gap:4px}
+#filter b{display:grid;place-items:center;overflow:hidden;width:0;transition:width calc(240ms * var(--t));color:#dbcdff}
+#filter b:not(:empty){width:22px}
+#filter circle{transition:transform calc(240ms * var(--t))}
+.active #filter circle:first-of-type{transform:translateX(7px)}
+.active #filter circle:last-of-type{transform:translateX(-7px)}
+.sheet{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows calc(310ms * var(--t)),opacity calc(180ms * var(--t));margin-top:-32px}
+.sheet>div{overflow:hidden;background:#212127;border-radius:22px}
+.active .sheet{grid-template-rows:1fr;opacity:1}
+.tags{display:flex;flex-wrap:wrap;gap:6px;padding:14px}
+.tags button{background:#33323a}
+#apply{background:#6653a5;margin:10px;width:calc(100% - 20px)}
+#hint{color:#bdbbc8;display:block;padding:12px 4px 4px;font-size:13px}
+@media(max-width:420px){
+ main{padding:22px 8px}section{padding:18px 8px}.demo{padding:10px}
+ #options button{min-width:0;flex:1;padding:0;font-size:13px}
+ #options{min-width:0;flex:none;width:calc(100% - 56px)}
+ #find{font-size:13px;padding:0 8px}
+ .scope span{padding:6px 3px;font-size:10px}
+}
+</style>
+<main>
+<small>YOMU　 /　 MOTION STUDY</small>
+<h1>Стекло и жесты иконок</h1>
+<p>Нажимайте на значки. Повторный тап в эскизе проигрывает жест ещё раз.</p>
+<section>
+<h2>01　Как оживает выбранный раздел</h2>
+<div class="row"><nav class="glass">
+<div id="lens"></div>
+<button aria-label="Библиотека"><svg viewBox="0 0 24 24"><path d="M11 6Q7 3 2 5V19Q7 17 11 20Z"/><path d="M13 6Q17 3 22 5V19Q17 17 13 20Z"/></svg></button>
+<button aria-label="Активность"><svg viewBox="0 0 24 24"><rect x="3" y="11" width="4" height="10" rx="2"/><rect x="10" y="4" width="4" height="17" rx="2"/><rect x="17" y="8" width="4" height="13" rx="2"/></svg></button>
+<button aria-label="Каталог"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M17 7L14 14 7 17 10 10Z"/></svg></button>
+<button aria-label="Словарь"><svg viewBox="0 0 24 24"><path d="M2 6H15M8 3V6M12 6Q11 13 3 17M5 9L11 15"/><path d="M12 21L17 9 22 21M14 17H20"/></svg></button>
+<button aria-label="Настройки"><svg viewBox="0 0 24 24"><path d="M10 2H14L15 5 17 6 20 5 22 9 20 11V13L22 15 20 19 17 18 15 19 14 22H10L9 19 7 18 4 19 2 15 4 13V11L2 9 4 5 7 6 9 5Z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
+</nav><button class="glass" id="resume" aria-label="Продолжить"><svg viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"/></svg></button></div>
+<output id="name">Библиотека</output>
+<label style="display:block;text-align:center;margin-top:16px;font-size:14px"><input id="words" type="checkbox"> Показать вкладку «Слова»</label>
+</section>
+<section>
+<h2>02　Каталог · от поиска к фильтрам</h2>
+<div class="demo" id="catalog">
+<div class="tabs"><span>Обзор</span><span>Источники</span></div>
+<div class="bar"><button id="find" class="glass"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg><span>Поиск в каталоге</span></button><button class="glass" id="closeSearch" aria-label="Открыть поиск">•••</button></div>
+<div class="chips"><span>Все</span><span>Книги</span><span>Манга</span></div>
+<div class="scope" inert><div class="glass"><span>Глобально</span><span>Источники</span><span>История</span></div><button id="filter" aria-label="Фильтры" class="glass"><svg viewBox="0 0 24 24"><path d="M2 7H22M2 17H22"/><circle fill="#29282e" cx="8" cy="7" r="3"/><circle fill="#29282e" cx="16" cy="17" r="3"/></svg><b></b></button></div>
+<div class="sheet" inert><div><div class="tags"><button>Драма</button><button>Мистика</button><button>Фэнтези</button></div><button id="apply">Применить</button></div></div>
+<span id="hint">Нажмите на строку поиска</span>
+</div>
+<output>Выберите жанры и примените. Esc отменяет выбор.</output>
+</section>
+<section><h2>03　Скорость воспроизведения</h2>
+<div id="tray"><div id="panel" class="glass">
+<button id="trigger" aria-label="Скорость" aria-expanded="false" aria-controls="options"><svg viewBox="0 0 24 24"><path d="M3 15A10 10 0 0 1 21 15"/><path d="M12 17L17 11"/></svg></button>
+<div id="options" inert></div></div></div>
+<output id="rate">1× · Нажмите на спидометр</output></section>
+<footer><label><input type="checkbox" id="slow"> Замедлить в 3 раза</label><label><input type="checkbox" id="reduce"> Без движения</label></footer>
+</main>
+<script>
+const el=id=>document.getElementById(id), buttons=[...document.querySelectorAll('nav button')]
+const slow=el('slow'),reduce=el('reduce'),panel=el('panel'),options=el('options'),trigger=el('trigger')
+reduce.checked=matchMedia('(prefers-reduced-motion: reduce)').matches
+function timing(){
+ document.body.style.setProperty('--t',reduce.checked?0:slow.checked?3:1)
+ if(reduce.checked)document.getAnimations().forEach(a=>a.cancel())
+}
+slow.onchange=reduce.onchange=timing
+timing()
+const gestures=[
+ [['scaleX(.65)','scaleX(1.05)','right center'],['scaleX(.48)','scaleX(1.08)','left center']],
+ Array(3).fill(['scaleY(.52)','scaleY(1.12)','bottom']),
+ [null,['rotate(-42deg)','rotate(9deg)']],
+ [['translateY(3px)','translateY(-1px)'],['translateY(-3px)','translateY(1px)']],
+ [['rotate(-23deg)','rotate(4deg)']]
+]
+function select(i,play=true){
+ buttons.forEach((b,k)=>{b.setAttribute('aria-pressed',k===i);b.getAnimations({subtree:true}).forEach(a=>a.cancel())})
+ el('lens').style.transform='translateX('+100*buttons.slice(0,i).filter(b=>!b.hidden).length+'%)'
+ el('name').textContent=buttons[i].ariaLabel
+ if(!play||reduce.checked)return
+ gestures[i].forEach((g,j)=>{
+ if(!g)return
+ const part=buttons[i].firstElementChild.children[j]
+ part.style.transformBox='fill-box'
+ part.style.transformOrigin=g[2]||'center'
+ part.animate(['none',g[0],g[1],'none'].map(transform=>({transform})),{duration:330*(slow.checked?3:1),delay:j*28*(slow.checked?3:1),easing:'ease-in-out'})
+ })
+}
+buttons.forEach((b,i)=>b.onclick=()=>select(i))
+function layout(){
+ buttons[3].hidden=!el('words').checked
+ document.querySelector('nav').style.setProperty('--n',buttons[3].hidden?4:5)
+ const i=buttons.findIndex(b=>!b.hidden&&b.ariaPressed==='true')
+ select(Math.max(i,0),false)
+}
+el('words').onchange=layout
+layout()
+el('resume').onclick=()=>el('name').textContent='Продолжить · отдельная кнопка'
+const catalog=el('catalog'),scope=document.querySelector('.scope'),sheet=document.querySelector('.sheet'),tags=[...document.querySelectorAll('.tags button')]
+let saved=[]
+function filters(open){
+ catalog.classList.toggle('active',open)
+ sheet.inert=!open
+ el('filter').setAttribute('aria-expanded',open)
+ tags.forEach(b=>b.setAttribute('aria-pressed',saved.includes(b)))
+ el('filter').querySelector('b').textContent=saved.length||''
+ el('hint').textContent=open?'Выберите жанры':saved.length?saved.map(b=>b.textContent).join(' · '):'Нажмите на фильтры справа'
+}
+function search(open){
+ filters(false)
+ catalog.classList.toggle('searching',open)
+ scope.inert=!open
+ el('find').querySelector('span').textContent=open?'Название или автор':'Поиск в каталоге'
+ el('closeSearch').textContent=open?'✕':'•••'
+ el('closeSearch').ariaLabel=open?'Закрыть поиск':'Открыть поиск'
+ if(!open)el('hint').textContent='Нажмите на строку поиска'
+}
+el('find').onclick=()=>search(true)
+el('closeSearch').onclick=()=>search(scope.inert)
+el('filter').onclick=()=>filters(sheet.inert)
+tags.forEach(b=>b.onclick=()=>b.setAttribute('aria-pressed',b.ariaPressed!=='true'))
+el('apply').onclick=()=>{saved=tags.filter(b=>b.ariaPressed==='true');filters(false);el('filter').focus()}
+function expand(open){
+ panel.classList.toggle('open',open)
+ trigger.setAttribute('aria-expanded',open)
+ options.inert=!open
+ if(!open)trigger.focus({preventScroll:true})
+}
+trigger.onclick=()=>expand(options.inert)
+document.onkeydown=e=>{
+ if(e.key!=='Escape')return
+ if(!options.inert)expand(false)
+ else if(!sheet.inert){filters(false);el('filter').focus()}
+ else if(!scope.inert){search(false);el('find').focus()}
+}
+for(const x of ['0,75','1','1,25','1,5','2']){
+ const b=document.createElement('button')
+ b.textContent=x+'×'
+ b.setAttribute('aria-pressed',x==='1')
+ b.onclick=()=>{
+ for(const item of options.children)item.setAttribute('aria-pressed',item===b)
+ el('rate').textContent=b.textContent+' · Нажмите на спидометр'
+ expand(false)
+ }
+ options.append(b)
+}
+</script>
+</html>

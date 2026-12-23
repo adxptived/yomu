@@ -33,25 +33,29 @@ class AppLauncherIcons(private val context: Context) : LauncherIcons, DefaultLif
 
     override val icons: List<LauncherIcon> = aliases.map { it.icon }
 
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val prefs by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
 
     /** The pick, kept here so a process that dies before the switch does not lose it. */
-    private var picked: String? = prefs.getString(KEY, null)?.takeIf { id -> aliases.any { it.icon.id == id } }
+    @Volatile private var picked: String? = null
+    @Volatile private var prefsLoaded = false
 
     /** What the launcher shows now. */
-    @Volatile private var applied = read()
-    private val _current = MutableStateFlow(picked ?: applied)
+    @Volatile private var applied: String? = null
+    private val applyLock = Any()
+    private val _current = MutableStateFlow(DEFAULT)
     override val current: StateFlow<String> = _current.asStateFlow()
 
-    /** Applies a stored pick whenever the app goes to the background (the switch there never closes a screen). */
+    /** Registers the lifecycle observer on Main without doing SharedPreferences or PackageManager IPC on Main. */
     fun start() {
-        apply()
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }
 
     override fun select(id: String) {
         if (aliases.none { it.icon.id == id }) return
         picked = id
+        prefsLoaded = true
         prefs.edit().putString(KEY, id).apply()
         _current.value = id
     }
@@ -60,24 +64,32 @@ class AppLauncherIcons(private val context: Context) : LauncherIcons, DefaultLif
         apply()
     }
 
-    /** Switches the aliases to the picked icon; also cleans up a state with several aliases enabled. */
+    /** Switches the aliases to the picked icon; also cleans up a state with several aliases enabled. Safe to call on IO. */
     fun apply() {
-        val id = picked ?: _current.value
-        val target = aliases.firstOrNull { it.icon.id == id } ?: return
-        val pm = context.packageManager
-        val enabled = aliases.filter { isEnabled(pm, it) }
-        if (enabled.size == 1 && enabled.first() === target) {
-            applied = id
-            return
-        }
-        runCatching {
-            // The new entry first: for a moment the launcher may list two icons, but never none.
-            pm.setComponentEnabledSetting(component(target), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
-            aliases.filter { it !== target }.forEach {
-                pm.setComponentEnabledSetting(component(it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+        synchronized(applyLock) {
+            if (!prefsLoaded) {
+                picked = prefs.getString(KEY, null)?.takeIf { id -> aliases.any { it.icon.id == id } }
+                prefsLoaded = true
             }
-            applied = id
-        }.onFailure { Timber.w(it, "Could not switch the launcher icon to %s", id) }
+            val currentApplied = applied ?: read().also { applied = it }
+            val effective = picked ?: currentApplied
+            if (_current.value != effective) _current.value = effective
+            val target = aliases.firstOrNull { it.icon.id == effective } ?: return
+            val pm = context.packageManager
+            val enabled = aliases.filter { isEnabled(pm, it) }
+            if (enabled.size == 1 && enabled.first() === target) {
+                applied = effective
+                return
+            }
+            runCatching {
+                // The new entry first: for a moment the launcher may list two icons, but never none.
+                pm.setComponentEnabledSetting(component(target), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+                aliases.filter { it !== target }.forEach {
+                    pm.setComponentEnabledSetting(component(it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+                }
+                applied = effective
+            }.onFailure { Timber.w(it, "Could not switch the launcher icon to %s", effective) }
+        }
     }
 
     private fun isEnabled(pm: PackageManager, a: Alias): Boolean = when (pm.getComponentEnabledSetting(component(a))) {

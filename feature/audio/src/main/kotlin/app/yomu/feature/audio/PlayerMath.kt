@@ -14,6 +14,9 @@ data class ChapterSpan(val startMs: Long, val endMs: Long) {
 }
 
 internal object PlayerMath {
+    fun sleepFraction(remainingMs: Long, durationMs: Long): Float =
+        if (durationMs > 0) (remainingMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
     /** Unknown durations must not prevent seeking; known tracks clamp at both ends. */
     fun skipPosition(positionMs: Long, deltaMs: Long, durationMs: Long): Long {
         val target = (positionMs + deltaMs).coerceAtLeast(0)

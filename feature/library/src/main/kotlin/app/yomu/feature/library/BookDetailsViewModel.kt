@@ -3,7 +3,6 @@ package app.yomu.feature.library
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -38,9 +37,12 @@ import app.yomu.feature.catalog.rankedResults
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -83,6 +85,8 @@ class BookDetailsViewModel(
             runCatching { SettingsJson.decodeFromString(BookReaderSettings.serializer(), raw).retainHonorifics }.getOrDefault(false)
         } ?: false
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
     private val _pendingConsent = MutableStateFlow<CloudConsentRequest?>(null)
     val pendingConsent: StateFlow<CloudConsentRequest?> = _pendingConsent.asStateFlow()
     private var retryAfterConsent: (() -> Unit)? = null
@@ -176,16 +180,16 @@ class BookDetailsViewModel(
         val state = trackSearch.value ?: return@launch
         trackSearch.value = state.copy(loading = true, error = null)
         runCatchingApp { trackers.bindBook(bookId, state.service, result) }
-            .onSuccess { trackSearch.value = null; Toast.makeText(context, context.getString(app.yomu.feature.catalog.R.string.track_linked, state.service.displayName), Toast.LENGTH_SHORT).show() }
+            .onSuccess { trackSearch.value = null; _messages.tryEmit(context.getString(app.yomu.feature.catalog.R.string.track_linked, state.service.displayName)) }
             .onFailure { e -> trackSearch.update { it?.copy(loading = false, error = e) } }
     }
     override fun updateTrack(track: TrackEntity, transform: (TrackEntry) -> TrackEntry) = viewModelScope.launch(ScreenErrors) {
         runCatchingApp { trackers.edit(track, transform) }
-            .onSuccess { if (!it) Toast.makeText(context, app.yomu.feature.catalog.R.string.track_pending, Toast.LENGTH_SHORT).show() }
-            .onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.tracking_error), Toast.LENGTH_LONG).show() }
+            .onSuccess { if (!it) _messages.tryEmit(context.getString(app.yomu.feature.catalog.R.string.track_pending)) }
+            .onFailure { _messages.tryEmit(it.message ?: context.getString(R.string.tracking_error)) }
     }
     override fun unbindTrack(track: TrackEntity, removeRemote: Boolean) = viewModelScope.launch(ScreenErrors) {
-        runCatchingApp { trackers.unbind(track, removeRemote) }.onFailure { Toast.makeText(context, it.message ?: context.getString(R.string.tracking_error), Toast.LENGTH_LONG).show() }
+        runCatchingApp { trackers.unbind(track, removeRemote) }.onFailure { _messages.tryEmit(it.message ?: context.getString(R.string.tracking_error)) }
     }
 
     fun save(updated: Book) = viewModelScope.launch(ScreenErrors) { books.update(updated) }
@@ -269,7 +273,7 @@ class BookDetailsViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                Toast.makeText(context, error.message ?: context.packageName, Toast.LENGTH_LONG).show()
+                _messages.tryEmit(app.yomu.core.ui.components.errorMessage(context, error))
             }
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Dns
@@ -60,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -83,9 +86,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.common.AppError
+import app.yomu.core.common.ErrorLog
+import app.yomu.core.common.ErrorRedaction
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun EmptyState(
@@ -222,6 +231,32 @@ private fun errorDetails(e: AppError, message: String): String? = when (e) {
     else -> e.technicalDetails?.takeIf { it != message && it.length > 3 }
 }
 
+private fun buildDiagnosticDetails(error: Throwable, details: String?): String = ErrorRedaction.redact(
+    buildString {
+        val now = Instant.now()
+        val local = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z", Locale.US)
+            .withZone(ZoneId.systemDefault())
+            .format(now)
+        ErrorLog.currentVersion()?.let { appendLine("Version: $it") }
+        appendLine("Time: $local (${now})")
+        ErrorLog.currentScreen()?.let { appendLine("Screen: $it") }
+        appendLine("Stage: ${ErrorLog.currentStage().code}")
+        if (!details.isNullOrBlank()) appendLine("Details: $details")
+        appendLine("Exception: ${error::class.java.name}${error.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}")
+        var cause = error.cause
+        val seen = mutableSetOf<Throwable>(error)
+        while (cause != null && seen.add(cause)) {
+            appendLine("Caused by: ${cause::class.java.name}${cause.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty()}")
+            cause = cause.cause
+        }
+        val frames = error.stackTrace.take(6)
+        if (frames.isNotEmpty()) {
+            appendLine("Stack:")
+            frames.forEach { appendLine("  at $it") }
+        }
+    }.trimEnd(),
+)
+
 /**
  * Full screen error: an icon, a short title, a plain explanation, actions and, for unexpected errors,
  * collapsible technical details that can be copied for a bug report.
@@ -240,6 +275,7 @@ fun ErrorState(
     val message = errorMessage(context, e)
     val genericMessage = stringResource(R.string.error_generic)
     val details = remember(e, message) { errorDetails(e, message) }
+    val richDetails = remember(error, details) { if (details != null) buildDiagnosticDetails(error, details) else null }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -296,24 +332,33 @@ fun ErrorState(
                 ) {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                         modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.m)) {
+                        Column(Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.m)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(R.string.error_details),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                CopyActionButton(text = richDetails ?: details)
+                            }
                             SelectionContainer {
                                 Text(
-                                    details,
+                                    richDetails ?: details,
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 14,
+                                    maxLines = 12,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(end = Dimens.s),
                                 )
-                            }
-                            TextButton(onClick = { copyText(context, details) }, modifier = Modifier.align(Alignment.End)) {
-                                Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp))
-                                Text(stringResource(R.string.copy), Modifier.padding(start = Dimens.xs))
                             }
                         }
                     }
@@ -333,6 +378,122 @@ fun copyText(
     if (!app.yomu.core.common.Share.copyToClipboard(context, label, text, sensitive)) return
     if (android.os.Build.VERSION.SDK_INT < 33) {
         android.widget.Toast.makeText(context, R.string.copied, android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Compact action button that copies [text], triggers a confirm haptic, and morphs to a confirmation state. */
+@Composable
+fun CopyActionButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    label: String = "Yomu",
+    sensitive: Boolean = false,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = rememberHaptic()
+    val reduce = LocalReduceMotion.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500L)
+            copied = false
+        }
+    }
+    TextButton(
+        onClick = {
+            copyText(context, text, label, sensitive)
+            haptic.confirm()
+            copied = true
+        },
+        modifier = modifier,
+    ) {
+        if (reduce) {
+            Icon(
+                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                stringResource(if (copied) R.string.copied else R.string.copy),
+                modifier = Modifier.padding(start = Dimens.xs),
+            )
+        } else {
+            AnimatedContent(
+                targetState = copied,
+                transitionSpec = {
+                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                        fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                },
+                label = "copy-action",
+            ) { isCopied ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        stringResource(if (isCopied) R.string.copied else R.string.copy),
+                        modifier = Modifier.padding(start = Dimens.xs),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Compact glass icon button that copies [text], triggers a confirm haptic, and morphs from copy to check. */
+@Composable
+fun CopyIconButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    label: String = "Yomu",
+    sensitive: Boolean = false,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = rememberHaptic()
+    val reduce = LocalReduceMotion.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1500L)
+            copied = false
+        }
+    }
+    val fallbackDescription = stringResource(if (copied) R.string.copied else R.string.copy)
+    GlassIconButton(
+        onClick = {
+            copyText(context, text, label, sensitive)
+            haptic.confirm()
+            copied = true
+        },
+        modifier = modifier,
+        enabled = enabled,
+    ) {
+        if (reduce) {
+            Icon(
+                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                contentDescription = contentDescription ?: fallbackDescription,
+                modifier = Modifier.size(20.dp),
+            )
+        } else {
+            AnimatedContent(
+                targetState = copied,
+                transitionSpec = {
+                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
+                        fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                },
+                label = "copy-icon",
+            ) { isCopied ->
+                Icon(
+                    if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    contentDescription = contentDescription ?: fallbackDescription,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
     }
 }
 

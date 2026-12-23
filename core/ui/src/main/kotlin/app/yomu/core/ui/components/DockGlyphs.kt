@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-/** Keep the same silhouette while the dock crossfades between outline and fill. */
+/** Keep the same silhouette for outline, selected and animated dock artwork. */
 private fun dockGlyph(name: String, filled: Boolean, draw: PathBuilder.() -> Unit) =
     ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
         val ink = SolidColor(Color.Black)

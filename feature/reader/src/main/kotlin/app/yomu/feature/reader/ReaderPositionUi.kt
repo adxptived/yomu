@@ -1,5 +1,20 @@
 package app.yomu.feature.reader
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import app.yomu.core.ui.components.animateMotionFloat
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import app.yomu.core.ui.components.ExpandVisibility
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -46,7 +61,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -96,7 +110,9 @@ internal fun PageChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     spread: IntRange? = null,
+    layoutPreview: Boolean = false,
 ) {
+    val colors = MaterialTheme.colorScheme
     val label = if (spread != null) {
         stringResource(R.string.reader_spread_short, spread.first + 1, spread.last + 1, pages)
     } else {
@@ -104,7 +120,17 @@ internal fun PageChip(
     }
     ReaderPositionButton(onClick, modifier) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
+            if (layoutPreview) {
+                val ready = animateMotionFloat(if (approximate) 0f else 1f, "layout-ready")
+                val position = animateMotionFloat((page - 1f) / (pages - 1).coerceAtLeast(1), "layout-position")
+                Canvas(Modifier.size(16.dp)) {
+                    val u = size.width / 16
+                    val w = (9f + ready.value * 2f) * u
+                    drawRect(colors.onSurface, Offset(center.x - w / 2, u), Size(w, 14f * u), style = Stroke(u))
+                    val y = (4f + 8f * position.value) * u
+                    drawLine(colors.primary, Offset(center.x - 3 * u, y), Offset(center.x + 3 * u, y), 2 * u)
+                }
+            } else Icon(Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
@@ -208,6 +234,8 @@ internal fun GoToPageDialog(
     onPercent: (Float) -> Unit,
     onDismiss: () -> Unit,
     initialMode: JumpMode = JumpMode.PAGE,
+    reverseThumbnails: Boolean = false,
+    thumbnail: (@Composable (Int) -> Unit)? = null,
     onHistory: (() -> Unit)? = null,
 ) {
     var byPercent by rememberSaveable { mutableStateOf(initialMode == JumpMode.PERCENT) }
@@ -245,6 +273,38 @@ internal fun GoToPageDialog(
                     selectedIndex = if (byPercent) 1 else 0,
                     onSelect = { byPercent = it == 1 },
                 )
+                if (thumbnail != null) {
+                    val strip = rememberLazyListState(initialFirstVisibleItemIndex = (page - 2).coerceAtLeast(0))
+                    ExpandVisibility(!byPercent) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth().height(92.dp),
+                            state = strip,
+                            reverseLayout = reverseThumbnails,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(pages, key = { it }) { index ->
+                                val current = index + 1 == page
+                                val label = stringResource(R.string.reader_page_n, index + 1)
+                                val shape = MaterialTheme.shapes.small
+                                Box(
+                                    Modifier.width(62.dp).height(92.dp).clip(shape)
+                                        .selectable(current, role = Role.Button) { if (!byPercent) onPage(index + 1) }
+                                        .semantics { contentDescription = label }
+                                        .then(if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+                                        .padding(3.dp),
+                                ) {
+                                    thumbnail(index)
+                                    Text(
+                                        (index + 1).toString(), style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.align(Alignment.BottomCenter)
+                                            .background(MaterialTheme.colorScheme.surface, CircleShape).padding(horizontal = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 GlassTextField(
                     value = text,
                     onValueChange = { v -> text = v.filter(Char::isDigit).take(10) },

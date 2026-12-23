@@ -77,7 +77,15 @@ val dataModule = module {
     single { ReadingHistoryRepository(get(), get()) }
     single { YouTubeClient { get<NetworkClients>().client } }
     single { AudiobookStore(androidContext(), get(), { get<NetworkClients>().client }, get()) }
-    single { AudioSubscriptionRepository(get(), get(), get(), { get<NetworkClients>().client }) }
+    single {
+        AudioSubscriptionRepository(
+            db = get(),
+            books = get(),
+            audiobooks = get(),
+            client = { get<NetworkClients>().client },
+            onSubscriptionsChanged = { runCatching { get<WorkScheduler>().scheduleSubscriptions() } },
+        )
+    }
     single { AudiobookDownloader(androidContext(), get()) { get<NetworkClients>().downloadClient } }
     single { ImportService(androidContext(), get(), get(), get(), get()) }
     single { app.yomu.data.library.ImportReportStore(androidContext()) }

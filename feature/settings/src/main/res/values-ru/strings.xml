@@ -874,6 +874,7 @@
     <string name="set_notify_tasks_sum">Перевод книги и другие долгие задачи</string>
     <string name="set_notify_reminders">Напоминаниях о повторении</string>
     <string name="set_notify_reminders_sum">Ежедневное напоминание повторить слова (время — в разделе «Перевод и словарь»)</string>
+    <string name="set_notify_reminders_off_sum">Выключено в разделе «Перевод и словарь» — включите там, чтобы задать время</string>
     <string name="set_notify_app_update">Обновлениях приложения</string>
     <string name="set_notify_app_update_sum">Скачанное обновление Yomu готово к установке или его не удалось скачать</string>
     <string name="notif_update_downloading">Скачивается Yomu %1$s</string>
@@ -903,6 +904,7 @@
     <string name="set_group_trackers">Трекеры и синхронизация</string>
     <string name="set_group_downloads">Загрузки и хранилище</string>
     <string name="set_group_backup">Резервные копии</string>
+    <string name="set_group_security">Приватность и безопасность</string>
     <string name="set_group_about">О приложении</string>
     <string name="set_group_personalization">Персонализация</string>
     <string name="set_group_online">Онлайн-сервисы</string>

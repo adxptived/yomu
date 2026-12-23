@@ -85,7 +85,13 @@ fun Modifier.searchRevealContent(): Modifier {
 }
 
 @Composable
-fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Composable (Boolean) -> Unit) {
+fun SearchTransition(
+    searching: Boolean,
+    focus: FocusRequester,
+    openMillis: Int = YomuMotion.SEARCH_OPEN_MS,
+    alignment: Alignment = Alignment.TopStart,
+    content: @Composable (Boolean) -> Unit,
+) {
     if (LocalReduceMotion.current) {
         content(searching)
         LaunchedEffect(searching) { if (searching) focus.requestFocus() }
@@ -95,7 +101,7 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
     val reveal = transition.animateFloat(
         transitionSpec = {
             tween(
-                if (targetState) YomuMotion.SEARCH_OPEN_MS else YomuMotion.SEARCH_CLOSE_MS,
+                if (targetState) openMillis else YomuMotion.SEARCH_CLOSE_MS,
                 easing = GlassEase,
             )
         },
@@ -109,7 +115,7 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
         }
     }
     transition.AnimatedContent(
-        contentAlignment = Alignment.TopStart,
+        contentAlignment = alignment,
         transitionSpec = {
             // Keep the text and close action on the same GlassEase curve as the capsule. A linear fade here
             // made the content appear to drift behind the expanding glass, especially on the 0.5× reference pass.
@@ -125,7 +131,7 @@ fun SearchTransition(searching: Boolean, focus: FocusRequester, content: @Compos
             }
             (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ ->
                 tween(
-                    if (targetState) YomuMotion.SEARCH_OPEN_MS else YomuMotion.SEARCH_CLOSE_MS,
+                    if (targetState) openMillis else YomuMotion.SEARCH_CLOSE_MS,
                     easing = GlassEase,
                 )
             })

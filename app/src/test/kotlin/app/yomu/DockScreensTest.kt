@@ -43,6 +43,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.LocalAnimatedDock
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.PillTab
 import app.yomu.core.ui.components.PillTabRow
@@ -384,6 +385,102 @@ class DockScreensTest {
             compose.waitForIdle()
             assertEquals(false, joined(y))
         }
+    }
+
+    @Test
+    @OptIn(ExperimentalRoborazziApi::class)
+    fun dockFramesAndCancelledPress() {
+        var selected by mutableIntStateOf(0)
+        var selections = 0
+        var animated by mutableStateOf(true)
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.LIGHT)) {
+                CompositionLocalProvider(LocalAnimatedDock provides animated) {
+                    FloatingNavBar(
+                        NavTab.entries.map { it.item() }, selected, true,
+                        { selected = it; selections++ }, windowInsets = WindowInsets(0),
+                    )
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(500)
+        val library = compose.onNodeWithText("Library")
+        library.performTouchInput {
+            down(center)
+            moveTo(center.copy(x = center.x + 1f))
+            cancel()
+        }
+        compose.mainClock.advanceTimeBy(500)
+        library.assertIsSelected()
+        assertEquals(0, selections)
+        for (tab in listOf("Catalog", "Library")) {
+            compose.onNodeWithText(tab).performClick()
+            compose.mainClock.advanceTimeByFrame()
+            repeat(5) { frame ->
+                if (frame > 0) compose.mainClock.advanceTimeBy(200, ignoreFrameDuration = true)
+                captureScreenRoboImage("build/outputs/roborazzi/dock_motion/${tab}_${frame * 25}.png")
+            }
+            compose.onNodeWithText(tab).assertIsSelected()
+        }
+        assertEquals(2, selections)
+        compose.mainClock.advanceTimeBy(1000)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_motion/Library_settled.png")
+        animated = false
+        compose.mainClock.advanceTimeBy(500)
+        captureScreenRoboImage("build/outputs/roborazzi/dock_motion/Library_original.png")
+        compose.mainClock.autoAdvance = true
+    }
+
+    @Test
+    @OptIn(ExperimentalRoborazziApi::class)
+    fun dockBaselineAndMotionOnTheSameClock() {
+        var selected by mutableIntStateOf(0)
+        var animated by mutableStateOf(false)
+        var reduce by mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                CompositionLocalProvider(LocalAnimatedDock provides animated, LocalReduceMotion provides reduce) {
+                    FloatingNavBar(
+                        NavTab.entries.map { it.item() }, selected, true,
+                        { selected = it; clicks++ }, windowInsets = WindowInsets(0),
+                    )
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        val dir = "build/outputs/roborazzi/dock_compare"
+        for (variant in listOf("before", "after")) {
+            animated = variant == "after"
+            selected = 0
+            compose.mainClock.advanceTimeBy(1200)
+            compose.onNodeWithText("Catalog").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            repeat(9) { frame ->
+                if (frame > 0) compose.mainClock.advanceTimeBy(100, ignoreFrameDuration = true)
+                captureScreenRoboImage("$dir/${variant}_$frame.png")
+            }
+        }
+        for (at in listOf(240L, 560L)) {
+            compose.onNodeWithText("Library").performClick()
+            compose.mainClock.advanceTimeBy(at)
+            compose.onNodeWithText("Catalog").performClick()
+            compose.mainClock.advanceTimeBy(1000)
+            compose.onNodeWithText("Catalog").assertIsSelected()
+        }
+        for (tab in listOf("Library", "Activity", "Catalog", "Words", "Settings")) {
+            compose.onNodeWithText(tab).performClick()
+            compose.mainClock.advanceTimeBy(48)
+        }
+        compose.onNodeWithText("Settings").assertIsSelected()
+        reduce = true
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("Catalog").performClick()
+        compose.mainClock.advanceTimeBy(32)
+        compose.onNodeWithText("Catalog").assertIsSelected()
+        assertEquals(12, clicks)
+        compose.mainClock.autoAdvance = true
     }
 
     @Test fun standard() = render("dock_accent_standard")

@@ -231,7 +231,8 @@ internal fun <T> PreferenceChoice(
     onSelect: (T) -> Unit,
     icon: ImageVector? = null,
     summary: String? = null,
-) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceChoice(title, options, selected, onSelect, icon, summary) }
+    optionIcons: Map<T, ImageVector> = emptyMap(),
+) = SettingsPreference(title) { app.yomu.core.ui.components.PreferenceChoice(title, options, selected, onSelect, icon, summary, optionIcons) }
 
 @Composable
 internal fun SliderSetting(

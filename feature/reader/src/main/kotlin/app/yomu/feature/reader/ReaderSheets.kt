@@ -88,6 +88,19 @@ internal fun TocSheet(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     YomuSheet(onDismiss = onDismiss) {
+        // Keep each scroll anchor while AnimatedContent disposes the outgoing list.
+        val currentIndex = remember(toc, currentChapter) {
+            toc.indexOfLast { it.chapter <= currentChapter }.coerceAtLeast(0)
+        }
+        val contents = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
+        val matches = rememberLazyListState()
+        val bookmarkList = rememberLazyListState()
+        val highlightList = rememberLazyListState()
+        LaunchedEffect(query) {
+            if (query.isNotBlank()) matches.scrollToItem(0)
+        }
+        // Capture the anchor before the outgoing tab is resized to the incoming viewport.
+        var anchor by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         YomuOptions(
             labels = listOf(
                 stringResource(R.string.reader_toc),
@@ -95,7 +108,15 @@ internal fun TocSheet(
                 stringResource(R.string.reader_highlights_n, highlights.size),
             ),
             selectedIndex = tab,
-            onSelect = { tab = it },
+            onSelect = { next ->
+                val list = if (query.isBlank()) contents else matches
+                if (tab == 0 && next != 0) {
+                    anchor = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+                } else if (tab != 0 && next == 0) {
+                    anchor?.let { (index, offset) -> list.requestScrollToItem(index, offset) }
+                }
+                tab = next
+            },
             modifier = Modifier.padding(horizontal = Dimens.l),
         )
         ExpandVisibility(visible = tab == 0 && toc.size >= 12) {
@@ -108,7 +129,7 @@ internal fun TocSheet(
             )
         }
         val maxSheetHeight by animateDpAsState(
-            targetValue = if (tab == 0 && toc.size >= 12) 448.dp else 560.dp,
+            targetValue = if (toc.size >= 12) 448.dp else 560.dp,
             animationSpec = motionSpec(tween(YomuMotion.EXPAND_MS, easing = GlassEase)),
             label = "toc-sheet-height",
         )
@@ -129,7 +150,6 @@ internal fun TocSheet(
                     0 -> if (toc.isEmpty()) {
                         SheetEmpty(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_toc_empty))
                     } else {
-                        val currentIndex = toc.indexOfLast { it.chapter <= currentChapter }.coerceAtLeast(0)
                         val shown = remember(toc, query) {
                             if (query.isBlank()) {
                                 toc.indices.toList()
@@ -137,11 +157,7 @@ internal fun TocSheet(
                                 toc.indices.filter { toc[it].title.contains(query.trim(), ignoreCase = true) }
                             }
                         }
-                        val listState =
-                            rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
-                        LaunchedEffect(query, currentIndex) {
-                            listState.scrollToItem(if (query.isBlank()) (currentIndex - 3).coerceAtLeast(0) else 0)
-                        }
+                        val listState = if (query.isBlank()) contents else matches
                         if (shown.isEmpty()) {
                             SheetEmpty(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.reader_toc_search_none))
                         } else {
@@ -214,7 +230,7 @@ internal fun TocSheet(
                     1 -> if (bookmarks.isEmpty()) {
                         SheetEmpty(Icons.Outlined.Bookmarks, stringResource(R.string.reader_bookmarks_empty))
                     } else {
-                        LazyColumn {
+                        LazyColumn(state = bookmarkList) {
                             itemsIndexed(bookmarks, key = { _, b -> b.id }) { idx, b ->
                                 if (idx > 0) SheetRowDivider()
                                 ListItem(
@@ -234,7 +250,7 @@ internal fun TocSheet(
                     else -> if (highlights.isEmpty()) {
                         SheetEmpty(Icons.Outlined.BorderColor, stringResource(R.string.reader_highlights_empty))
                     } else {
-                        LazyColumn {
+                        LazyColumn(state = highlightList) {
                             itemsIndexed(highlights, key = { _, h -> h.id }) { idx, h ->
                                 if (idx > 0) SheetRowDivider()
                                 ListItem(

@@ -631,19 +631,27 @@ class CatalogSmartFeedScreensTest {
         compose.onNode(hasText("Isekai") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         awaitText("Apply · 1")
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_groups.png")
-        compose.onNodeWithContentDescription("Groups").performClick()
+        val resetBounds = compose.onNodeWithContentDescription("Reset").getUnclippedBoundsInRoot()
+        fun verifyActionColumn(layout: String) {
+            val button = compose.onNodeWithContentDescription(layout)
+            val bounds = button.getUnclippedBoundsInRoot()
+            assertEquals(resetBounds.left, bounds.left)
+            assertEquals(resetBounds.right, bounds.right)
+            button.performClick()
+        }
+        verifyActionColumn("Groups")
         compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.GRID }
         awaitText("Isekai")
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_grid.png")
-        compose.onNodeWithContentDescription("Grid").performClick()
+        verifyActionColumn("Grid")
         compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.CHIPS }
         awaitText("Isekai")
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_chips.png")
-        compose.onNodeWithContentDescription("Chips").performClick()
+        verifyActionColumn("Chips")
         compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.LIST }
         awaitText("Isekai")
         compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("build/outputs/roborazzi/catalog_tags_list.png")
-        compose.onNodeWithContentDescription("List").performClick()
+        verifyActionColumn("List")
         compose.waitUntil(5_000) { runBlocking { settings.catalogSearchTagsLayout.get() } == SearchTagsLayout.GROUPS }
         compose.onNodeWithText("Filters").performClick()
         compose.onNodeWithText("Manga").performClick()
@@ -686,6 +694,21 @@ class CatalogSmartFeedScreensTest {
         compose.onNodeWithContentDescription("Reset").performClick()
         compose.onNodeWithText("Apply").performClick()
         compose.waitUntil(5_000) { compose.onAllNodes(hasContentDescription("Reset") and isEnabled()).fetchSemanticsNodes().isEmpty() }
+        filter.performClick()
+        awaitText("Genres and tags")
+        compose.onNode(hasText("Isekai") and hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
+        compose.onNodeWithText("Apply · 1").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
+        awaitText("Isekai")
+        val applied = compose.onNodeWithText("Isekai").getUnclippedBoundsInRoot()
+        val scopes = compose.onNode(hasText("History") and hasClickAction()).getUnclippedBoundsInRoot()
+        assertTrue("Applied tags belong below the scopes", applied.top >= scopes.bottom)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/catalog_applied_tag.png")
+        filter.performClick()
+        awaitText("Genres and tags")
+        compose.onNodeWithContentDescription("Reset").performClick()
+        compose.onNodeWithText("Apply").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("History").performClick()
         compose.onNodeWithContentDescription("Filters").assertIsDisplayed()
         compose.onNodeWithText("Global").performClick()

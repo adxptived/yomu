@@ -135,6 +135,7 @@ class AudioPlaybackService : MediaSessionService() {
     private var saveJob: Job? = null
     private var sleepJob: Job? = null
     private var sleepAt = 0L
+    private var sleepDurationMs = 0L
     private var sleepChapter = false
     private var listeningSince = 0L
     private var pausedAt = 0L
@@ -1031,10 +1032,12 @@ class AudioPlaybackService : MediaSessionService() {
         sleepVolume = 1f
         player.volume = gainFactor
         sleepAt = 0
+        sleepDurationMs = 0L
         sleepChapter = false
         when {
             minutes > 0 -> {
-                sleepAt = System.currentTimeMillis() + minutes * 60_000L
+                sleepDurationMs = minutes * 60_000L
+                sleepAt = System.currentTimeMillis() + sleepDurationMs
                 sleepJob = scope.launch {
                     delay(minutes * 60_000L - SLEEP_FADE_MS)
                     // Fade out instead of cutting off mid-sentence.
@@ -1048,6 +1051,7 @@ class AudioPlaybackService : MediaSessionService() {
                     sleepVolume = 1f
                     player.volume = gainFactor
                     sleepAt = 0
+                    sleepDurationMs = 0L
                     publish()
                 }
             }
@@ -1073,13 +1077,15 @@ class AudioPlaybackService : MediaSessionService() {
     private fun currentNav() = AudioPositions.current(nav, player.currentMediaItemIndex, player.currentPosition)
 
     private fun publish(error: String? = null, loading: Long? = null) {
+        val syncSource = playbackSource(loading)
         session?.setSessionExtras(
             Bundle().apply {
                 putLong(KEY_BOOK, loading ?: book?.id ?: -1)
                 putLong(KEY_SLEEP_AT, sleepAt)
+                putLong(KEY_SLEEP_DURATION, sleepDurationMs)
                 putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
                 putBoolean(KEY_SKIP_SILENCE, skipSilence)
-                putString(KEY_SOURCE, playbackSource().name)
+                putString(KEY_SOURCE, syncSource.name)
                 if (!incognito) putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
                 error?.let { putString(KEY_ERROR, it) }
             },
@@ -1087,8 +1093,12 @@ class AudioPlaybackService : MediaSessionService() {
         publishWidget()
     }
 
-    /** Uses the stream cache only as a read-through aid; downloaded files still win over it. */
-    private fun playbackSource(): AudioPlaybackSource {
+    @Volatile private var lastCachedSourceKey: String? = null
+    @Volatile private var lastCachedSource: AudioPlaybackSource = AudioPlaybackSource.STREAMING
+    private var sourceCheckJob: Job? = null
+
+    /** Uses the stream cache only as a read-through aid; downloaded files still win over it. Never queries SimpleCache on Main. */
+    private fun playbackSource(loading: Long? = null): AudioPlaybackSource {
         val track = tracks.getOrNull(player.currentMediaItemIndex) ?: return AudioPlaybackSource.LOCAL
         val playable = AudiobookStore.playableUri(track)
         if (playable != track.uri) return AudioPlaybackSource.DOWNLOADED
@@ -1100,9 +1110,34 @@ class AudioPlaybackService : MediaSessionService() {
         val cacheKey = player.currentMediaItem?.localConfiguration?.let { cfg ->
             cfg.customCacheKey ?: cfg.uri.toString()
         } ?: playable
-        val cache = sharedStreamCache
-        val hasCachedRange = cache != null && runCatching { cache.getCachedSpans(cacheKey).isNotEmpty() }.getOrDefault(false)
-        return if (hasCachedRange) AudioPlaybackSource.CACHED else AudioPlaybackSource.STREAMING
+        val cache = sharedStreamCache ?: return AudioPlaybackSource.STREAMING
+        val cached = if (lastCachedSourceKey == cacheKey) lastCachedSource else AudioPlaybackSource.STREAMING
+        if (sourceCheckJob?.isActive != true || lastCachedSourceKey != cacheKey) {
+            sourceCheckJob?.cancel()
+            val expectedLoading = loading
+            sourceCheckJob = scope.launch {
+                val hasCachedRange = withContext(Dispatchers.IO) {
+                    runCatching { cache.getCachedSpans(cacheKey).isNotEmpty() }.getOrDefault(false)
+                }
+                val resolved = if (hasCachedRange) AudioPlaybackSource.CACHED else AudioPlaybackSource.STREAMING
+                if (lastCachedSourceKey != cacheKey || lastCachedSource != resolved) {
+                    lastCachedSourceKey = cacheKey
+                    lastCachedSource = resolved
+                    session?.setSessionExtras(
+                        Bundle().apply {
+                            putLong(KEY_BOOK, expectedLoading ?: book?.id ?: -1)
+                            putLong(KEY_SLEEP_AT, sleepAt)
+                            putLong(KEY_SLEEP_DURATION, sleepDurationMs)
+                            putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
+                            putBoolean(KEY_SKIP_SILENCE, skipSilence)
+                            putString(KEY_SOURCE, resolved.name)
+                            if (!incognito) putString(KEY_HISTORY, AudioHistory.encode(recent.takeLast(HISTORY_IN_EXTRAS)))
+                        },
+                    )
+                }
+            }
+        }
+        return cached
     }
 
     private fun protectedCacheKeys(): Set<String> {
@@ -1278,6 +1313,7 @@ class AudioPlaybackService : MediaSessionService() {
         const val KEY_BOOK = "book"
         const val KEY_PLAY = "play"
         const val KEY_MINUTES = "minutes"
+        const val KEY_SLEEP_DURATION = "sleepDurationMs"
         const val KEY_SLEEP_AT = "sleepAt"
         const val KEY_SLEEP_CHAPTER = "sleepChapter"
         const val KEY_ERROR = "error"

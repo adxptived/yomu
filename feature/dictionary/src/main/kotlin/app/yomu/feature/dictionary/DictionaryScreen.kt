@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.CopyIconButton
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassEase
@@ -276,9 +277,12 @@ private fun LookupTab(
                     val word = r.value.matched ?: r.value.query
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(word, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                        GlassIconButton(onClick = { copyToClipboard(context, word, word, sensitive = incognito) }) {
-                            Icon(Icons.Default.ContentCopy, stringResource(app.yomu.core.ui.R.string.copy))
-                        }
+                        CopyIconButton(
+                            text = word,
+                            label = word,
+                            sensitive = incognito,
+                            contentDescription = stringResource(app.yomu.core.ui.R.string.copy),
+                        )
                         GlassIconButton(onClick = { speaker.speak(word, null) }) {
                             Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak))
                         }

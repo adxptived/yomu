@@ -1,5 +1,11 @@
 package app.yomu.feature.editor
 
+import androidx.compose.animation.animateColorAsState
+import app.yomu.core.ui.components.motionSpec
+import androidx.compose.animation.core.tween
+import app.yomu.core.ui.components.turnOnChange
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.filled.Title
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
@@ -196,8 +202,8 @@ internal fun VisualEditorScreen(
                     },
                     navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
-                        GlassIconButton(onClick = { command("undo") }) { Icon(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo)) }
-                        GlassIconButton(onClick = { command("redo") }) { Icon(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo)) }
+                        HistoryAction(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo), true, -12f) { command("undo") }
+                        HistoryAction(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo), true, 12f) { command("redo") }
                         GlassIconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
                         GlassIconButton(onClick = { if (changed) save(openSource = true) else onSource() }) { Icon(Icons.Default.Code, stringResource(R.string.editor_edit_source)) }
                         GlassIconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(ActionIcons.Check, stringResource(CoreR.string.save)) }
@@ -227,7 +233,7 @@ internal fun VisualEditorScreen(
                         Box {
                             TextButton(onClick = { blockMenu = true }) {
                                 Text(blockLabel(format.block), maxLines = 1)
-                                Icon(Icons.Default.ArrowDropDown, null)
+                                Icon(Icons.Default.ArrowDropDown, null, Modifier.turnOnChange(blockMenu, duration = 380))
                             }
                             YomuDropdownMenu(expanded = blockMenu, onDismissRequest = { blockMenu = false }) {
                                 BLOCKS.forEach { tag ->
@@ -383,8 +389,12 @@ internal fun VisualEditorScreen(
 
 @Composable
 private fun FormatButton(icon: ImageVector, label: Int, active: Boolean, onClick: () -> Unit) {
-    GlassIconButton(onClick = onClick) {
-        Icon(icon, stringResource(label), tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    val ink = animateColorAsState(
+        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        motionSpec(tween(360)), label = "active-format",
+    )
+    GlassIconButton(onClick = onClick, modifier = Modifier.semantics { selected = active }) {
+        Icon(icon, stringResource(label), tint = ink.value)
     }
 }
 

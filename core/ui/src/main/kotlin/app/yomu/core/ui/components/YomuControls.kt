@@ -1,5 +1,6 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,10 +47,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.isDarkScheme
 
 @Composable
 fun YomuFilterChip(
@@ -189,17 +192,19 @@ fun YomuSecondaryButton(
     }
     val interaction = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
     val fill = scheme.onSurface.copy(alpha = 0.10f)
     val shape = ButtonDefaults.shape
     GlassControlSurface(modifier, interaction, fill, shape, enabled) { surface, joined ->
+        val glass = !joined && enabled && border == null
         Button(
             onClick = onClick,
-            modifier = surface,
+            modifier = if (glass) surface.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark) else surface,
             enabled = enabled,
             border = if (joined) null else border,
             contentPadding = contentPadding,
             interactionSource = interaction,
-            colors = ButtonDefaults.buttonColors(containerColor = if (joined) Color.Transparent else fill, contentColor = scheme.onSurface),
+            colors = ButtonDefaults.buttonColors(containerColor = if (joined || glass) Color.Transparent else fill, contentColor = scheme.onSurface),
         ) {
             ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)) { content() }
         }
@@ -241,7 +246,12 @@ fun YomuSwitch(
         ) {
             Box(
                 Modifier.offset { IntOffset((18.dp.toPx() * progress.value).roundToInt(), 0) }
-                    .size(18.dp).background(if (checked) scheme.onPrimary else Color.White, CircleShape),
+                    .size(18.dp).drawBehind {
+                        val t = progress.value
+                        if (t > 0f && t < 1f) drawCircle(
+                            Color.White.copy(alpha = .42f * t * (1f - t)), radius = 12.dp.toPx(),
+                        )
+                    }.background(if (checked) scheme.onPrimary else Color.White, CircleShape),
             )
         }
     }

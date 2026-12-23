@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MotionContent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import app.yomu.core.ui.components.FilterSheetBody
@@ -127,6 +129,8 @@ import app.yomu.core.ui.components.YomuSegmentedTabs
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.YomuSwitch
+import app.yomu.core.ui.components.CopyActionButton
+import app.yomu.core.ui.components.CopyIconButton
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -326,8 +330,32 @@ fun ExtensionsScreen(
         }
     }
 
+    BackHandler(enabled = embedded && detailsFor != null) { detailsFor = null }
     SourceViewHost(tab, viewOpen, { viewOpen = false }) {
         val topBarBackdrop = rememberHazeState()
+        val embeddedDetail = if (embedded) detailsFor?.let { pkg -> installed.firstOrNull { it.pkg == pkg } } else null
+        AnimatedContent(targetState = embeddedDetail, label = "ext-sheet-detail") { detailExt ->
+            if (detailExt != null) {
+                ExtensionDetailsContent(
+                    ext = detailExt,
+                    update = updates.firstOrNull { it.installed.pkg == detailExt.pkg },
+                    onBack = { detailsFor = null },
+                    onOpenSettings = { id -> detailsFor = null; onOpenSourceSettings(id) },
+                    onOpenSource = { id -> detailsFor = null; onOpenSource(id) },
+                    onUpdate = viewModel::update,
+                    onTrust = { trustFor = detailExt },
+                    onUntrust = { viewModel.untrust(detailExt) },
+                    onUninstall = { detailsFor = null; uninstallFor = detailExt },
+                    hidden = detailExt.pkg in hiddenExtensions,
+                    onHide = { viewModel.setExtensionHidden(detailExt.pkg, it) },
+                    infos = sourceInfos,
+                    showSources = nsfw || !detailExt.isNsfw,
+                    onShowContent = { viewModel.setShowNsfw(true) },
+                    onPinSource = viewModel::setSourcePinned,
+                    onEnableSource = viewModel::setSourceEnabled,
+                    onHideSource = viewModel::setSourceHidden,
+                )
+            } else {
         Scaffold(
             // The "add repository" button stays above the floating bar; the lists run on under it.
             contentWindowInsets = topLevelContentInsets(),
@@ -630,6 +658,8 @@ fun ExtensionsScreen(
                 }
             }
         }
+            }
+        }
     }
 
     storeDetails?.let { (url, novel) ->
@@ -643,7 +673,7 @@ fun ExtensionsScreen(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Dimens.l)) {
                 Text(publicUrl, style = MaterialTheme.typography.titleMedium)
                 TextButton(enabled = !paused, onClick = { browse(url); storeDetails = null }) { Text(stringResource(R.string.ext_available_tab)) }
-                TextButton(onClick = { copyText(context, publicUrl) }) { Text(stringResource(CoreR.string.copy)) }
+                CopyActionButton(text = publicUrl, label = publicUrl)
                 TextButton(enabled = !paused, onClick = { viewModel.refreshRepository(url, novel); storeDetails = null }) {
                     Text(stringResource(R.string.ext_refresh))
                 }
@@ -674,7 +704,7 @@ fun ExtensionsScreen(
             }
         }
     }
-    detailsFor?.let { pkg ->
+    if (!embedded) detailsFor?.let { pkg ->
         val ext = installed.firstOrNull { it.pkg == pkg }
         if (ext == null) {
             detailsFor = null
@@ -1471,14 +1501,16 @@ private fun AvailableRow(a: AvailableExtension, busy: Boolean, progress: Float?,
             }
         }} else null,
         trailingContent = {
-            when {
-                busy -> InstallProgress(progress)
-                !a.isSupported -> Text(
-                    stringResource(R.string.ext_unsupported),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                else -> YomuSecondaryButton(onClick = onInstall) { Text(stringResource(R.string.ext_install)) }
+            MotionContent(busy, label = "install-extension") { installing ->
+                when {
+                    installing -> InstallProgress(progress)
+                    !a.isSupported -> Text(
+                        stringResource(R.string.ext_unsupported),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    else -> YomuSecondaryButton(onClick = { if (!busy) onInstall() }) { Text(stringResource(R.string.ext_install)) }
+                }
             }
         },
     )
@@ -1790,11 +1822,72 @@ private fun ExtensionDetailsSheet(
     onEnableSource: (Long, Boolean) -> Unit,
     onHideSource: (Long, Boolean) -> Unit,
 ) {
+    YomuSheet(onDismiss) {
+        ExtensionDetailsContent(
+            ext = ext,
+            update = update,
+            onBack = null,
+            onOpenSettings = onOpenSettings,
+            onOpenSource = onOpenSource,
+            onUpdate = onUpdate,
+            onTrust = onTrust,
+            onUntrust = onUntrust,
+            onUninstall = onUninstall,
+            hidden = hidden,
+            onHide = onHide,
+            infos = infos,
+            showSources = showSources,
+            onShowContent = onShowContent,
+            onPinSource = onPinSource,
+            onEnableSource = onEnableSource,
+            onHideSource = onHideSource,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExtensionDetailsContent(
+    ext: InstalledExtension,
+    update: ExtensionUpdate?,
+    onBack: (() -> Unit)?,
+    onOpenSettings: (Long) -> Unit,
+    onOpenSource: (Long) -> Unit,
+    onUpdate: (ExtensionUpdate) -> Unit,
+    onTrust: () -> Unit,
+    onUntrust: () -> Unit,
+    onUninstall: () -> Unit,
+    hidden: Boolean,
+    onHide: (Boolean) -> Unit,
+    infos: Map<Long, SourceInfo>,
+    showSources: Boolean,
+    onShowContent: () -> Unit,
+    onPinSource: (Long, Boolean) -> Unit,
+    onEnableSource: (Long, Boolean) -> Unit,
+    onHideSource: (Long, Boolean) -> Unit,
+) {
     val sourceRows = remember(ext.sources) {
         ext.sources.distinctBy { it.id }.sortedWith(compareBy(ExtensionsViewModel.languageOrder()) { it.lang })
     }
-    YomuSheet(onDismiss) {
         LazyColumn(Modifier.fillMaxWidth()) {
+            if (onBack != null) {
+                item("extension-back-header") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GlassIconButton(onClick = onBack) {
+                            Icon(ActionIcons.Back, stringResource(CoreR.string.back))
+                        }
+                        Text(
+                            stringResource(R.string.ext_installed_tab),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             item("extension-summary") {
                 Column {
                     Row(
@@ -1895,6 +1988,7 @@ private fun ExtensionDetailsSheet(
                                 onPin = { onPinSource(src.id, !info.pinned) },
                                 onEnable = { onEnableSource(src.id, !info.enabled) },
                                 onHide = { onHideSource(src.id, !info.individuallyHidden) },
+                                extensionName = ext.name,
                             )
                         }
                     }
@@ -1924,7 +2018,6 @@ private fun ExtensionDetailsSheet(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -1935,22 +2028,25 @@ private fun ExtensionSourceRow(
     onPin: () -> Unit,
     onEnable: () -> Unit,
     onHide: () -> Unit,
+    extensionName: String? = null,
 ) {
     var showMenu by remember(info.id) { mutableStateOf(false) }
     val openLabel = stringResource(R.string.ext_open_source)
+    val language = langLabel(info.lang, single = true)
     ListItem(
         modifier = Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen),
         leadingContent = { SourceIcon(info, size = 36.dp) },
-        headlineContent = { Text(info.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(language, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = {
-            Text(
-                listOfNotNull(
-                    langLabel(info.lang),
-                    stringResource(R.string.catalog_section_pinned).takeIf { info.pinned },
-                    stringResource(R.string.source_disabled).takeUnless { info.enabled },
-                    stringResource(R.string.source_hidden).takeIf { info.hidden },
-                ).joinToString(" · "),
-            )
+            val details = listOfNotNull(
+                info.name.takeIf { !it.equals(extensionName, ignoreCase = true) },
+                stringResource(R.string.catalog_section_pinned).takeIf { info.pinned },
+                stringResource(R.string.source_disabled).takeUnless { info.enabled },
+                stringResource(R.string.source_hidden).takeIf { info.hidden },
+            ).joinToString(" · ")
+            if (details.isNotEmpty()) {
+                Text(details, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2013,9 +2109,10 @@ private fun BrokenDetails(ext: InstalledExtension) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
-                        GlassIconButton(onClick = { copyText(context, "${ext.name} ${ext.versionName} (${ext.pkg})\n$error") }) {
-                            Icon(Icons.Outlined.ContentCopy, stringResource(CoreR.string.copy))
-                        }
+                        CopyIconButton(
+                            text = "${ext.name} ${ext.versionName} (${ext.pkg})\n$error",
+                            contentDescription = stringResource(CoreR.string.copy),
+                        )
                     }
                     Text(
                         error.take(1200),

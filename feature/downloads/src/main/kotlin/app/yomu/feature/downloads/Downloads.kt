@@ -1,5 +1,6 @@
 package app.yomu.feature.downloads
 
+import app.yomu.core.ui.components.ExpandVisibility
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -164,7 +165,7 @@ class DownloadsViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val summary: StateFlow<DownloadSummary> = overview.summary.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DownloadSummary())
-    val usage = MutableStateFlow<StorageUsage?>(null)
+    val usage: StateFlow<StorageUsage?> = repo.storageUsageState
     val maxRetries: StateFlow<Int> = settings.downloadRetries.stateIn(viewModelScope)
     val networkWait: StateFlow<NetworkWait> = overview.networkWait.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NetworkWait.NONE)
     val audio: StateFlow<List<AudioDownload>> = overview.audioQueue.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -178,7 +179,7 @@ class DownloadsViewModel(
         previous?.cancel()
         usageJob = viewModelScope.launch(ScreenErrors) {
             previous?.join()
-            usage.value = repo.cachedStorageUsage(force = force)
+            repo.cachedStorageUsage(force = force)
             lastUsageRefreshMs = android.os.SystemClock.elapsedRealtime()
         }
     }
@@ -477,7 +478,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(
     item(key = "h-$title") {
         SectionHeader(title, list.size)
     }
-    items(list, key = { it.id }) { d -> DownloadRow(d, vm, d.title, maxRetries, onOpenTitle, motionItem()) }
+    val duplicateTitles = list.groupingBy { it.title }.eachCount().filterValues { it > 1 }.keys
+    items(list, key = { it.id }) { d -> DownloadRow(d, vm, d.title, maxRetries, onOpenTitle, motionItem(), showTimestamp = d.title in duplicateTitles) }
 }
 
 @Composable
@@ -562,7 +564,7 @@ private fun cleanMojibake(text: String): String = text
     .replace("вЂќ", "”")
 
 @Composable
-private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier) {
+private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier, showTimestamp: Boolean = false) {
     val cleanLabel = remember(label) { cleanMojibake(label) }
     var menu by remember { mutableStateOf(false) }
     val exportCbz = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CBZ_MIME)) { uri ->
@@ -586,13 +588,19 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
         item.status == DownloadStatus.DONE -> RowState(Icons.Outlined.CheckCircle, stringResource(R.string.downloads_done))
         else -> RowState(Icons.Outlined.Cancel, stringResource(R.string.downloads_cancelled))
     }
-    val detail = when {
+    val baseDetail = when {
         item.status == DownloadStatus.FAILED || item.status == DownloadStatus.PAUSED && hasError -> item.error
         item.pagesTotal > 0 -> stringResource(R.string.downloads_pages_of, item.pagesDone, item.pagesTotal)
         item.bytesTotal > 0 -> "${Files.humanSize(item.bytesDownloaded)} / ${Files.humanSize(item.bytesTotal)}"
         item.bytesDownloaded > 0 -> Files.humanSize(item.bytesDownloaded)
         else -> null
     }
+    val timestamp = if (showTimestamp) {
+        remember(item.updatedAt) {
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(item.updatedAt))
+        }
+    } else null
+    val detail = listOfNotNull(baseDetail, timestamp).joinToString(" · ").takeIf { it.isNotEmpty() }
     val failed = item.status == DownloadStatus.FAILED
     val removable = failed || item.status == DownloadStatus.DONE || item.status == DownloadStatus.CANCELLED
     SwipeActionsBox(
@@ -801,11 +809,11 @@ private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsVie
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                if (s.active) {
-                    TextButton(onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
+                ExpandVisibility(s.active) {
+                    TextButton(enabled = s.active, onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
                 }
-                if (s.paused > 0) {
-                    TextButton(onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
+                ExpandVisibility(s.paused > 0) {
+                    TextButton(enabled = s.paused > 0, onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
                 }
                 if (s.failed > 0) TextButton(onClick = vm::retryFailed) { ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all) }
             }

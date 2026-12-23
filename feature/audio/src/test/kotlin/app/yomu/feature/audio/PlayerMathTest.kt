@@ -9,6 +9,14 @@ import kotlinx.serialization.json.jsonObject
 
 class PlayerMathTest {
     @Test
+    fun sleepArcUsesTheServiceDurationEvenAfterReopening() {
+        assertEquals(.5f, PlayerMath.sleepFraction(300_000, 600_000))
+        assertEquals(0f, PlayerMath.sleepFraction(1, 0))
+        assertEquals(0f, PlayerMath.sleepFraction(-1, 600_000))
+        assertEquals(1f, PlayerMath.sleepFraction(601_000, 600_000))
+    }
+
+    @Test
     fun skipsStayWithinKnownTracksAndAllowUnknownDurations() {
         assertEquals(100_000L, PlayerMath.skipPosition(95_000, 30_000, 100_000))
         assertEquals(0L, PlayerMath.skipPosition(5_000, -10_000, 100_000))

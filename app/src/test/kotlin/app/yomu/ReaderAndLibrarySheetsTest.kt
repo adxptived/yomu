@@ -2,6 +2,8 @@
 
 package app.yomu
 
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.state.ToggleableState
@@ -53,6 +55,15 @@ class ReaderAndLibrarySheetsTest {
         compose.onNode(hasSetTextAction()).performTextClearance()
         compose.onNodeWithText("Детерминизм").assertIsDisplayed().assertIsSelected()
         compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/reader_contents_nested.png")
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(34)
+        compose.onNodeWithText("Раздел 35").assertIsDisplayed()
+        compose.onNodeWithText("Закладки (0)").performClick()
+        compose.onNodeWithText("Закладки (0)").assertIsSelected()
+        compose.onNodeWithText("Оглавление").performClick()
+        compose.onNodeWithText("Оглавление").assertIsSelected()
+        compose.mainClock.advanceTimeBy(600)
+        compose.onNode(isDialog()).captureRoboImage("build/outputs/roborazzi/reader_contents_return.png")
+        compose.onNodeWithText("Раздел 35").assertIsDisplayed()
     }
 
     @Test

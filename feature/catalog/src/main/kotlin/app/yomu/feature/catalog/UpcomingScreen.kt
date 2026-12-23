@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,9 +49,12 @@ import androidx.work.WorkManager
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
+import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
+import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassTopBarColors
@@ -221,9 +225,10 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
             )
+            val hasUpcoming = (state as? UpcomingState.Ready)?.total?.let { it > 0 } == true
             GlassButton(
                 onClick = viewModel::checkAllNow,
-                enabled = !checking,
+                enabled = !checking && hasUpcoming,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
             ) {
                 if (checking) {
@@ -254,7 +259,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                         )
                         if (report.queuedDownloads > 0) {
                             Text(
-                                stringResource(R.string.upcoming_last_run_downloads, report.queuedDownloads),
+                                pluralStringResource(R.plurals.upcoming_last_run_downloads, report.queuedDownloads, report.queuedDownloads),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -287,21 +292,21 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 }
             }
             when (val s = state) {
-                UpcomingState.Loading -> Text(stringResource(R.string.upcoming_loading), modifier = Modifier.padding(Dimens.l))
-                is UpcomingState.Failed -> {
-                    Text(errorMessage(context, s.error), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(Dimens.l))
-                    TextButton(onClick = viewModel::load) { Text(stringResource(R.string.upcoming_retry)) }
-                }
+                UpcomingState.Loading -> SkeletonList(Modifier.fillMaxSize())
+                is UpcomingState.Failed -> ErrorState(
+                    error = s.error,
+                    onRetry = viewModel::load,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 is UpcomingState.Ready -> {
                     val days = if (filter == null) s.days else s.days.map { day ->
                         day.copy(checks = day.checks.filter { filter in it.shelfIds })
                     }
                     val shown = days.sumOf { it.checks.size }
                     if (shown == 0) {
-                        Text(
-                            if (filter == null) stringResource(R.string.upcoming_empty) else stringResource(R.string.upcoming_filter_empty),
-                            modifier = Modifier.padding(Dimens.l),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        EmptyState(
+                            title = if (filter == null) stringResource(R.string.upcoming_empty) else stringResource(R.string.upcoming_filter_empty),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     } else {
                         if (filter != null) {
@@ -360,7 +365,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
 private fun CheckRow(check: PlannedCheck, timeFormat: String, onClick: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {

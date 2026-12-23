@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.turnOnChange
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -576,19 +578,21 @@ private fun isWebAddress(address: String) = android.net.Uri.parse(address).let {
 @Composable
 private fun BrowserProgress(value: () -> Float) {
     Box(Modifier.fillMaxWidth().height(3.dp)) {
-        if (value() in 0.01f..0.99f) LinearProgressIndicator(progress = value, modifier = Modifier.fillMaxSize())
+        if (value() in 0.01f..0.99f) {
+            LinearProgressIndicator(progress = value, modifier = Modifier.fillMaxSize(), drawStopIndicator = {})
+        }
     }
 }
 
 @Composable
 private fun InlineBrowserLoadButton(progress: () -> Float, onClick: (Boolean) -> Unit) {
     val loading = progress() in 0.01f..0.99f
-    IconButton(onClick = { onClick(loading) }, modifier = Modifier.size(36.dp)) {
+    IconButton(onClick = { onClick(loading) }, modifier = Modifier.size(48.dp)) {
         Icon(
-            if (loading) ActionIcons.Close else ActionIcons.Refresh,
+            if (loading) Icons.Outlined.Stop else ActionIcons.Refresh,
             stringResource(if (loading) R.string.webview_stop else R.string.webview_reload),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(20.dp).turnOnChange(loading, 90f, 180),
         )
     }
 }

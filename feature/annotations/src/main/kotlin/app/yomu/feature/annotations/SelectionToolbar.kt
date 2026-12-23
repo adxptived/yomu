@@ -1,5 +1,8 @@
 package app.yomu.feature.annotations
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.selected
+import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
 import androidx.compose.foundation.background
@@ -169,31 +172,33 @@ fun SelectionToolbar(
             color = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shadowElevation = 0.dp,
-            modifier = Modifier.widthIn(max = 360.dp).padding(horizontal = 8.dp),
+            modifier = Modifier.widthIn(max = 408.dp).padding(horizontal = 8.dp),
         ) {
             Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(vertical = 6.dp)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     HighlightColor.entries.forEach { c ->
                         val name = stringResource(c.label())
+                        val mark = animateMotionFloat(if (c == currentColor) 1f else 0f, "selection-swatch")
                         Box(
-                            Modifier.size(42.dp).clickable { onHighlight(c, HighlightStyle.HIGHLIGHT) }
-                                .semantics { contentDescription = name },
+                            Modifier.size(48.dp).clickable { onHighlight(c, HighlightStyle.HIGHLIGHT) }
+                                .semantics { contentDescription = name; selected = c == currentColor },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
-                                Modifier.size(28.dp).background(Color(c.argb), CircleShape)
-                                    .then(
-                                        if (c == currentColor) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                        } else {
-                                            Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), CircleShape)
-                                        },
-                                    ),
+                                Modifier.size(28.dp).graphicsLayer {
+                                    scaleX = 1f + .22f * mark.value
+                                }.background(Color(c.argb), CircleShape)
+                                    .border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = .14f), CircleShape),
                             )
+                            Icon(ActionIcons.Check, null, Modifier.size(18.dp).graphicsLayer {
+                                alpha = mark.value
+                                scaleX = .6f + .4f * mark.value
+                                scaleY = scaleX
+                            }, tint = Color.Black)
                         }
                     }
                     if (onDelete != null || onOpenRadial != null) {

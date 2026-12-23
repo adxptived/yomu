@@ -1,5 +1,8 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.background
@@ -74,8 +77,13 @@ fun ExpressiveSlider(
             enabled = enabled,
             interactionSource = interactionSource,
             thumb = {
+                val diameter = if (compact) 12.dp else 20.dp
+                val zoom = animateFloatAsState(
+                    if (dragged) 1f + 2f / diameter.value else 1f,
+                    motionSpec(tween(140)), label = "slider-thumb",
+                )
                 Box(
-                    Modifier.size(if (dragged) 24.dp else if (compact) 12.dp else 20.dp)
+                    Modifier.size(diameter).graphicsLayer { scaleX = zoom.value; scaleY = zoom.value }
                         .background(if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                 )
             },

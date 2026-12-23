@@ -1,5 +1,6 @@
 package app.yomu.benchmark
 
+import android.content.Intent
 import android.os.SystemClock
 import androidx.benchmark.macro.CompilationMode
 import androidx.benchmark.macro.FrameTimingMetric
@@ -76,6 +77,33 @@ class ReaderBenchmark {
             check(device.wait(Until.gone(By.text(Pattern.compile(OPDS))), 3_000))
             node(ADD)
         }
+    }
+
+    @Test fun dockOriginal() = dockMotion(true)
+
+    @Test fun dockAnimated() = dockMotion(false)
+
+    private fun dockMotion(baseline: Boolean) = benchmark.measureRepeated(
+        packageName = APP,
+        metrics = listOf(FrameTimingMetric()),
+        compilationMode = CompilationMode.None(),
+        iterations = 10,
+        setupBlock = {
+            killProcess()
+            startActivityAndWait(Intent(Intent.ACTION_MAIN).apply {
+                setClassName(APP, "app.yomu.MainActivity")
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                putExtra("dockBaseline", baseline)
+            })
+            node(LIBRARY)
+            tab(CATALOG)
+            tab(SETTINGS)
+            tab(LIBRARY)
+        },
+    ) {
+        tab(CATALOG)
+        tab(SETTINGS)
+        tab(LIBRARY)
     }
 
     @Test fun tabSwitches() {

@@ -80,7 +80,7 @@ import app.yomu.core.ui.R as CoreR
 @Composable
 internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int, onClose: () -> Unit) {
     if (s.pages.getOrNull(index) == null) {
-        onClose()
+        LaunchedEffect(Unit) { onClose() }
         return
     }
     var base by remember { mutableStateOf<ImageBitmap?>(null) }

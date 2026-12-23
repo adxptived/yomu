@@ -81,7 +81,7 @@ enum class GlassFinishRole(
     Search(18.dp, 0.82f, 0.82f, 0.84f, upperRim = 0.11f, lowerRim = 0.07f, lift = 0.035f),
     Tool(18.dp, 0.80f, 0.80f, 0.84f, upperRim = 0.13f, lowerRim = 0.16f, lift = 0.025f),
     TopBar(17.dp, 0.82f, 0.80f, 0.88f, upperRim = 0f, lowerRim = 0f, lift = 0f),
-    Dock(28.dp, 0.74f, 0.72f, 0.77f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
+    Dock(28.dp, 0.82f, 0.80f, 0.86f, upperRim = 0.10f, lowerRim = 0.21f, lift = 0.025f),
     Menu(22.dp, 0.86f, 0.86f, 0.92f, upperRim = 0.17f, lowerRim = 0.24f, lift = 0.022f);
 
     internal fun tint(base: Color, dark: Boolean, page: Color): Color {
@@ -280,7 +280,7 @@ internal fun Modifier.glassDropdownFinish(shape: Shape): Modifier {
 }
 
 /** A narrow reflection along the shape: two bright arcs, almost no light on the sides, and a darker centre. */
-private fun Modifier.glassReflection(
+internal fun Modifier.glassReflection(
     role: GlassFinishRole,
     shape: Shape,
     dark: Boolean,
@@ -387,7 +387,7 @@ internal fun glassAccentOverlay(): Color = glassLens().tint
 @Composable
 fun glassAccentTint(): Color = glassLens().contactColor(captured = false)
 
-internal fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.72f else 0.76f)
+internal fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.82f else 0.86f)
 
 /** Match both passes of the tinted tool glass, including the translucent backdrop. */
 @Composable
@@ -476,16 +476,16 @@ fun GlassButton(
         destructive || accent -> glassLens(destructive, captured = backdrop != null)
         else -> null
     }
-    val fill = if (paired) colors.onSurface.copy(alpha = if (dark) 0.23f else 0.11f) else colors.glassSelection()
+    val fill = when {
+        paired -> colors.onSurface.copy(alpha = if (dark) 0.16f else 0.08f)
+        else -> colors.onSurface.copy(alpha = if (dark) 0.10f else 0.07f)
+    }
     val finish = when {
         tint != null -> Modifier.glassTinted(tint, shape, backdrop)
         !enabled && backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
-        !enabled && (accent || destructive) -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.12f))
-        paired && enabled -> {
-            Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
-        }
-        enabled -> Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
-        else -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.08f))
+        !enabled -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.06f))
+        backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
+        else -> Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
     }
     GlassControlSurface(modifier, interaction, tint?.contactColor(backdrop != null) ?: fill, shape, enabled) { surface, joined ->
         Button(

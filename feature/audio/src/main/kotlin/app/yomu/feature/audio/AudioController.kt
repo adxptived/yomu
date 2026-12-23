@@ -46,6 +46,7 @@ data class PlayerSnapshot(
     val source: AudioPlaybackSource = AudioPlaybackSource.LOCAL,
     /** Recent manual jumps of this book, oldest first. */
     val history: List<AudioPositionEvent> = emptyList(),
+    val sleepDurationMs: Long = 0L,
 )
 
 /** The app's connection to [AudioPlaybackService]. Created on first use; all calls on the main thread. */
@@ -308,6 +309,7 @@ class AudioController(
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.coerceAtLeast(0),
             speed = c.playbackParameters.speed,
+            sleepDurationMs = extras.getLong(AudioPlaybackService.KEY_SLEEP_DURATION, 0L),
             sleepAt = extras.getLong(AudioPlaybackService.KEY_SLEEP_AT, 0),
             sleepEndOfChapter = extras.getBoolean(AudioPlaybackService.KEY_SLEEP_CHAPTER, false),
             skipSilence = extras.getBoolean(AudioPlaybackService.KEY_SKIP_SILENCE, false),

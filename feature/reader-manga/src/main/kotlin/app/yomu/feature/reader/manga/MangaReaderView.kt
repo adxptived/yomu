@@ -239,6 +239,13 @@ internal class Layout(
         return pagesOfPresentation[s.presentation].first()
     }
 
+    /** Inclusive range of flat page indices shown at [slot] when it is an image slot; null for a chapter boundary. */
+    fun rangeOf(slot: Int): IntRange? {
+        val s = slots.getOrNull(slot - offset) as? MangaSlot.Image ?: return null
+        val group = pagesOfPresentation[s.presentation]
+        return if (group.isEmpty()) null else group.first()..group.last()
+    }
+
     fun breakOf(slot: Int): MangaSlot.Break? = slots.getOrNull(slot - offset) as? MangaSlot.Break
 
     fun imageOf(slot: Int): Int? = (slots.getOrNull(slot - offset) as? MangaSlot.Image)?.presentation
@@ -427,8 +434,15 @@ fun MangaReaderView(
             exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(120, easing = GlassEase)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
+            val total = controller.localCount.coerceAtLeast(1)
+            val range = controller.localVisibleRange
+            val label = if (range.first < range.last) {
+                "${range.first + 1}–${range.last + 1} / $total"
+            } else {
+                "${controller.localPage.coerceIn(0, total - 1) + 1} / $total"
+            }
             Text(
-                "${controller.localPage + 1} / ${controller.localCount}",
+                label,
                 color = Color.White,
                 fontSize = 12.sp,
                 modifier = Modifier.navigationBarsPadding().padding(bottom = 6.dp)
@@ -545,7 +559,11 @@ private fun Paged(controller: MangaController, listener: MangaListener, layout: 
                 return@collect
             }
             endReported = false
-            layoutNow.pageOf(slot)?.let { controller.page = it; listener.onPageChanged(it) }
+            layoutNow.pageOf(slot)?.let { p ->
+                controller.page = p
+                controller.visibleRange = layoutNow.rangeOf(slot) ?: p..p
+                listener.onPageChanged(p)
+            }
         }
     }
     val onTap: (Offset, IntSize) -> Unit = { pos, size ->
@@ -978,6 +996,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
             if (lastSlot != slot && layoutNow.breakOf(slot) == null) {
                 layoutNow.pageOf(slot)?.let { p ->
                     controller.page = p
+                    controller.visibleRange = p..p
                     listener.onPageChanged(p)
                 }
             }

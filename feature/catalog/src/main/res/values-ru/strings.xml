@@ -103,7 +103,12 @@
     <string name="upcoming_filter_empty">На этой полке проверок не запланировано</string>
     <string name="upcoming_checking">Проверяю…</string>
     <string name="upcoming_last_run">Проверка в %1$s · проверено %2$d · новых глав %3$d · ошибок %4$d · пропущено %5$d</string>
-    <string name="upcoming_last_run_downloads">%1$d глав поставлено в очередь загрузки</string>
+    <plurals name="upcoming_last_run_downloads">
+        <item quantity="one">%1$d глава поставлена в очередь загрузки</item>
+        <item quantity="few">%1$d главы поставлены в очередь загрузки</item>
+        <item quantity="many">%1$d глав поставлено в очередь загрузки</item>
+        <item quantity="other">%1$d главы поставлено в очередь загрузки</item>
+    </plurals>
     <string name="upcoming_run_details">Результаты проверки</string>
     <string name="upcoming_run_failed">Ошибка проверки</string>
     <string name="upcoming_run_new">Новых глав: %1$d</string>
@@ -623,6 +628,8 @@
     <string name="track_status_rereading">Перечитываю</string>
     <string name="track_chapters">Глав: %1$d</string>
     <string name="track_chapters_of">Глав: %1$d / %2$d</string>
+    <string name="track_chapters_text">Глав: %1$s</string>
+    <string name="track_chapters_of_text">Глав: %1$s / %2$d</string>
     <string name="track_chapters_read">Прочитано глав</string>
     <string name="track_no_score">Без оценки</string>
     <string name="track_open">Открыть на сайте</string>

@@ -1,5 +1,13 @@
 package app.yomu.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.turnOnChange
 import androidx.annotation.ArrayRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Sell
@@ -126,23 +134,37 @@ fun WhatsNewSheet(releases: List<WhatsNew>, onDismiss: () -> Unit) {
                     .padding(vertical = Dimens.s),
                 verticalArrangement = Arrangement.spacedBy(Dimens.l),
             ) {
-                releases.forEach { release ->
-                    if (releases.size > 1) VersionBadge(release.version)
-                    val lines = stringArrayResource(release.items)
-                    if (release.items == R.array.whats_new_3_0_1) {
-                        val titles = stringArrayResource(R.array.whats_new_3_0_1_titles)
-                        val icons = listOf(Icons.Outlined.Sell, Icons.Outlined.ViewAgenda, Icons.Outlined.PhotoLibrary)
-                        YomuCard(Modifier.fillMaxWidth()) {
-                            lines.forEachIndexed { index, line ->
-                                if (index > 0) HorizontalDivider(
-                                    Modifier.padding(start = 64.dp, end = Dimens.l),
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
-                                )
-                                WhatsNewLine(line, icons.getOrNull(index), titles.getOrNull(index))
+                releases.forEachIndexed { position, release ->
+                    var expanded by rememberSaveable(release.versionCode) { mutableStateOf(position == 0) }
+                    if (releases.size > 1) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { expanded = !expanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            VersionBadge(release.version)
+                            Icon(Icons.Filled.KeyboardArrowDown, null, Modifier.turnOnChange(expanded, duration = 400))
+                        }
+                    }
+                    ExpandVisibility(releases.size == 1 || expanded) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.l)) {
+                            val lines = stringArrayResource(release.items)
+                            if (release.items == R.array.whats_new_3_0_1) {
+                                val titles = stringArrayResource(R.array.whats_new_3_0_1_titles)
+                                val icons = listOf(Icons.Outlined.Sell, Icons.Outlined.ViewAgenda, Icons.Outlined.PhotoLibrary)
+                                YomuCard(Modifier.fillMaxWidth()) {
+                                    lines.forEachIndexed { index, line ->
+                                        if (index > 0) HorizontalDivider(
+                                            Modifier.padding(start = 64.dp, end = Dimens.l),
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f),
+                                        )
+                                        WhatsNewLine(line, icons.getOrNull(index), titles.getOrNull(index))
+                                    }
+                                }
+                            } else {
+                                lines.forEach { WhatsNewLine(it) }
                             }
                         }
-                    } else {
-                        lines.forEach { WhatsNewLine(it) }
                     }
                 }
             }

@@ -63,6 +63,7 @@ import app.yomu.core.common.UiState
 import app.yomu.core.common.runCatchingApp
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
 import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
@@ -71,22 +72,28 @@ import app.yomu.core.ui.components.RequireWebView
 import app.yomu.core.ui.components.WebViewLocaleFix
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
-import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.book.Containers
 import app.yomu.data.book.docx.DocxLayout
 import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CommonReaderSettings
+import app.yomu.domain.model.Locator
+import app.yomu.domain.model.ReadingStatus
 import app.yomu.domain.reader.TtsVoiceSlots
 import app.yomu.domain.repository.StatsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -97,7 +104,31 @@ import java.io.File
 import java.io.FileInputStream
 import java.net.URLDecoder
 import java.text.BreakIterator
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import app.yomu.core.ui.R as CoreR
+
+/** Progress fraction (0..1) for a 1-based page out of [pages]. A 1-page document is 100% read once opened. */
+internal fun docxProgressFraction(page: Int, pages: Int): Float =
+    if (pages <= 1) 1f else (page.coerceIn(1, pages) - 1).toFloat() / (pages - 1)
+
+/** 1-based page corresponding to [fraction] (0..1) in a document with [pages] pages. */
+internal fun docxPageForFraction(fraction: Float, pages: Int): Int =
+    if (pages <= 1) 1 else (1 + (fraction.coerceIn(0f, 1f) * (pages - 1)).roundToInt()).coerceIn(1, pages)
+
+/**
+ * Decides whether to restore the print layout from the shared book progress ([savedProgress]) instead of the
+ * local print-layout page cache ([prefPage]/[prefProgress]).
+ */
+internal fun shouldRestoreDocxFromBookProgress(
+    savedProgress: Float?,
+    prefPage: Int,
+    prefProgress: Float,
+): Boolean {
+    if (savedProgress == null) return false
+    if (prefPage <= 0 || prefProgress < 0f) return savedProgress > 0f
+    return abs(savedProgress - prefProgress) > 0.02f
+}
 
 /**
  * Print layout of a Word document: the pages as Word prints them (page size, margins, headers and footers, footnotes, tables), rendered
@@ -134,11 +165,25 @@ class DocxLayoutViewModel(
     val laidOut: StateFlow<Boolean> = _laidOut.asStateFlow()
 
     private val prefs = context.getSharedPreferences("docx_layout", Context.MODE_PRIVATE)
+    private val _jumpEvents = Channel<Int>(Channel.CONFLATED)
+    internal val jumpEvents: Flow<Int> = _jumpEvents.receiveAsFlow()
+    private val pendingProgress = PendingReaderProgress(bookId)
+    private val progressWriteMutex = Mutex()
+    private var saveJob: Job? = null
+    @Volatile private var pendingRestoreFraction: Float? = null
+    @Volatile private var usePrefStartPage = true
     private var sessionStart = 0L
     private var lastActivity = 0L
     private var sessionPages = 0
 
     init {
+        viewModelScope.launch(ScreenErrors) {
+            settings.incognito.flow.collect { enabled ->
+                if (pendingProgress.setIncognito(enabled) && !enabled && _laidOut.value && _pages.value > 0 && _page.value > 0) {
+                    scheduleBookProgress(_page.value, _pages.value)
+                }
+            }
+        }
         tts.onSentence = { i -> _ttsProgress.value = (i + 1) to ttsSentences.size }
         tts.onQueueFinished = { stopTts() }
         tts.onError = { stopTts() }
@@ -204,6 +249,8 @@ class DocxLayoutViewModel(
     }
 
     override fun onCleared() {
+        saveJob?.cancel()
+        ReaderWrites.scope.launch { runCatching { flushBookProgress() } }
         tts.shutdown()
         super.onCleared()
     }
@@ -224,7 +271,7 @@ class DocxLayoutViewModel(
     }
 
     /** Page to show when the WebView is (re)created: the current one, or the one saved last time. */
-    fun startPage(): Int = _page.value.takeIf { it > 0 } ?: prefs.getInt(key(), 1)
+    fun startPage(): Int = _page.value.takeIf { it > 0 } ?: if (usePrefStartPage) prefs.getInt(key(), 1).coerceAtLeast(1) else 1
 
     fun load() {
         _state.value = UiState.Loading
@@ -252,6 +299,19 @@ class DocxLayoutViewModel(
         _title.value = book.title
         bookLang = book.language
         if (book.format != BookFormat.DOCX) throw AppError.UnsupportedFormat(book.format.name)
+        val savedLocator = books.getProgress(bookId)
+        val prefPage = prefs.getInt(key(), 0)
+        val prefProgress = prefs.getFloat(progressKey(), -1f)
+        if (shouldRestoreDocxFromBookProgress(savedLocator?.totalProgression, prefPage, prefProgress)) {
+            pendingRestoreFraction = savedLocator?.totalProgression?.coerceIn(0f, 1f)
+            usePrefStartPage = false
+        } else {
+            pendingRestoreFraction = null
+            usePrefStartPage = true
+        }
+        if (book.status == ReadingStatus.NEW && !settings.incognito.get()) {
+            books.setStatus(listOf(bookId), ReadingStatus.READING)
+        }
         val uri = Uri.parse(book.uri)
         val root = File(context.cacheDir, "docx-layout")
         val dir = File(root, bookId.toString())
@@ -297,16 +357,89 @@ class DocxLayoutViewModel(
     internal fun onReady(pages: Int) {
         _pages.value = pages
         _laidOut.value = true
+        if (pages <= 0) return
+        val restoreFraction = pendingRestoreFraction
+        pendingRestoreFraction = null
+        if (restoreFraction != null) {
+            val target = docxPageForFraction(restoreFraction, pages)
+            _page.value = target
+            saveLocalPage(target, pages)
+            _jumpEvents.trySend(target)
+            return
+        }
+        val current = _page.value.takeIf { it > 0 } ?: prefs.getInt(key(), 1).coerceAtLeast(1)
+        val clamped = current.coerceIn(1, pages)
+        if (clamped != _page.value) {
+            _page.value = clamped
+            _jumpEvents.trySend(clamped)
+        }
+        saveLocalPage(clamped, pages)
+        scheduleBookProgress(clamped, pages)
+        if (clamped >= pages) markFinishedQuietly()
     }
 
     internal fun onPage(index: Int) {
-        if (index == _page.value) return
+        val total = _pages.value
+        val clamped = if (total > 0) index.coerceIn(1, total) else index.coerceAtLeast(1)
+        if (clamped == _page.value) return
         if (_page.value > 0) {
             sessionPages++
             lastActivity = System.currentTimeMillis()
         }
-        _page.value = index
-        prefs.edit().putInt(key(), index).apply()
+        _page.value = clamped
+        if (_laidOut.value && total > 0) {
+            if (pendingRestoreFraction != null) return
+            saveLocalPage(clamped, total)
+            scheduleBookProgress(clamped, total)
+            if (clamped >= total) markFinishedQuietly()
+        } else if (pendingRestoreFraction == null) {
+            prefs.edit().putInt(key(), clamped).apply()
+        }
+    }
+
+    private fun saveLocalPage(page: Int, pages: Int) {
+        if (pages <= 0) return
+        prefs.edit()
+            .putInt(key(), page.coerceIn(1, pages))
+            .putFloat(progressKey(), docxProgressFraction(page, pages))
+            .apply()
+    }
+
+    private suspend fun recordsReading(): Boolean = !settings.incognito.get()
+
+    private fun scheduleBookProgress(page: Int, pages: Int) {
+        if (bookId <= 0 || pages <= 0) return
+        val fraction = docxProgressFraction(page, pages)
+        // Store progression = 0f with totalProgression = fraction so the reflowable reader resolves it
+        // cleanly via doc.locate(totalProgression) regardless of chapter count.
+        val locator = Locator(chapter = 0, progression = 0f, totalProgression = fraction)
+        if (!pendingProgress.schedule(locator)) return
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch(ScreenErrors) {
+            delay(800)
+            flushBookProgress()
+        }
+    }
+
+    private suspend fun flushBookProgress() = progressWriteMutex.withLock {
+        val pending = pendingProgress.take() ?: return@withLock
+        withContext(NonCancellable) {
+            val allowed: suspend () -> Boolean = { recordsReading() && pendingProgress.isCurrent(pending.generation) }
+            ReaderWrites.commit(bookId, pending.version, allowed) {
+                books.saveProgress(bookId, pending.locator)
+            }
+        }
+    }
+
+    private fun markFinishedQuietly() {
+        if (bookId <= 0) return
+        ReaderWrites.scope.launch(ScreenErrors) {
+            ReaderWrites.finish(bookId, {
+                recordsReading() && books.getBook(bookId)?.status?.let { it != ReadingStatus.FINISHED } == true
+            }) {
+                books.setStatus(listOf(bookId), ReadingStatus.FINISHED)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ statistics
@@ -318,6 +451,8 @@ class DocxLayoutViewModel(
     }
 
     fun onPause() {
+        saveJob?.cancel()
+        ReaderWrites.scope.launch { runCatching { flushBookProgress() } }
         val start = sessionStart
         if (start == 0L) return
         sessionStart = 0L
@@ -329,6 +464,7 @@ class DocxLayoutViewModel(
     }
 
     private fun key() = "page_$bookId"
+    private fun progressKey() = "progress_$bookId"
 
     companion object {
         private val layoutCacheMutex = Mutex()
@@ -359,6 +495,9 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     var goTo by rememberSaveable { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val background = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
+    val relink = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) viewModel.relink(uri) }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onResume() }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { viewModel.onPause() }
@@ -438,6 +577,12 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
         LaunchedEffect(web, documentInset) {
             web?.evaluateJavascript("window.yomuLayout && yomuLayout.setTopInset(${documentInset.value})", null)
         }
+        LaunchedEffect(web, viewModel) {
+            val view = web ?: return@LaunchedEffect
+            viewModel.jumpEvents.collect { target ->
+                view.evaluateJavascript("window.yomuLayout&&yomuLayout.goTo($target)", null)
+            }
+        }
         Box(
             Modifier.absolutePadding(
                 left = padding.calculateLeftPadding(layoutDirection),
@@ -447,7 +592,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
             ).fillMaxSize(),
         ) {
             when (val s = state) {
-                UiState.Loading, UiState.Empty -> Column(
+                UiState.Loading -> Column(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -455,20 +600,31 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                     CircularProgressIndicator()
                     Text(stringResource(R.string.layout_preparing), style = MaterialTheme.typography.bodyMedium)
                 }
+                UiState.Empty -> EmptyState(
+                    title = title.ifBlank { stringResource(R.string.layout_subtitle) },
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    actionLabel = stringResource(CoreR.string.back),
+                    onAction = onBack,
+                    modifier = Modifier.fillMaxSize(),
+                )
                 is UiState.Error -> {
-                    val relink = androidx.activity.compose.rememberLauncherForActivityResult(
-                        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                    ) { uri -> if (uri != null) viewModel.relink(uri) }
                     if (viewModel.canRelink(s.error)) {
                         ErrorState(
                             s.error,
+                            modifier = Modifier.fillMaxSize(),
                             onRetry = { relink.launch(arrayOf("*/*")) },
                             retryLabel = stringResource(R.string.reader_relink),
                             secondaryLabel = stringResource(CoreR.string.back),
                             onSecondary = onBack,
                         )
                     } else {
-                        ErrorState(s.error, onRetry = viewModel::load, secondaryLabel = stringResource(CoreR.string.back), onSecondary = onBack)
+                        ErrorState(
+                            s.error,
+                            modifier = Modifier.fillMaxSize(),
+                            onRetry = viewModel::load,
+                            secondaryLabel = stringResource(CoreR.string.back),
+                            onSecondary = onBack,
+                        )
                     }
                 }
                 is UiState.Data -> {
@@ -496,32 +652,42 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                     if (!laidOut) {
                         LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = documentInset))
                     }
-                    if (pages > 0) {
-                        PageChip(
-                            page = page.coerceIn(1, pages),
-                            pages = pages,
-                            approximate = !laidOut,
-                            onClick = { goTo = true },
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(16.dp)),
-                        )
-                    }
-                    if (ttsActive) {
-                        TtsMiniPlayerOverlay(
-                            playing = ttsPlaying,
-                            collapsed = ttsCollapsed,
-                            chapterTitle = title,
-                            progress = ttsProgress,
-                            onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
-                            onPrevious = viewModel::previousTtsSentence,
-                            onNext = viewModel::nextTtsSentence,
-                            onStop = viewModel::stopTts,
-                            onExpand = { ttsCollapsed = false },
-                            onCollapse = { ttsCollapsed = true },
-                            onSettings = { ttsRulesOpen = true },
-                            speed = common.ttsSpeed,
-                            onSpeed = viewModel::setTtsSpeed,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(68.dp)),
-                        )
+                    if (pages > 0 || ttsActive) {
+                        Column(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(horizontal = Dimens.m, vertical = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                        ) {
+                            if (ttsActive) {
+                                TtsMiniPlayerOverlay(
+                                    playing = ttsPlaying,
+                                    collapsed = ttsCollapsed,
+                                    chapterTitle = title,
+                                    progress = ttsProgress,
+                                    onPlayPause = { if (ttsPlaying) viewModel.pauseTts() else viewModel.resumeTts() },
+                                    onPrevious = viewModel::previousTtsSentence,
+                                    onNext = viewModel::nextTtsSentence,
+                                    onStop = viewModel::stopTts,
+                                    onExpand = { ttsCollapsed = false },
+                                    onCollapse = { ttsCollapsed = true },
+                                    onSettings = { ttsRulesOpen = true },
+                                    speed = common.ttsSpeed,
+                                    onSpeed = viewModel::setTtsSpeed,
+                                )
+                            }
+                            if (pages > 0) {
+                                PageChip(
+                                    page = page.coerceIn(1, pages),
+                                    pages = pages,
+                                    approximate = !laidOut,
+                                    layoutPreview = true,
+                                    onClick = { goTo = true },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -537,15 +703,16 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
     }
 
     if (goTo && pages > 0) {
+        val clampedPage = page.coerceIn(1, pages)
         GoToPageDialog(
-            page = page.coerceIn(1, pages),
+            page = clampedPage,
             pages = pages,
             approximate = false,
-            percent = if (pages > 1) ((page - 1) * 100 / (pages - 1)).coerceIn(0, 100) else 0,
+            percent = (docxProgressFraction(clampedPage, pages) * 100).roundToInt().coerceIn(0, 100),
             onPage = { n -> goTo = false; web?.evaluateJavascript("window.yomuLayout&&yomuLayout.goTo($n)", null) },
             onPercent = { f ->
                 goTo = false
-                val n = (1 + Math.round(f * (pages - 1))).coerceIn(1, pages)
+                val n = docxPageForFraction(f, pages)
                 web?.evaluateJavascript("window.yomuLayout&&yomuLayout.goTo($n)", null)
             },
             onDismiss = { goTo = false },
@@ -605,7 +772,7 @@ private class LayoutClient(private val context: Context, private val dir: File, 
                     }
                 }
                 path == "layout.css" || path == "paginate.js" || (path.startsWith("fonts/") && !path.contains("..")) ->
-                    WebResourceResponse(mime(path), if (path.endsWith(".ttf")) null else "UTF-8", context.assets.open("docx/$path"))
+                    WebResourceResponse(mime(path), if (path.endsWith(".ttf") || path.endsWith(".woff2")) null else "UTF-8", context.assets.open("docx/$path"))
                 else -> notFound()
             }
         } catch (e: Exception) {
@@ -630,6 +797,7 @@ private class LayoutClient(private val context: Context, private val dir: File, 
         "js" -> "application/javascript"
         "html" -> "text/html"
         "ttf" -> "font/ttf"
+        "woff2" -> "font/woff2"
         "jpg", "jpeg" -> "image/jpeg"
         "png" -> "image/png"
         "gif" -> "image/gif"

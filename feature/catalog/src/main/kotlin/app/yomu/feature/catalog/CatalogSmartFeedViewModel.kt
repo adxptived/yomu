@@ -1095,26 +1095,24 @@ class CatalogSmartFeedViewModel(
                 if (cachedSources.isNotEmpty() && sources.infos.value.isEmpty()) {
                     snapshotSources.value = cachedSources
                 }
-                val loaded = cache.hydrateFromDisk()
-                if (loaded > 0) {
-                    val effectiveSources = sources.infos.value.ifEmpty { cachedSources }
-                    var hydratedAny = false
-                    for (info in effectiveSources) {
-                        for (tab in listOf(BrowseTab.POPULAR, BrowseTab.LATEST)) {
-                            val diskKey = HubShelfKey(info.id, tab.name)
-                            val mem = cache.getMemory(diskKey) ?: continue
-                            val shelfKey = ShelfKey(info.id, tab)
-                            if (hubSectionCache.putIfAbsent(
-                                    shelfKey,
-                                    HubCacheEntry(mem.items, tab, mem.fetchedAtMs, error = null, fromCache = mem.fromCache),
-                                ) == null
-                            ) {
-                                hydratedAny = true
-                            }
+                cache.hydrateFromDisk()
+                val effectiveSources = sources.infos.value.ifEmpty { cachedSources }
+                var hydratedAny = false
+                for (info in effectiveSources) {
+                    for (tab in listOf(BrowseTab.POPULAR, BrowseTab.LATEST)) {
+                        val diskKey = HubShelfKey(info.id, tab.name)
+                        val mem = cache.getMemory(diskKey) ?: continue
+                        val shelfKey = ShelfKey(info.id, tab)
+                        if (hubSectionCache.putIfAbsent(
+                                shelfKey,
+                                HubCacheEntry(mem.items, tab, mem.fetchedAtMs, error = null, fromCache = mem.fromCache),
+                            ) == null
+                        ) {
+                            hydratedAny = true
                         }
                     }
-                    if (hydratedAny) hubSectionCacheVersion.update { it + 1 }
                 }
+                if (hydratedAny) hubSectionCacheVersion.update { it + 1 }
             }
             viewModelScope.launch {
                 combine(
@@ -1154,7 +1152,7 @@ class CatalogSmartFeedViewModel(
                             val cached = hubSectionCache[key]
                             val fresh = !request.force &&
                                 cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
-                            if (fresh) null else scheduleHubSectionLoad(key)
+                            if (fresh) null else scheduleHubSectionLoad(key, force = request.force)
                         }
                         jobs.forEach { it.join() }
                         if (hubReloadNonce.value.nonce == request.nonce) _hubRefreshing.value = false

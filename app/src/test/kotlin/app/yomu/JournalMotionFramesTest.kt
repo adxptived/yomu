@@ -100,6 +100,9 @@ class JournalMotionFramesTest {
             captureScreenRoboImage("build/outputs/roborazzi/journal_motion/${frame.toString().padStart(2, '0')}_back.png")
             frame++
         }
+        compose.mainClock.advanceTimeBy(500)
         compose.mainClock.autoAdvance = true
+        compose.awaitNode(hasText("Blue Lock"))
+        captureScreenRoboImage("build/outputs/roborazzi/journal_motion/returned.png")
     }
 }

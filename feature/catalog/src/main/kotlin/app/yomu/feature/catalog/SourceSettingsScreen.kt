@@ -13,6 +13,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.os.bundleOf
@@ -30,6 +31,7 @@ import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.aboveNavBar
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.data.source.SourceManager
+import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.source.tachiyomi.TachiyomiSource
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -81,7 +83,8 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
         },
     ) { padding ->
         // A source's own preference screen cannot scroll under the pill: it ends above it.
-        val modifier = Modifier.padding(padding.aboveNavBar()).fillMaxSize()
+        val modifier = Modifier.padding(padding.aboveNavBar()).fillMaxSize().hazeSource(topBarBackdrop)
+        val context = LocalContext.current
         when {
             !ready -> SkeletonList(modifier)
             source?.hasPreferences == true -> AndroidFragment<SourcePreferencesFragment>(
@@ -91,7 +94,7 @@ fun SourceSettingsScreen(sourceId: Long, onBack: () -> Unit) {
             anySource != null -> EmptyState(
                 title = anySource.name,
                 message = listOfNotNull(
-                    anySource.content.name.lowercase().replaceFirstChar(Char::uppercase),
+                    contentLabel(context, anySource.content),
                     anySource.homeUrl ?: (anySource as? app.yomu.source.HttpSource)?.baseUrl,
                 ).joinToString(" · "),
                 modifier = modifier,
@@ -114,7 +117,7 @@ class SourcePreferencesFragment : PreferenceFragmentCompat() {
         runCatching { configurable.setupPreferenceScreen(screen) }.onFailure { e ->
             Timber.e(e, "Source $id preferences")
             screen.addPreference(Preference(requireContext()).apply {
-                title = getString(R.string.ext_broken_failed, e.message ?: e.javaClass.simpleName)
+                title = getString(R.string.ext_source_settings_unavailable)
                 isSelectable = false
             })
         }

@@ -1,5 +1,8 @@
 package app.yomu.feature.settings
 
+import androidx.compose.animation.core.animateDpAsState
+import app.yomu.core.ui.components.motionSpec
+import androidx.compose.animation.core.tween
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -166,10 +169,11 @@ internal fun <T> ChoicePref(
     title: Int,
     options: List<Pair<T, String>>,
     icon: ImageVector? = settingIcon(title),
+    optionIcons: Map<T, ImageVector> = emptyMap(),
     after: (suspend () -> Unit)? = null,
 ) {
     val v by pref.state()
-    PreferenceChoice(stringResource(title), options, v, { vm.set(pref, it, after) }, icon = icon)
+    PreferenceChoice(stringResource(title), options, v, { vm.set(pref, it, after) }, icon = icon, optionIcons = optionIcons)
 }
 
 @Composable
@@ -674,10 +678,13 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val color = swatches.getValue(a)
+                val inset = animateDpAsState(
+                    if (isSelected) 5.dp else 0.dp, motionSpec(tween(380)), label = "accent-rim",
+                )
                 Box(
                     Modifier.size(46.dp)
-                        .border(if (isSelected) 2.5.dp else 0.dp, if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
-                        .padding(if (isSelected) 5.dp else 0.dp)
+                        .border(inset.value / 2, if (inset.value > 0.dp) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                        .padding(inset.value)
                         .clip(CircleShape)
                         .background(
                             if (a == Accent.CUSTOM) {
@@ -854,6 +861,8 @@ internal fun ColumnScope.ProfileSection(vm: SettingsViewModel) {
 @Composable
 internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLinks) {
     val s = vm.settings
+    val context = LocalContext.current
+    val locale = remember(context) { TimeFormat.numberLocale(context) }
     val c by s.commonReader.state()
     val t by s.textSettings.state()
     PreferenceHeader(stringResource(R.string.set_reader_general))
@@ -919,7 +928,7 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
         }
         SliderSetting(
             stringResource(R.string.set_line_height), t.lineHeight, 1f..2.5f, steps = 14,
-            label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_line_height), summary = stringResource(R.string.set_line_height_sum),
+            label = { String.format(locale, "%.1f", it) }, icon = settingIcon(R.string.set_line_height), summary = stringResource(R.string.set_line_height_sum),
         ) { v ->
             vm.update(s.textSettings) { it.copy(lineHeight = v) }
         }
@@ -993,20 +1002,19 @@ internal fun ColumnScope.ReaderSection(vm: SettingsViewModel, links: SettingsLin
     SettingsCard {
         SliderSetting(
             stringResource(R.string.set_tts_speed), c.ttsSpeed, 0.5f..2.5f, steps = 19,
-            label = { String.format(Locale.getDefault(), "%.1f×", it) }, icon = settingIcon(R.string.set_tts_speed),
+            label = { String.format(locale, "%.1f×", it) }, icon = settingIcon(R.string.set_tts_speed),
             summary = stringResource(R.string.set_tts_speed_sum),
         ) { v ->
             vm.update(s.commonReader) { it.copy(ttsSpeed = v) }
         }
         SliderSetting(
             stringResource(R.string.set_tts_pitch), c.ttsPitch, 0.5f..2f, steps = 14,
-            label = { String.format(Locale.US, "%.1f", it) }, icon = settingIcon(R.string.set_tts_pitch),
+            label = { String.format(locale, "%.1f", it) }, icon = settingIcon(R.string.set_tts_pitch),
             summary = stringResource(R.string.set_tts_pitch_sum),
         ) { v ->
             vm.update(s.commonReader) { it.copy(ttsPitch = v) }
         }
     }
-    val context = LocalContext.current
     val pronRaw by s.ttsPronunciationRulesJson.state()
     val skipRaw by s.ttsSkipRulesJson.state()
     val voicesRaw by s.ttsLanguageVoicesJson.state()
@@ -1160,16 +1168,20 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
     SettingsCard {
         IntSliderPref(vm, s.dailyGoal, R.string.set_daily_goal, 5..100, step = 5)
         val reminder by s.reminderEnabled.state()
+        val notifyDisabled by s.notifyDisabled.state()
         val hour by s.reminderHour.state()
         val minute by s.reminderMinute.state()
         var pickTime by remember { mutableStateOf(false) }
         val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) vm.set(s.reminderEnabled, true) { vm.rescheduleReminder() }
         }
+        val remindersMuted = app.yomu.data.work.NotifyKind.REMINDERS.name in notifyDisabled
+        val reminderSummary = stringResource(R.string.set_reminder_sum) +
+            if (reminder && remindersMuted) " · " + stringResource(R.string.set_notify_muted) else ""
         PreferenceSwitch(stringResource(R.string.set_reminder), reminder, { on ->
             if (on && Build.VERSION.SDK_INT >= 33) permission.launch(Manifest.permission.POST_NOTIFICATIONS)
             else vm.set(s.reminderEnabled, on) { vm.rescheduleReminder() }
-        }, stringResource(R.string.set_reminder_sum), icon = settingIcon(R.string.set_reminder))
+        }, reminderSummary, icon = settingIcon(R.string.set_reminder))
         PreferenceItem(stringResource(R.string.set_reminder_time), String.format(Locale.getDefault(), "%02d:%02d", hour, minute), enabled = reminder, onClick = { pickTime = true }, icon = settingIcon(R.string.set_reminder_time))
         if (pickTime) {
             TimeDialog(hour, minute, onDismiss = { pickTime = false }) { h, m ->
@@ -1186,13 +1198,21 @@ internal fun ColumnScope.TranslationSection(vm: SettingsViewModel, links: Settin
             "WORD_TO_TRANSLATION" to R.string.set_review_word,
             "TRANSLATION_TO_WORD" to R.string.set_review_translation,
             "CLOZE" to R.string.set_review_cloze,
-        ).forEach { (key, label) ->
+        ).forEachIndexed { index, (key, label) ->
+            if (index > 0) SettingsDivider()
+            val checked = key in modes
             Row(
-                Modifier.fillMaxWidth().clickable { vm.update(s.reviewModes) { if (key in it && it.size > 1) it - key else it + key } }.padding(horizontal = Dimens.s),
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 56.dp)
+                    .toggleable(value = checked, role = Role.Checkbox) {
+                        vm.update(s.reviewModes) { if (key in it && it.size > 1) it - key else it + key }
+                    }
+                    .padding(horizontal = Dimens.l, vertical = Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
-                YomuCheckbox(checked = key in modes, onCheckedChange = null, modifier = Modifier.padding(Dimens.s))
-                Text(stringResource(label))
+                Text(stringResource(label), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                YomuCheckbox(checked = checked, onCheckedChange = null)
             }
         }
     }
@@ -1294,6 +1314,11 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
 
     // What the automatic check is allowed to look at. Nothing selected means every title, which is the old behaviour.
     val restrictions by s.updateRestrictions.state()
+    val excludedShelves by s.updateExcludedShelves.state()
+    val shelves by vm.shelves.collectAsStateWithLifecycle()
+    var pickExcludedShelves by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.loadShelves() }
+    val excludedNames = shelves.filter { it.id.toString() in excludedShelves }.joinToString(", ") { it.name }
     val restrictionsLabel = stringResource(R.string.set_update_restrictions)
     SettingsAnchor(restrictionsLabel) { PreferenceHeader(restrictionsLabel) }
     SettingsCard {
@@ -1311,19 +1336,15 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
                 checked = restriction.name in restrictions,
             ) { on -> vm.set(s.updateRestrictions, if (on) restrictions + restriction.name else restrictions - restriction.name) }
         }
+        HorizontalDivider(Modifier.padding(horizontal = Dimens.l))
+        // A shelf excluded here is never passed to the update worker, even by a manual check of everything.
+        PreferenceItem(
+            stringResource(R.string.set_update_excluded_shelves),
+            excludedNames.ifEmpty { stringResource(R.string.set_update_excluded_none) },
+            icon = settingIcon(R.string.set_update_excluded_shelves),
+            onClick = { pickExcludedShelves = true },
+        )
     }
-    // A shelf excluded here is never passed to the update worker, even by a manual check of everything.
-    val excludedShelves by s.updateExcludedShelves.state()
-    val shelves by vm.shelves.collectAsStateWithLifecycle()
-    var pickExcludedShelves by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { vm.loadShelves() }
-    val excludedNames = shelves.filter { it.id.toString() in excludedShelves }.joinToString(", ") { it.name }
-    PreferenceItem(
-        stringResource(R.string.set_update_excluded_shelves),
-        excludedNames.ifEmpty { stringResource(R.string.set_update_excluded_none) },
-        icon = settingIcon(R.string.set_update_excluded_shelves),
-        onClick = { pickExcludedShelves = true },
-    )
     if (pickExcludedShelves) {
         var chosen by remember { mutableStateOf(excludedShelves) }
         YomuDialog(
@@ -1364,59 +1385,61 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
             },
         )
     }
-    ChoicePref(
-        vm, s.widgetShelfId, R.string.set_widget_shelf,
-        listOf(0L to stringResource(R.string.set_widget_shelf_all)) + shelves.map { it.id to it.name },
-    )
-    TextPref(vm, s.userAgent, R.string.set_user_agent, summaryWhenEmpty = R.string.set_user_agent_default)
-    ChoicePref(
-        vm, s.dnsProvider, R.string.set_dns_provider,
-        app.yomu.core.network.DohProvider.entries.map { provider ->
-            provider.name to stringResource(
-                when (provider) {
-                    app.yomu.core.network.DohProvider.OFF -> R.string.set_dns_system
-                    app.yomu.core.network.DohProvider.CLOUDFLARE -> R.string.set_dns_cloudflare
-                    app.yomu.core.network.DohProvider.GOOGLE -> R.string.set_dns_google
-                    app.yomu.core.network.DohProvider.ADGUARD -> R.string.set_dns_adguard
-                },
-            )
-        },
-    )
-    Text(
-        stringResource(R.string.set_dns_note),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-    )
-    ChoicePref(
-        vm, s.contentPreference, R.string.set_content_preference,
-        listOf(
-            app.yomu.domain.catalog.ContentPreference.SAFE to stringResource(R.string.set_content_safe),
-            app.yomu.domain.catalog.ContentPreference.MIXED to stringResource(R.string.set_content_mixed),
-            app.yomu.domain.catalog.ContentPreference.NSFW to stringResource(R.string.set_content_adult),
-        ),
-    )
-    SwitchPref(vm, s.hideNsfwInCatalogFeed, R.string.set_catalog_hide_nsfw_feed, R.string.set_catalog_hide_nsfw_feed_sum)
-    val hideFeed by s.hideNsfwInCatalogFeed.state()
-    val contentMode by s.contentPreference.state()
-    if (hideFeed && contentMode != app.yomu.domain.catalog.ContentPreference.SAFE) {
-        Column(Modifier.padding(start = Dimens.l)) {
+    SettingsCard {
+        ChoicePref(
+            vm, s.widgetShelfId, R.string.set_widget_shelf,
+            listOf(0L to stringResource(R.string.set_widget_shelf_all)) + shelves.map { it.id to it.name },
+        )
+        TextPref(vm, s.userAgent, R.string.set_user_agent, summaryWhenEmpty = R.string.set_user_agent_default)
+        ChoicePref(
+            vm, s.dnsProvider, R.string.set_dns_provider,
+            app.yomu.core.network.DohProvider.entries.map { provider ->
+                provider.name to stringResource(
+                    when (provider) {
+                        app.yomu.core.network.DohProvider.OFF -> R.string.set_dns_system
+                        app.yomu.core.network.DohProvider.CLOUDFLARE -> R.string.set_dns_cloudflare
+                        app.yomu.core.network.DohProvider.GOOGLE -> R.string.set_dns_google
+                        app.yomu.core.network.DohProvider.ADGUARD -> R.string.set_dns_adguard
+                    },
+                )
+            },
+        )
+    }
+    Hint(stringResource(R.string.set_dns_note))
+    SettingsCard {
+        ChoicePref(
+            vm, s.contentPreference, R.string.set_content_preference,
+            listOf(
+                app.yomu.domain.catalog.ContentPreference.SAFE to stringResource(R.string.set_content_safe),
+                app.yomu.domain.catalog.ContentPreference.MIXED to stringResource(R.string.set_content_mixed),
+                app.yomu.domain.catalog.ContentPreference.NSFW to stringResource(R.string.set_content_adult),
+            ),
+        )
+        SwitchPref(vm, s.hideNsfwInCatalogFeed, R.string.set_catalog_hide_nsfw_feed, R.string.set_catalog_hide_nsfw_feed_sum)
+        val hideFeed by s.hideNsfwInCatalogFeed.state()
+        val contentMode by s.contentPreference.state()
+        if (hideFeed && contentMode != app.yomu.domain.catalog.ContentPreference.SAFE) {
             SwitchPref(vm, s.concealAdultSearchTags, R.string.conceal_adult_search_tags, R.string.conceal_adult_search_tags_sum)
         }
     }
-    SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
-    SwitchPref(vm, s.incognito, R.string.set_incognito, R.string.set_incognito_sum)
-    PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
+    SettingsCard {
+        SwitchPref(vm, s.alwaysOpenInBrowser, R.string.set_always_open_browser, R.string.set_always_open_browser_sum)
+        SwitchPref(vm, s.incognito, R.string.set_incognito, R.string.set_incognito_sum)
+    }
     val hiddenSources by s.hiddenSources.state()
     val hiddenExtensions by s.hiddenExtensions.state()
     var unhide by remember { mutableStateOf(false) }
-    PreferenceItem(
-        stringResource(R.string.set_hidden_sources),
-        stringResource(R.string.set_hidden_sources_sum, hiddenExtensions.size, hiddenSources.size),
-        enabled = hiddenSources.isNotEmpty() || hiddenExtensions.isNotEmpty(),
-        onClick = { unhide = true },
-        icon = settingIcon(R.string.set_hidden_sources),
-    )
+    SettingsCard {
+        PreferenceItem(stringResource(R.string.set_extensions), stringResource(R.string.set_extensions_sum), onClick = links.onOpenExtensions, icon = settingIcon(R.string.set_extensions))
+        PreferenceItem(
+            stringResource(R.string.set_hidden_sources),
+            stringResource(R.string.set_hidden_sources_sum, hiddenExtensions.size, hiddenSources.size),
+            enabled = hiddenSources.isNotEmpty() || hiddenExtensions.isNotEmpty(),
+            onClick = { unhide = true },
+            icon = settingIcon(R.string.set_hidden_sources),
+        )
+        PreferenceItem(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_trusted_count, trusted.size), enabled = trusted.isNotEmpty(), onClick = { revoke = true }, icon = settingIcon(R.string.set_revoke_trust))
+    }
     if (unhide) {
         ConfirmDialog(
             stringResource(R.string.set_hidden_sources),
@@ -1426,7 +1449,6 @@ internal fun ColumnScope.CatalogSection(vm: SettingsViewModel, links: SettingsLi
             onDismiss = { unhide = false },
         )
     }
-    PreferenceItem(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_trusted_count, trusted.size), enabled = trusted.isNotEmpty(), onClick = { revoke = true }, icon = settingIcon(R.string.set_revoke_trust))
     if (revoke) {
         ConfirmDialog(stringResource(R.string.set_revoke_trust), stringResource(R.string.set_revoke_trust_text), stringResource(R.string.set_revoke), onConfirm = { vm.set(s.trustedExtensions, emptySet()) }, onDismiss = { revoke = false }, destructive = true)
     }
@@ -1911,8 +1933,18 @@ internal fun ColumnScope.BackupSection(vm: SettingsViewModel, onOpenSync: () -> 
     val syncEnabled by s.syncEnabled.state()
     val timeFormat by s.timeFormat.state()
 
+    val activeAction by vm.activeAction.collectAsStateWithLifecycle()
+    val completedAction by vm.completedAction.collectAsStateWithLifecycle()
     SettingsCard {
-        PreferenceItem(stringResource(R.string.set_backup_create), stringResource(R.string.set_backup_create_sum), onClick = { create.launch(vm.suggestedBackupName()) }, icon = settingIcon(R.string.set_backup_create))
+        val createBackupState = actionRowState(SettingsAction.CREATE_BACKUP, activeAction, completedAction)
+        PreferenceItem(
+            stringResource(R.string.set_backup_create),
+            stringResource(R.string.set_backup_create_sum),
+            enabled = createBackupState != ActionRowState.RUNNING,
+            onClick = { create.launch(vm.suggestedBackupName()) },
+            icon = settingIcon(R.string.set_backup_create),
+            trailing = { ActionRowTrailing(createBackupState) },
+        )
         PreferenceSwitch(stringResource(R.string.set_backup_files), includeFiles, { includeFiles = it }, stringResource(R.string.set_backup_files_sum), icon = settingIcon(R.string.set_backup_files))
         Hint(stringResource(R.string.set_backup_scope_hint))
         PreferenceItem(stringResource(R.string.set_backup_restore), stringResource(R.string.set_backup_restore_sum), onClick = { open.launch(arrayOf("*/*")) }, icon = settingIcon(R.string.set_backup_restore))

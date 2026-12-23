@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
@@ -234,12 +235,13 @@ private fun TrackerTitleContent(
                         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                             Text(stringResource(R.string.tracker_page_my_entry), style = MaterialTheme.typography.titleSmall)
                             val statusText = app.yomu.domain.tracking.TrackStatus.of(track.status).label()
+                            val readLabel = chapterNumberLabel(track.lastChapterRead).ifEmpty { "0" }
                             val chapters = if (track.totalChapters > 0) {
-                                stringResource(R.string.track_chapters_of, track.lastChapterRead.toInt(), track.totalChapters)
+                                stringResource(R.string.track_chapters_of_text, readLabel, track.totalChapters)
                             } else {
-                                stringResource(R.string.track_chapters, track.lastChapterRead.toInt())
+                                stringResource(R.string.track_chapters_text, readLabel)
                             }
-                            val score = if (track.score > 0) formatTrackScore(track.score) else null
+                            val score = if (track.score > 0) formatTrackScore(track.score, TimeFormat.numberLocale(LocalContext.current)) else null
                             Text(listOfNotNull(statusText, chapters, score).joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -753,7 +755,7 @@ private fun StaffListSheetBody(
                             Text(person.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             person.role?.takeIf { it.isNotBlank() }?.let { role ->
                                 Text(
-                                    role,
+                                    formatRole(role),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,

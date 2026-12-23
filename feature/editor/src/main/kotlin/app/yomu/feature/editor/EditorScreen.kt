@@ -1,5 +1,11 @@
 package app.yomu.feature.editor
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.yomu.core.ui.components.LocalReduceMotion
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileCopy
 import android.text.format.DateUtils
@@ -189,12 +195,16 @@ internal fun EditorTopBar(
             },
             navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
             actions = {
-                GlassIconButton(onClick = onUndo, enabled = status.canUndo && !status.busy) {
-                    Icon(Icons.AutoMirrored.Filled.Undo, status.undoLabel?.let { stringResource(R.string.editor_undo_label, it) } ?: stringResource(CoreR.string.undo))
-                }
-                GlassIconButton(onClick = onRedo, enabled = status.canRedo && !status.busy) {
-                    Icon(Icons.AutoMirrored.Filled.Redo, status.redoLabel?.let { stringResource(R.string.editor_redo_label, it) } ?: stringResource(R.string.editor_redo))
-                }
+                HistoryAction(
+                    Icons.AutoMirrored.Filled.Undo,
+                    status.undoLabel?.let { stringResource(R.string.editor_undo_label, it) } ?: stringResource(CoreR.string.undo),
+                    enabled = status.canUndo && !status.busy, turn = -12f, onClick = onUndo,
+                )
+                HistoryAction(
+                    Icons.AutoMirrored.Filled.Redo,
+                    status.redoLabel?.let { stringResource(R.string.editor_redo_label, it) } ?: stringResource(R.string.editor_redo),
+                    enabled = status.canRedo && !status.busy, turn = 12f, onClick = onRedo,
+                )
                 GlassIconButton(onClick = onSave, enabled = status.dirty && !status.busy) { Icon(Icons.Default.Save, stringResource(R.string.editor_save_to_book)) }
                 Box {
                     GlassIconButton(onClick = { menuOpen = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
@@ -257,4 +267,20 @@ internal fun DiscardDialog(viewModel: EditorViewModel, onDismiss: () -> Unit) {
         onDismiss = onDismiss,
         destructive = true,
     )
+}
+
+@Composable
+internal fun HistoryAction(icon: ImageVector, label: String, enabled: Boolean, turn: Float, onClick: () -> Unit) {
+    val rotation = remember { Animatable(0f) }
+    val reduce = LocalReduceMotion.current
+    val scope = rememberCoroutineScope()
+    GlassIconButton(enabled = enabled, onClick = {
+        onClick()
+        if (!reduce) scope.launch {
+            rotation.animateTo(turn, tween(70))
+            rotation.animateTo(0f, tween(90))
+        }
+    }) {
+        Icon(icon, label, Modifier.graphicsLayer { rotationZ = if (reduce) 0f else rotation.value })
+    }
 }

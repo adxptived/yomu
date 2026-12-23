@@ -167,7 +167,6 @@ fun AnnotationsScreen(
     var sheetFor by remember { mutableStateOf<AnnotationEntry?>(null) }
     var noteFor by remember { mutableStateOf<AnnotationEntry?>(null) }
     var renameFor by remember { mutableStateOf<AnnotationEntry.B?>(null) }
-    var colorFor by remember { mutableStateOf<AnnotationEntry.H?>(null) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
     val exporters = AnnotationFormat.entries.associateWith { f ->
@@ -407,81 +406,108 @@ fun AnnotationsScreen(
     }
 
     sheetFor?.let { e ->
+        var showColors by remember(e) { mutableStateOf(false) }
         YomuSheet(onDismiss = { sheetFor = null }) {
-            SheetTitle(e.text.take(80))
-            val actions = buildList<@Composable () -> Unit> {
-                add {
-                    SheetAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.annotations_open)) {
-                        sheetFor = null
-                        onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}")
+            if (showColors && e is AnnotationEntry.H) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlassIconButton(onClick = { showColors = false }) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) }
+                    SheetTitle(stringResource(R.string.action_highlight))
+                }
+                SettingsGroup {
+                    HighlightColor.entries.forEachIndexed { idx, c ->
+                        if (idx > 0) SheetRowDivider()
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+                                .clickable(role = Role.Button) { sheetFor = null; viewModel.recolor(e, c) }
+                                .padding(horizontal = Dimens.l, vertical = Dimens.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+                        ) {
+                            Box(Modifier.size(18.dp).clip(CircleShape).background(Color(c.argb)))
+                            Text(stringResource(c.label()), style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
-                when (e) {
-                    is AnnotationEntry.H -> {
-                        add {
-                            SheetAction(
-                                ActionIcons.Edit,
-                                stringResource(if (e.highlight.note.isNullOrBlank()) R.string.annotations_add_note else R.string.annotations_edit_note),
-                            ) { sheetFor = null; noteFor = e }
+                Spacer(Modifier.height(Dimens.s))
+            } else {
+                SheetTitle(e.text.take(80))
+                val actions = buildList<@Composable () -> Unit> {
+                    add {
+                        SheetAction(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.annotations_open)) {
+                            sheetFor = null
+                            onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}")
                         }
-                        add { SheetAction(Icons.Default.Palette, stringResource(R.string.action_highlight)) { sheetFor = null; colorFor = e } }
-                        add {
-                            SheetAction(
-                                if (e.highlight.isFavorite) YomuStar else YomuStarOutline,
-                                stringResource(if (e.highlight.isFavorite) R.string.annotations_unfavorite else R.string.annotations_favorite),
-                            ) { sheetFor = null; viewModel.toggleFavorite(e) }
-                        }
-                        add {
-                            SheetAction(
-                                Icons.Default.FormatQuote,
-                                stringResource(if (e.highlight.isQuote) R.string.annotations_unmark_quote else R.string.annotations_mark_quote),
-                            ) { sheetFor = null; viewModel.toggleQuote(e) }
-                        }
-                        if (!incognito) {
+                    }
+                    when (e) {
+                        is AnnotationEntry.H -> {
                             add {
-                                SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
-                                    sheetFor = null
-                                    scope.launch(ScreenErrors) {
-                                        QuoteImage.share(
-                                            context,
-                                            e.text,
-                                            e.bookTitle,
-                                            viewModel.authorsOf(e.bookId),
-                                            dark,
-                                            resources.getString(R.string.quote_share_title),
-                                        )
+                                SheetAction(
+                                    ActionIcons.Edit,
+                                    stringResource(if (e.highlight.note.isNullOrBlank()) R.string.annotations_add_note else R.string.annotations_edit_note),
+                                ) { sheetFor = null; noteFor = e }
+                            }
+                            add { SheetAction(Icons.Default.Palette, stringResource(R.string.action_highlight)) { showColors = true } }
+                            add {
+                                SheetAction(
+                                    if (e.highlight.isFavorite) YomuStar else YomuStarOutline,
+                                    stringResource(if (e.highlight.isFavorite) R.string.annotations_unfavorite else R.string.annotations_favorite),
+                                ) { sheetFor = null; viewModel.toggleFavorite(e) }
+                            }
+                            add {
+                                SheetAction(
+                                    Icons.Default.FormatQuote,
+                                    stringResource(if (e.highlight.isQuote) R.string.annotations_unmark_quote else R.string.annotations_mark_quote),
+                                ) { sheetFor = null; viewModel.toggleQuote(e) }
+                            }
+                            if (!incognito) {
+                                add {
+                                    SheetAction(Icons.Default.Image, stringResource(R.string.action_share_image)) {
+                                        sheetFor = null
+                                        scope.launch(ScreenErrors) {
+                                            QuoteImage.share(
+                                                context,
+                                                e.text,
+                                                e.bookTitle,
+                                                viewModel.authorsOf(e.bookId),
+                                                dark,
+                                                resources.getString(R.string.quote_share_title),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                        is AnnotationEntry.N -> add {
+                            SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
+                        }
+                        is AnnotationEntry.B -> add {
+                            SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
+                        }
                     }
-                    is AnnotationEntry.N -> add {
-                        SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_edit_note)) { sheetFor = null; noteFor = e }
+                    add {
+                        SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) {
+                            sheetFor = null
+                            copyText(context, e.shareText(), sensitive = incognito)
+                        }
                     }
-                    is AnnotationEntry.B -> add {
-                        SheetAction(ActionIcons.Edit, stringResource(R.string.annotations_rename_bookmark)) { sheetFor = null; renameFor = e }
+                    if (!incognito) {
+                        add { SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) } }
                     }
                 }
-                add {
-                    SheetAction(Icons.Default.ContentCopy, stringResource(UiR.string.copy)) {
-                        sheetFor = null
-                        copyText(context, e.shareText(), sensitive = incognito)
+                SettingsGroup {
+                    actions.forEachIndexed { idx, row ->
+                        if (idx > 0) SheetRowDivider()
+                        row()
                     }
                 }
-                if (!incognito) {
-                    add { SheetAction(Icons.Default.Share, stringResource(UiR.string.share)) { sheetFor = null; Share.shareText(context, e.shareText()) } }
+                SettingsGroup {
+                    SheetAction(ActionIcons.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
                 }
+                Spacer(Modifier.height(Dimens.s))
             }
-            SettingsGroup {
-                actions.forEachIndexed { idx, row ->
-                    if (idx > 0) SheetRowDivider()
-                    row()
-                }
-            }
-            SettingsGroup {
-                SheetAction(ActionIcons.Delete, stringResource(UiR.string.delete), destructive = true) { sheetFor = null; viewModel.delete(e) }
-            }
-            Spacer(Modifier.height(Dimens.s))
         }
     }
 
@@ -511,27 +537,6 @@ fun AnnotationsScreen(
         )
     }
 
-    colorFor?.let { h ->
-        YomuSheet(onDismiss = { colorFor = null }) {
-            SheetTitle(stringResource(R.string.action_highlight))
-            SettingsGroup {
-                HighlightColor.entries.forEachIndexed { idx, c ->
-                    if (idx > 0) SheetRowDivider()
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
-                            .clickable(role = Role.Button) { colorFor = null; viewModel.recolor(h, c) }
-                            .padding(horizontal = Dimens.l, vertical = Dimens.m),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
-                    ) {
-                        Box(Modifier.size(18.dp).clip(CircleShape).background(Color(c.argb)))
-                        Text(stringResource(c.label()), style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-            }
-            Spacer(Modifier.height(Dimens.s))
-        }
-    }
 }
 
 private fun AnnotationEntry.shareText(): String = when (this) {

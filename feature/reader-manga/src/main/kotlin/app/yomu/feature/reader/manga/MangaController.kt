@@ -49,6 +49,26 @@ class MangaController(
     /** The flat page the pager shows: inside the session for online chapters, inside the file for a local book. */
     var page by mutableIntStateOf(0)
 
+    /** Flat page indices visible in the active slot (single page, or both pages of a spread). */
+    var visibleRange by mutableStateOf(0..0)
+
+    /** Local page indices visible inside the current chapter. */
+    val localVisibleRange: IntRange
+        get() {
+            val ch = chapter
+            val maxPage = (localCount - 1).coerceAtLeast(0)
+            val fallback = localPage.coerceIn(0, maxPage)
+            val r = visibleRange
+            if (page !in r) return fallback..fallback
+            return if (ch == null) {
+                r.first.coerceIn(0, maxPage)..r.last.coerceIn(0, maxPage)
+            } else {
+                val first = if (chapterAt(r.first)?.id == ch.id) localOf(r.first) else fallback
+                val last = if (chapterAt(r.last)?.id == ch.id) localOf(r.last) else fallback
+                minOf(first, last).coerceIn(0, maxPage)..maxOf(first, last).coerceIn(0, maxPage)
+            }
+        }
+
     // A strip may show several actionable images independently of the progress anchor.
     internal var visibleImage: ((Int) -> Boolean)? = null
     fun canActOn(index: Int): Boolean = visibleImage?.invoke(index) ?: (index == page)

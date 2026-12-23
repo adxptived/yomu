@@ -1,5 +1,7 @@
 package app.yomu.feature.settings
 
+import app.yomu.core.ui.components.ResultIcon
+import androidx.compose.material.icons.outlined.Visibility
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -35,8 +37,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CallToAction
 import androidx.compose.material.icons.outlined.CloudSync
@@ -96,6 +98,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -164,7 +167,7 @@ enum class SettingsSection(val title: Int, val summary: Int, val icon: ImageVect
     ),
     NAVIGATION(R.string.set_navigation, R.string.set_navigation_sum, Icons.Outlined.CallToAction, listOf(R.string.set_nav_labels, R.string.set_nav_tabs, R.string.set_nav_reset)),
     LIBRARY(R.string.set_library, R.string.set_library_sum, Icons.Outlined.LocalLibrary, listOf(R.string.set_grid, R.string.set_columns, R.string.set_show_continue, R.string.set_hide_covers, R.string.set_import_mode, R.string.set_folders, R.string.set_auto_scan, R.string.set_scan_now, R.string.set_ask_delete, R.string.set_widget_shelf)),
-    PROFILE(R.string.set_profile, R.string.set_profile_sum, Icons.Outlined.AutoStories, listOf(R.string.set_profile_blocks, R.string.set_profile_stats, R.string.set_profile_milestones, R.string.set_profile_top, R.string.set_profile_recent, R.string.set_profile_share)),
+    PROFILE(R.string.set_profile, R.string.set_profile_sum, Icons.Outlined.BarChart, listOf(R.string.set_profile_blocks, R.string.set_profile_stats, R.string.set_profile_milestones, R.string.set_profile_top, R.string.set_profile_recent, R.string.set_profile_share)),
     READER(R.string.set_reader, R.string.set_reader_sum, Icons.AutoMirrored.Outlined.MenuBook, listOf(R.string.set_fullscreen, CoreR.string.reader_transparent_bars, R.string.set_cutout, R.string.set_tap_turn, R.string.set_volume_keys, R.string.set_screen_timeout, R.string.set_orientation, R.string.set_font_size, R.string.set_line_height, R.string.set_margins, R.string.set_paged, R.string.set_chapter_buttons, R.string.set_overscroll_pull, R.string.set_docx_pages, R.string.set_hyphenation, R.string.set_bionic_reading, R.string.set_header_redundancy, R.string.set_publisher_styles, R.string.set_reader_theme, R.string.set_word_tap, R.string.set_web_search, R.string.set_tts_speed, R.string.set_tts_rules, R.string.set_tts_voices, R.string.set_tts_install, R.string.set_reading_stats)),
     MANGA(R.string.set_manga, R.string.set_manga_sum, Icons.Outlined.Collections, listOf(R.string.set_direction, R.string.set_scale, R.string.set_dual_page, R.string.set_crop_borders, R.string.set_tap_zones, R.string.set_preload, R.string.set_page_number, R.string.set_grayscale, R.string.set_skip_fractional_chapters, R.string.set_pdf_mode, R.string.set_pdf_night, R.string.set_pdf_write_annotations, R.string.set_ocr_language)),
     SELECTION(R.string.set_selection, R.string.set_selection_sum, Icons.Outlined.TextFields, listOf(R.string.set_selection_actions, R.string.set_custom_actions)),
@@ -230,6 +233,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val resources = LocalResources.current
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val activeAction by viewModel.activeAction.collectAsStateWithLifecycle()
     val restoreControl by viewModel.restoreControl.collectAsStateWithLifecycle()
     var restoreResult by remember { mutableStateOf<RestoreResult?>(null) }
     val updateAvailable by viewModel.updates.available.collectAsStateWithLifecycle(null)
@@ -337,39 +341,38 @@ fun SettingsScreen(
                                                 UpdateTopBarBadge()
                                             }
                                         },
-                                    ) { collapsed, _ ->
+                                    ) { collapsed, hintModifier ->
                                         LaunchedEffect(focusSearchOnExpand, collapsed) {
                                             if (focusSearchOnExpand && !collapsed) {
                                                 searchFocusRequester.requestFocus()
                                                 focusSearchOnExpand = false
                                             }
                                         }
-                                        if (collapsed) {
-                                            Box(
-                                                Modifier.statusBarsPadding().heightIn(min = 52.dp).padding(end = Dimens.m),
-                                                contentAlignment = Alignment.CenterEnd,
-                                            ) {
-                                                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
-                                                    GlassIconButton(
-                                                        onClick = {
-                                                            searchHeader.expand()
-                                                            focusSearchOnExpand = true
-                                                        },
-                                                    ) {
-                                                        Icon(ActionIcons.Search, stringResource(R.string.set_search))
-                                                    }
-                                                }
-                                            }
-                                        } else {
+                                        val searchLabel = stringResource(R.string.set_search)
+                                        Box(
+                                            Modifier.statusBarsPadding().padding(end = if (collapsed) Dimens.m else Dimens.l, top = Dimens.xs, bottom = Dimens.s),
+                                        ) {
                                             SearchField(
                                                 query = query,
                                                 onQueryChange = { query = it },
-                                                placeholder = stringResource(R.string.set_search),
+                                                placeholder = searchLabel,
                                                 focusRequester = searchFocusRequester,
-                                                modifier = Modifier
-                                                    .statusBarsPadding()
-                                                    .padding(end = Dimens.l, top = Dimens.xs, bottom = Dimens.s),
+                                                placeholderModifier = hintModifier,
                                             )
+                                            if (collapsed) {
+                                                Box(
+                                                    Modifier.matchParentSize()
+                                                        .clickable(
+                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            indication = null,
+                                                            role = Role.Button,
+                                                        ) {
+                                                            searchHeader.expand()
+                                                            focusSearchOnExpand = true
+                                                        }
+                                                        .semantics { contentDescription = searchLabel },
+                                                )
+                                            }
                                         }
                                     }
                                 } else {
@@ -397,7 +400,7 @@ fun SettingsScreen(
                                         )
                                     }
                                 }
-                                ExpandVisibility(visible = busy) {
+                                ExpandVisibility(visible = busy && activeAction == null) {
                                     LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
                                 }
                             }
@@ -590,8 +593,10 @@ private val ROOT_GROUPS = listOf(
         SettingsSection.LIBRARY, SettingsSection.CATALOG, SettingsSection.PROFILE, SettingsSection.NOTIFICATIONS,
     ),
     R.string.set_group_trackers to listOf(SettingsSection.TRACKING, SettingsSection.SYNC),
-    R.string.set_group_downloads to listOf(SettingsSection.DOWNLOADS, SettingsSection.NETWORK, SettingsSection.YOUTUBE),
-    R.string.set_group_backup to listOf(SettingsSection.BACKUP, SettingsSection.SECURITY),
+    R.string.set_group_downloads to listOf(SettingsSection.DOWNLOADS, SettingsSection.NETWORK),
+    R.string.set_group_online to listOf(SettingsSection.YOUTUBE),
+    R.string.set_group_backup to listOf(SettingsSection.BACKUP),
+    R.string.set_group_security to listOf(SettingsSection.SECURITY),
     R.string.set_group_about to listOf(SettingsSection.ABOUT, SettingsSection.ADVANCED),
 )
 
@@ -693,7 +698,9 @@ internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
         Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        if (icon == Icons.Outlined.VisibilityOff) {
+            ResultIcon(active, icon, Icons.Outlined.Visibility, null, Modifier.size(20.dp), tint, tint, fromTop = true)
+        } else Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 }
 

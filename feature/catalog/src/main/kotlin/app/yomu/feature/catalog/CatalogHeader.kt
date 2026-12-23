@@ -144,6 +144,7 @@ internal fun CatalogHeaderRows(
     updates: Int,
     compact: Boolean,
     showTabs: Boolean,
+    searchPhase: () -> Float = { 0f },
     swipeEnabled: Boolean,
     collapsedButtonsWidth: Dp,
     onSwitch: () -> Unit,
@@ -167,7 +168,11 @@ internal fun CatalogHeaderRows(
     Box(Modifier.fillMaxWidth()) {
         if (showTabs) {
             val tabGestures = if (swipeEnabled) Modifier.catalogTabSwipe(managing, onSwitch, allowConsumed = true) else Modifier
-            Box(tabGestures.layout { measurable, constraints ->
+            Box(tabGestures.graphicsLayer {
+                val fade = (searchPhase() * 3.2f).coerceIn(0f, 1f)
+                alpha = 1f - fade
+                translationY = -6.dp.toPx() * fade
+            }.layout { measurable, constraints ->
                 val space = (buttonsWidth.toPx() * smoothStep(progress.value / 0.7f)).roundToInt()
                 val width = (constraints.maxWidth - space).coerceAtLeast(0)
                 val child = measurable.measure(constraints.copy(minWidth = 0, maxWidth = width))
@@ -176,7 +181,9 @@ internal fun CatalogHeaderRows(
                 CatalogTabs(managing, updates, onSwitch)
             }
         }
-        Box(Modifier.layout { measurable, constraints ->
+        Box(Modifier.graphicsLayer {
+            alpha = 1f - smoothStep((searchPhase() - .06f) / .09f)
+        }.layout { measurable, constraints ->
             val t = progress.value
             val lift = smoothStep((t - 0.38f) / 0.62f)
             val top = if (showTabs) (46.dp.toPx() * (1f - lift)).roundToInt() else 0

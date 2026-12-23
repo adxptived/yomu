@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.Share
+import app.yomu.core.common.TimeFormat
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassButton
@@ -472,7 +473,12 @@ private fun TrackCard(
                 Box {
                     YomuAssistChip(
                         onClick = { scoreMenu = true },
-                        label = { Text(if (track.score > 0) formatTrackScore(track.score) else stringResource(R.string.track_no_score)) },
+                        label = {
+                            Text(
+                                if (track.score > 0) formatTrackScore(track.score, TimeFormat.numberLocale(LocalContext.current))
+                                else stringResource(R.string.track_no_score),
+                            )
+                        },
                         leadingIcon = { Icon(YomuStar, null, Modifier.size(18.dp)) },
                     )
                     YomuDropdownMenu(expanded = scoreMenu, onDismissRequest = { scoreMenu = false }) {
@@ -525,7 +531,8 @@ private fun TrackCard(
 }
 
 /** A score of 0–10 without a needless ".0". */
-fun formatTrackScore(score: Float): String = if (score % 1f == 0f) score.toInt().toString() else "%.1f".format(score)
+fun formatTrackScore(score: Float, locale: java.util.Locale = java.util.Locale.US): String =
+    if (score % 1f == 0f) score.toInt().toString() else "%.1f".format(locale, score)
 
 @Composable
 private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewModel) {

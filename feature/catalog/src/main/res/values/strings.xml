@@ -101,7 +101,10 @@
     <string name="upcoming_filter_empty">No planned checks in this shelf</string>
     <string name="upcoming_checking">Checking…</string>
     <string name="upcoming_last_run">Last check at %1$s · %2$d checked · %3$d new chapters · %4$d failed · %5$d skipped</string>
-    <string name="upcoming_last_run_downloads">%1$d chapters queued for download</string>
+    <plurals name="upcoming_last_run_downloads">
+        <item quantity="one">%1$d chapter queued for download</item>
+        <item quantity="other">%1$d chapters queued for download</item>
+    </plurals>
     <string name="upcoming_run_details">Check details</string>
     <string name="upcoming_run_failed">Check failed</string>
     <string name="upcoming_run_new">New chapters: %1$d</string>
@@ -605,6 +608,8 @@
     <string name="track_status_rereading">Rereading</string>
     <string name="track_chapters">Chapters: %1$d</string>
     <string name="track_chapters_of">Chapters: %1$d / %2$d</string>
+    <string name="track_chapters_text">Chapters: %1$s</string>
+    <string name="track_chapters_of_text">Chapters: %1$s / %2$d</string>
     <string name="track_chapters_read">Chapters read</string>
     <string name="track_no_score">No score</string>
     <string name="track_open">Open on the website</string>

@@ -1,5 +1,7 @@
 package app.yomu.feature.reader
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -371,7 +373,11 @@ private fun StatsContent(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    LinearProgressIndicator(progress = { t.ms.toFloat() / max }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp))
+                                    LinearProgressIndicator(
+                                        progress = { t.ms.toFloat() / max },
+                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(4.dp),
+                                        drawStopIndicator = {},
+                                    )
                                 }
                             }
                         }
@@ -452,6 +458,7 @@ private fun FavoriteGenresCard(genres: List<GenreReading>) {
                     LinearProgressIndicator(
                         progress = { (genre.readingMs.toFloat() / maxMs).coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(4.dp),
+                        drawStopIndicator = {},
                     )
                 }
             }
@@ -505,12 +512,6 @@ private fun TodayCard(s: StatsSummary, goalMinutes: Int) {
 private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     val buckets = s.buckets
     if (buckets.isEmpty()) return
-    val reduceMotion = LocalReduceMotion.current
-    val barReveal = remember(s) { Animatable(if (reduceMotion) 1f else 0f) }
-    val spec = motionSpec<Float>(tween(420, easing = GlassEase))
-    LaunchedEffect(s, reduceMotion) {
-        if (reduceMotion) barReveal.snapTo(1f) else barReveal.animateTo(1f, spec)
-    }
     var selected by remember(s) { mutableStateOf<Int?>(null) }
     val bar = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.surfaceVariant
@@ -519,6 +520,12 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
     val daily = buckets.none { it.isMonth }
     val goalMs = goalMinutes * 60_000L
     val max = maxOf(buckets.maxOf { it.ms }, if (daily) goalMs else 0L).coerceAtLeast(60_000L)
+    // A month and its first day are different buckets. New dates start at their actual height.
+    val heights = buckets.map { bucket ->
+        key(bucket.start, bucket.isMonth) {
+            animateFloatAsState(bucket.ms.toFloat() / max, motionSpec(tween(240, easing = GlassEase)), label = "reading-duration")
+        }
+    }
     val locale = TimeFormat.localeOf(LocalContext.current)
     val shown = selected?.let { buckets.getOrNull(it) } ?: buckets.lastOrNull()
     shown?.let { b ->
@@ -540,11 +547,12 @@ private fun ActivityChart(s: StatsSummary, goalMinutes: Int) {
         val gap = if (buckets.size > 20) 2.dp.toPx() else 6.dp.toPx()
         val step = (size.width + gap) / buckets.size
         val w = (step - gap).coerceIn(1f, 44.dp.toPx())
+        val highlightedIndex = selected ?: buckets.lastIndex
         buckets.forEachIndexed { i, b ->
             val x = step * (i + 0.5f) - (gap + w) / 2
             drawRoundRect(track, Offset(x, 0f), Size(w, size.height), CornerRadius(w / 4))
-            val h = size.height * b.ms / max * barReveal.value
-            if (h > 0f) drawRoundRect(if (selected == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
+            val h = size.height * heights[i].value
+            if (h > 0f) drawRoundRect(if (highlightedIndex == i) highlight else bar, Offset(x, size.height - h), Size(w, h), CornerRadius(w / 4))
         }
         if (daily && goalMs > 0) {
             val y = size.height - size.height * goalMs / max

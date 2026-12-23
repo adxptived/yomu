@@ -206,7 +206,7 @@ class DownloadRepository(
                     else -> {
                         dao.insert(
                             DownloadTaskEntity(
-                                kind = DownloadKind.CHAPTER.name, title = "${entry.title} вЂ” ${ch.name}", url = ch.url, headersJson = null,
+                                kind = DownloadKind.CHAPTER.name, title = "${entry.title} — ${ch.name}", url = ch.url, headersJson = null,
                                 status = DownloadStatus.QUEUED.name, bytesDownloaded = 0, bytesTotal = -1, pagesDone = 0, pagesTotal = 0, error = null,
                                 chapterId = cid, itemId = entryId, sourceId = entry.sourceId, destPath = null, mimeType = null,
                                 createdAt = now, updatedAt = now, priority = priority,
@@ -359,7 +359,7 @@ class DownloadRepository(
 
     suspend fun clearFinished() = controls.withLock { dao.clearFinished() }
 
-    /** True when something is queued or running вЂ” the worker skips its notification otherwise. */
+    /** True when something is queued or running — the worker skips its notification otherwise. */
     suspend fun hasWork(): Boolean = dao.activeCount() > 0
 
     suspend fun resumePending() {
@@ -1363,7 +1363,7 @@ class DownloadRepository(
 
         /** Extensions a downloaded page image may carry, for the cheap first filter of an archive. */
 
-        /** [name] in [dir], or "name (1).ext", "name (2).ext"вЂ¦ when taken. Long names are shortened (255-byte limit). */
+        /** [name] in [dir], or "name (1).ext", "name (2).ext"… when taken. Long names are shortened (255-byte limit). */
         fun uniqueFile(dir: File, name: String): File {
             val clean = Files.sanitize(name).ifBlank { "book" }
             val dot = clean.indexOf('.', startIndex = (clean.length - 9).coerceAtLeast(1)).takeIf { it > 0 } ?: clean.lastIndexOf('.')

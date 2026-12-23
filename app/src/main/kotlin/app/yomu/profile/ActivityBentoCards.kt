@@ -1,5 +1,10 @@
 package app.yomu.profile
 
+import app.yomu.core.ui.components.rememberActionMotion
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -385,20 +390,39 @@ private fun ActivitySectionsCard(
     YomuCard(Modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalSettingsStyle provides true) {
             PreferenceHeader(stringResource(R.string.activity_sections_title))
+            val history = rememberActionMotion()
+            val updates = rememberActionMotion()
+            val stats = rememberActionMotion()
             PreferenceItem(
                 title = stringResource(R.string.profile_tab_history),
                 icon = Icons.Outlined.History,
-                onClick = onOpenHistory,
+                iconModifier = Modifier.graphicsLayer { rotationZ = -20f * history.progress },
+                onClick = { history.play(); onOpenHistory() },
             )
             PreferenceItem(
                 title = stringResource(CatalogR.string.catalog_tab_updates),
                 icon = Icons.Outlined.NewReleases,
-                onClick = onOpenUpdates,
+                iconModifier = Modifier.graphicsLayer {
+                    scaleX = 1f - .12f * updates.progress
+                    scaleY = scaleX
+                    rotationZ = 14f * updates.progress
+                },
+                onClick = { updates.play(); onOpenUpdates() },
             )
             PreferenceItem(
                 title = stringResource(R.string.profile_tab_stats),
                 icon = Icons.Outlined.BarChart,
-                onClick = onOpenStats,
+                iconModifier = Modifier.drawWithContent {
+                    if (stats.progress == 0f) drawContent() else repeat(3) { i ->
+                        val width = size.width / 3
+                        clipRect(left = i * width, right = (i + 1) * width) {
+                            scale(1f, 1f + (.18f - i * .035f) * stats.progress, Offset(center.x, size.height * .84f)) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+                },
+                onClick = { stats.play(); onOpenStats() },
             )
         }
     }

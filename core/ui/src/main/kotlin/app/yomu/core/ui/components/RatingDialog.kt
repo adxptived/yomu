@@ -120,12 +120,13 @@ fun RatingStars(current: Int, onRate: (Int) -> Unit, modifier: Modifier = Modifi
                 modifier = Modifier.weight(1f).height(Dimens.touch).scale(scale)
                     .semantics { selected = current == star },
             ) {
-                Icon(
-                    if (active) YomuStar else YomuStarOutline,
+                ResultIcon(
+                    active, YomuStar, YomuStarOutline,
                     if (current == star) stringResource(CoreR.string.library_rating_clear)
                     else stringResource(CoreR.string.library_rate_n, star),
                     Modifier.size(26.dp),
-                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    onTint = MaterialTheme.colorScheme.primary,
+                    offTint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

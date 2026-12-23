@@ -47,6 +47,9 @@ object ErrorLog {
 
     @Volatile
     private var appContext: Context? = null
+
+    @Volatile
+    private var currentVersion: String? = null
     private val fmt = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
 
     /** The screen on display and the last steps before it (1.9.0): a stack trace alone rarely tells where it was. */
@@ -60,6 +63,8 @@ object ErrorLog {
 
     fun install(context: Context, versionName: String) {
         appContext = context.applicationContext
+        currentVersion = versionName
+        TimeFormat.install(context)
         dir = File(context.filesDir, "logs").apply { mkdirs() }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -92,6 +97,12 @@ object ErrorLog {
     fun stage(value: DiagStage) {
         stage = value
     }
+
+    fun currentScreen(): String? = screen
+
+    fun currentStage(): DiagStage = stage
+
+    fun currentVersion(): String? = currentVersion
 
     /**
      * Remembers the screen on display for the reports: names and ids only (a route such as `TitleRoute` with its

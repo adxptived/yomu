@@ -1,5 +1,9 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.FilterActionOverlay
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuStarOutline
@@ -212,9 +216,13 @@ internal fun CatalogFiltersSheet(
                 onFavorite = onFavorite, onDismiss = { showFavorites = false },
             )
         }
+        // The header and the query share a trailing column, including the button hit area.
+        val fieldInset = Dimens.l
+        val actionGap = Dimens.s
         Column(Modifier.fillMaxWidth().fillMaxHeight(if (showGenres) 0.88f else 0.58f)) {
             Row(
-                Modifier.fillMaxWidth().padding(end = Dimens.s),
+                Modifier.fillMaxWidth().padding(horizontal = fieldInset),
+                horizontalArrangement = Arrangement.spacedBy(actionGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
@@ -248,12 +256,11 @@ internal fun CatalogFiltersSheet(
                             selectedKey = tab,
                             onSelect = { focus.clearFocus(); tab = it },
                             transparent = false,
-                            contentPadding = PaddingValues(horizontal = Dimens.l, vertical = Dimens.xs),
+                            contentPadding = PaddingValues(vertical = Dimens.xs),
                         )
                     } else {
                         Text(
                             stringResource(if (showGenres) R.string.catalog_find_genres_tags else R.string.source_filters),
-                            modifier = Modifier.padding(horizontal = Dimens.l),
                             style = MaterialTheme.typography.titleLarge,
                         )
                     }
@@ -280,9 +287,26 @@ internal fun CatalogFiltersSheet(
                     }
                 },
             ) { footer, backdrop ->
+                val reveal = remember { Animatable(1f) }
+                val reduce = LocalReduceMotion.current
+                val lastTab = remember { mutableStateOf(tab) }
+                LaunchedEffect(tab, reduce) {
+                    if (!reduce && lastTab.value != tab) {
+                        lastTab.value = tab
+                        reveal.snapTo(0f)
+                        reveal.animateTo(1f, tween(150))
+                    } else {
+                        lastTab.value = tab
+                        reveal.snapTo(1f)
+                    }
+                }
+                val page = Modifier.graphicsLayer {
+                    alpha = reveal.value
+                    translationX = (1f - reveal.value) * 6.dp.toPx()
+                }
                 if (tab == "saved" && allowPresets) {
                     LazyColumn(
-                        Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        page.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
                         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
                     ) {
                         item {
@@ -377,7 +401,7 @@ internal fun CatalogFiltersSheet(
                             Column(
                                 // Extend the blur fade below the last row of controls.
                                 Modifier.fillMaxWidth().barBackdrop(backdrop)
-                                    .padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.m)
+                                    .padding(start = fieldInset, end = fieldInset, bottom = Dimens.m)
                                     .pointerInput(Unit) {
                                         // Keep taps between controls from reaching obscured tags.
                                         awaitPointerEventScope { while (true) awaitPointerEvent() }
@@ -386,7 +410,7 @@ internal fun CatalogFiltersSheet(
                                 Row(
                                     Modifier.fillMaxWidth().padding(top = Dimens.xs),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                                    horizontalArrangement = Arrangement.spacedBy(actionGap),
                                 ) {
                                     SearchField(
                                         query,
@@ -517,7 +541,7 @@ internal fun CatalogFiltersSheet(
                         },
                     ) { padding ->
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop)
+                            modifier = page.fillMaxWidth().fillMaxHeight().hazeSource(backdrop)
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow),
                             state = tagList,
                             contentPadding = PaddingValues(
@@ -603,7 +627,7 @@ internal fun CatalogFiltersSheet(
                     }
                 } else {
                     LazyColumn(
-                        Modifier.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
+                        page.fillMaxWidth().fillMaxHeight().hazeSource(backdrop).background(MaterialTheme.colorScheme.surfaceContainerLow),
                         contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = Dimens.m, bottom = footer),
                     ) {
                         item { Column { options() } }

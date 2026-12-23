@@ -46,6 +46,7 @@ import app.yomu.core.ui.R as UiR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.ExpressiveMenu
 import app.yomu.core.ui.components.ExpressiveMenuItem
 import app.yomu.core.ui.components.GlassButton
@@ -114,7 +115,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
             val l = list
             if (l.isNullOrEmpty()) {
                 Column(Modifier.fillMaxSize().padding(top = topInset)) {
-                    if (importing) {
+                    ExpandVisibility(visible = importing) {
                         Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
                             Text(
                                 progress?.let { stringResource(R.string.dicts_importing, it.name, it.entries) }
@@ -144,8 +145,8 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                 }
             } else {
                 LazyColumn(contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(96.dp))) {
-                    if (importing) {
-                        item(key = "importing") {
+                    item(key = "importing") {
+                        ExpandVisibility(visible = importing) {
                             Column(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s)) {
                                 Text(
                                     progress?.let { stringResource(R.string.dicts_importing, it.name, it.entries) }

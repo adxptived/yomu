@@ -1,5 +1,13 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.material3.LocalContentColor
+import app.yomu.core.ui.components.motionSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -916,7 +924,7 @@ internal fun GroupedSourceTile(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    if (badge != null) {
+                    if (!editing && badge != null) {
                         Box(
                             Modifier.align(Alignment.TopEnd)
                                 .offset(x = 3.dp, y = 1.dp)
@@ -939,7 +947,7 @@ internal fun GroupedSourceTile(
                             )
                         }
                     }
-                    if (nsfwText != null) {
+                    if (!editing && nsfwText != null) {
                         Box(
                             Modifier.align(Alignment.BottomStart)
                                 .offset(x = (-3).dp, y = 2.dp)
@@ -992,6 +1000,39 @@ internal fun GroupedSourceTile(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+    }
+}
+
+@Composable
+internal fun LayoutGlyph(mode: SourcesListLayout) {
+    val ink = LocalContentColor.current
+    val columns = animateFloatAsState(
+        when (mode) {
+            SourcesListLayout.LIST -> 0f
+            SourcesListLayout.COMPACT -> .3f
+            SourcesListLayout.CARDS -> .5f
+            SourcesListLayout.GRID -> 1f
+        }, motionSpec(tween(640, easing = androidx.compose.animation.core.FastOutSlowInEasing)), label = "source-tiles",
+    )
+    Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 20f
+        val t = columns.value
+        val third = ((t - .5f) * 2f).coerceAtLeast(0f)
+        val split = (t / .3f).coerceAtMost(1f)
+        val left = 16f - 13f * split + 4f * ((t - .3f) * 5f).coerceIn(0f, 1f) - 3f * third
+        val h = 7f - 3f * third
+        repeat(3) { row ->
+            val y = 2f + row * (h + 2f)
+            val height = if (row == 2) third * h else h
+            fun tile(x: Float, w: Float) {
+                if (w > 0f && height > 0f) drawRoundRect(
+                    ink, Offset(x * u, y * u), Size(w * u, height * u), CornerRadius(u),
+                )
+            }
+            tile(2f, left)
+            tile(4f + left, 14f - left - 6f * third)
+            tile(18f - 4f * third, 4f * third)
         }
     }
 }
