@@ -562,6 +562,7 @@ private fun cleanMojibake(text: String): String = text
     .replace("вЂ˜", "‘")
     .replace("вЂњ", "“")
     .replace("вЂќ", "”")
+    .replace("вЂ¦", "…")
 
 @Composable
 private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: String, maxRetries: Int, onOpenTitle: ((Long) -> Unit)?, modifier: Modifier = Modifier, showTimestamp: Boolean = false) {

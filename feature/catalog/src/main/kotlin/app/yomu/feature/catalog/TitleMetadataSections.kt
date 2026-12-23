@@ -87,20 +87,12 @@ internal fun MetadataSummaryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ConfirmedLink(meta.provider, meta.id, consumeLink)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    Text(
-                        stringResource(R.string.metadata_external_title, meta.provider),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.primary,
-                    )
-                    Text(meta.title, style = MaterialTheme.typography.titleMedium)
-                    meta.altTitle?.takeIf { it.isNotBlank() && it != meta.title }?.let {
-                        Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    }
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                    }
-                }
+                Text(
+                    stringResource(R.string.metadata_external_title, meta.provider),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.primary,
+                )
                 details?.score?.let { score ->
                     Surface(shape = CircleShape, color = colors.primary.copy(alpha = 0.12f), contentColor = colors.primary) {
                         Row(
