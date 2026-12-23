@@ -420,11 +420,16 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         Result.success()
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
+    } catch (e: SecurityException) {
+        handleFailure(e, nonRetryable = true)
     } catch (e: Exception) {
-        Timber.e(e, "Auto backup failed")
-        val nonRetryable = e is SecurityException ||
-            e.message?.contains("ENOSPC", ignoreCase = true) == true ||
+        val nonRetryable = e.message?.contains("ENOSPC", ignoreCase = true) == true ||
             e.message?.contains("No space left", ignoreCase = true) == true
+        handleFailure(e, nonRetryable = nonRetryable)
+    }
+
+    private fun handleFailure(e: Exception, nonRetryable: Boolean): Result {
+        Timber.e(e, "Auto backup failed")
         val safeText = applicationContext.getString(R.string.notif_backup_failed)
         Notifications.notify(
             applicationContext,
@@ -433,7 +438,7 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 .setContentTitle(safeText),
         )
         // A full disk or a revoked folder permission does not fix itself by retrying every few hours forever.
-        if (nonRetryable || runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
+        return if (nonRetryable || runAttemptCount >= MAX_ATTEMPTS) Result.failure() else Result.retry()
     }
 
     companion object {

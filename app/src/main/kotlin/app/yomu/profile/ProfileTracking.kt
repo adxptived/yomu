@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
@@ -58,6 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,11 +72,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.yomu.R
 import app.yomu.core.common.ScreenErrors
+import app.yomu.core.common.Share
+import app.yomu.core.common.runCatchingApp
 import app.yomu.core.database.TrackEntity
 import app.yomu.core.database.YomuDatabase
+import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.LocalSheetDismiss
+import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.SheetRowDivider
@@ -83,6 +96,7 @@ import app.yomu.data.tracking.TrackerManager
 import app.yomu.data.tracking.TrackerManager.Companion.toEntry
 import app.yomu.data.tracking.TrackerSyncSummary
 import app.yomu.data.tracking.TrackerSynchronizer
+import app.yomu.data.tracking.TrackSyncWorker
 import app.yomu.domain.tracking.TrackService
 import app.yomu.domain.tracking.TrackStatus
 import app.yomu.domain.tracking.TrackerLibraryGroup
@@ -102,7 +116,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import app.yomu.core.ui.R as CoreR
 import app.yomu.feature.catalog.R as CatalogR
+import app.yomu.feature.settings.R as SettingsR
 
 /** An account of a tracking service as the Tracking tab shows it. */
 data class TrackerAccount(val service: TrackService, val signedIn: Boolean, val userName: String?)
@@ -131,6 +148,8 @@ sealed interface TrackingEvent {
     data class Refreshed(val failed: Int, val error: Throwable?) : TrackingEvent
     data class Sent(val left: Int) : TrackingEvent
     data class Synced(val summary: TrackerSyncSummary) : TrackingEvent
+    data class Message(val resId: Int) : TrackingEvent
+    data class Failure(val error: Throwable) : TrackingEvent
 }
 
 data class TrackedMergeInfo(
@@ -238,6 +257,25 @@ class ProfileTrackingViewModel(
         _events.send(TrackingEvent.Synced(summary))
     }
 
+    fun tracker(service: TrackService) = trackers.tracker(service)
+
+    fun startAuth(service: TrackService, open: (String) -> Unit) = viewModelScope.launch(ScreenErrors) {
+        runCatchingApp { withContext(Dispatchers.IO) { trackers.tracker(service).startAuth() } }
+            .onSuccess(open)
+            .onFailure { _events.send(TrackingEvent.Failure(it)) }
+    }
+
+    fun loginWithPassword(context: Context, service: TrackService, username: String, password: String) = work {
+        runCatchingApp { trackers.loginWithPassword(service, username, password) }
+            .onSuccess {
+                TrackSyncWorker.schedule(context, restart = true)
+                _events.send(TrackingEvent.Message(SettingsR.string.set_track_login_done))
+            }
+            .onFailure { _events.send(TrackingEvent.Failure(it)) }
+    }
+
+    fun logout(service: TrackService) = viewModelScope.launch(ScreenErrors) { trackers.logout(service) }
+
     private fun work(block: suspend () -> Unit) {
         if (_busy.value) return
         _busy.value = true
@@ -316,84 +354,188 @@ fun TrackingPane(
         return
     }
     val shown = remember(s, filter) { filter?.let { f -> s.titles.filter { it.has(f) } } ?: s.titles }
+    var signOut by remember { mutableStateOf<TrackService?>(null) }
+    var passwordService by remember { mutableStateOf<TrackService?>(null) }
+    var noKey by remember { mutableStateOf<TrackService?>(null) }
+    val onAccountClick: (TrackerAccount) -> Unit = { account ->
+        val tracker = viewModel.tracker(account.service)
+        when {
+            account.signedIn -> signOut = account.service
+            tracker.passwordLogin -> passwordService = account.service
+            !tracker.configured() -> noKey = account.service
+            else -> viewModel.startAuth(account.service) { Share.openUrl(context, it) }
+        }
+    }
 
-    LazyColumn(
-        modifier,
-        contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
-        verticalArrangement = Arrangement.spacedBy(Dimens.m),
-    ) {
-        item(key = "accounts") {
-            AccountsCard(
-                s = s,
-                busy = busy,
-                onSend = viewModel::sendPending,
-                onSyncAll = viewModel::syncLibrary,
-                onOpenSettings = onOpenSettings,
-            )
-        }
-        if (s.titles.isEmpty() && remoteGroups.isEmpty()) {
-            item(key = "empty") {
-                EmptyState(
-                    title = stringResource(R.string.profile_track_empty),
-                    message = stringResource(if (s.anySignedIn) R.string.profile_track_empty_hint else R.string.profile_track_empty_signed_out),
-                    icon = Icons.Outlined.TrackChanges,
-                    actionLabel = if (s.anySignedIn) null else stringResource(R.string.profile_track_sign_in),
-                    onAction = if (s.anySignedIn) null else onOpenSettings,
-                    modifier = Modifier.fillParentMaxWidth(),
-                )
-            }
-            return@LazyColumn
-        }
-        val statuses = s.statuses
-        if (statuses.size > 1 || filter != null) {
-            item(key = "filters") {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    YomuFilterChip(
-                        selected = filter == null,
-                        onClick = { filter = null },
-                        shape = CircleShape,
-                        label = { Text(stringResource(R.string.profile_track_all, s.titles.size)) },
+    if (s.titles.isEmpty() && remoteGroups.isEmpty()) {
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            val minViewport = (maxHeight - topInset - Dimens.s - navBarBottomPadding(Dimens.xl)).coerceAtLeast(0.dp)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = Dimens.l,
+                        end = Dimens.l,
+                        top = topInset + Dimens.s,
+                        bottom = navBarBottomPadding(Dimens.xl),
                     )
-                    statuses.forEach { (status, n) ->
-                        YomuFilterChip(
-                            selected = filter == status,
-                            onClick = { filter = if (filter == status) null else status },
-                            shape = CircleShape,
-                            label = { Text("${status.label()} · $n") },
-                        )
-                    }
+                    .heightIn(min = minViewport),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                AccountsCard(
+                    s = s,
+                    busy = busy,
+                    onSend = viewModel::sendPending,
+                    onSyncAll = viewModel::syncLibrary,
+                    onAccountClick = onAccountClick,
+                )
+                Box(
+                    Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    EmptyState(
+                        title = stringResource(R.string.profile_track_empty),
+                        message = stringResource(if (s.anySignedIn) R.string.profile_track_empty_hint else R.string.profile_track_empty_signed_out),
+                        icon = Icons.Outlined.TrackChanges,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
-        items(shown, key = { "${it.isBook}:${it.itemId}" }) { t ->
-            val key = if (t.isBook) "b:${t.itemId}" else "c:${t.itemId}"
-            val mergeInfo = mergedByTitleKey[key]
-            TrackedTitleCard(
-                t = t,
-                accounts = s.accounts,
-                mergeInfo = mergeInfo,
-                busy = busy,
-                onOpenTrackerPage = onOpenTrackerPage,
-                onSync = mergeInfo?.group?.let { group -> { viewModel.syncGroup(group) } },
-            ) { if (t.isBook) onBookDetails(t.itemId) else onOpenTitle(t.itemId) }
-        }
-        if (remoteGroups.isNotEmpty()) {
-            item(key = "remote-header") {
-                Text(
-                    stringResource(R.string.profile_track_remote_section),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = Dimens.s),
-                )
-            }
-            items(remoteGroups, key = { g -> "remote:${g.title}:${g.entries.joinToString { "${it.service.id}:${it.remoteId}" }}" }) { g ->
-                RemoteMergedGroupCard(
-                    group = g,
+    } else {
+        LazyColumn(
+            modifier,
+            contentPadding = PaddingValues(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
+            verticalArrangement = Arrangement.spacedBy(Dimens.m),
+        ) {
+            item(key = "accounts") {
+                AccountsCard(
+                    s = s,
                     busy = busy,
-                    onSync = { viewModel.syncGroup(g) },
-                    onOpenTrackerPage = onOpenTrackerPage,
+                    onSend = viewModel::sendPending,
+                    onSyncAll = viewModel::syncLibrary,
+                    onAccountClick = onAccountClick,
                 )
             }
+            val statuses = s.statuses
+            if (statuses.size > 1 || filter != null) {
+                item(key = "filters") {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        YomuFilterChip(
+                            selected = filter == null,
+                            onClick = { filter = null },
+                            shape = CircleShape,
+                            label = { Text(stringResource(R.string.profile_track_all, s.titles.size)) },
+                        )
+                        statuses.forEach { (status, n) ->
+                            YomuFilterChip(
+                                selected = filter == status,
+                                onClick = { filter = if (filter == status) null else status },
+                                shape = CircleShape,
+                                label = { Text("${status.label()} · $n") },
+                            )
+                        }
+                    }
+                }
+            }
+            items(shown, key = { "${it.isBook}:${it.itemId}" }) { t ->
+                val key = if (t.isBook) "b:${t.itemId}" else "c:${t.itemId}"
+                val mergeInfo = mergedByTitleKey[key]
+                TrackedTitleCard(
+                    t = t,
+                    accounts = s.accounts,
+                    mergeInfo = mergeInfo,
+                    busy = busy,
+                    onOpenTrackerPage = onOpenTrackerPage,
+                    onSync = mergeInfo?.group?.let { group -> { viewModel.syncGroup(group) } },
+                ) { if (t.isBook) onBookDetails(t.itemId) else onOpenTitle(t.itemId) }
+            }
+            if (remoteGroups.isNotEmpty()) {
+                item(key = "remote-header") {
+                    Text(
+                        stringResource(R.string.profile_track_remote_section),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(top = Dimens.s),
+                    )
+                }
+                items(remoteGroups, key = { g -> "remote:${g.title}:${g.entries.joinToString { "${it.service.id}:${it.remoteId}" }}" }) { g ->
+                    RemoteMergedGroupCard(
+                        group = g,
+                        busy = busy,
+                        onSync = { viewModel.syncGroup(g) },
+                        onOpenTrackerPage = onOpenTrackerPage,
+                    )
+                }
+            }
         }
+    }
+
+    passwordService?.let { service ->
+        var username by remember(service) { mutableStateOf("") }
+        var password by remember(service) { mutableStateOf("") }
+        fun dismiss() { username = ""; password = ""; passwordService = null }
+        YomuDialog(
+            onDismissRequest = { dismiss() },
+            title = { Text(service.displayName) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Text(stringResource(SettingsR.string.set_track_password_notice))
+                    GlassTextField(
+                        username,
+                        { username = it },
+                        label = { Text(stringResource(SettingsR.string.set_track_email)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    GlassTextField(
+                        password,
+                        { password = it },
+                        label = { Text(stringResource(SettingsR.string.set_track_password)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                GlassButton(
+                    accent = true,
+                    enabled = username.isNotBlank() && password.isNotEmpty(),
+                    onClick = { viewModel.loginWithPassword(context, service, username, password); dismiss() },
+                ) { Text(stringResource(SettingsR.string.set_track_sign_in)) }
+            },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { dismiss() }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+            },
+        )
+    }
+    signOut?.let { service ->
+        ConfirmDialog(
+            stringResource(SettingsR.string.set_track_sign_out),
+            stringResource(SettingsR.string.set_track_sign_out_confirm, service.displayName),
+            stringResource(SettingsR.string.set_track_sign_out),
+            onConfirm = { viewModel.logout(service) },
+            onDismiss = { signOut = null },
+            destructive = true,
+        )
+    }
+    noKey?.let { service ->
+        YomuDialog(
+            onDismissRequest = { noKey = null },
+            title = { Text(service.displayName) },
+            text = { Text(stringResource(SettingsR.string.set_track_no_key, service.displayName, viewModel.tracker(service).redirectUri)) },
+            confirmButton = {
+                GlassButton(accent = true, onClick = { noKey = null; onOpenSettings() }) {
+                    Text(stringResource(SettingsR.string.set_track_enter_key))
+                }
+            },
+            dismissButton = {
+                val hide = LocalSheetDismiss.current ?: { noKey = null }
+                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
+            },
+        )
     }
 }
 
@@ -403,7 +545,7 @@ private fun AccountsCard(
     busy: Boolean,
     onSend: () -> Unit,
     onSyncAll: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onAccountClick: (TrackerAccount) -> Unit,
 ) {
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(vertical = Dimens.m)) {
@@ -416,7 +558,7 @@ private fun AccountsCard(
                 if (idx > 0) SheetRowDivider()
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable(onClick = onOpenSettings)
+                        .clickable { onAccountClick(a) }
                         .heightIn(min = 56.dp)
                         .padding(horizontal = Dimens.l, vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
@@ -703,6 +845,8 @@ private fun eventMessage(context: Context, e: TrackingEvent): String = when (e) 
         context.resources.getQuantityString(R.plurals.profile_track_left, e.left, e.left)
     }
     is TrackingEvent.Synced -> syncSummaryMessage(context, e.summary)
+    is TrackingEvent.Message -> context.getString(e.resId)
+    is TrackingEvent.Failure -> errorMessage(context, e.error)
 }
 
 private fun syncSummaryMessage(context: Context, summary: TrackerSyncSummary): String {

@@ -43,7 +43,8 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -257,7 +258,14 @@ fun AnnotationsScreen(
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().hazeSource(topBarBackdrop)) {
-            PrimaryScrollableTabRow(selectedTabIndex = filter.tab.ordinal, edgePadding = Dimens.s, indicator = {}, divider = {}) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = Dimens.l),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 AnnotationTab.entries.forEach { tab ->
                     YomuTab(
                         selected = filter.tab == tab,

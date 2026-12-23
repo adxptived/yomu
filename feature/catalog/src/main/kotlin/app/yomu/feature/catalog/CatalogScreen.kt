@@ -90,7 +90,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import app.yomu.core.ui.components.YomuSwitch
@@ -292,12 +291,13 @@ fun CatalogScreen(
                     },
                 )
                 // A scrollable row keeps long labels whole; a fixed row clipped them into "Ис…" at large fonts.
-                PrimaryScrollableTabRow(
-                    selectedTabIndex = tab,
-                    indicator = {},
-                    containerColor = Color.Transparent,
-                    divider = {},
-                    edgePadding = 0.dp,
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState(), overscrollEffect = null)
+                        .padding(horizontal = Dimens.l),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HomeTab.entries.forEachIndexed { i, t ->
                         YomuTab(
@@ -1491,11 +1491,26 @@ internal fun FeedTab(
     fun toggle(id: Long) {
         selection = if (id in selection) selection - id else selection + id
     }
+    if (entries.isEmpty()) {
+        Box(
+            modifier.padding(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
+        ) {
+            Column(Modifier.fillMaxWidth().align(Alignment.TopStart)) {
+                header(false)
+            }
+            EmptyState(
+                title = emptyTitle,
+                icon = emptyIcon,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        return
+    }
     LazyColumn(
         modifier,
         contentPadding = PaddingValues(top = topInset, bottom = navBarBottomPadding(Dimens.xl)),
     ) {
-        item(key = "header") { header(entries.isNotEmpty()) }
+        item(key = "header") { header(true) }
         // The grouping and the filters mean nothing over an empty list: they only pushed the empty state down.
         if (entries.isNotEmpty()) {
             item(key = "grouping") {
@@ -1540,9 +1555,6 @@ internal fun FeedTab(
                     }
                 }
             }
-        }
-        if (entries.isEmpty()) {
-            item(key = "empty") { EmptyState(title = emptyTitle, icon = emptyIcon, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xl)) }
         }
         sections.forEach { (label, sectionEntries) ->
             item(key = "section-$label") {

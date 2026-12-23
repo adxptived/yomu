@@ -157,43 +157,34 @@ fun GlassTextField(
 
     val fieldSize = remember { mutableStateOf(IntSize.Zero) }
     val (surface, joined) = Modifier.controlPaint(null, containerFill, fieldShape, enabled = true, fieldSize = fieldSize)
-    Column(
-        modifier = modifier.semantics { if (isError) error(invalid) },
-    ) {
-        if (label != null) {
-            Box(
-                Modifier
-                    .padding(start = 10.dp, bottom = 4.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { focusRequester.requestFocus() },
-            ) {
-                CompositionLocalProvider(LocalContentColor provides labelColor) {
-                    ProvideTextStyle(MaterialTheme.typography.labelMedium) {
-                        label()
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier
+            .focusRequester(focusRequester)
+            .semantics { if (isError) error(invalid) },
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        readOnly = readOnly,
+        interactionSource = source,
+        textStyle = textStyle.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
+        decorationBox = { input ->
+            Column(Modifier.fillMaxWidth()) {
+                if (label != null) {
+                    Box(Modifier.padding(start = 10.dp, bottom = 4.dp)) {
+                        CompositionLocalProvider(LocalContentColor provides labelColor) {
+                            ProvideTextStyle(MaterialTheme.typography.labelMedium) {
+                                label()
+                            }
+                        }
                     }
                 }
-            }
-        }
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = surface
-                .fillMaxWidth()
-                .focusRequester(focusRequester),
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
-            readOnly = readOnly,
-            interactionSource = source,
-            textStyle = textStyle.copy(color = scheme.onSurface),
-            cursorBrush = SolidColor(if (isError) scheme.error else scheme.primary),
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            visualTransformation = visualTransformation,
-            decorationBox = { input ->
-                val measured = Modifier
+                val measured = surface
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = if (multiline) 72.dp else 42.dp)
                     .onSizeChanged { fieldSize.value = it }
@@ -244,18 +235,18 @@ fun GlassTextField(
                         }
                     }
                 }
-            },
-        )
-        if (supportingText != null) {
-            Box(Modifier.padding(start = 10.dp, top = 4.dp)) {
-                CompositionLocalProvider(
-                    LocalContentColor provides if (isError) scheme.error else scheme.onSurfaceVariant,
-                ) {
-                    ProvideTextStyle(MaterialTheme.typography.bodySmall) {
-                        supportingText()
+                if (supportingText != null) {
+                    Box(Modifier.padding(start = 10.dp, top = 4.dp)) {
+                        CompositionLocalProvider(
+                            LocalContentColor provides if (isError) scheme.error else scheme.onSurfaceVariant,
+                        ) {
+                            ProvideTextStyle(MaterialTheme.typography.bodySmall) {
+                                supportingText()
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
+        },
+    )
 }

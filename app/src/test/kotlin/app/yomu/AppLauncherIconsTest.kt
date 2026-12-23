@@ -63,7 +63,9 @@ class AppLauncherIconsTest {
             alias, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
         )
 
-        AppLauncherIcons(context).start()
+        val icons = AppLauncherIcons(context)
+        icons.start()
+        icons.apply()
 
         assertTrue(enabled(alias.className, byDefault = true))
     }

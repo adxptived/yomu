@@ -59,7 +59,7 @@ import androidx.compose.material3.Icon
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.PrimaryScrollableTabRow
+import androidx.compose.foundation.horizontalScroll
 import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -223,12 +223,11 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
         snackbarHost = { YomuSnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {
-            PrimaryScrollableTabRow(
-                selectedTabIndex = tab.ordinal,
-                edgePadding = 8.dp,
-                indicator = {},
-                divider = {},
+            Row(
                 modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = 8.dp)
                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent {
                         drawContent()
@@ -244,6 +243,8 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
                             )
                         }
                     },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 EpubTab.entries.forEach { t -> YomuTab(selected = tab == t, onClick = { tab = t }, text = { Text(stringResource(t.label)) }) }
             }

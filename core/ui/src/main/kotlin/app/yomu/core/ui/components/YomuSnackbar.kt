@@ -1,7 +1,8 @@
 package app.yomu.core.ui.components
 
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -41,7 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -116,11 +121,19 @@ fun YomuSnackbar(
         SnackbarDuration.Long -> 10000
         SnackbarDuration.Indefinite -> 0
     }
-    val remaining = remember(data) { Animatable(1f) }
-    LaunchedEffect(data, showTimeoutBar, reduceMotion, timeoutDurationMs) {
+    var remaining by remember(data) { mutableFloatStateOf(1f) }
+    DisposableEffect(data, showTimeoutBar, reduceMotion, timeoutDurationMs) {
         if (showTimeoutBar && !reduceMotion && timeoutDurationMs > 0) {
-            remaining.snapTo(1f)
-            remaining.animateTo(0f, tween(timeoutDurationMs, easing = LinearEasing))
+            remaining = 1f
+            val animator = ValueAnimator.ofFloat(1f, 0f).apply {
+                duration = timeoutDurationMs.toLong()
+                interpolator = LinearInterpolator()
+                addUpdateListener { remaining = it.animatedValue as Float }
+                start()
+            }
+            onDispose { animator.cancel() }
+        } else {
+            onDispose {}
         }
     }
 
@@ -330,22 +343,26 @@ fun YomuSnackbar(
                     }
                 }
                 if (showTimeoutBar && !reduceMotion && timeoutDurationMs > 0) {
+                    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                    val progressColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .padding(start = 20.dp, end = 20.dp, bottom = 5.dp)
                             .height(2.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-                    ) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth(remaining.value.coerceIn(0f, 1f))
-                                .height(2.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-                        )
-                    }
+                            .drawBehind {
+                                val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                                drawRoundRect(color = trackColor, cornerRadius = radius)
+                                val fraction = remaining.coerceIn(0f, 1f)
+                                if (fraction > 0f) {
+                                    drawRoundRect(
+                                        color = progressColor,
+                                        size = Size(size.width * fraction, size.height),
+                                        cornerRadius = radius,
+                                    )
+                                }
+                            },
+                    )
                 }
             }
         }

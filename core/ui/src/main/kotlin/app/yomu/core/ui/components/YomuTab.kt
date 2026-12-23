@@ -4,11 +4,11 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -25,7 +25,8 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Liquid Glass pill tab used inside scrollable tab strips (Annotations, Editor, Catalog):
- * keeps `Role.Tab` and `selected` semantics while replacing flat Material tab fills with Liquid Glass.
+ * keeps `Role.Tab` and `selected` semantics while matching [PillTabRow]'s compact 36 dp pill
+ * proportions with centered label text and a 48 dp accessible touch target.
  */
 @Composable
 fun YomuTab(
@@ -50,44 +51,47 @@ fun YomuTab(
         animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "tab-fg",
     )
-    Row(
-        modifier = modifier
-            .padding(horizontal = 3.dp, vertical = 4.dp)
-            .minimumInteractiveComponentSize()
-            .heightIn(min = 36.dp)
-            .then(
-                if (highlight) {
-                    Modifier.glassBarControl(
-                        source = interaction,
-                        role = if (accented) GlassFinishRole.Tool else GlassFinishRole.Search,
-                        accent = accented,
-                    )
-                } else {
-                    Modifier.glassCardPress(interaction)
-                },
-            )
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                interactionSource = interaction,
-                indication = glassIndication(),
-                onClick = {
-                    haptic.tick()
-                    onClick()
-                },
-            )
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Box(
+        modifier = modifier.minimumInteractiveComponentSize(),
+        contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides fg) {
-            icon?.invoke()
-            ProvideTextStyle(
-                MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                ),
-            ) {
-                text()
+        Row(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .then(
+                    if (highlight) {
+                        Modifier.glassBarControl(
+                            source = interaction,
+                            role = if (accented) GlassFinishRole.Tool else GlassFinishRole.Search,
+                            accent = accented,
+                        )
+                    } else {
+                        Modifier.glassCardPress(interaction)
+                    },
+                )
+                .selectable(
+                    selected = selected,
+                    role = Role.Tab,
+                    interactionSource = interaction,
+                    indication = glassIndication(),
+                    onClick = {
+                        haptic.tick()
+                        onClick()
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides fg) {
+                icon?.invoke()
+                ProvideTextStyle(
+                    MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
+                ) {
+                    text()
+                }
             }
         }
     }

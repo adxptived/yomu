@@ -1,6 +1,8 @@
 package app.yomu.core.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
@@ -41,6 +43,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetDefaults
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -93,6 +96,7 @@ import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.isDarkScheme
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.math.roundToInt
 
 /** Cancel exits the search mode. The clear action only edits the current query. */
@@ -264,11 +268,13 @@ fun YomuSheet(
     val reduce = LocalReduceMotion.current
     val dark = isDarkScheme()
     val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+    var closing by remember { mutableStateOf(false) }
     val dismiss = remember(state, onDismiss, reduce) {
         {
             if (reduce) {
                 onDismiss()
             } else {
+                closing = true
                 scope.launch {
                     try {
                         state.hide()
@@ -306,7 +312,10 @@ fun YomuSheet(
         tonalElevation = 0.dp,
         dragHandle = null,
     ) {
-        val windowBlurred = rememberSheetWindowBlur(enabled = blurEnabled && previewBackground == null)
+        val windowBlurred = rememberSheetWindowBlur(
+            enabled = blurEnabled && previewBackground == null,
+            visible = !closing && state.targetValue != SheetValue.Hidden,
+        )
         CompositionLocalProvider(
             LocalSheetDismiss provides dismiss,
             LocalInsideSheet provides true,
@@ -329,27 +338,32 @@ fun YomuSheet(
 }
 
 @Composable
-private fun rememberSheetWindowBlur(enabled: Boolean): Boolean {
+private fun rememberSheetWindowBlur(enabled: Boolean, visible: Boolean): Boolean {
     if (!enabled || android.os.Build.VERSION.SDK_INT < 31) return false
     val view = LocalView.current
     val density = LocalDensity.current
     val radiusPx = remember(density) { with(density) { 26.dp.roundToPx() } }
-    var applied by remember { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(view, radiusPx) {
+    var supported by remember(view) { mutableStateOf(false) }
+    var entered by remember(view) { mutableStateOf(false) }
+    LaunchedEffect(view) { entered = true }
+    val fraction by animateFloatAsState(
+        targetValue = if (entered && visible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (visible) 200 else 220, easing = FastOutSlowInEasing),
+        label = "sheet-window-blur",
+    )
+    androidx.compose.runtime.DisposableEffect(view) {
         val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         val wm = window?.windowManager
-        val supported = runCatching { wm?.isCrossWindowBlurEnabled == true }.getOrDefault(false)
-        if (window != null && supported) {
+        val canBlur = runCatching { wm?.isCrossWindowBlurEnabled == true }.getOrDefault(false)
+        if (window != null && canBlur) {
             runCatching {
                 window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.attributes = window.attributes.apply {
-                    blurBehindRadius = radiusPx
-                }
-                applied = true
+                window.attributes = window.attributes.apply { blurBehindRadius = 0 }
+                supported = true
             }
         }
         onDispose {
-            if (window != null && applied) {
+            if (window != null && supported) {
                 runCatching {
                     window.attributes = window.attributes.apply { blurBehindRadius = 0 }
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
@@ -357,7 +371,17 @@ private fun rememberSheetWindowBlur(enabled: Boolean): Boolean {
             }
         }
     }
-    return applied
+    LaunchedEffect(view, supported, radiusPx, fraction) {
+        if (!supported) return@LaunchedEffect
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return@LaunchedEffect
+        val target = (radiusPx * fraction).roundToInt().coerceIn(0, radiusPx)
+        runCatching {
+            if (window.attributes.blurBehindRadius != target) {
+                window.attributes = window.attributes.apply { blurBehindRadius = target }
+            }
+        }
+    }
+    return supported
 }
 
 @Composable

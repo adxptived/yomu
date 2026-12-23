@@ -1510,13 +1510,16 @@ private fun DisplaySheet(
                             Choice(stringResource(R.string.library_list_mode), !grid) { viewModel.setGrid(false) }
                         }
                         if (grid) {
-                            FilterSection(stringResource(R.string.library_columns)) {
-                                listOf(0, 2, 3, 4, 5, 6).forEach { count ->
-                                    Choice(if (count == 0) stringResource(R.string.library_columns_auto) else count.toString(), columns == count) {
-                                        viewModel.setColumns(count)
-                                    }
-                                }
-                            }
+                            SheetSectionHeader(stringResource(R.string.library_columns))
+                            val columnChoices = listOf(0, 2, 3, 4, 5, 6)
+                            YomuOptions(
+                                labels = columnChoices.map { count ->
+                                    if (count == 0) stringResource(R.string.library_columns_auto) else count.toString()
+                                },
+                                selectedIndex = columnChoices.indexOf(columns).coerceAtLeast(0),
+                                onSelect = { viewModel.setColumns(columnChoices[it]) },
+                                modifier = Modifier.padding(horizontal = Dimens.l),
+                            )
                         }
                         SheetSectionHeader(stringResource(R.string.library_grouping))
                         SettingsGroup {

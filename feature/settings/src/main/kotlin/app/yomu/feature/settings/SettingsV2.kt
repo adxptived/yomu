@@ -390,39 +390,10 @@ internal fun ColumnScope.YouTubeSection(links: SettingsLinks) {
 @Composable
 internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
     val s = vm.settings
-    val context = LocalContext.current
-    // Recomposes after a sign-in (the browser comes back to TrackLoginActivity) or a sign-out.
+    // Recomposes after a custom client key is saved.
     val version by vm.trackers.store.version.collectAsStateWithLifecycle()
-    var signOut by remember { mutableStateOf<TrackService?>(null) }
-    var noKey by remember { mutableStateOf<TrackService?>(null) }
     var editKey by remember { mutableStateOf<Pair<TrackService, Boolean>?>(null) }
-    var passwordService by remember { mutableStateOf<TrackService?>(null) }
 
-    Hint(stringResource(R.string.set_tracking_hint))
-    SettingsCard {
-        TrackService.entries.forEach { service ->
-            val tracker = remember(version, service) { vm.trackers.tracker(service) }
-            val loggedIn = remember(version, service) { tracker.loggedIn() }
-            val user = remember(version, service) { tracker.userName() }
-            PreferenceItem(
-                service.displayName,
-                when {
-                    loggedIn && !user.isNullOrBlank() -> stringResource(R.string.set_track_signed_in, user)
-                    loggedIn -> stringResource(R.string.set_track_signed_in_anon)
-                    else -> stringResource(R.string.set_track_signed_out)
-                },
-                icon = if (loggedIn) Icons.AutoMirrored.Outlined.Logout else Icons.AutoMirrored.Outlined.Login,
-                onClick = {
-                    when {
-                        loggedIn -> signOut = service
-                        tracker.passwordLogin -> passwordService = service
-                        !tracker.configured() -> noKey = service
-                        else -> vm.startTrackerAuth(service) { Share.openUrl(context, it) }
-                    }
-                },
-            )
-        }
-    }
     val activeAction by vm.activeAction.collectAsStateWithLifecycle()
     val completedAction by vm.completedAction.collectAsStateWithLifecycle()
     SettingsCard {
@@ -462,47 +433,6 @@ internal fun ColumnScope.TrackingSection(vm: SettingsViewModel) {
         Hint(stringResource(R.string.set_track_redirect, tracker.redirectUri))
     }
 
-    passwordService?.let { service ->
-        var username by remember(service) { mutableStateOf("") }
-        var password by remember(service) { mutableStateOf("") }
-        fun dismiss() { username = ""; password = ""; passwordService = null }
-        YomuDialog(
-            onDismissRequest = { dismiss() },
-            title = { Text(service.displayName) },
-            text = { Column {
-                Text(stringResource(R.string.set_track_password_notice))
-                GlassTextField(username, { username = it }, label = { Text(stringResource(R.string.set_track_email)) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                GlassTextField(password, { password = it }, label = { Text(stringResource(R.string.set_track_password)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
-            } },
-            confirmButton = { GlassButton(accent = true, enabled = username.isNotBlank() && password.isNotEmpty(), onClick = { vm.trackerPasswordLogin(service, username, password); dismiss() }) { Text(stringResource(R.string.set_track_sign_in)) } },
-            dismissButton = {
-                val hide = LocalSheetDismiss.current ?: { dismiss() }
-                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
-            },
-        )
-    }
-    signOut?.let { service ->
-        ConfirmDialog(
-            stringResource(R.string.set_track_sign_out),
-            stringResource(R.string.set_track_sign_out_confirm, service.displayName),
-            stringResource(R.string.set_track_sign_out),
-            onConfirm = { vm.trackerLogout(service) },
-            onDismiss = { signOut = null },
-            destructive = true,
-        )
-    }
-    noKey?.let { service ->
-        YomuDialog(
-            onDismissRequest = { noKey = null },
-            title = { Text(service.displayName) },
-            text = { Text(stringResource(R.string.set_track_no_key, service.displayName, vm.trackers.tracker(service).redirectUri)) },
-            confirmButton = { GlassButton(accent = true, onClick = { noKey = null; editKey = service to false }) { Text(stringResource(R.string.set_track_enter_key)) } },
-            dismissButton = {
-                val hide = LocalSheetDismiss.current ?: { noKey = null }
-                YomuSecondaryButton(onClick = hide) { Text(stringResource(CoreR.string.cancel)) }
-            },
-        )
-    }
     editKey?.let { (service, secret) ->
         val store = vm.trackers.store
         if (secret) {

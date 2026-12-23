@@ -129,8 +129,10 @@ private fun ChoiceMark(
     )
     val colors = MaterialTheme.colorScheme
     val shape = if (multiple && tab == null) RoundedCornerShape(7.dp) else CircleShape
-    val ink = if (tab == null) colors.onSurface else colors.primary
-    val glyphColor = if (tab == null) colors.surface else colors.onPrimary
+    val activeInk = colors.primary
+    val inactiveFill = colors.onSurface.copy(alpha = 0.04f)
+    val inactiveBorder = colors.onSurface.copy(alpha = 0.58f)
+    val glyphColor = colors.onPrimary
     val strokeBorder = if (!multiple) (1.5f + 0.5f * fraction).dp else 1.5.dp
     val fullPath = remember { Path() }
     val segmentPath = remember { Path() }
@@ -145,8 +147,8 @@ private fun ChoiceMark(
         ) {
             Box(
                 Modifier.size(21.dp)
-                    .background(lerp(ink.copy(alpha = 0.04f), ink, fraction), shape)
-                    .border(strokeBorder, lerp(ink.copy(alpha = 0.58f), ink, fraction), shape),
+                    .background(lerp(inactiveFill, activeInk, fraction), shape)
+                    .border(strokeBorder, lerp(inactiveBorder, activeInk, fraction), shape),
                 contentAlignment = Alignment.Center,
             ) {
                 if (multiple) {
@@ -181,7 +183,7 @@ private fun ChoiceMark(
                             alpha = fraction
                             scaleX = fraction
                             scaleY = fraction
-                        }.background(colors.surface, CircleShape),
+                        }.background(glyphColor, CircleShape),
                     )
                 }
             }
