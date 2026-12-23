@@ -7,6 +7,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -120,8 +121,20 @@ object YomuMotion {
     const val EXPAND_MS = 280
     const val COLLAPSE_MS = 220
 
+    // Velvet icon tokens (smooth, unhurried, unified with DockIcon)
+    const val ICON_MORPH_MS = 460
+    const val ICON_GESTURE_MS = 580
+    const val ICON_SPIN_MS = 680
+
+    // State & widget tokens
+    const val COUNTER_MS = 380
+    const val PROGRESS_MS = 520
+    const val SNACKBAR_ENTER_MS = 420
+    const val FAB_MORPH_MS = 440
+
     val GlassEase: Easing = CubicBezierEasing(0.32f, 0.04f, 0.32f, 1f)
     val ScreenEase: Easing = CubicBezierEasing(0.22f, 0.62f, 0.24f, 1f)
+    val IconEase: Easing = CubicBezierEasing(0.22f, 0.08f, 0.18f, 1f)
     val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
@@ -141,6 +154,26 @@ object YomuMotion {
 }
 
 val GlassEase: Easing get() = YomuMotion.GlassEase
+
+/** Smooth S-curve gesture with zero velocity at segment boundaries and a gentle overshoot return. */
+fun velvetGesture(t: Float, overshoot: Float): Float {
+    fun ease(x: Float) = x * x * (3f - 2f * x)
+    return when {
+        t <= 0f || t >= 1f -> 0f
+        t < .38f -> ease(t / .38f)
+        t < .81f -> 1f - (1f + overshoot) * ease((t - .38f) / .43f)
+        else -> -overshoot * (1f - ease((t - .81f) / .19f))
+    }
+}
+
+/** Motion-safe [animateContentSize] using [YomuMotion.IconEase]. */
+@Composable
+fun Modifier.yomuAnimateContentSize(durationMs: Int = YomuMotion.ICON_MORPH_MS): Modifier =
+    if (LocalReduceMotion.current) this else {
+        this.animateContentSize(
+            animationSpec = tween(durationMillis = durationMs, easing = YomuMotion.IconEase),
+        )
+    }
 
 /** The "Reduce motion" setting: decorative animations are skipped when it is on (provided by the app root). */
 val LocalReduceMotion = staticCompositionLocalOf { false }
@@ -494,7 +527,17 @@ private fun Modifier.glassOverlay(material: GlassMaterial?, moving: Boolean): Mo
     }
     val z = if (moving) 0f else order ?: return this
     val visible = LocalSharedElementsEnabled.current
-    return with(scope) { this@glassOverlay.renderInSharedTransitionScopeOverlay(z) { visible.value } }
+    val navAnim = LocalNavAnimatedScope.current
+    return with(scope) {
+        this@glassOverlay.renderInSharedTransitionScopeOverlay(z) {
+            visible.value && (
+                navAnim == null || (
+                    navAnim.transition.currentState == androidx.compose.animation.EnterExitState.Visible &&
+                        navAnim.transition.targetState == androidx.compose.animation.EnterExitState.Visible
+                    )
+                )
+        }
+    }
 }
 
 /** The track moves as one surface vertically. Horizontal gestures belong to tab selection. */
@@ -536,7 +579,11 @@ internal fun Modifier.glassMenuPull(): Modifier =
 /** The background moves only when a child button or slider does not own the down event. */
 @Composable
 fun Modifier.glassPanelPull(accept: (Offset) -> Boolean): Modifier =
-    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu, panelHit = accept)
+    glassPanelPull(accept, material = null)
+
+@Composable
+internal fun Modifier.glassPanelPull(accept: (Offset) -> Boolean, material: GlassMaterial?): Modifier =
+    if (LocalReduceMotion.current) this else liquidPull(Unit, false, GlassTarget.Menu, material = material, panelHit = accept)
 
 private enum class GlassTarget { Button, Field, Dock, DockAction, Menu }
 
@@ -612,7 +659,7 @@ private fun Modifier.liquidPull(
     val pose: Density.(Size) -> GlassPose = remember(key, kind) {
         { size -> glassPose(kind, size, pressure, pull, strain) }
     }
-    val connected = if (panelHit == null && LocalGlassOverlayView.current === LocalView.current) {
+    val connected = if ((panelHit == null || material != null) && LocalGlassOverlayView.current === LocalView.current) {
         layer.glassContacts(moving, glassSize, contactTint, pose, kind == GlassTarget.DockAction, material) { pressure }
     } else layer
     return connected.graphicsLayer {

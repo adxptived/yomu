@@ -16,7 +16,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -146,11 +146,11 @@ private fun SyncProblemRow(
             )
             if (onAdopt != null || onTakeRemote != null || onMigrate != null || onPublish != null || onAcceptRemote != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s), modifier = Modifier.padding(top = Dimens.xxs)) {
-                    if (onAdopt != null) TextButton(onAdopt) { Text(stringResource(R.string.set_sync_problem_adopt)) }
-                    if (onTakeRemote != null) TextButton(onTakeRemote) { Text(stringResource(R.string.set_sync_problem_take_remote)) }
-                    if (onMigrate != null) TextButton(onMigrate) { Text(stringResource(R.string.set_sync_problem_migrate_folder)) }
-                    if (onPublish != null) TextButton(onPublish) { Text(stringResource(R.string.set_sync_problem_publish_folder)) }
-                    if (onAcceptRemote != null) TextButton(onAcceptRemote) { Text(stringResource(R.string.set_sync_problem_accept_folder)) }
+                    if (onAdopt != null) YomuTextButton(onAdopt) { Text(stringResource(R.string.set_sync_problem_adopt)) }
+                    if (onTakeRemote != null) YomuTextButton(onTakeRemote) { Text(stringResource(R.string.set_sync_problem_take_remote)) }
+                    if (onMigrate != null) YomuTextButton(onMigrate) { Text(stringResource(R.string.set_sync_problem_migrate_folder)) }
+                    if (onPublish != null) YomuTextButton(onPublish) { Text(stringResource(R.string.set_sync_problem_publish_folder)) }
+                    if (onAcceptRemote != null) YomuTextButton(onAcceptRemote) { Text(stringResource(R.string.set_sync_problem_accept_folder)) }
                 }
             }
         }

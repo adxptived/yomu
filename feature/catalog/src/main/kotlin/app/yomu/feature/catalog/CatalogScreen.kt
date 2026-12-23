@@ -8,7 +8,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.GridListMorphIcon
+import app.yomu.core.ui.components.YomuBadge
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -74,10 +79,8 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuCheckbox
-import androidx.compose.material3.CircularProgressIndicator
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
@@ -85,8 +88,6 @@ import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -94,7 +95,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -308,16 +308,9 @@ fun CatalogScreen(
                                     HomeTab.DISCOVER -> Text(stringResource(R.string.catalog_tab_discover), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     HomeTab.SOURCES -> Text(stringResource(R.string.catalog_tab_sources), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                     HomeTab.LIBRARY -> Text(stringResource(R.string.catalog_tab_library), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                                    HomeTab.UPDATES -> BadgedBox(
-                                        badge = {
-                                            if (newCount > 0) {
-                                                Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                                                    Text(newCount.coerceAtMost(99).toString())
-                                                }
-                                            }
-                                        },
-                                    ) {
+                                    HomeTab.UPDATES -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(stringResource(R.string.catalog_tab_updates), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                        if (newCount > 0) YomuBadge(newCount.coerceAtMost(99).toString())
                                     }
                                     HomeTab.HISTORY -> Text(stringResource(R.string.catalog_tab_history), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
@@ -327,7 +320,7 @@ fun CatalogScreen(
                 }
             } }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             when (HomeTab.entries[tab]) {
@@ -378,7 +371,7 @@ fun CatalogScreen(
                         topInset = padding.calculateTopPadding(),
                         header = { hasEntries ->
                             if (history.isNotEmpty()) {
-                                TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = Dimens.s)) {
+                                YomuTextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = Dimens.s)) {
                                     Icon(Icons.Filled.DeleteSweep, null)
                                     Text(stringResource(R.string.history_clear), Modifier.padding(start = Dimens.s))
                                 }
@@ -501,7 +494,7 @@ private fun SourcesTab(
             }
         }
     }
-    PullToRefreshBox(
+    YomuPullToRefresh(
         isRefreshing = refreshing,
         onRefresh = { if (!editing) viewModel.refreshSources() },
         modifier = Modifier.fillMaxSize(),
@@ -559,11 +552,12 @@ private fun SourcesTab(
                         )
                     }
                     if (!editing && sources.isNotEmpty()) {
-                        CircleIconButton(
-                            if (grid) Icons.AutoMirrored.Outlined.ViewList else Icons.Filled.GridView,
-                            stringResource(if (grid) R.string.sources_show_list else R.string.sources_show_grid),
-                            { viewModel.setSourceGrid(!grid) },
-                        )
+                        GlassIconButton(onClick = { viewModel.setSourceGrid(!grid) }) {
+                            GridListMorphIcon(
+                                isGrid = grid,
+                                contentDescription = stringResource(if (grid) R.string.sources_show_list else R.string.sources_show_grid),
+                            )
+                        }
                     }
                 }
             }
@@ -595,7 +589,7 @@ private fun SourcesTab(
             }
             if (!editing && installedAdultSourcesHidden) {
                 item(key = "safe-content") {
-                    TextButton(
+                    YomuTextButton(
                         onClick = { viewModel.showInstalledAdultSources() },
                         modifier = Modifier.padding(horizontal = Dimens.l),
                     ) {
@@ -932,11 +926,9 @@ private fun SourceRow(
     }
     val subtitle = (details + listOfNotNull(availability)).joinToString(" · ")
     val errorColor = MaterialTheme.colorScheme.error
-    ListItem(
-        colors = ListItemDefaults.colors(
-            containerColor = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-            else MaterialTheme.colorScheme.surfaceContainer,
-        ),
+    YomuListItem(
+        containerColor = if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+        else MaterialTheme.colorScheme.surfaceContainer,
         headlineContent = {
             Text(s.name, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
         },
@@ -1045,7 +1037,7 @@ private fun SourceTile(
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     SourceIcon(s, size = 56.dp)
                     when {
-                        checking -> CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp), strokeWidth = 2.dp)
+                        checking -> ExpressiveLoadingIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp))
                         health?.slow == true -> Icon(
                             Icons.Outlined.HourglassEmpty,
                             stringResource(R.string.source_slow),
@@ -1319,7 +1311,7 @@ internal fun LibraryTab(
                         onRemove = { viewModel.updateLibraryDisplay { it.copy(completedOnly = false) } },
                     )
                 }
-                TextButton(onClick = resetOnlineFilters) {
+                YomuTextButton(onClick = resetOnlineFilters) {
                     Text(stringResource(R.string.filters_reset_all))
                 }
             }
@@ -1444,7 +1436,7 @@ private fun OnlineLibraryFilterSheet(display: LibraryDisplay, viewModel: Catalog
     YomuSheet(onDismiss = onDismiss) {
         FilterSheetBody(stringResource(CoreR.string.done), onDismiss) {
             SheetTitle(stringResource(R.string.library_filter_short), trailing = {
-                TextButton(onClick = { viewModel.updateLibraryDisplay { it.copy(unreadOnly = false, downloadedOnly = false, completedOnly = false) } }, enabled = display.isFiltered) {
+                YomuTextButton(onClick = { viewModel.updateLibraryDisplay { it.copy(unreadOnly = false, downloadedOnly = false, completedOnly = false) } }, enabled = display.isFiltered) {
                     Text(stringResource(R.string.filters_reset))
                 }
             })

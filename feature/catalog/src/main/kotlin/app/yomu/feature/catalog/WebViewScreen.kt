@@ -37,8 +37,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -52,7 +53,6 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -369,11 +369,11 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                                     Text(current)
                                     Text(message, color = MaterialTheme.colorScheme.error)
                                     if (isWebAddress(current)) {
-                                        TextButton(onClick = {
+                                        YomuTextButton(onClick = {
                                             failure = null
                                             webViewRef.get()?.loadUrl(current)
                                         }) { Text(stringResource(R.string.webview_reload)) }
-                                        TextButton(onClick = { Share.openUrl(context, current) }) {
+                                        YomuTextButton(onClick = { Share.openUrl(context, current) }) {
                                             Text(stringResource(R.string.webview_open_browser))
                                         }
                                     }
@@ -579,7 +579,7 @@ private fun isWebAddress(address: String) = android.net.Uri.parse(address).let {
 private fun BrowserProgress(value: () -> Float) {
     Box(Modifier.fillMaxWidth().height(3.dp)) {
         if (value() in 0.01f..0.99f) {
-            LinearProgressIndicator(progress = value, modifier = Modifier.fillMaxSize(), drawStopIndicator = {})
+            YomuProgressBar(progress = value(), modifier = Modifier.fillMaxSize(), height = 3.dp)
         }
     }
 }
@@ -587,7 +587,7 @@ private fun BrowserProgress(value: () -> Float) {
 @Composable
 private fun InlineBrowserLoadButton(progress: () -> Float, onClick: (Boolean) -> Unit) {
     val loading = progress() in 0.01f..0.99f
-    IconButton(onClick = { onClick(loading) }, modifier = Modifier.size(48.dp)) {
+    GlassIconButton(onClick = { onClick(loading) }, modifier = Modifier.size(48.dp)) {
         Icon(
             if (loading) Icons.Outlined.Stop else ActionIcons.Refresh,
             stringResource(if (loading) R.string.webview_stop else R.string.webview_reload),

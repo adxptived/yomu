@@ -37,7 +37,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TrackChanges
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
@@ -45,7 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +73,7 @@ import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.errorMessage
@@ -280,7 +281,7 @@ fun RowScope.TrackingActions(viewModel: ProfileTrackingViewModel, onOpenSettings
             label = "tracking-refresh-state",
         ) { target ->
             when (target) {
-                1 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                1 -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
                 2 -> Icon(Icons.Outlined.Check, stringResource(R.string.profile_track_refresh), tint = MaterialTheme.colorScheme.primary)
                 else -> Icon(ActionIcons.Refresh, stringResource(R.string.profile_track_refresh))
             }
@@ -411,12 +412,13 @@ private fun AccountsCard(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
             )
-            s.accounts.forEach { a ->
+            s.accounts.forEachIndexed { idx, a ->
+                if (idx > 0) SheetRowDivider()
                 Row(
                     Modifier.fillMaxWidth()
                         .clickable(onClick = onOpenSettings)
-                        .heightIn(min = 52.dp)
-                        .padding(horizontal = Dimens.l, vertical = Dimens.xxs),
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = Dimens.l, vertical = Dimens.xs),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
@@ -433,17 +435,23 @@ private fun AccountsCard(
                         )
                     }
                     Text(a.service.displayName, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text(
-                        when {
-                            a.signedIn && !a.userName.isNullOrBlank() -> a.userName
-                            a.signedIn -> stringResource(R.string.profile_track_signed_in)
-                            else -> stringResource(R.string.profile_track_signed_out)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (a.signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (a.signedIn) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (a.signedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Text(
+                            when {
+                                a.signedIn && !a.userName.isNullOrBlank() -> a.userName
+                                a.signedIn -> stringResource(R.string.profile_track_signed_in)
+                                else -> stringResource(R.string.profile_track_signed_out)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                     Icon(
                         Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
@@ -480,7 +488,7 @@ private fun AccountsCard(
                             label = "tracking-sync-all-icon",
                         ) { target ->
                             when (target) {
-                                1 -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                1 -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
                                 2 -> Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                 else -> Icon(Icons.Outlined.Sync, null, Modifier.size(18.dp))
                             }
@@ -615,7 +623,7 @@ private fun MergeStatusRow(
             )
         }
         if (onSync != null) {
-            TextButton(
+            YomuTextButton(
                 onClick = onSync,
                 enabled = !busy,
                 contentPadding = PaddingValues(horizontal = Dimens.s, vertical = 0.dp),

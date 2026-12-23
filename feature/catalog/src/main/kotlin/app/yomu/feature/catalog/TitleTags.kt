@@ -9,7 +9,9 @@ import app.yomu.core.ui.components.GlassButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,7 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +43,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.YomuSheet
+import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
+import app.yomu.core.ui.components.glassCardPress
+import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.theme.Dimens
 import java.util.Locale
 import app.yomu.core.ui.R as CoreR
@@ -99,7 +107,7 @@ fun TitleTags(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.title_tags), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             if (onSearchTags != null) {
-                TextButton(onClick = { firstTag = null; showAll = true }) {
+                YomuTextButton(onClick = { firstTag = null; showAll = true }) {
                     Icon(ActionIcons.Search, null, Modifier.size(18.dp))
                     Text(pluralStringResource(R.plurals.title_tags_all, normalized.size, normalized.size), Modifier.padding(start = Dimens.s))
                 }
@@ -137,7 +145,7 @@ fun TitleTags(
                     }
                 }
                 if (preview.overflow && onSearchTags == null) {
-                    TextButton(onClick = { showAll = true }, modifier = Modifier.heightIn(min = Dimens.touch)) {
+                    YomuTextButton(onClick = { showAll = true }, modifier = Modifier.heightIn(min = Dimens.touch)) {
                         Text(pluralStringResource(R.plurals.title_tags_all, normalized.size, normalized.size))
                     }
                 }
@@ -159,18 +167,23 @@ private fun CompactTag(
     onLongClick: (() -> Unit)? = null,
 ) {
     val shape = CircleShape
+    val interaction = remember { MutableInteractionSource() }
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = app.yomu.core.ui.components.rememberHaptic()
-    val copiedMsg = stringResource(app.yomu.core.ui.R.string.copied)
     val favoritedMsg = stringResource(app.yomu.core.ui.R.string.tag_favorited)
     val unfavoritedMsg = stringResource(app.yomu.core.ui.R.string.tag_unfavorited)
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+    val textColor = if (saved) glassAccentContentColor() else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
         modifier = Modifier
+            .glassCardPress(interaction)
             .clip(shape)
+            .then(
+                if (saved) Modifier.glassAccent(shape)
+                else Modifier.glassFinish(GlassFinishRole.Search, shape),
+            )
             .combinedClickable(
+                interactionSource = interaction,
+                indication = glassIndication(),
                 role = Role.Button,
                 onClick = { onClick?.invoke() },
                 onLongClick = {
@@ -187,10 +200,12 @@ private fun CompactTag(
                     }
                 },
             ),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
+            color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = tagHorizontalPadding, vertical = 8.dp),

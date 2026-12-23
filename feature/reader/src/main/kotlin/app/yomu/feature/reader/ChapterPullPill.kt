@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,7 +47,7 @@ fun ChapterPullPill(
 ) {
     val scheme = MaterialTheme.colorScheme
     val content = if (state.ready) scheme.onPrimaryContainer else scheme.onSurface
-    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid
+    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred
     val readyOverlay = if (state.ready) scheme.primaryContainer.copy(alpha = 0.72f) else Color.Transparent
     val readyBorder = if (state.ready) {
         Modifier.border(1.dp, scheme.primary.copy(alpha = 0.55f), ChapterPullShape)
@@ -70,7 +70,7 @@ fun ChapterPullPill(
     ) {
         Box(
             modifier = surfaceModifier
-                .glassFinish(GlassFinishRole.Menu, ChapterPullShape, finishBackdrop)
+                .glassFinish(GlassFinishRole.Dock, ChapterPullShape, finishBackdrop)
                 .background(readyOverlay)
                 .then(readyBorder)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -85,8 +85,8 @@ fun ChapterPullPill(
                         }
                     }
                 }
-                LinearProgressIndicator(
-                    progress = { state.progress.coerceIn(0f, 1f) },
+                YomuProgressBar(
+                    progress = state.progress.coerceIn(0f, 1f),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

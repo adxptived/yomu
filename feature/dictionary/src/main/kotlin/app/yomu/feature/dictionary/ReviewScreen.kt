@@ -29,7 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -106,7 +106,7 @@ fun ReviewScreen(viewModel: ReviewViewModel, onBack: () -> Unit) {
         Column(Modifier.padding(padding.aboveNavBar()).fillMaxSize().hazeSource(topBarBackdrop)) {
             Column(Modifier.padding(horizontal = Dimens.l)) {
                 Text(stringResource(R.string.review_daily, s.reviewedToday, s.goal), style = MaterialTheme.typography.labelMedium)
-                LinearProgressIndicator(progress = { (s.reviewedToday.toFloat() / s.goal.coerceAtLeast(1)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.xs))
+                YomuProgressBar(progress = (s.reviewedToday.toFloat() / s.goal.coerceAtLeast(1)).coerceIn(0f, 1f), modifier = Modifier.fillMaxWidth().padding(vertical = Dimens.xs))
             }
             when {
                 s.loading -> Box(Modifier.fillMaxSize().padding(Dimens.xl), contentAlignment = Alignment.Center) { SkeletonBox(Modifier.fillMaxWidth().height(280.dp)) }

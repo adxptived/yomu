@@ -9,7 +9,9 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
+import app.yomu.core.ui.components.ExpandChevronIcon
+import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -50,15 +52,14 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -297,7 +298,7 @@ private fun BookDetailsContent(
     Scaffold(
         modifier = Modifier.radialHost(wheel),
         contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = toolbarBackdrop) },
         topBar = {
             TopAppBar(
                 modifier = Modifier.barBackdrop(toolbarBackdrop),
@@ -526,13 +527,11 @@ private fun BookDetailsContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                             ) {
-                                LinearProgressIndicator(
-                                    progress = { displayed.value },
+                                YomuProgressBar(
+                                    progress = displayed.value,
                                     modifier = Modifier.weight(1f),
                                     color = MaterialTheme.colorScheme.primary,
                                     trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                                    gapSize = 0.dp,
-                                    drawStopIndicator = {},
                                 )
                                 Text("${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                             }
@@ -612,8 +611,8 @@ private fun BookDetailsContent(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                                TextButton(onClick = viewModel::refreshSubscription) { Text(stringResource(R.string.details_subscription_check)) }
-                                TextButton(onClick = viewModel::unsubscribe) { Text(stringResource(R.string.details_subscription_stop)) }
+                                YomuTextButton(onClick = viewModel::refreshSubscription) { Text(stringResource(R.string.details_subscription_check)) }
+                                YomuTextButton(onClick = viewModel::unsubscribe) { Text(stringResource(R.string.details_subscription_stop)) }
                             }
                         }
                     }
@@ -657,7 +656,7 @@ private fun BookDetailsContent(
                             maxLines = if (descriptionExpanded) Int.MAX_VALUE else DESCRIPTION_COLLAPSED_LINES,
                             overflow = TextOverflow.Ellipsis,
                             onTextLayout = { overflows = it.hasVisualOverflow || descriptionExpanded },
-                            modifier = Modifier.animateContentSize(animationSpec = app.yomu.core.ui.components.motionSpec()),
+                            modifier = Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS),
                         )
                     }
                     if (descriptionExpanded) {
@@ -666,8 +665,9 @@ private fun BookDetailsContent(
                         descBody()
                     }
                     if (overflows || descriptionExpanded) {
-                        TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
+                        YomuTextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
                             Text(stringResource(if (descriptionExpanded) R.string.details_description_collapse else R.string.details_description_expand))
+                            ExpandChevronIcon(expanded = descriptionExpanded, modifier = Modifier.padding(start = Dimens.xxs).size(18.dp))
                         }
                     }
                 }
@@ -1177,18 +1177,78 @@ private fun MetadataDialog(book: Book, onDismiss: () -> Unit, onSave: (Book) -> 
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.details_edit_metadata)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                GlassTextField(title, { title = it }, singleLine = false, label = { Text(stringResource(R.string.meta_title)) }, modifier = Modifier.fillMaxWidth())
-                GlassTextField(authors, { authors = it }, singleLine = false, label = { Text(stringResource(R.string.meta_authors)) }, modifier = Modifier.fillMaxWidth())
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                GlassTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.meta_title)) },
+                    onClear = { title = "" },
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                GlassTextField(
+                    value = authors,
+                    onValueChange = { authors = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.meta_authors)) },
+                    onClear = { authors = "" },
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    GlassTextField(series, { series = it }, singleLine = false, label = { Text(stringResource(R.string.meta_series)) }, modifier = Modifier.weight(2f))
-                    GlassTextField(index, { index = it }, singleLine = false, label = { Text("#") }, modifier = Modifier.weight(1f), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    GlassTextField(
+                        value = series,
+                        onValueChange = { series = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.meta_series)) },
+                        onClear = { series = "" },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        modifier = Modifier.weight(2.2f),
+                    )
+                    GlassTextField(
+                        value = index,
+                        onValueChange = { index = it },
+                        singleLine = true,
+                        label = { Text("#") },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    GlassTextField(language, { language = it }, singleLine = false, label = { Text(stringResource(R.string.meta_language)) }, modifier = Modifier.weight(1f))
-                    GlassTextField(publisher, { publisher = it }, singleLine = false, label = { Text(stringResource(R.string.meta_publisher)) }, modifier = Modifier.weight(2f))
+                    GlassTextField(
+                        value = language,
+                        onValueChange = { language = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.meta_language)) },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassTextField(
+                        value = publisher,
+                        onValueChange = { publisher = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.meta_publisher)) },
+                        onClear = { publisher = "" },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                        modifier = Modifier.weight(2.2f),
+                    )
                 }
-                GlassTextField(description, { description = it }, singleLine = false, label = { Text(stringResource(R.string.meta_description)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                GlassTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    singleLine = false,
+                    label = { Text(stringResource(R.string.meta_description)) },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {

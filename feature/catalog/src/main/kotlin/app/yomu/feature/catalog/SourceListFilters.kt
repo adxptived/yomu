@@ -26,7 +26,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -246,7 +246,7 @@ internal fun SourceExcludedNoticeRow(
             searching -> R.string.source_show_filtered_matches
             else -> R.string.source_show_all
         }
-        TextButton(onClick = onToggleExcluded) {
+        YomuTextButton(onClick = onToggleExcluded) {
             Text(stringResource(label))
         }
     }
@@ -345,7 +345,7 @@ internal fun SourceFilterSheet(
                 text = stringResource(R.string.source_filters_title),
                 trailing = {
                     ActiveCountBadge(filter.activeCount)
-                    TextButton(onClick = onReset, enabled = filter.isActive) {
+                    YomuTextButton(onClick = onReset, enabled = filter.isActive) {
                         Text(stringResource(R.string.filters_reset))
                     }
                 },
@@ -388,7 +388,7 @@ internal fun SourceFilterSheet(
                 visibilityOptions()
             }
             if (onUnhideAll != null) {
-                TextButton(
+                YomuTextButton(
                     onClick = onUnhideAll,
                     modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs).heightIn(min = Dimens.touch),
                 ) {

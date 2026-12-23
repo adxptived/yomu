@@ -44,10 +44,18 @@ internal class GlassSurfaceBlend {
 
     // Mask a single live blur before tinting it. Cover the full offscreen layer so
     // pixels outside both capsules are cleared as well.
-    fun mask(canvas: Canvas, bounds: Rect, pair: GlassJoin, origin: Offset) {
-        setCapsule("a", pair.primary.box.translate(-origin), pair.primary.rest)
-        setCapsule("b", pair.box.translate(-origin), pair.movingRest)
-        setExtra(pair.extra, origin)
+    fun mask(
+        canvas: Canvas,
+        bounds: Rect,
+        pair: GlassJoin,
+        origin: Offset,
+        firstRadius: Float? = null,
+        secondRadius: Float? = null,
+        thirdRadius: Float? = null,
+    ) {
+        setCapsule("a", pair.primary.box.translate(-origin), pair.primary.rest, firstRadius)
+        setCapsule("b", pair.box.translate(-origin), pair.movingRest, secondRadius)
+        setExtra(pair.extra, origin, thirdRadius)
         shader.setFloatUniform("material", -1f, 0f, pair.primary.width)
         paint.blendMode = BlendMode.DST_IN
         canvas.drawRect(bounds.left, bounds.top, bounds.right, bounds.bottom, paint)
@@ -134,29 +142,42 @@ internal class GlassSurfaceBlend {
                 float nearest = min(da, db);
                 if (material.x != 0.0) {
                     float width = material.z;
-                    float t = 0.0;
-                    float d = nearest;
+                    float dab = nearest;
                     if (width > 0.0) {
-                        float h = max(1.0 - abs(da - db) / width, 0.0);
-                        d -= width * h * h * h / 6.0;
-                        float blend = min(width * 0.6, min(a.w, b.w) * 1.25);
-                        t = smoothstep(-blend, blend, da - db);
+                        float hab = max(1.0 - abs(da - db) / width, 0.0);
+                        dab -= width * hab * hab * hab / 6.0;
                     }
                     // Both the blur mask and the fill use this same three-way contour.
+                    // Blend (a <-> b) and (b <-> c) independently so stationary anchors a and c
+                    // never bulge toward each other or wash out each other's rim lighting.
                     float seam = width > 0.0 ? contactMask(da, db, min(a.w, b.w)) : 0.0;
-                    float third = 0.0;
+                    float d = dab;
+                    float dbc = db;
+                    float dc = 1e6;
                     if (extraWidth > 0.0) {
-                        float dc = distanceToGlass(p, c, cRadius);
-                        seam = max(seam, contactMask(d, dc, min(c.w, b.w)));
-                        float blendC = min(extraWidth * 0.6, min(c.w, b.w) * 1.25);
-                        third = smoothstep(-blendC, blendC, d - dc);
-                        float hc = max(1.0 - abs(d - dc) / extraWidth, 0.0);
-                        d = min(d, dc) - extraWidth * hc * hc * hc / 6.0;
+                        dc = distanceToGlass(p, c, cRadius);
+                        seam = max(seam, contactMask(db, dc, min(c.w, b.w)));
+                        float hbc = max(1.0 - abs(db - dc) / extraWidth, 0.0);
+                        dbc = min(db, dc) - extraWidth * hbc * hbc * hbc / 6.0;
+                        d = min(dab, dbc);
                     }
                     if (material.x < 0.0) return half4(1.0 - smoothstep(-0.65, 0.65, d));
-                    float y = mix((p.y - a.y) / a.w, (p.y - b.y) / b.w, t) * 0.5 + 0.5;
+                    float wAB = width > 0.0 ? min(width * 0.6, min(a.w, b.w) * 1.25) : 0.5;
+                    float tAB = width > 0.0 ? smoothstep(-wAB, wAB, da - db) : (db < da ? 1.0 : 0.0);
+                    float yA = (p.y - a.y) / (2.0 * a.w) + 0.5;
+                    float yB = (p.y - b.y) / (2.0 * b.w) + 0.5;
+                    float y = mix(yA, yB, tAB);
+                    half4 colA = half4(inkA.rgb * inkA.a, inkA.a);
+                    half4 colB = half4(inkB.rgb * inkB.a, inkB.a);
+                    half4 color = mix(colA, colB, half(tAB));
                     if (extraWidth > 0.0) {
-                        y = mix(y, (p.y - c.y) / (2.0 * c.w) + 0.5, third);
+                        float wBC = min(extraWidth * 0.6, min(c.w, b.w) * 1.25);
+                        float tBC = smoothstep(-wBC, wBC, dc - db);
+                        float useC = smoothstep(-1.0, 1.0, dab - dbc);
+                        float yC = (p.y - c.y) / (2.0 * c.w) + 0.5;
+                        y = mix(y, mix(yC, yB, tBC), useC);
+                        half4 colC = half4(inkC.rgb * inkC.a, inkC.a);
+                        color = mix(color, mix(colC, colB, half(tBC)), half(useC));
                     }
                     float top = 1.0 - smoothstep(0.0, 0.30, y);
                     float bottom = smoothstep(0.80, 1.0, y);
@@ -171,8 +192,6 @@ internal class GlassSurfaceBlend {
                     // Retain the thin outer rim around the waist, never a second
                     // band across the interior, even for a shallow vertical join.
                     light = mix(light, rim * edge, seam);
-                    half4 color = mix(half4(inkA.rgb * inkA.a, inkA.a), half4(inkB.rgb * inkB.a, inkB.a), half(t));
-                    color = mix(color, half4(inkC.rgb * inkC.a, inkC.a), half(third));
                     color = mix(color, half4(half3(step(0.0, light)), 1.0), half(abs(light)));
                     return color * half(1.0 - smoothstep(-0.65, 0.65, d));
                 }

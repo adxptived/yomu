@@ -17,7 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,7 +114,7 @@ internal fun BookFontDialog(current: String, vm: ReaderViewModel, onDismiss: () 
                         }
                     }
                     item {
-                        TextButton(
+                        YomuTextButton(
                             onClick = { importFont.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream", "*/*")) },
                             modifier = Modifier.padding(vertical = Dimens.s),
                         ) {

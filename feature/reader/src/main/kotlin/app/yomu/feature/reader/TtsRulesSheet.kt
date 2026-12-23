@@ -18,7 +18,7 @@ import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,10 +127,10 @@ fun TtsRulesPanel(
                     Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                         rules.forEachIndexed { i, item ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { setEditing(i) }, modifier = Modifier.weight(1f)) {
+                                YomuTextButton(onClick = { setEditing(i) }, modifier = Modifier.weight(1f)) {
                                     Text(if (skip) item.pattern else "${item.pattern} → ${item.replacement}", maxLines = 2)
                                 }
-                                TextButton(onClick = {
+                                YomuTextButton(onClick = {
                                     scope.launch {
                                         pref.update { current -> SettingsJson.encodeToString(RuleList, decodeTtsRules(current).filterIndexed { j, _ -> i != j }) }
                                     }
@@ -159,7 +159,7 @@ fun TtsRulesPanel(
                     RuleOption(R.string.tts_rules_case_sensitive, rule.caseSensitive) { rule = rule.copy(caseSensitive = it) }
                     RuleOption(R.string.tts_rules_enabled, rule.enabled) { rule = rule.copy(enabled = it) }
                     if (!rule.isSkip) {
-                        TextButton(enabled = allowSample && valid && rule.replacement.isNotBlank(), onClick = { onSample(rule.replacement) }) {
+                        YomuTextButton(enabled = allowSample && valid && rule.replacement.isNotBlank(), onClick = { onSample(rule.replacement) }) {
                             Text(stringResource(R.string.tts_rules_test))
                         }
                     }
@@ -167,13 +167,13 @@ fun TtsRulesPanel(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { if (index != null) setEditing(null) else onDismiss() }) {
+                YomuTextButton(onClick = { if (index != null) setEditing(null) else onDismiss() }) {
                     Text(stringResource(if (index != null) CoreR.string.cancel else CoreR.string.close))
                 }
                 if (index == null) {
-                    TextButton(onClick = { setEditing(-1) }) { Text(stringResource(R.string.tts_rules_add)) }
+                    YomuTextButton(onClick = { setEditing(-1) }) { Text(stringResource(R.string.tts_rules_add)) }
                 } else {
-                    TextButton(
+                    YomuTextButton(
                         onClick = {
                             val saved = rule
                             scope.launch {

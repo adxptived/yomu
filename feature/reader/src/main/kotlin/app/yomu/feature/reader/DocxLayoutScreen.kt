@@ -24,10 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.outlined.FindInPage
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -597,7 +597,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator()
                     Text(stringResource(R.string.layout_preparing), style = MaterialTheme.typography.bodyMedium)
                 }
                 UiState.Empty -> EmptyState(
@@ -650,7 +650,7 @@ fun DocxLayoutScreen(viewModel: DocxLayoutViewModel, onBack: () -> Unit, onOpenT
                         }
                     }
                     if (!laidOut) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = documentInset))
+                        YomuProgressBar(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = documentInset))
                     }
                     if (pages > 0 || ttsActive) {
                         Column(

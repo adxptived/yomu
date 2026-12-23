@@ -35,7 +35,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.TrackChanges
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +68,7 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
@@ -233,7 +234,7 @@ fun TrackingSheet(
                         },
                         enabled = !aligning,
                     ) {
-                        if (aligning) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        if (aligning) ExpressiveLoadingIndicator(Modifier.size(16.dp))
                         else Text(stringResource(R.string.track_align_action))
                     }
                 }
@@ -542,19 +543,16 @@ private fun TrackSearchDialog(state: TrackSearchState, viewModel: TrackingViewMo
         title = { Text(stringResource(R.string.track_link_on, state.service.displayName)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                GlassTextField(
-                    value = query,
-                    onValueChange = { query = it },
+                SearchField(
+                    query = query,
+                    onQueryChange = { query = it },
+                    placeholder = stringResource(CoreR.string.search),
+                    onSearch = { viewModel.searchTrack(query) },
                     modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { viewModel.searchTrack(query) }),
-                    trailingIcon = {
-                        GlassIconButton(onClick = { viewModel.searchTrack(query) }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
-                    },
                 )
                 val results = state.results
                 when {
-                    state.loading -> Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    state.loading -> Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
                     state.error != null -> Text(errorMessage(state.error), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     results == null -> Unit
                     results.isEmpty() -> Text(stringResource(R.string.track_no_results), color = MaterialTheme.colorScheme.onSurfaceVariant)

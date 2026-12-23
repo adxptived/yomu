@@ -45,7 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -656,7 +656,7 @@ private fun PageImage(
         val f = file
         when {
             error != null -> PageError(error, onBackground(s), onRetry = { attempt++ }, onMenu = listener::onMenu)
-            f == null -> CircularProgressIndicator(color = onBackground(s).copy(alpha = 0.7f))
+            f == null -> ExpressiveLoadingIndicator()
             else -> {
                 val rtl = s.direction == MangaDirection.RTL
                 val rotation = MangaFit.widePageRotation(
@@ -1269,7 +1269,7 @@ private fun Webtoon(controller: MangaController, listener: MangaListener, hasPre
                             }
                         } else if (f == null) {
                             Box(pageModifier, contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = onBackground(s).copy(alpha = 0.7f))
+                                ExpressiveLoadingIndicator()
                             }
                         } else {
                             val model = remember(context, f, pageSize, widthPx, s.cropBorders) {

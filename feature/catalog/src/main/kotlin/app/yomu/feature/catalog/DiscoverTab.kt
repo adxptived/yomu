@@ -29,21 +29,19 @@ import androidx.compose.material.icons.outlined.Casino
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.NewReleases
-import androidx.compose.material3.Card
+import app.yomu.core.ui.components.YomuCard
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -71,7 +69,6 @@ import app.yomu.core.common.UiState
 import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.EmptyState
-import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalHideCovers
@@ -139,20 +136,14 @@ fun DiscoverTab(
         }
     }
 
-    PullToRefreshBox(
+    YomuPullToRefresh(
         isRefreshing = state.refreshing,
         onRefresh = {
             viewModel.refresh()
             onRefreshExtra?.invoke()
         },
         state = refreshState,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = refreshState,
-                isRefreshing = state.refreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
-            )
-        },
+        indicatorTopPadding = topInset,
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -206,7 +197,7 @@ fun DiscoverTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            TextButton(onClick = { viewModel.retryAll() }) {
+                            YomuTextButton(onClick = { viewModel.retryAll() }) {
                                 Text(stringResource(CoreR.string.retry))
                             }
                         }
@@ -368,7 +359,7 @@ fun DiscoverTab(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                TextButton(onClick = { viewModel.loadMore() }) {
+                                YomuTextButton(onClick = { viewModel.loadMore() }) {
                                     Text(stringResource(R.string.tracker_page_retry))
                                 }
                             }
@@ -429,16 +420,7 @@ private fun DiscoverGenreFilterRow(
                     excluded -> { { Icon(ActionIcons.Close, null, Modifier.size(16.dp)) } }
                     else -> null
                 },
-                selectedFill = if (excluded) MaterialTheme.colorScheme.errorContainer else null,
-                colors = if (excluded) {
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onErrorContainer,
-                    )
-                } else {
-                    null
-                },
+                destructive = excluded,
                 label = { Text(value) },
             )
         }
@@ -455,13 +437,13 @@ private fun DiscoverCarouselBlock(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onSeeAll) {
+            YomuTextButton(onClick = onSeeAll) {
                 Text(stringResource(R.string.tracker_page_more))
             }
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(items.take(12), key = { it.remoteId }) { item ->
-                ElevatedCard(onClick = { onOpenTitle(item) }, modifier = Modifier.width(100.dp)) {
+                YomuCard(onClick = { onOpenTitle(item) }, modifier = Modifier.width(100.dp)) {
                     Column {
                         Box(Modifier.fillMaxWidth()) {
                             CoverImage(item.coverUrl, item.title, Modifier.fillMaxWidth())
@@ -512,13 +494,13 @@ private fun RecommendedExtensionsBlock(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onManage) {
+            YomuTextButton(onClick = onManage) {
                 Text(stringResource(R.string.discover_extensions_manage))
             }
         }
         if (extensions.isEmpty()) {
-            OutlinedCard(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
-                ListItem(
+            YomuCard(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
+                YomuListItem(
                     leadingContent = { Icon(Icons.Outlined.Extension, null) },
                     headlineContent = { Text(stringResource(R.string.discover_extension_browse_stores)) },
                     supportingContent = {
@@ -532,7 +514,7 @@ private fun RecommendedExtensionsBlock(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(extensions, key = { it.pkg }) { ext ->
                     val busy = ext.pkg in installingPkgs
-                    ElevatedCard(Modifier.width(188.dp)) {
+                    YomuCard(Modifier.width(188.dp)) {
                         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(ext.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
@@ -542,7 +524,7 @@ private fun RecommendedExtensionsBlock(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            TextButton(onClick = { onInstall(ext) }, enabled = !busy) {
+                            YomuTextButton(onClick = { onInstall(ext) }, enabled = !busy) {
                                 Text(
                                     stringResource(
                                         if (busy) R.string.discover_extension_installing else R.string.discover_extension_install,
@@ -563,7 +545,7 @@ private fun DiscoverResultCard(
     onClick: () -> Unit,
     onFindInSources: () -> Unit,
 ) {
-    Card(onClick = onClick) {
+    YomuCard(onClick = onClick) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = Dimens.m, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -602,7 +584,7 @@ private fun DiscoverResultCard(
 
 @Composable
 private fun DiscoverHero(title: TrackSearchResult, style: String, onClick: () -> Unit) {
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    YomuCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
         when (style) {
             "PANELS" -> Row(
                 Modifier.padding(Dimens.m),
@@ -759,7 +741,7 @@ private fun DiscoverFallbackCard(
                     }
                 }
                 if (onOpenLibrary != null) {
-                    TextButton(onClick = onOpenLibrary) {
+                    YomuTextButton(onClick = onOpenLibrary) {
                         Text(stringResource(R.string.catalog_tab_library))
                     }
                 }

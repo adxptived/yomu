@@ -54,15 +54,14 @@ fun ExpressiveSlider(
     Column(modifier.fillMaxWidth()) {
         ExpandVisibility(visible = dragged && showValueBadge) {
             Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    tonalElevation = 2.dp,
+                Box(
+                    modifier = Modifier.glassAccent(CircleShape),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         formatted,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = glassAccentContentColor(),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }

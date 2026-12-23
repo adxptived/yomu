@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -37,10 +38,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 
 /** One choice of [OptionTiles]: an icon or a custom [preview] (drawn in the content colour of the tile) and a label. */
 data class TileOption<T>(
@@ -131,25 +134,47 @@ fun <T> OptionTiles(
                 val isSelected = o.value == selected
                 val interaction = remember(o.value) { MutableInteractionSource() }
                 val scheme = MaterialTheme.colorScheme
+                val dark = isDarkScheme()
+                val tileShape = MaterialTheme.shapes.large
                 val fill = animateColorAsState(
-                    if (isSelected) scheme.glassSelection() else scheme.onSurface.copy(alpha = 0.065f),
+                    if (isSelected) {
+                        scheme.primary.copy(alpha = if (dark) 0.20f else 0.14f)
+                    } else {
+                        scheme.onSurface.copy(alpha = if (dark) 0.065f else 0.05f)
+                    },
                     motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                     label = "tile-selection",
                 )
+                val rimTint = animateColorAsState(
+                    if (isSelected) scheme.primary.copy(alpha = if (dark) 0.72f else 0.52f) else Color.Transparent,
+                    motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
+                    label = "tile-rim",
+                )
                 GlassControlSurface(
                     Modifier.weight(1f).heightIn(min = 76.dp)
+                        .glassCardPress(interaction)
                         .onGloballyPositioned { if (it.isAttached) tileBounds[index] = it.boundsInParent() },
-                    interaction, fill.value, MaterialTheme.shapes.large,
+                    interaction, fill.value, tileShape,
                 ) { surface, joined ->
                     Surface(
                         selected = isSelected,
-                        onClick = { onSelect(o.value) },
+                        onClick = {
+                            haptic.tick()
+                            onSelect(o.value)
+                        },
                         interactionSource = interaction,
-                        shape = MaterialTheme.shapes.large,
+                        shape = tileShape,
                         color = if (joined) Color.Transparent else fill.value,
                         contentColor = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                        border = if (!joined && isSelected) BorderStroke(1.dp, scheme.onSurface.copy(alpha = 0.32f)) else null,
-                        modifier = surface.semantics { role = Role.RadioButton },
+                        modifier = surface
+                            .clip(tileShape)
+                            .glassReflection(
+                                role = if (isSelected) GlassFinishRole.Tool else GlassFinishRole.Search,
+                                shape = tileShape,
+                                dark = dark,
+                                rimTint = rimTint.value,
+                            )
+                            .semantics { role = Role.RadioButton },
                     ) {
                         Column(
                             Modifier.padding(horizontal = Dimens.xs, vertical = Dimens.s),
@@ -162,13 +187,16 @@ fun <T> OptionTiles(
                                     o.icon != null -> Icon(
                                         o.icon,
                                         contentDescription = null,
+                                        tint = if (isSelected) scheme.primary else scheme.onSurfaceVariant,
                                         modifier = Modifier.size(26.dp).rotate(o.iconRotation),
                                     )
                                 }
                             }
                             Text(
                                 o.label,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
                                 textAlign = TextAlign.Center,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,

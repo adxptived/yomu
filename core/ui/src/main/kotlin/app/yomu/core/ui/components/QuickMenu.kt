@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -77,6 +78,7 @@ fun QuickActionMenu(
     dragSelect: Boolean = false,
     state: RadialState? = null,
     focusable: Boolean = true,
+    backdrop: HazeState? = null,
 ) {
     if (items.isEmpty()) return
     if (radial) {
@@ -88,7 +90,14 @@ fun QuickActionMenu(
                 }
             }, title)
         }
-        RadialMenu(state = resolvedState, dragSelect = dragSelect, onDismiss = onDismiss, onActionChosen = onActionChosen, focusable = focusable)
+        RadialMenu(
+            state = resolvedState,
+            dragSelect = dragSelect,
+            onDismiss = onDismiss,
+            onActionChosen = onActionChosen,
+            focusable = focusable,
+            backdrop = backdrop,
+        )
         return
     }
     val reduce = LocalReduceMotion.current

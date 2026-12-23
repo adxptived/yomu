@@ -70,6 +70,7 @@ import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.OptionTiles
 import app.yomu.core.ui.components.PreferenceChoice
@@ -541,10 +542,7 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
             enabled = s.fontSizePercent > 50,
             modifier = Modifier.semantics { contentDescription = smaller },
         ) { Text("A−", style = MaterialTheme.typography.labelLarge) }
-        Text(
-            "${s.fontSizePercent}%",
-            style = MaterialTheme.typography.titleSmall,
-            textAlign = TextAlign.Center,
+        Box(
             modifier = Modifier
                 .padding(horizontal = Dimens.m)
                 .widthIn(min = 54.dp)
@@ -557,7 +555,14 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
                 .semantics { contentDescription = exactLabel }
                 .clickable { exact = true }
                 .padding(vertical = 14.dp),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedCounter(
+                count = s.fontSizePercent,
+                suffix = "%",
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
         GlassIconButton(
             onClick = { feedback(1f); vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent + 10).coerceAtMost(250)) } },
             enabled = s.fontSizePercent < 250,

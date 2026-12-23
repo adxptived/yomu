@@ -16,11 +16,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -105,10 +104,10 @@ internal fun SettingsTtsRulesDialog(settings: AppSettings, onDismiss: () -> Unit
                     Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                         rules.forEachIndexed { i, item ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                TextButton(onClick = { editing = i }, modifier = Modifier.weight(1f)) {
+                                YomuTextButton(onClick = { editing = i }, modifier = Modifier.weight(1f)) {
                                     Text(if (skip) item.pattern else "${item.pattern} → ${item.replacement}", maxLines = 2)
                                 }
-                                TextButton(onClick = {
+                                YomuTextButton(onClick = {
                                     scope.launch {
                                         pref.update { current ->
                                             SettingsJson.encodeToString(
@@ -250,11 +249,10 @@ internal fun SettingsTtsVoicesDialog(settings: AppSettings, onDismiss: () -> Uni
                     loading -> Text(stringResource(R.string.set_tts_voices_loading), style = MaterialTheme.typography.bodyMedium)
                     voicesForLang.isEmpty() -> Text(stringResource(R.string.set_tts_voices_none), style = MaterialTheme.typography.bodyMedium)
                     else -> {
-                        ListItem(
+                        YomuListItem(
                             headlineContent = { Text(stringResource(R.string.set_tts_voice_default)) },
                             trailingContent = { if (configured.isEmpty()) Text("✓", color = MaterialTheme.colorScheme.primary) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable {
+                                                        modifier = Modifier.clickable {
                                 scope.launch {
                                     settings.ttsLanguageVoicesJson.update { cur ->
                                         TtsVoiceSlots.encode(TtsVoiceSlots.selectVoice(TtsVoiceSlots.decode(cur), selectedLang, null))
@@ -266,7 +264,7 @@ internal fun SettingsTtsVoicesDialog(settings: AppSettings, onDismiss: () -> Uni
                             val isPrimary = configured.firstOrNull() == voice.name
                             val inSlot = voice.name in configured
                             val networkTag = if (voice.isNetworkConnectionRequired) " ☁" else ""
-                            ListItem(
+                            YomuListItem(
                                 headlineContent = {
                                     Text(
                                         "${voice.locale.getDisplayName(Locale.getDefault())} · ${voice.name}$networkTag",
@@ -277,8 +275,7 @@ internal fun SettingsTtsVoicesDialog(settings: AppSettings, onDismiss: () -> Uni
                                 supportingContent = if (isPrimary) {
                                     { Text(stringResource(R.string.set_tts_voice_primary), color = MaterialTheme.colorScheme.primary) }
                                 } else null,
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                trailingContent = {
+                                                                trailingContent = {
                                     YomuCheckbox(
                                         checked = inSlot,
                                         onCheckedChange = {

@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -322,7 +322,7 @@ internal fun ColumnScope.SyncRecoveryBanner(vm: SettingsViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
-            TextButton(onClick = { if (recovery.retryNow) vm.syncNow() else vm.openSyncWizard() }) {
+            YomuTextButton(onClick = { if (recovery.retryNow) vm.syncNow() else vm.openSyncWizard() }) {
                 Text(
                     stringResource(if (recovery.retryNow) R.string.set_sync_recovery_retry else R.string.set_sync_recovery_open),
                 )

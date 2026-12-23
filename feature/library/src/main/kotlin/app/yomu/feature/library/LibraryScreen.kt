@@ -9,7 +9,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import app.yomu.core.ui.components.rememberActionMotion
-import androidx.compose.animation.animateContentSize
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clipToBounds
 import app.yomu.core.ui.components.motionSpec
@@ -103,11 +103,16 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.AnimatedCountLabel
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.FilterAdjustIcon
+import app.yomu.core.ui.components.YomuBadge
+import app.yomu.core.ui.components.YomuCircularProgress
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -115,10 +120,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -599,7 +602,11 @@ fun LibraryScreen(
                                     alpha = selectionPhase.value
                                     translationX = -8.dp.toPx() * (1f - alpha)
                                 }) {
-                                    TopBarTitle(pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount))
+                                    AnimatedCountLabel(
+                                        count = selectionCount,
+                                        formatted = pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount),
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                    )
                                 }
                             },
                             navigationIcon = {
@@ -801,10 +808,10 @@ fun LibraryScreen(
                         }
                     }
                 }
-                Column(Modifier.fillMaxWidth().animateContentSize(motionSpec(tween(360)))) {
+                Column(Modifier.fillMaxWidth().yomuAnimateContentSize(360)) {
                     if (progress.running) {
-                        LinearProgressIndicator(
-                            progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total },
+                        YomuProgressBar(
+                            progress = if (progress.total == 0) 0f else progress.done.toFloat() / progress.total,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Text(
@@ -907,22 +914,16 @@ fun LibraryScreen(
                 }
             }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = toolbarBackdrop.takeIf { drawBehindTopBar || selecting }) },
     ) { padding ->
         val topInset = if (drawBehindTopBar) padding.calculateTopPadding() else 0.dp
         TopLevelBody(padding, Modifier.fillMaxSize(), drawBehindTopBar = drawBehindTopBar) {
-            PullToRefreshBox(
+            YomuPullToRefresh(
                 isRefreshing = refreshing,
                 onRefresh = { if (!selecting) viewModel.refresh() },
                 state = refreshState,
+                indicatorTopPadding = topInset,
                 modifier = Modifier.fillMaxSize().then(if (drawBehindTopBar || selecting) Modifier.hazeSource(toolbarBackdrop) else Modifier),
-                indicator = {
-                    PullToRefreshDefaults.Indicator(
-                        state = refreshState,
-                        isRefreshing = refreshing,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
-                    )
-                },
             ) {
                 val emptyPane = Modifier.fillMaxSize().padding(bottom = navBarBottomPadding())
                 val shiftPx = with(LocalDensity.current) { 14.dp.roundToPx() }
@@ -1402,22 +1403,16 @@ private fun LibraryHeader(
             UpdateTopBarBadge()
             if (summary.visible) DownloadsButton(summary, onDownloads)
             if (onDisplay != null) {
-                BadgedBox(badge = { if (activeFilters > 0) Badge() }) {
-                    val adjust = rememberActionMotion()
-                    GlassIconButton(onClick = { adjust.play(); onDisplay() }) {
-                        val ink = LocalContentColor.current
-                        val description = stringResource(R.string.library_view_options)
-                        Canvas(Modifier.size(24.dp).semantics { contentDescription = description }) {
-                            val u = size.width / 24f
-                            repeat(2) { row ->
-                                val y = (7.5f + 9f * row) * u
-                                val x = (8.5f + 7f * row + (1 - 2 * row) * 3f * adjust.progress) * u
-                                drawLine(ink, Offset(3f * u, y), Offset(x - 2.5f * u, y), 1.8f * u, StrokeCap.Round)
-                                drawCircle(ink, 2.5f * u, Offset(x, y), style = Stroke(1.8f * u))
-                                drawLine(ink, Offset(x + 2.5f * u, y), Offset(21f * u, y), 1.8f * u, StrokeCap.Round)
-                            }
-                        }
+                var filterTrigger by remember { mutableStateOf(0) }
+                Box {
+                    GlassIconButton(onClick = { filterTrigger += 1; onDisplay() }) {
+                        FilterAdjustIcon(
+                            active = activeFilters > 0,
+                            trigger = filterTrigger,
+                            contentDescription = stringResource(R.string.library_view_options),
+                        )
                     }
+                    YomuBadge(activeFilters.toString(), visible = activeFilters > 0, modifier = Modifier.align(Alignment.TopEnd))
                 }
             }
             GlassIconButton(onClick = onSearch) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
@@ -1427,9 +1422,9 @@ private fun LibraryHeader(
         if (summary.active) {
             val fraction = summary.fraction?.let { animatedFraction(it) }
             if (fraction != null) {
-                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(2.dp))
+                YomuProgressBar(progress = fraction, modifier = Modifier.fillMaxWidth(), height = 2.dp)
             } else {
-                LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
+                YomuProgressBar(Modifier.fillMaxWidth(), height = 2.dp)
             }
         }
     }
@@ -1452,9 +1447,9 @@ private fun DownloadsButton(s: DownloadSummary, onClick: () -> Unit) {
                     val ring = Modifier.size(30.dp)
                     val fraction = s.fraction?.let { animatedFraction(it) }
                     if (fraction != null) {
-                        CircularProgressIndicator(progress = { fraction }, modifier = ring, strokeWidth = 2.dp, trackColor = content.copy(alpha = 0.18f))
+                        YomuCircularProgress(progress = fraction, modifier = ring, strokeWidth = 2.dp, trackColor = content.copy(alpha = 0.18f))
                     } else {
-                        CircularProgressIndicator(modifier = ring, strokeWidth = 2.dp, trackColor = content.copy(alpha = 0.18f))
+                        ExpressiveLoadingIndicator(modifier = ring)
                     }
                 }
                 Icon(if (failedOnly) Icons.Outlined.ErrorOutline else ActionIcons.Download, null, Modifier.size(20.dp), tint = content)
@@ -1566,7 +1561,7 @@ private fun DisplaySheet(
                     }
                     else -> {
                         if (activeFilters > 0) {
-                            TextButton(onClick = viewModel::clearFilters, modifier = Modifier.align(Alignment.End).padding(end = Dimens.l)) {
+                            YomuTextButton(onClick = viewModel::clearFilters, modifier = Modifier.align(Alignment.End).padding(end = Dimens.l)) {
                                 Text(stringResource(R.string.library_reset_all))
                             }
                         }
@@ -1593,7 +1588,7 @@ private fun ActiveFilters(filter: LibraryFilter, types: Set<FormatGroup>, viewMo
         } else ReadingStatus.entries.filter { it in filter.statuses }.forEach { s -> RemovableChip(stringResource(s.label()), onRemove = { viewModel.toggleStatus(s) }) }
         filter.tag?.let { RemovableChip("#$it", onRemove = { viewModel.setTag(null) }) }
         filter.language?.let { RemovableChip(it.uppercase(), onRemove = { viewModel.setLanguage(null) }) }
-        TextButton(onClick = viewModel::clearFilters) { Text(stringResource(R.string.library_reset_all)) }
+        YomuTextButton(onClick = viewModel::clearFilters) { Text(stringResource(R.string.library_reset_all)) }
     }
 }
 
@@ -1669,14 +1664,12 @@ private fun ContinueReading(
                         val displayed = androidx.compose.runtime.key(first is ContinueItem.BookItem, id) {
                             animateFloatAsState(fraction.coerceIn(0f, 1f), motionSpec(tween(180)), label = "continue-progress")
                         }
-                        LinearProgressIndicator(
-                            progress = { displayed.value },
+                        YomuProgressBar(
+                            progress = displayed.value,
                             color = MaterialTheme.colorScheme.primary,
-                            strokeCap = StrokeCap.Round,
                             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            gapSize = 0.dp,
-                            drawStopIndicator = {},
-                            modifier = Modifier.weight(1f).height(6.dp),
+                            height = 6.dp,
+                            modifier = Modifier.weight(1f),
                         )
                         Text("${(displayed.value * 100).toInt()}%", Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1835,8 +1828,8 @@ private fun NoBooksCard(onImport: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.s),
     ) {
         Row(Modifier.padding(Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.l), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.AutoStories, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Box(Modifier.size(48.dp).glassFinish(GlassFinishRole.Tool, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.AutoStories, null, tint = MaterialTheme.colorScheme.primary)
             }
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.library_no_books_title), style = MaterialTheme.typography.titleSmall)
@@ -2172,7 +2165,7 @@ private fun ImportReportSheet(
                         }
                         val bookId = entry.bookId
                         if (entry.result == app.yomu.domain.library.ImportEntryResult.DUPLICATE && bookId != null) {
-                            TextButton(onClick = { onOpenBook(bookId) }) { Text(stringResource(R.string.import_report_open)) }
+                            YomuTextButton(onClick = { onOpenBook(bookId) }) { Text(stringResource(R.string.import_report_open)) }
                         }
                     }
                 }

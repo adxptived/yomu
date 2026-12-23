@@ -20,7 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -270,12 +270,12 @@ fun WordPopup(
                     }
                 }
                 Row {
-                    TextButton(onClick = { onTranslate(req.sentence?.takeIf { it.length < 600 } ?: req.word) }) {
+                    YomuTextButton(onClick = { onTranslate(req.sentence?.takeIf { it.length < 600 } ?: req.word) }) {
                         Icon(Icons.Default.Translate, null)
                         Text(stringResource(if (req.sentence != null) R.string.dict_translate_sentence else R.string.dict_translate), Modifier.padding(start = 6.dp))
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { onOpenDictionary(req.word) }) {
+                    YomuTextButton(onClick = { onOpenDictionary(req.word) }) {
                         Text(stringResource(R.string.dict_more))
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.padding(start = 4.dp))
                     }

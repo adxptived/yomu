@@ -9,7 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuSwitch
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -84,7 +85,7 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
             if (screen == SourceViews.WIZARD) {
                 Text(stringResource(R.string.source_view_pin))
                 views.shortcutOrder().forEach { id ->
-                    TextButton(onClick = { update { it.copy(shortcuts = listOf(id) + (it.shortcutOrder() - id)) } }) {
+                    YomuTextButton(onClick = { update { it.copy(shortcuts = listOf(id) + (it.shortcutOrder() - id)) } }) {
                         Text("↑  " + stringResource(shortcutLabels[id]))
                     }
                 }
@@ -95,17 +96,17 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
                 ViewSwitch(R.string.source_repo, appearance.repository) { edit { copy(repository = !repository) } }
                 ViewSwitch(R.string.source_group, appearance.grouped) { edit { copy(grouped = !grouped) } }
                 ViewSwitch(R.string.source_desc, appearance.descending) { edit { copy(descending = !descending) } }
-                TextButton(onClick = { update { it.copy(startTab = screen) } }, enabled = views.startTab != screen) {
+                YomuTextButton(onClick = { update { it.copy(startTab = screen) } }, enabled = views.startTab != screen) {
                     Text(stringResource(R.string.source_start))
                 }
             }
-            TextButton(onClick = { update { it.copy(screens = (0..3).associateWith { appearance }) } }) {
+            YomuTextButton(onClick = { update { it.copy(screens = (0..3).associateWith { appearance }) } }) {
                 Text(stringResource(R.string.source_apply))
             }
-            TextButton(onClick = {
+            YomuTextButton(onClick = {
                 update { it.copy(screens = it.screens - screen, shortcuts = if (screen == SourceViews.WIZARD) emptyList() else it.shortcuts) }
             }) { Text(stringResource(R.string.source_reset)) }
-            TextButton(onClick = { update { SourceViews() } }) { Text(stringResource(R.string.source_reset_all)) }
+            YomuTextButton(onClick = { update { SourceViews() } }) { Text(stringResource(R.string.source_reset_all)) }
         }
     }
 }
@@ -114,6 +115,6 @@ internal fun SourceViewHost(screen: Int, editing: Boolean, dismiss: () -> Unit, 
 internal fun ViewSwitch(label: Int, checked: Boolean, toggle: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.weight(1f))
-        androidx.compose.material3.Switch(checked, { toggle() })
+        YomuSwitch(checked, { toggle() })
     }
 }

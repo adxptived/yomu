@@ -67,7 +67,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Sell
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -589,10 +589,7 @@ private fun TagSectionTitle(
             }
         }
         if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(14.dp),
-                strokeWidth = 2.dp,
-            )
+            ExpressiveLoadingIndicator(modifier = Modifier.size(14.dp))
         }
     }
 }
@@ -607,7 +604,7 @@ private fun TagsLoadingCard() {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            ExpressiveLoadingIndicator(modifier = Modifier.size(18.dp))
             Text(
                 text = stringResource(R.string.catalog_tags_loading),
                 style = MaterialTheme.typography.bodyMedium,

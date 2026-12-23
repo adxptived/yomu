@@ -211,14 +211,14 @@ fun FullscreenImageViewer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 resolution?.let { (w, h) ->
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.Black.copy(alpha = 0.55f),
-                        contentColor = Color.White,
+                    Box(
+                        modifier = Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "${w} × ${h}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -253,17 +253,17 @@ fun FullscreenImageViewer(
                             effectiveItems.forEachIndexed { idx, item ->
                                 val selected = idx == selectedIndex
                                 val label = item.label ?: "${idx + 1}"
-                                Surface(
+                                GlassPill(
                                     onClick = { selectedIndex = idx },
-                                    shape = CircleShape,
-                                    color = if (selected) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.55f),
-                                    contentColor = if (selected) Color.Black else Color.White,
+                                    selected = selected,
+                                    accent = selected,
+                                    contentColor = if (selected) glassAccentContentColor() else Color.White,
                                 ) {
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                     )
                                 }
                             }

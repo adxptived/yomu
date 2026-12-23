@@ -25,13 +25,12 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -239,14 +238,13 @@ fun GlossaryContent(
             ) {
             if (bookFilter != null) {
                 item {
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(stringResource(R.string.gloss_retain_honorifics)) },
                         supportingContent = { Text(stringResource(R.string.gloss_retain_honorifics_summary)) },
                         trailingContent = {
                             YomuSwitch(checked = retainHonorifics, onCheckedChange = viewModel::setRetainHonorifics)
                         },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { viewModel.setRetainHonorifics(!retainHonorifics) },
+                                                modifier = Modifier.clickable { viewModel.setRetainHonorifics(!retainHonorifics) },
                     )
                 }
             }
@@ -265,7 +263,7 @@ fun GlossaryContent(
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.gloss_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { adding = true }) { Text(stringResource(R.string.gloss_add)) }
+                    YomuTextButton(onClick = { adding = true }) { Text(stringResource(R.string.gloss_add)) }
                 }
             }
             if (entries.isEmpty()) {
@@ -278,7 +276,7 @@ fun GlossaryContent(
                 }
             }
             items(entries, key = { it.id }) { entry ->
-                ListItem(
+                YomuListItem(
                     headlineContent = { Text(entry.term, maxLines = 1) },
                     supportingContent = {
                         Column {
@@ -302,8 +300,7 @@ fun GlossaryContent(
                             GlassIconButton(onClick = { deleting = entry }) { Icon(ActionIcons.Delete, stringResource(app.yomu.core.ui.R.string.delete)) }
                         }
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable { editing = entry },
+                                        modifier = Modifier.clickable { editing = entry },
                 )
             }
         }
@@ -384,7 +381,7 @@ private fun IndexPanel(
                 Text(stringResource(R.string.gloss_index_disabled), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             ExpandVisibility(visible = plan.running && plan.fraction != null) {
-                LinearProgressIndicator(progress = { plan.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
+                YomuProgressBar(progress = plan.fraction ?: 0f, modifier = Modifier.fillMaxWidth())
             }
             if (estimateSections > 0) {
                 Text(stringResource(R.string.gloss_index_estimate, estimateBooks, estimateSections), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -420,7 +417,7 @@ private fun IndexPanel(
                     } else if (hits.isNotEmpty()) {
                         Text(stringResource(R.string.gloss_index_results), style = MaterialTheme.typography.titleSmall)
                         hits.take(20).forEach { hit ->
-                            ListItem(
+                            YomuListItem(
                                 headlineContent = { Text(hit.text, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = {
                                     Text(
@@ -432,8 +429,7 @@ private fun IndexPanel(
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
+                                                                modifier = Modifier.clickable { onOpenBook(hit.bookId, null, "i:${hit.key}") },
                             )
                         }
                     }

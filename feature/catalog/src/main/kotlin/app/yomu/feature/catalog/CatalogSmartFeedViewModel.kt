@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1146,7 +1147,7 @@ class CatalogSmartFeedViewModel(
                     }.distinctUntilChanged(),
                     hubReloadNonce,
                 ) { targets, request -> targets to request }
-                    .collect { (targets, request) ->
+                    .collectLatest { (targets, request) ->
                         val now = clockMs()
                         val jobs = targets.mapNotNull { key ->
                             val cached = hubSectionCache[key]
@@ -1154,8 +1155,15 @@ class CatalogSmartFeedViewModel(
                                 cached != null && cached.error == null && now - cached.fetchedAtMs < HUB_CACHE_TTL_MS
                             if (fresh) null else scheduleHubSectionLoad(key, force = request.force)
                         }
-                        jobs.forEach { it.join() }
-                        if (hubReloadNonce.value.nonce == request.nonce) _hubRefreshing.value = false
+                        try {
+                            if (jobs.isNotEmpty()) {
+                                kotlinx.coroutines.withTimeoutOrNull(1_100L) {
+                                    jobs.forEach { it.join() }
+                                }
+                            }
+                        } finally {
+                            if (hubReloadNonce.value.nonce == request.nonce) _hubRefreshing.value = false
+                        }
                     }
             }
         }

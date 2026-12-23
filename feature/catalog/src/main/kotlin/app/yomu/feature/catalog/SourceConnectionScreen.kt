@@ -38,13 +38,13 @@ import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -165,9 +165,9 @@ fun SourceConnectionScreen(
                 title = { Text(stringResource(R.string.connection_replace_link)) },
                 text = { Text(incoming, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) },
                 confirmButton = {
-                    TextButton(onClick = accept) { Text(stringResource(R.string.connection_paste_button)) }
+                    YomuTextButton(onClick = accept) { Text(stringResource(R.string.connection_paste_button)) }
                 },
-                dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(CoreR.string.cancel)) } },
+                dismissButton = { YomuTextButton(onClick = dismiss) { Text(stringResource(CoreR.string.cancel)) } },
             )
         }
     }
@@ -183,7 +183,7 @@ fun SourceConnectionScreen(
                         colors = glassTopBarColors(),
                         title = { TopBarTitle(stringResource(R.string.connection_title)) },
                         actions = {
-                            TextButton(onClick = { viewOpen = true }) { Text(stringResource(R.string.source_view)) }
+                            YomuTextButton(onClick = { viewOpen = true }) { Text(stringResource(R.string.source_view)) }
                         },
                         navigationIcon = {
                             GlassIconButton(onClick = back) {
@@ -249,7 +249,7 @@ fun SourceConnectionScreen(
 
                     is ConnectionStep.Probing -> {
                         Busy(stringResource(R.string.connection_checking), step.address)
-                        TextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
+                        YomuTextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(CoreR.string.cancel))
                         }
                     }
@@ -352,7 +352,7 @@ fun SourceConnectionScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            TextButton(onClick = viewModel::useAsAudioLink, modifier = Modifier.fillMaxWidth()) {
+                            YomuTextButton(onClick = viewModel::useAsAudioLink, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.connection_use_audio))
                             }
                         } else {
@@ -427,7 +427,7 @@ fun SourceConnectionScreen(
                             Text(stringResource(action.label))
                         }
                         if (action != FailureAction.ADDRESS && action != FailureAction.CATALOG && action != FailureAction.LOGIN) {
-                            TextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
+                            YomuTextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
                                 Text(stringResource(R.string.connection_action_address))
                             }
                         }
@@ -457,7 +457,7 @@ fun SourceConnectionScreen(
 
                     ConnectionStep.Importing -> if (state.preparing) {
                         Busy(stringResource(R.string.connection_importing), stringResource(R.string.connection_importing_hint))
-                        TextButton(onClick = viewModel::cancelPreparation) { Text(stringResource(CoreR.string.cancel)) }
+                        YomuTextButton(onClick = viewModel::cancelPreparation) { Text(stringResource(CoreR.string.cancel)) }
                     } else {
                         Busy(stringResource(R.string.connection_importing), stringResource(R.string.connection_background))
                     }
@@ -471,7 +471,7 @@ fun SourceConnectionScreen(
                         GlassButton(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch)) {
                             Text(stringResource(CoreR.string.done))
                         }
-                        TextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
+                        YomuTextButton(onClick = viewModel::back, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.connection_import_more))
                         }
                     }
@@ -644,7 +644,7 @@ private fun ExtensionRepoDetectedStep(
             ) {
                 Text(stringResource(R.string.connection_repo_open_extensions))
             }
-            TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
+            YomuTextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.connection_choose_another))
             }
         }
@@ -732,7 +732,7 @@ private fun AddressStep(
         modifier = Modifier.fillMaxWidth(),
     )
     if (booking) {
-        TextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
+        YomuTextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
         if (signedIn) {
             GlassTextField(
                 state.username,
@@ -824,7 +824,7 @@ private fun HandOffStep(
                 }
             }
         }
-        TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connection_choose_another)) }
+        YomuTextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connection_choose_another)) }
         return
     }
 
@@ -843,7 +843,7 @@ private fun HandOffStep(
         }
         else -> Unit
     }
-    TextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connection_choose_another)) }
+    YomuTextButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.connection_choose_another)) }
 }
 
 /** One feed or catalogue found on a web page: its own name, kind and address, with a check action. */
@@ -894,7 +894,7 @@ private fun ChoiceCard(title: String, hint: String, icon: ImageVector, onClick: 
 private fun Busy(text: String, detail: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = Dimens.xxl), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            CircularProgressIndicator()
+            ExpressiveLoadingIndicator()
             Text(text, style = MaterialTheme.typography.titleMedium)
             Text(
                 detail,

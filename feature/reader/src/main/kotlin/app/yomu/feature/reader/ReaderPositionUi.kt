@@ -83,6 +83,7 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
@@ -161,7 +162,7 @@ internal fun SeekPreviewCard(preview: SeekPreview, value: Float, modifier: Modif
         modifier = modifier.widthIn(min = 116.dp, max = 220.dp).semantics { liveRegion = LiveRegionMode.Polite },
     ) {
         Column(
-            Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.extraLarge).padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge, GlassBackdrop.AlreadyBlurred).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (thumbnail != null) {
@@ -403,7 +404,7 @@ internal fun ReaderFooter(
             Text(
                 listOfNotNull(clock, pageInfo, timeLeft).joinToString("  ·  "),
                 style = style,
-                modifier = Modifier.glassFinish(GlassFinishRole.Tool, CircleShape).padding(horizontal = 12.dp, vertical = 4.dp),
+                modifier = Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred).padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
         return

@@ -58,17 +58,15 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassPill
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -296,7 +294,7 @@ fun SourceBrowseScreen(
                 }
             } }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
     ) { padding ->
         val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val sides = Modifier.padding(
@@ -431,7 +429,7 @@ private fun BrowseList(
         empty && refresh is LoadState.NotLoading && items.loadState.append.endOfPaginationReached ->
             EmptyState(title = stringResource(R.string.browse_nothing), icon = Icons.Outlined.SearchOff, modifier = modifier.fillMaxSize())
         empty -> if (isListLayout) SkeletonList(modifier.fillMaxSize()) else SkeletonGrid(modifier.fillMaxSize())
-        else -> PullToRefreshBox(
+        else -> YomuPullToRefresh(
             isRefreshing = settled && refresh is LoadState.Loading,
             onRefresh = {
                 // A source may replace a cover under the same address: those pictures are dropped before the list
@@ -449,7 +447,7 @@ private fun BrowseList(
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item == null) return@items
                         if (item.isNavigation) {
-                            ListItem(
+                            YomuListItem(
                                 headlineContent = { Text(item.title) },
                                 supportingContent = item.description?.takeIf { it.isNotBlank() }?.let { d -> { Text(d, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
                                 leadingContent = { Icon(Icons.Filled.Folder, null) },
@@ -698,7 +696,7 @@ private fun SearchPanel(
                         if (activeCount > 0) Badge { Text(activeCount.toString()) }
                     }
                     // Always on: extensions ask to press it to load their tags, before anything was chosen (1.8.0).
-                    TextButton(onClick = onReset) {
+                    YomuTextButton(onClick = onReset) {
                         Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(Dimens.xs))
                         Text(stringResource(R.string.filters_reset))
@@ -789,7 +787,7 @@ private fun AppendFooter(items: LazyPagingItems<SItem>) {
         is LoadState.Loading -> Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator(Modifier.size(28.dp)) }
         is LoadState.Error -> Column(Modifier.fillMaxWidth().padding(Dimens.l), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(stringResource(R.string.browse_append_error, errorMessage(append.error)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = { items.retry() }) { Text(stringResource(CoreR.string.retry)) }
+            YomuTextButton(onClick = { items.retry() }) { Text(stringResource(CoreR.string.retry)) }
         }
         else -> Unit
     }

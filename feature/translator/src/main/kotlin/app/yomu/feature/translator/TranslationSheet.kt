@@ -28,10 +28,10 @@ import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -145,11 +145,11 @@ fun TranslationSheet(
                                     Icon(ActionIcons.Download, null)
                                     Text(stringResource(R.string.tr_download_models), Modifier.padding(start = 6.dp))
                                 }
-                                if (onOpenPacks != null) TextButton(onClick = onOpenPacks) { Text(stringResource(R.string.packs_title)) }
+                                if (onOpenPacks != null) YomuTextButton(onClick = onOpenPacks) { Text(stringResource(R.string.packs_title)) }
                             }
                             YomuSecondaryButton(onClick = viewModel::retry) { Text(stringResource(UiR.string.retry)) }
                         }
-                        if (state.downloading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.s))
+                        if (state.downloading) YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.s))
                     }
                     is UiState.Data -> Column {
                         SelectionContainer {

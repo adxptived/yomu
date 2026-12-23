@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,12 +21,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 
 /**
  * A group of settings behind a header: the header says what the group is about and, while collapsed, what is inside
@@ -51,11 +49,16 @@ fun CollapsibleSection(
     if (needle.isNotEmpty() && !"$title ${summary.orEmpty()}".contains(needle, ignoreCase = true)) return
     var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded || needle.isNotEmpty()) }
     LaunchedEffect(needle) { if (needle.isNotEmpty()) expanded = true }
-    val rotation by animateMotionFloat(if (expanded) 180f else 0f)
+    val cardShape = MaterialTheme.shapes.extraLarge
+    val dark = isDarkScheme()
     Surface(
-        shape = MaterialTheme.shapes.extraLarge,
+        shape = cardShape,
         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-        modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = Dimens.xs),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = Dimens.xs)
+            .clip(cardShape)
+            .glassReflection(GlassFinishRole.Search, cardShape, dark, compactEdges = true),
     ) {
         Column {
             Row(
@@ -77,10 +80,9 @@ fun CollapsibleSection(
                         )
                     }
                 }
-                Icon(
-                    Icons.Outlined.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.rotate(rotation),
+                ExpandChevronIcon(
+                    expanded = expanded,
+                    modifier = Modifier.size(22.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

@@ -45,12 +45,13 @@ import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
+import app.yomu.core.ui.components.VisibilitySlashIcon
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -184,7 +185,12 @@ internal fun SecretInputDialog(title: String, initial: String, onConfirm: (Strin
                     onValueChange = { text = it },
                     visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
-                        GlassIconButton(onClick = { visible = !visible }) { Icon(if (visible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, stringResource(if (visible) R.string.set_secret_hide else R.string.set_secret_show)) }
+                        GlassIconButton(onClick = { visible = !visible }) {
+    VisibilitySlashIcon(
+        hidden = !visible,
+        contentDescription = stringResource(if (visible) R.string.set_secret_hide else R.string.set_secret_show),
+    )
+}
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -292,10 +298,9 @@ internal fun SelectionSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
             Text(stringResource(R.string.set_custom_actions_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = Dimens.l))
         }
         items(custom, key = { it.id }) { c ->
-            ListItem(
+            YomuListItem(
                 modifier = Modifier.settingsListSurface(),
-                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                headlineContent = { Text(c.label) },
+                                headlineContent = { Text(c.label) },
                 supportingContent = { Text(c.urlTemplate.ifBlank { c.packageName }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 trailingContent = {
                     Row {
@@ -372,10 +377,9 @@ internal fun FontsSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
         items(fonts, key = { it.name }) { f ->
             val family =
                 remember(f) { runCatching { FontFamily(Typeface.createFromFile(f)) }.getOrDefault(FontFamily.Default) }
-            ListItem(
+            YomuListItem(
                 modifier = Modifier.settingsListSurface(),
-                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                headlineContent = { Text(f.nameWithoutExtension) },
+                                headlineContent = { Text(f.nameWithoutExtension) },
                 supportingContent = { Text(stringResource(R.string.set_font_preview), fontFamily = family, fontSize = 18.sp) },
                 trailingContent = { GlassIconButton(onClick = { delete = f }) { Icon(ActionIcons.Delete, stringResource(CoreR.string.delete)) } },
             )
@@ -409,14 +413,13 @@ internal fun ErrorLogSection(vm: SettingsViewModel, topInset: Dp = 0.dp) {
             item(key = "actions") {
                 Row(Modifier.padding(horizontal = Dimens.l), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                     YomuSecondaryButton(onClick = { shareLogs(context, logs) }) { Icon(Icons.Filled.Share, null); Text(stringResource(R.string.set_share_all), Modifier.padding(start = Dimens.s)) }
-                    TextButton(onClick = { confirmClear = true }) { Text(stringResource(CoreR.string.clear)) }
+                    YomuTextButton(onClick = { confirmClear = true }) { Text(stringResource(CoreR.string.clear)) }
                 }
             }
         }
         items(logs, key = { it.name }) { f ->
-            ListItem(
-                colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                headlineContent = { Text(f.name.substringBefore('_').replaceFirstChar { it.titlecase() }) },
+            YomuListItem(
+                                headlineContent = { Text(f.name.substringBefore('_').replaceFirstChar { it.titlecase() }) },
                 supportingContent = { Text(TimeFormat.formatDateTime(context, timeFormat, f.lastModified(), DateFormat.MEDIUM) + " · " + Files.humanSize(f.length())) },
                 modifier = Modifier.settingsListSurface().clickable { scope.launch(ScreenErrors) { open = f to vm.readLog(f) } },
             )
@@ -574,7 +577,7 @@ private fun PinSetupDialog(onDismiss: () -> Unit, onConfirm: suspend (String) ->
                 GlassTextField(first, { v -> first = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_new)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                 GlassTextField(second, { v -> second = v.filter { it.isDigit() }.take(12) }, label = { Text(stringResource(R.string.set_pin_repeat)) }, isError = second.isNotEmpty() && second != first.take(second.length),
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
-                if (saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (saving) YomuProgressBar(Modifier.fillMaxWidth())
                 Text(stringResource(R.string.set_pin_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -706,7 +709,7 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
             val stored = pinState
             val unreadable = stored == SecretState.Unavailable || stored == SecretState.Lost
             when {
-                stored == null -> LinearProgressIndicator(Modifier.fillMaxWidth(0.4f).padding(vertical = Dimens.l))
+                stored == null -> YomuProgressBar(Modifier.fillMaxWidth(0.4f).padding(vertical = Dimens.l))
                 unreadable -> {
                     Text(
                         stringResource(if (stored == SecretState.Lost) R.string.lock_pin_lost else R.string.lock_pin_unavailable),
@@ -734,7 +737,7 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
                         }
                     }
                     // The check runs off the main thread; this line tells the user that the PIN is being checked.
-                    if (checking) LinearProgressIndicator(Modifier.fillMaxWidth(0.4f).padding(bottom = Dimens.m))
+                    if (checking) YomuProgressBar(Modifier.fillMaxWidth(0.4f).padding(bottom = Dimens.m))
                     val keyBackground = MaterialTheme.colorScheme.surfaceVariant
                     val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del")
                     keys.chunked(3).forEach { row ->
@@ -766,7 +769,7 @@ fun AppLockScreen(settings: AppSettings, onUnlocked: () -> Unit) {
                             }
                         }
                     }
-                    TextButton(onClick = { submit() }, enabled = pin.length >= 4 && !checking, modifier = Modifier.padding(top = Dimens.l)) { Text(stringResource(CoreR.string.ok)) }
+                    YomuTextButton(onClick = { submit() }, enabled = pin.length >= 4 && !checking, modifier = Modifier.padding(top = Dimens.l)) { Text(stringResource(CoreR.string.ok)) }
                 }
             }
         }

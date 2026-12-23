@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +39,7 @@ internal fun AudioSearchSheet(state: AudioSearch, onPick: (YouTubeResult) -> Uni
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.library_audio_search_title, state.query))
         when {
-            state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
             state.error != null -> ErrorState(state.error, Modifier.fillMaxWidth().heightIn(min = 200.dp), onRetry = onRetry)
             state.results.isEmpty() -> EmptyState(stringResource(R.string.library_audio_search_empty), Modifier.fillMaxWidth().heightIn(min = 200.dp))
             else -> LazyColumn(Modifier.heightIn(max = 560.dp)) {

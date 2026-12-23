@@ -21,8 +21,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Task
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,10 +152,9 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     } else {
         recent.take(30).forEach { r ->
             val kind = NotifyKind.entries.firstOrNull { it.name == r.kind } ?: NotifyKind.TASKS
-            ListItem(
+            YomuListItem(
                 modifier = Modifier.settingsListSurface(),
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { SettingsIcon(if (r.shown) kind.icon() else Icons.Outlined.NotificationsOff, active = r.shown) },
+                                leadingContent = { SettingsIcon(if (r.shown) kind.icon() else Icons.Outlined.NotificationsOff, active = r.shown) },
                 headlineContent = { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 supportingContent = {
                     val meta = TimeFormat.formatDateTime(context, timeFormat, r.at) + if (r.shown) "" else " · " + stringResource(R.string.set_notify_muted)

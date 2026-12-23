@@ -33,7 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import app.yomu.core.ui.components.YomuPullToRefresh
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +79,8 @@ import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.components.yomuCardBorder
 import app.yomu.core.ui.theme.Dimens
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.source.SourceInfo
 import app.yomu.source.SItem
@@ -180,13 +182,16 @@ internal fun SourceHubFeed(
             }
         }
     }
-    PullToRefreshBox(
+    val feedBackdrop = rememberHazeState()
+    YomuPullToRefresh(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
+        indicatorTopPadding = topInset,
+        backdrop = feedBackdrop,
         modifier = modifier.fillMaxSize(),
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("catalog-discover"),
+            modifier = Modifier.fillMaxSize().hazeSource(feedBackdrop).testTag("catalog-discover"),
             state = listState,
             contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
             verticalArrangement = Arrangement.spacedBy(Dimens.l),

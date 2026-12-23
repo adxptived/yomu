@@ -39,11 +39,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuTextButton
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -117,7 +118,7 @@ fun MetadataMatchScreen(viewModel: TitleViewModel, onBack: () -> Unit) {
         )
     } else {
         MetadataScaffold(preview = false, onBack = onBack) { modifier, _ ->
-            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
         }
     }
 }
@@ -222,7 +223,7 @@ fun MetadataMatchScreen(
                                         Text(ready.results.size.toString(), Modifier.padding(horizontal = Dimens.s, vertical = 2.dp),
                                             style = MaterialTheme.typography.labelMedium)
                                     }
-                                    if (ready.refreshing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    if (ready.refreshing) ExpressiveLoadingIndicator(Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -302,7 +303,7 @@ private fun MetadataQuery(
         onSearch = onSearch,
         trailing = {
             if (canSearch) {
-                androidx.compose.material3.IconButton(onClick = { onSearch(query) }) {
+                GlassIconButton(onClick = { onSearch(query) }) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.metadata_match_search),
                         tint = MaterialTheme.colorScheme.primary)
                 }
@@ -404,7 +405,7 @@ private fun LazyListScope.metadataResults(
         }
         is TitleViewModel.MetadataSearchState.Ready -> if (state.provider == provider) {
             if (state.refreshError != null) item(key = "refresh-error") {
-                TextButton(onClick = onRetry) {
+                YomuTextButton(onClick = onRetry) {
                     Text(stringResource(R.string.metadata_refresh_failed))
                 }
             }
@@ -609,7 +610,7 @@ internal fun MetadataResetButton(
         }
     } else GlassIconButton(onClick = requestReset, enabled = !saving, modifier = modifier) {
         if (saving) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            ExpressiveLoadingIndicator(Modifier.size(20.dp))
         } else {
             Icon(Icons.Outlined.Restore, stringResource(R.string.metadata_source_option))
         }

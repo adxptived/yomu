@@ -1,7 +1,10 @@
 package app.yomu.feature.reader
 
 import app.yomu.core.ui.components.rememberActionMotion
-import androidx.compose.animation.Crossfade
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
+import app.yomu.core.ui.components.MotionContent
+import app.yomu.core.ui.components.SettingsGearSpinIcon
+import app.yomu.core.ui.components.TocSpreadIcon
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.searchRevealContent
 import app.yomu.core.ui.components.ResultIcon
@@ -23,6 +26,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
@@ -32,6 +36,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -78,9 +84,9 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -88,7 +94,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -744,14 +750,14 @@ fun ReaderScreen(
     // Recording a hardware WebView into Haze can blank the whole page when the bars appear.
     val backdrop = readerBackdrop.takeIf { common.transparentBars && data !is ReaderContent.Text }
     val visibleBars = bars.currentState || bars.targetState
-    // Bypass the snapshot bitmap during continuous/long-strip scrolling so stale blurred text never ghosts behind bars.
+    // Bypass the WebView software snapshot during continuous/long-strip scrolling so Chromium stays 100% stall-free.
     val paperPreview = if (paperControls && visibleBars && textReady && readerText.paged && !readerText.longStrip) {
         rememberPaperPreview(
             data.controller.webView, position.bookPage, position.chapter, readerText, viewportBounds,
         )
     } else null
     val pageColor = readingBackground
-    val pageBackdrop = if (backdrop != null && visibleBars) {
+    val pageBackdrop = if (backdrop != null && (visibleBars || pageMenu != null)) {
         Modifier.hazeSource(readerBackdrop).background(pageColor)
     } else {
         Modifier
@@ -877,7 +883,7 @@ fun ReaderScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(stringResource(R.string.reader_preparing_pages), color = stateColor, style = MaterialTheme.typography.bodyMedium)
-                        LinearProgressIndicator(progress = { p.coerceIn(0f, 1f) }, modifier = Modifier.widthIn(max = 260.dp))
+                        YomuProgressBar(progress = p.coerceIn(0f, 1f), modifier = Modifier.widthIn(max = 260.dp))
                     }
                 }
             }
@@ -996,7 +1002,7 @@ fun ReaderScreen(
         EdgeAdjustPill(edge, edgeShown, Modifier.align(Alignment.Center))
 
         bilingual?.let { p ->
-            LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
+            YomuProgressBar(progress = p, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).statusBarsPadding())
         }
 
         if (data is ReaderContent.Manga && !chrome && sheet == ReaderSheet.NONE && resumeFrom == null) {
@@ -1204,7 +1210,7 @@ fun ReaderScreen(
                         snackbar,
                         Modifier.align(Alignment.CenterHorizontally),
                         backdrop = backdrop,
-                        surfaceModifier = Modifier.paperPanel(paperPreview, RoundedCornerShape(22.dp)),
+                        surfaceModifier = Modifier.paperPanel(paperPreview, RoundedCornerShape(26.dp)),
                     )
                     chapterPull?.takeIf { it.forward }?.let { pull ->
                         ChapterPullPill(
@@ -1221,7 +1227,7 @@ fun ReaderScreen(
                             surfaceModifier = Modifier.paperPanel(paperPreview, CircleShape),
                         ) {
                             Text(stringResource(R.string.reader_chapter_preview), Modifier.padding(start = 12.dp))
-                            TextButton(onClick = viewModel::continueFromPreview, enabled = data != null) {
+                            YomuTextButton(onClick = viewModel::continueFromPreview, enabled = data != null) {
                                 Text(stringResource(R.string.reader_continue_from_preview))
                             }
                         }
@@ -1366,7 +1372,7 @@ fun ReaderScreen(
                                 color = Color.Transparent,
                                 modifier = Modifier.align(Alignment.End).padding(end = Dimens.l, bottom = Dimens.s)
                                     .size(Dimens.touch)
-                                    .glassFinishedPress(zoomInteraction, GlassFinishRole.Tool, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid),
+                                    .glassFinishedPress(zoomInteraction, GlassFinishRole.Tool, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(zoomIcon, zoomLabel, Modifier.size(22.dp),
@@ -1379,28 +1385,53 @@ fun ReaderScreen(
                         BackHandler(typing) { typing = false }
                         SearchTransition(typing, focus, openMillis = 320, alignment = Alignment.BottomCenter) { input ->
                             if (input) {
-                                Column(
-                                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(Dimens.l)
-                                        .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge)
-                                        .padding(Dimens.s),
-                                ) {
-                                    Text(stringResource(R.string.reader_search), style = MaterialTheme.typography.titleSmall,
-                                        modifier = Modifier.searchRevealContent().padding(horizontal = Dimens.l))
-                                    CancelableSearchField(
-                                        query = draft,
-                                        onQueryChange = { draft = it },
-                                        placeholder = stringResource(R.string.reader_search_hint),
-                                        focusRequester = focus,
-                                        onCancel = { typing = false },
-                                        onSearch = {
-                                            if (it.isNotBlank()) {
-                                                typing = false
-                                                searchSeed = it.trim()
-                                                sheet = ReaderSheet.SEARCH
-                                            }
-                                        },
-                                    )
+                                val searchGlass = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred
+                                val submitSearch: (String) -> Unit = { q ->
+                                    if (q.isNotBlank()) {
+                                        typing = false
+                                        searchSeed = q.trim()
+                                        sheet = ReaderSheet.SEARCH
+                                    }
                                 }
+                                CancelableSearchField(
+                                    query = draft,
+                                    onQueryChange = { draft = it },
+                                    placeholder = stringResource(R.string.reader_search),
+                                    focusRequester = focus,
+                                    onCancel = { typing = false },
+                                    glass = searchGlass,
+                                    underlay = if (backdrop == null) {
+                                        Modifier.paperPanel(paperPreview, CircleShape, readingBackground.takeIf { paperControls })
+                                    } else {
+                                        Modifier
+                                    },
+                                    trailing = if (draft.isNotBlank()) {
+                                        {
+                                            Box(
+                                                Modifier
+                                                    .size(36.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable(role = Role.Button) { submitSearch(draft) },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    ActionIcons.Search,
+                                                    stringResource(CoreR.string.search),
+                                                    Modifier.size(20.dp),
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    onSearch = submitSearch,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .navigationBarsPadding()
+                                        .imePadding()
+                                        .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                )
                             } else ReaderBottomBar(
                                 navLabels = navLabels,
                                 backdrop = backdrop,
@@ -1476,6 +1507,7 @@ fun ReaderScreen(
                     title = stringResource(R.string.reader_page_n, req.page + 1),
                     dragSelect = radialWheel.dragSelect,
                     state = pageMenuWheel,
+                    backdrop = backdrop,
                 )
             }
         }
@@ -1745,8 +1777,8 @@ internal fun ReaderTopBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitleText != null) Crossfade(
-                            subtitleText, animationSpec = motionSpec(tween(140)), label = "chapter-name",
+                        if (subtitleText != null) MotionContent(
+                            subtitleText, label = "chapter-name",
                         ) { chapter ->
                             Text(
                                 chapter,
@@ -1763,8 +1795,8 @@ internal fun ReaderTopBar(
                     Modifier.weight(1f).padding(horizontal = Dimens.xs),
                 ) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitleText != null) Crossfade(
-                        subtitleText, animationSpec = motionSpec(tween(140)), label = "chapter-name",
+                    if (subtitleText != null) MotionContent(
+                        subtitleText, label = "chapter-name",
                     ) { chapter ->
                         Text(
                             chapter,
@@ -1779,11 +1811,10 @@ internal fun ReaderTopBar(
             val bookmarkLabel =
                 stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
             GlassIconButton(onClick = onBookmark, modifier = Modifier.semantics { stateDescription = bookmarkLabel }) {
-                ResultIcon(
-                    bookmarked, ActionIcons.BookmarkFilled, ActionIcons.Bookmark, bookmarkLabel,
-                    fromTop = true,
-                    onTint = MaterialTheme.colorScheme.primary,
-                    offTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                BookmarkAnimatedIcon(
+                    bookmarked = bookmarked,
+                    contentDescription = bookmarkLabel,
+                    tint = if (bookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1841,22 +1872,32 @@ private fun ReaderBottomBar(
         ) {
             val panelOrigin = remember { mutableStateOf(Offset.Zero) }
             val sliderBounds = remember { mutableStateOf(Rect.Zero) }
-            Column(
-                Modifier.fillMaxWidth()
-                    .onGloballyPositioned {
-                        val bounds = it.boundsInRoot()
-                        panelOrigin.value = bounds.topLeft
-                        onPanelTop(bounds.top)
-                    }
-                    .glassPanelPull { point ->
-                        position.bookPages <= 1 || !sliderBounds.value.contains(panelOrigin.value + point)
-                    }
-                    .paperPanel(preview, MaterialTheme.shapes.extraLarge)
-                    .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge, material)
-                    // Taps between tools must not turn the page underneath the floating dock.
-                    .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-            ) {
+            val showLabels = navLabels && actions.size <= 3 && LocalDensity.current.fontScale < 1.35f
+            val diameter = FloatingNavBarDefaults.pillHeight(navLabels)
+            LiquidActionDock(
+                diameter = diameter,
+                backdrop = material,
+                onAction = onMore,
+                action = { Icon(ActionIcons.More, stringResource(CoreR.string.more)) },
+                underlay = Modifier.paperPanel(preview, CircleShape, paper),
+                panelShape = MaterialTheme.shapes.extraLarge,
+                panelSpacing = Dimens.s,
+                panelUnderlay = Modifier.paperPanel(preview, MaterialTheme.shapes.extraLarge, paper),
+                panelModifier = Modifier.onGloballyPositioned {
+                    val bounds = it.boundsInRoot()
+                    panelOrigin.value = bounds.topLeft
+                    onPanelTop(bounds.top)
+                },
+                panelAccept = { point ->
+                    position.bookPages <= 1 || !sliderBounds.value.contains(panelOrigin.value + point)
+                },
+                panel = {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            // Taps between tools must not turn the page underneath the floating dock.
+                            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
                 var dragging by remember { mutableStateOf<Float?>(null) }
                 var pending by remember { mutableStateOf<PendingReaderSeek?>(null) }
                 val interactionSource = remember { MutableInteractionSource() }
@@ -1883,8 +1924,14 @@ private fun ReaderBottomBar(
                     val tolerance = if (position.seekPageCount > 0) 0.0001f else 0.02f
                     if (kotlin.math.abs(position.seekFraction - target) <= tolerance) pending = null
                 }
-                val shown = dragging ?: pending?.fraction ?: position.seekFraction
-                val percent = (shown * 100).toInt().coerceIn(0, 100)
+                val targetFraction = (dragging ?: pending?.fraction ?: position.seekFraction).coerceIn(0f, 1f)
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = spring(dampingRatio = 1f, stiffness = 420f),
+                    label = "reader-seek-smooth",
+                )
+                val shown = if (dragging != null || LocalReduceMotion.current) targetFraction else animatedFraction
+                val percent = (targetFraction * 100).toInt().coerceIn(0, 100)
                 val progressLabel = stringResource(R.string.reader_progress_percent, percent)
                 val scopeLabel = if (isOnlineManga) stringResource(R.string.reader_chapter_progress, percent) else progressLabel
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -2024,14 +2071,7 @@ private fun ReaderBottomBar(
                     }
                 }
             }
-            val showLabels = navLabels && actions.size <= 3 && LocalDensity.current.fontScale < 1.35f
-            val diameter = FloatingNavBarDefaults.pillHeight(navLabels)
-            LiquidActionDock(
-                diameter = diameter,
-                backdrop = material,
-                onAction = onMore,
-                action = { Icon(ActionIcons.More, stringResource(CoreR.string.more)) },
-                underlay = Modifier.paperPanel(preview, CircleShape),
+                },
             ) {
                 BoxWithConstraints(
                     Modifier.fillMaxWidth().height(diameter).padding(horizontal = Dimens.xs),
@@ -2177,8 +2217,9 @@ private fun ChromeButton(
     modifier: Modifier = Modifier,
 ) {
     val feedback = rememberActionMotion()
+    var tapTrigger by remember { mutableStateOf(0) }
     PulseClickable(
-        onClick = { feedback.play(); onClick() },
+        onClick = { tapTrigger += 1; feedback.play(); onClick() },
         modifier = modifier.clip(CircleShape).semantics { contentDescription = label },
         shape = CircleShape,
         scaleOnPress = true,
@@ -2188,13 +2229,14 @@ private fun ChromeButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, null, Modifier.size(FloatingNavBarDefaults.iconSize(showLabel)).graphicsLayer {
-                when (action) {
-                    ReaderBarAction.DISPLAY -> rotationZ = 22f * feedback.progress
-                    ReaderBarAction.CHAPTERS -> translationX = 2.dp.toPx() * feedback.progress
-                    else -> Unit
-                }
-            })
+            val iconSize = FloatingNavBarDefaults.iconSize(showLabel)
+            when (action) {
+                ReaderBarAction.DISPLAY -> SettingsGearSpinIcon(trigger = tapTrigger, modifier = Modifier.size(iconSize))
+                ReaderBarAction.CHAPTERS -> TocSpreadIcon(trigger = tapTrigger, modifier = Modifier.size(iconSize))
+                else -> Icon(icon, null, Modifier.size(iconSize).graphicsLayer {
+                    translationX = 0f
+                })
+            }
             if (showLabel) {
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -2276,7 +2318,7 @@ private fun MiniPill(
     surfaceModifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.Solid
+    val finishBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred
     Surface(
         shape = CircleShape,
         color = Color.Transparent,
@@ -2285,7 +2327,7 @@ private fun MiniPill(
     ) {
         Row(
             modifier = surfaceModifier
-                .glassFinish(GlassFinishRole.Menu, CircleShape, finishBackdrop)
+                .glassFinish(GlassFinishRole.Dock, CircleShape, finishBackdrop)
                 .padding(horizontal = Dimens.s, vertical = Dimens.xs),
             verticalAlignment = Alignment.CenterVertically,
         ) { content() }
@@ -2308,7 +2350,7 @@ fun TextLayoutWait(ready: Boolean, background: Color, foreground: Color, onRetry
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(color = foreground)
+            ExpressiveLoadingIndicator()
             Text(stringResource(R.string.reader_preparing_pages), color = foreground, style = MaterialTheme.typography.bodyMedium)
             if (slow) {
                 ReaderControlsTheme(onPaper = true, light = background.luminance() > 0.18f) {

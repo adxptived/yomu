@@ -64,6 +64,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
+import app.yomu.core.ui.components.ShuffleAnimatedIcon
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.LocalHideCovers
@@ -143,10 +145,10 @@ internal fun CatalogHeroCarousel(
                 modifier = Modifier.weight(1f),
             )
             if (onShuffle != null) {
-                var shuffled by remember { mutableStateOf(false) }
+                var shuffleTrigger by remember { mutableStateOf(0) }
                 val shuffleCd = stringResource(R.string.catalog_spotlight_shuffle)
                 GlassPill(
-                    onClick = { shuffled = !shuffled; onShuffle() },
+                    onClick = { shuffleTrigger += 1; onShuffle() },
                     modifier = Modifier.semantics { contentDescription = shuffleCd },
                 ) {
                     Row(
@@ -154,10 +156,9 @@ internal fun CatalogHeroCarousel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Shuffle,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp).turnOnChange(shuffled, duration = 240),
+                        ShuffleAnimatedIcon(
+                            trigger = shuffleTrigger,
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
                             text = stringResource(R.string.catalog_spotlight_shuffle_short),
@@ -522,10 +523,10 @@ private fun HeroSlideCard(
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        ResultIcon(
-                            inLibrary, Icons.Outlined.BookmarkAdded, ActionIcons.Bookmark, null,
-                            Modifier.size(16.dp), onTint = MaterialTheme.colorScheme.onPrimary,
-                            offTint = Color.White, fromTop = true,
+                        BookmarkAnimatedIcon(
+                            bookmarked = inLibrary,
+                            modifier = Modifier.size(16.dp),
+                            tint = if (inLibrary) MaterialTheme.colorScheme.onPrimary else Color.White,
                         )
                     }
                 }

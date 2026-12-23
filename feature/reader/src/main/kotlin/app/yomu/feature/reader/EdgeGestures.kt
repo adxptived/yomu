@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.glassFinish
@@ -119,7 +120,7 @@ internal fun EdgeAdjustPill(edge: EdgeAdjust?, visible: Boolean, modifier: Modif
         if (edge == null) return@AnimatedVisibility
         val percent = if (edge.brightness) edge.value else edge.value / WARM_MAX
         Row(
-            Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.glassFinish(GlassFinishRole.Dock, CircleShape, GlassBackdrop.AlreadyBlurred).padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(

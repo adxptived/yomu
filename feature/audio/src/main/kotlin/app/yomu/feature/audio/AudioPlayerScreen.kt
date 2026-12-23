@@ -3,7 +3,6 @@ package app.yomu.feature.audio
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -84,18 +83,20 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.AudioWaveIcon
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.PlayPauseMorphIcon
+import app.yomu.core.ui.components.SpeedometerAnimatedIcon
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1221,7 +1222,7 @@ private fun PlayerControls(
                 )
             }
         }
-        Box(Modifier.animateContentSize(motionSpec(tween(440)))) {
+        Box(Modifier.yomuAnimateContentSize(440)) {
             sleepStatus?.let { label ->
                 GlassPill(
                     onClick = { onSheet("sleep") },
@@ -1259,7 +1260,7 @@ private fun PlayerControls(
                     style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
                 )
                 if (onYouTubeSignIn != null) {
-                    TextButton(onClick = onYouTubeSignIn, modifier = Modifier.padding(bottom = 4.dp)) {
+                    YomuTextButton(onClick = onYouTubeSignIn, modifier = Modifier.padding(bottom = 4.dp)) {
                         Text(stringResource(R.string.audio_sign_in))
                     }
                 }
@@ -1307,7 +1308,7 @@ private fun SpeedControls(
                     .semantics { stateDescription = label },
             ) {
                 if (expanded || phase > 0f) {
-                    Icon(Icons.Default.Speed, description, Modifier.graphicsLayer { rotationZ = -30f * (1f - phase) })
+                    SpeedometerAnimatedIcon(expanded = expanded, contentDescription = description)
                 } else {
                     Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 6.dp))
@@ -1487,7 +1488,7 @@ private fun BelowFoldSections(
                 }
                 if (bookmarks.size > 3) {
                     SheetRowDivider()
-                    TextButton(
+                    YomuTextButton(
                         onClick = { onSheet("bookmarks") },
                         modifier = Modifier.align(Alignment.End).padding(horizontal = Dimens.s),
                     ) {
@@ -1545,27 +1546,12 @@ private fun BelowFoldSections(
 
 @Composable
 private fun PlaybackGlyph(playing: Boolean, modifier: Modifier) {
-    val progress = animateFloatAsState(if (playing) 1f else 0f, motionSpec(tween(200)), label = "play-pause")
     val label = stringResource(if (playing) R.string.audio_pause else R.string.audio_play)
-    val ink = LocalContentColor.current
-    val path = remember { Path() }
-    Canvas(modifier.semantics { contentDescription = label }) {
-        val u = size.width / 24f
-        val t = progress.value
-        val top = (5f + 3.5f * (1f - t)) * u
-        path.reset()
-        path.moveTo((8f - 2f * t) * u, 5f * u)
-        path.lineTo((13.5f - 3.5f * t) * u, top)
-        path.lineTo((13.5f - 3.5f * t) * u, size.height - top)
-        path.lineTo((8f - 2f * t) * u, 19f * u)
-        path.close()
-        path.moveTo((13.5f + .5f * t) * u, top)
-        path.lineTo((19f - t) * u, (12f - 7f * t) * u)
-        path.lineTo((19f - t) * u, (12f + 7f * t) * u)
-        path.lineTo((13.5f + .5f * t) * u, size.height - top)
-        path.close()
-        drawPath(path, ink)
-    }
+    PlayPauseMorphIcon(
+        playing = playing,
+        modifier = modifier,
+        contentDescription = label,
+    )
 }
 
 @Composable
@@ -1577,22 +1563,18 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
             !compact && s?.error != null -> Icon(Icons.Default.Replay, stringResource(R.string.audio_retry_now), Modifier.size(iconSize))
             s == null || s.isBuffering && s.playWhenReady -> {
                 val label = stringResource(if (s == null) R.string.audio_reconnecting else R.string.audio_pause)
-                CircularProgressIndicator(
+                ExpressiveLoadingIndicator(
                     Modifier.size(if (compact) 22.dp else 28.dp).semantics { contentDescription = label },
-                    strokeWidth = 2.5.dp,
-                    color = LocalContentColor.current,
                 )
             }
             else -> PlaybackGlyph(s.playWhenReady, Modifier.size(iconSize))
         }
     }
     if (compact) {
-        IconButton(
+        GlassIconButton(
             onClick = onClick,
             enabled = s != null && enabled,
-            interactionSource = interaction,
-            modifier = Modifier.size(48.dp).glassPress(interaction, s != null && enabled),
-            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
+            modifier = Modifier.size(48.dp),
         ) { drawGlyph() }
     } else {
         Box(
@@ -1690,9 +1672,9 @@ private fun MetadataPanel(meta: AudioMetadata, gainEnabled: Boolean, onGain: (Bo
         Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = Dimens.l),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlassTextField(narrator, { narrator = it }, label = { Text(stringResource(R.string.audio_metadata_narrator)) }, modifier = Modifier.fillMaxWidth())
-        GlassTextField(series, { series = it }, label = { Text(stringResource(R.string.audio_metadata_series)) }, modifier = Modifier.fillMaxWidth())
-        GlassTextField(language, { language = it }, label = { Text(stringResource(R.string.audio_metadata_language)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(narrator, { narrator = it }, onClear = { narrator = "" }, label = { Text(stringResource(R.string.audio_metadata_narrator)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(series, { series = it }, onClear = { series = "" }, label = { Text(stringResource(R.string.audio_metadata_series)) }, modifier = Modifier.fillMaxWidth())
+        GlassTextField(language, { language = it }, onClear = { language = "" }, label = { Text(stringResource(R.string.audio_metadata_language)) }, modifier = Modifier.fillMaxWidth())
         GlassTextField(
             description,
             { description = it },
@@ -1749,7 +1731,7 @@ private fun ChapterRow(index: Int, entry: AudioNavEntry, lengthMs: Long, current
             contentAlignment = Alignment.Center,
         ) {
             if (current) {
-                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp), tint = colors.primary)
+                AudioWaveIcon(active = true, modifier = Modifier.size(18.dp), tint = colors.primary)
             } else {
                 Text(
                     (index + 1).toString(),
@@ -1976,7 +1958,7 @@ private fun OfflinePanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (active != null) LinearProgressIndicator(progress = { active.fraction }, modifier = Modifier.fillMaxWidth())
+        if (active != null) YomuProgressBar(progress = active.fraction, modifier = Modifier.fillMaxWidth())
         download?.error?.takeIf { !running }?.let {
             Text(stringResource(R.string.audio_offline_failed, it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
@@ -2144,11 +2126,7 @@ private fun VideoViewport(
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
             if (s == null || s.isBuffering || s.playWhenReady) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(32.dp),
-                    strokeWidth = 2.5.dp,
-                    color = Color.White,
-                )
+                ExpressiveLoadingIndicator(modifier = Modifier.size(32.dp))
             }
         }
         Box(
@@ -2412,11 +2390,7 @@ private fun FullscreenVideoDialog(
                     )
                 }
                 if (s == null || s.isBuffering || s.playWhenReady) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        strokeWidth = 3.dp,
-                        color = Color.White,
-                    )
+                    ExpressiveLoadingIndicator(modifier = Modifier.size(36.dp))
                 }
             }
             Box(

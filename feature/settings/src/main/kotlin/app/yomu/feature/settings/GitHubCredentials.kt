@@ -3,7 +3,7 @@ package app.yomu.feature.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +68,7 @@ internal fun GitHubCredentialRow(vm: SettingsViewModel, onChanged: () -> Unit = 
         text = {
             when {
                 failed -> Text(stringResource(R.string.set_github_device_failed))
-                code == null -> CircularProgressIndicator()
+                code == null -> ExpressiveLoadingIndicator()
                 else -> Column {
                     Text(stringResource(R.string.set_github_device_code, code!!.userCode))
                     Text("https://github.com/login/device")

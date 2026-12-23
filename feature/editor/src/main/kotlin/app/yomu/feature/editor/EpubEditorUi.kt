@@ -51,12 +51,12 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Warning
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuAssistChip
-import androidx.compose.material3.Card
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -64,7 +64,7 @@ import app.yomu.core.ui.components.YomuRadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -258,7 +258,7 @@ internal fun EpubEditor(viewModel: EditorViewModel, status: EditorStatus, snackb
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
-                    TextButton(
+                    YomuTextButton(
                         onClick = viewModel::cancelSave,
                         enabled = activeTask.state == TaskState.RUNNING || activeTask.state == TaskState.PENDING,
                     ) { Text(stringResource(R.string.editor_task_cancel)) }
@@ -312,7 +312,7 @@ private fun ChaptersTab(
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
             itemsIndexed(s.chapters, key = { i, c -> "$i|${c.path}" }) { i, c ->
-                ListItem(
+                YomuListItem(
                     headlineContent = {
                         val displayTitle = if (c.title.isBlank() || c.title.equals("nav.xhtml", ignoreCase = true)) {
                             stringResource(R.string.editor_tab_contents)
@@ -433,7 +433,7 @@ private fun SplitDialog(viewModel: EditorViewModel, chapter: EditorChapter, onDi
                 Text(stringResource(R.string.editor_split_hint), style = MaterialTheme.typography.bodyMedium)
                 val list = blocks.orEmpty().drop(1)
                 if (list.any { it.heading }) {
-                    TextButton(onClick = { checked = list.filter { it.heading }.map { it.index }.toSet() }) { Text(stringResource(R.string.editor_split_headings)) }
+                    YomuTextButton(onClick = { checked = list.filter { it.heading }.map { it.index }.toSet() }) { Text(stringResource(R.string.editor_split_headings)) }
                 }
                 if (blocks != null && list.isEmpty()) Text(stringResource(R.string.editor_split_nothing), color = MaterialTheme.colorScheme.error)
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
@@ -486,7 +486,7 @@ private fun TocTab(viewModel: EditorViewModel, s: EpubState) {
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 itemsIndexed(entries) { i, e ->
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(e.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(e.path.substringAfterLast('/') + (e.fragment?.let { "#$it" } ?: ""), maxLines = 1, style = MaterialTheme.typography.bodySmall) },
                         modifier = Modifier.clickable { selected = i }.padding(start = (e.level * 20).dp),
@@ -592,7 +592,7 @@ private fun MetadataTab(viewModel: EditorViewModel, s: EpubState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val cover = s.coverPath?.let { File(s.root, it) }
-            Card(Modifier.width(96.dp).aspectRatio(2f / 3f)) {
+            YomuCard(Modifier.width(96.dp).aspectRatio(2f / 3f)) {
                 if (cover != null && cover.isFile) {
                     AsyncImage(model = fileModel(cover), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
@@ -683,7 +683,7 @@ private fun SearchTab(viewModel: EditorViewModel, s: EpubState, onOpen: (String,
                 )
             }
             items(list, key = { it.path }) { hit ->
-                ListItem(
+                YomuListItem(
                     headlineContent = { Text("${titles[hit.path] ?: hit.path.substringAfterLast('/')} · ${hit.count}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(hit.previews.joinToString("\n") { "…${it.trim()}…" }, style = MaterialTheme.typography.bodySmall, maxLines = 4) },
                     modifier = Modifier.clickable { onOpen(hit.path, if (regex) null else query) },
@@ -736,7 +736,7 @@ private fun ImagesTab(viewModel: EditorViewModel, s: EpubState) {
         } else {
             LazyVerticalGrid(GridCells.Adaptive(112.dp), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 96.dp)) {
                 items(s.images, key = { it.path }) { img ->
-                    Card(Modifier.padding(4.dp).clickable { selected = img }) {
+                    YomuCard(onClick = { selected = img }, modifier = Modifier.padding(4.dp)) {
                         AsyncImage(
                             model = fileModel(File(s.root, img.path)),
                             contentDescription = img.path,
@@ -817,7 +817,7 @@ private fun StylesTab(viewModel: EditorViewModel, s: EpubState, onEdit: (String)
         PreferenceHeader(stringResource(R.string.editor_stylesheets))
         if (s.styles.isEmpty()) Text(stringResource(R.string.editor_no_styles), modifier = Modifier.padding(16.dp))
         s.styles.forEach { path ->
-            ListItem(
+            YomuListItem(
                 headlineContent = { Text(path.substringAfterLast('/')) },
                 supportingContent = { Text(Files.humanSize(File(s.root, path).length())) },
                 leadingContent = { Icon(Icons.Default.Code, null) },
@@ -901,7 +901,7 @@ private fun ToolsTab(viewModel: EditorViewModel, s: EpubState, onTranslate: () -
         if (list != null) {
             if (list.isEmpty()) {
                 item {
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(stringResource(R.string.editor_no_issues)) },
                         leadingContent = { Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary) },
                     )
@@ -912,7 +912,7 @@ private fun ToolsTab(viewModel: EditorViewModel, s: EpubState, onTranslate: () -
                     Text(stringResource(R.string.editor_issue_summary, errors, list.size - errors), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp))
                 }
                 items(list) { issue ->
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(issueText(issue), style = MaterialTheme.typography.bodyMedium) },
                         supportingContent = if (issue.code.fixable) null else ({ Text(stringResource(R.string.editor_manual_fix), style = MaterialTheme.typography.bodySmall) }),
                         leadingContent = {
@@ -925,7 +925,7 @@ private fun ToolsTab(viewModel: EditorViewModel, s: EpubState, onTranslate: () -
         item {
             HorizontalDivider(Modifier.padding(top = 8.dp))
             PreferenceHeader(stringResource(R.string.editor_translate))
-            ListItem(
+            YomuListItem(
                 headlineContent = { Text(stringResource(R.string.editor_translate)) },
                 supportingContent = { Text(stringResource(R.string.editor_translate_hint)) },
                 leadingContent = { Icon(Icons.Default.Translate, null) },

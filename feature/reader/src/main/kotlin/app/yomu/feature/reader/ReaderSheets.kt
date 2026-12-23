@@ -25,8 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -233,9 +232,8 @@ internal fun TocSheet(
                         LazyColumn(state = bookmarkList) {
                             itemsIndexed(bookmarks, key = { _, b -> b.id }) { idx, b ->
                                 if (idx > 0) SheetRowDivider()
-                                ListItem(
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    headlineContent = { Text(b.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                YomuListItem(
+                                                                        headlineContent = { Text(b.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = {
                                         Text(listOfNotNull(b.locator.chapterTitle, "${(b.locator.totalProgression * 100).toInt()}%").joinToString(" · "))
                                     },
@@ -253,9 +251,8 @@ internal fun TocSheet(
                         LazyColumn(state = highlightList) {
                             itemsIndexed(highlights, key = { _, h -> h.id }) { idx, h ->
                                 if (idx > 0) SheetRowDivider()
-                                ListItem(
-                                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                    leadingContent = { Box(Modifier.size(14.dp).background(Color(h.color.argb), CircleShape)) },
+                                YomuListItem(
+                                                                        leadingContent = { Box(Modifier.size(14.dp).background(Color(h.color.argb), CircleShape)) },
                                     headlineContent = { Text(h.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },
                                     supportingContent = h.note?.takeIf { it.isNotBlank() }?.let { n -> { Text(n, maxLines = 2, overflow = TextOverflow.Ellipsis) } },
                                     modifier = Modifier.clickable(role = Role.Button) { onLocator(h.locator) },

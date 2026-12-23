@@ -44,15 +44,14 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -357,10 +356,8 @@ fun WordsContent(
                             end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(setOf(w.id)) },
                             enabled = selection.isEmpty(),
                         ) {
-                            ListItem(
-                                colors = ListItemDefaults.colors(
-                                    containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-                                ),
+                            YomuListItem(
+                                containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                                 headlineContent = { Text(w.term, maxLines = 1) },
                                 supportingContent = {
                                     Column {
@@ -419,7 +416,7 @@ fun WordsContent(
 fun LevelIndicator(level: Int) {
     val label = stringResource(R.string.words_level_value, level)
     Column(horizontalAlignment = Alignment.End) {
-        LinearProgressIndicator(progress = { level / 5f }, modifier = Modifier.size(width = 48.dp, height = 6.dp))
+        YomuProgressBar(progress = level / 5f, modifier = Modifier.size(width = 48.dp, height = 6.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -456,9 +453,9 @@ private fun WordEditDialog(word: Word, onSave: (Word) -> Unit, onReset: () -> Un
                             sensitive = incognito,
                         )
                     }
-                    if (onOpenBook != null) TextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
-                    TextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
-                    TextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
+                    if (onOpenBook != null) YomuTextButton(onClick = onOpenBook) { Text(stringResource(R.string.words_open_book)) }
+                    YomuTextButton(onClick = onReset) { Text(stringResource(R.string.words_reset)) }
+                    YomuTextButton(onClick = onDelete) { Text(stringResource(UiR.string.delete), color = MaterialTheme.colorScheme.error) }
                 }
             }
         },
@@ -498,11 +495,10 @@ private fun WordExportDialog(onPick: (WordFormat) -> Unit, onDismiss: () -> Unit
                         WordFormat.JSON -> R.string.words_export_json to R.string.words_export_json_sum
                         WordFormat.MARKDOWN -> R.string.words_export_md to R.string.words_export_md_sum
                     }
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(stringResource(title)) },
                         supportingContent = { Text(stringResource(summary)) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { onPick(f) },
+                                                modifier = Modifier.clickable { onPick(f) },
                     )
                 }
             }

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -86,6 +87,7 @@ fun YomuOptions(
         onSelect = { onSelect(it.toInt()) },
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
+        glass = true,
     )
 }
 
@@ -101,7 +103,7 @@ fun YomuSegmentedTabs(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
     transparent: Boolean = false,
-    glass: Boolean = false,
+    glass: Boolean = !transparent,
 ) {
     if (tabs.isEmpty()) return
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
@@ -111,9 +113,10 @@ fun YomuSegmentedTabs(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     val trackSize = remember { mutableStateOf(IntSize.Zero) }
-    val shared = glass && supportsGlassMaterial() && LocalGlassSurfaces.current != null
-    val trackColor = if (transparent || glass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
-    val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+    val useGlass = glass && !transparent
+    val shared = useGlass && supportsGlassMaterial() && LocalGlassSurfaces.current != null
+    val trackColor = if (transparent || useGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh
+    val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     val indicatorPos = remember(tabs.size) { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
     var draggingPos by remember(tabs.size) { mutableStateOf<Float?>(null) }
     val tabLefts = remember(tabs.size) { IntArray(tabs.size) }
@@ -215,7 +218,7 @@ fun YomuSegmentedTabs(
             .then(if (shared) Modifier.glassTrack(trackSize) else Modifier),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (glass) {
+        if (useGlass) {
             Box(
                 Modifier.matchParentSize().padding(vertical = 4.dp).onSizeChanged { trackSize.value = it }
                     .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)),
@@ -266,10 +269,18 @@ private fun SegmentedTabsLayout(
         modifier = modifier,
         contents = listOf(
             {
+                val dark = isDarkScheme()
                 Box(
                     Modifier
                         .clip(CircleShape)
-                        .background(indicatorColor),
+                        .background(indicatorColor)
+                        .then(
+                            if (indicatorColor != Color.Transparent) {
+                                Modifier.glassReflection(GlassFinishRole.Tool, CircleShape, dark)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             },
             {

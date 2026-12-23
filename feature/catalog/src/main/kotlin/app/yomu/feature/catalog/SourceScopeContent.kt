@@ -49,17 +49,17 @@ import androidx.compose.material.icons.outlined.FilterAltOff
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -772,20 +772,14 @@ private fun SourceScopeFeedList(
                 }
             }
         }
-        else -> PullToRefreshBox(
+        else -> YomuPullToRefresh(
             isRefreshing = settled && refresh is LoadState.Loading,
             onRefresh = {
                 CoverCache.refresh(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
                 items.refresh()
             },
             state = refreshState,
-            indicator = {
-                PullToRefreshDefaults.Indicator(
-                    state = refreshState,
-                    isRefreshing = settled && refresh is LoadState.Loading,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
-                )
-            },
+            indicatorTopPadding = topInset,
             modifier = modifier.fillMaxSize(),
         ) {
             if (isListLayout) {
@@ -798,7 +792,7 @@ private fun SourceScopeFeedList(
                         val item = if (i in 0 until items.itemCount) items[i] else null
                         if (item != null) {
                             if (item.isNavigation) {
-                                ListItem(
+                                YomuListItem(
                                     headlineContent = { Text(item.title) },
                                     supportingContent = item.description?.takeIf { it.isNotBlank() }?.let { d ->
                                         { Text(d, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -895,7 +889,7 @@ private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
             contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator(Modifier.size(28.dp))
+            ExpressiveLoadingIndicator(Modifier.size(28.dp))
         }
         is LoadState.Error -> Column(
             modifier = Modifier.fillMaxWidth().padding(Dimens.l),
@@ -906,7 +900,7 @@ private fun ScopeAppendFooter(items: LazyPagingItems<SItem>) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )
-            TextButton(onClick = { items.retry() }) {
+            YomuTextButton(onClick = { items.retry() }) {
                 Text(stringResource(CoreR.string.retry))
             }
         }
@@ -1293,7 +1287,7 @@ private fun SourceUnavailableCard(
                     Text(stringResource(R.string.catalog_other_sources))
                 }
                 if (onSearchOtherSources != null) {
-                    TextButton(onClick = onSearchOtherSources) {
+                    YomuTextButton(onClick = onSearchOtherSources) {
                         Text(stringResource(R.string.catalog_search_all_sources))
                     }
                 }

@@ -45,18 +45,17 @@ import dev.chrisbanes.haze.rememberHazeState
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.TravelExplore
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -251,10 +250,11 @@ fun GlobalSearchScreen(
                         val answered = all.count { !it.loading }
                         Box(Modifier.fillMaxWidth().padding(horizontal = Dimens.l).height(3.dp)) {
                             when {
-                                migrating -> LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-                                answered < all.size -> LinearProgressIndicator(
-                                    progress = { answered.toFloat() / all.size },
-                                    modifier = Modifier.fillMaxWidth().height(2.dp),
+                                migrating -> YomuProgressBar(Modifier.fillMaxWidth(), height = 2.dp)
+                                answered < all.size -> YomuProgressBar(
+                                    progress = answered.toFloat() / all.size,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    height = 2.dp,
                                 )
                             }
                         }
@@ -262,7 +262,7 @@ fun GlobalSearchScreen(
                 }
             }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
     ) { padding ->
         val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
         val sides = Modifier.padding(
@@ -374,7 +374,7 @@ fun GlobalSearchScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                TextButton(onClick = viewModel::clearRecentSearches) {
+                                YomuTextButton(onClick = viewModel::clearRecentSearches) {
                                     Text(stringResource(CoreR.string.clear))
                                 }
                             }
@@ -472,7 +472,7 @@ fun GlobalSearchScreen(
                                     }
                                     if (r.loading || r.error != null) {
                                         MotionContent(r.loading, Modifier.size(48.dp), label = "source-retry") { loading ->
-                                            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            if (loading) ExpressiveLoadingIndicator(Modifier.size(20.dp))
                                             else GlassIconButton(enabled = !r.loading, onClick = { viewModel.retry(r.sourceId) }) {
                                                 Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry))
                                             }
@@ -721,9 +721,8 @@ private fun GlobalDiscoverCard(
                 onLongClick = onLongClick,
             ),
     ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = {
+        YomuListItem(
+                        leadingContent = {
                 if (!LocalHideCovers.current) {
                     CoverImage(item.coverUrl, item.title, Modifier.size(width = 44.dp, height = 62.dp))
                 }

@@ -1,0 +1,73 @@
+package app.yomu.core.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.Dimens
+
+/** Expandable text block with smooth height animation (`460 ms`, [YomuMotion.IconEase]) and [ExpandChevronIcon]. */
+@Composable
+fun ExpandableText(
+    text: String,
+    modifier: Modifier = Modifier,
+    collapsedMaxLines: Int = 4,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    color: Color = LocalContentColor.current,
+    expandLabel: String? = null,
+    collapseLabel: String? = null,
+    selectableWhenExpanded: Boolean = false,
+) {
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
+    var overflows by rememberSaveable(text) { mutableStateOf(false) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)
+            .clickable(enabled = overflows || expanded, role = Role.Button) { expanded = !expanded },
+    ) {
+        val body: @Composable () -> Unit = {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                maxLines = if (expanded) Int.MAX_VALUE else collapsedMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+            )
+        }
+        if (expanded && selectableWhenExpanded) SelectionContainer { body() } else body()
+        if (overflows || expanded) {
+            Row(
+                Modifier.padding(top = Dimens.xs).align(Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.xxs),
+            ) {
+                val label = if (expanded) collapseLabel else expandLabel
+                if (label != null) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
+                ExpandChevronIcon(expanded = expanded, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}

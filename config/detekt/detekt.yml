@@ -6,6 +6,7 @@ build:
     formatting: 0
     naming: 0
     comments: 0
+    ForbiddenImport: 1
 complexity:
   LongMethod:
     active: false
@@ -34,6 +35,46 @@ style:
     active: false
   UnusedPrivateMember:
     active: true
+  ForbiddenImport:
+    active: true
+    excludes: ['**/core/ui/**', '**/SettingsSections.kt', '**/test/**', '**/androidTest/**']
+    imports:
+      - value: 'androidx.compose.material3.Switch'
+        reason: 'Use YomuSwitch from core:ui'
+      - value: 'androidx.compose.material3.Slider'
+        reason: 'Use ExpressiveSlider from core:ui'
+      - value: 'androidx.compose.material3.AlertDialog'
+        reason: 'Use YomuDialog or YomuAlertDialog from core:ui'
+      - value: 'androidx.compose.material3.Checkbox'
+        reason: 'Use YomuCheckbox from core:ui'
+      - value: 'androidx.compose.material3.TriStateCheckbox'
+        reason: 'Use YomuTriStateCheckbox from core:ui'
+      - value: 'androidx.compose.material3.RadioButton'
+        reason: 'Use YomuRadioButton from core:ui'
+      - value: 'androidx.compose.material3.LinearProgressIndicator'
+        reason: 'Use YomuProgressBar from core:ui'
+      - value: 'androidx.compose.material3.CircularProgressIndicator'
+        reason: 'Use ExpressiveLoadingIndicator or YomuCircularProgress from core:ui'
+      - value: 'androidx.compose.material3.TabRow'
+        reason: 'Use YomuSegmentedTabs from core:ui'
+      - value: 'androidx.compose.material3.ScrollableTabRow'
+        reason: 'Use YomuSegmentedTabs from core:ui'
+      - value: 'androidx.compose.material3.pulltorefresh.PullToRefreshBox'
+        reason: 'Use YomuPullToRefresh from core:ui'
+      - value: 'androidx.compose.material3.ListItem'
+        reason: 'Use YomuListItem from core:ui'
+      - value: 'androidx.compose.material3.Button'
+        reason: 'Use GlassButton or YomuSecondaryButton from core:ui'
+      - value: 'androidx.compose.material3.IconButton'
+        reason: 'Use GlassIconButton from core:ui'
+      - value: 'androidx.compose.material3.TextButton'
+        reason: 'Use YomuTextButton from core:ui'
+      - value: 'androidx.compose.material3.Card'
+        reason: 'Use YomuCard or YomuCompactCard from core:ui'
+      - value: 'androidx.compose.material3.ElevatedCard'
+        reason: 'Use YomuCard or YomuCompactCard from core:ui'
+      - value: 'androidx.compose.material3.OutlinedCard'
+        reason: 'Use YomuCard or YomuCompactCard from core:ui'
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']

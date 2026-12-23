@@ -51,7 +51,8 @@ import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -278,7 +279,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                                 textAlign = TextAlign.Center,
                             )
                             OnboardingRestore(busy) { restoring = it }
-                            TextButton(onClick = { finish(openCatalog = true) }, enabled = !busy) {
+                            YomuTextButton(onClick = { finish(openCatalog = true) }, enabled = !busy) {
                                 Text(stringResource(R.string.onboarding_open_catalog))
                             }
                         }
@@ -299,7 +300,7 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
                 }
             }
         }
-        if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) YomuProgressBar(Modifier.fillMaxWidth())
         PagerDots(
             pager = pager,
             active = MaterialTheme.colorScheme.onSurface,

@@ -59,14 +59,14 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -364,7 +364,7 @@ internal fun SourcesManagerContent(
             }
             val disabledOrHidden = remember(groups) { groups.filter { !it.pinned && (!it.active.enabled || it.active.hidden) } }
 
-            PullToRefreshBox(
+            YomuPullToRefresh(
                 isRefreshing = refreshing,
                 onRefresh = { if (!editing) viewModel.refreshSources() },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -718,7 +718,7 @@ internal fun SourcesManagerContent(
                     }
                 }
                 if (installedAdultSourcesHidden) {
-                    TextButton(onClick = { viewModel.showInstalledAdultSources() }) {
+                    YomuTextButton(onClick = { viewModel.showInstalledAdultSources() }) {
                         Text(stringResource(R.string.catalog_show_installed_adult))
                     }
                 }
@@ -990,7 +990,7 @@ internal fun SourceScopeFilterSheet(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
             ) {
                 Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.filters)) }
-                TextButton(onClick = {
+                YomuTextButton(onClick = {
                     library = SearchRule.OFF
                     covers = SearchRule.OFF
                     if (draftFilters.isNotEmpty()) onResetDraft()
@@ -1109,7 +1109,7 @@ internal fun RecentHistorySheet(
                 emptyIcon = Icons.Outlined.History,
                 header = { hasEntries ->
                     if (history.isNotEmpty()) {
-                        TextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = Dimens.s)) {
+                        YomuTextButton(onClick = { confirmClear = true }, modifier = Modifier.padding(horizontal = Dimens.s)) {
                             Icon(Icons.Filled.DeleteSweep, null)
                             Text(stringResource(R.string.history_clear), Modifier.padding(start = Dimens.s))
                         }
@@ -1167,7 +1167,7 @@ internal fun UpdatesSheet(
                         modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
                     ) {
                         if (isChecking) {
-                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            ExpressiveLoadingIndicator(Modifier.size(16.dp))
                         } else {
                             Icon(ActionIcons.Refresh, null)
                         }

@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,7 +60,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -79,6 +79,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -97,6 +98,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
+private fun rememberStateEntrance(): Float {
+    val reduce = LocalReduceMotion.current
+    val progress = remember(reduce) { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(reduce) {
+        if (reduce) progress.snapTo(1f)
+        else progress.animateTo(1f, tween(YomuMotion.CONTENT_ENTER_MS, easing = YomuMotion.IconEase))
+    }
+    return progress.value
+}
+
+@Composable
 fun EmptyState(
     title: String,
     modifier: Modifier = Modifier,
@@ -108,16 +120,23 @@ fun EmptyState(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
+    val enter = rememberStateEntrance()
     Column(
-        modifier.fillMaxSize().padding(Dimens.xl),
+        modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = enter
+                translationY = (1f - enter) * 8.dp.toPx()
+            }
+            .padding(Dimens.xl),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(76.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+            Modifier.size(76.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(36.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(Dimens.l))
         Text(title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
@@ -131,7 +150,7 @@ fun EmptyState(
         }
         if (secondaryActionLabel != null && onSecondaryAction != null) {
             if (actionLabel == null) Spacer(Modifier.height(Dimens.l))
-            TextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
+            YomuTextButton(onClick = onSecondaryAction) { Text(secondaryActionLabel) }
         }
     }
 }
@@ -278,13 +297,21 @@ fun ErrorState(
     val richDetails = remember(error, details) { if (details != null) buildDiagnosticDetails(error, details) else null }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    val enter = rememberStateEntrance()
     BoxWithConstraints(modifier.fillMaxSize()) {
         // On a screen of its own the error fills the height and scrolls when it does not fit. As a row of a list (the
         // error of a title page) the height is unbounded and the list scrolls: a scrolling column in there crashed the
         // app ("Vertically scrollable component was measured with an infinity maximum height constraints").
         val fill = if (constraints.hasBoundedHeight) Modifier.heightIn(min = maxHeight).verticalScroll(scroll) else Modifier
         Column(
-            Modifier.fillMaxWidth().then(fill).padding(Dimens.xl),
+            Modifier
+                .fillMaxWidth()
+                .then(fill)
+                .graphicsLayer {
+                    alpha = enter
+                    translationY = (1f - enter) * 8.dp.toPx()
+                }
+                .padding(Dimens.xl),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -311,7 +338,7 @@ fun ErrorState(
                 if (secondaryLabel != null && onSecondary != null) YomuSecondaryButton(onClick = onSecondary) { Text(secondaryLabel) }
             }
             if (details != null) {
-                TextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {
+                YomuTextButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = Dimens.s)) {
                     Text(stringResource(if (expanded) R.string.error_hide_details else R.string.error_details))
                 }
                 val reduce = LocalReduceMotion.current
@@ -399,7 +426,7 @@ fun CopyActionButton(
             copied = false
         }
     }
-    TextButton(
+    YomuTextButton(
         onClick = {
             copyText(context, text, label, sensitive)
             haptic.confirm()
@@ -407,37 +434,12 @@ fun CopyActionButton(
         },
         modifier = modifier,
     ) {
-        if (reduce) {
-            Icon(
-                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CopyCheckIcon(copied = copied, modifier = Modifier.size(16.dp))
             Text(
                 stringResource(if (copied) R.string.copied else R.string.copy),
                 modifier = Modifier.padding(start = Dimens.xs),
             )
-        } else {
-            AnimatedContent(
-                targetState = copied,
-                transitionSpec = {
-                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
-                        fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
-                },
-                label = "copy-action",
-            ) { isCopied ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        stringResource(if (isCopied) R.string.copied else R.string.copy),
-                        modifier = Modifier.padding(start = Dimens.xs),
-                    )
-                }
-            }
         }
     }
 }
@@ -472,28 +474,11 @@ fun CopyIconButton(
         modifier = modifier,
         enabled = enabled,
     ) {
-        if (reduce) {
-            Icon(
-                if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                contentDescription = contentDescription ?: fallbackDescription,
-                modifier = Modifier.size(20.dp),
-            )
-        } else {
-            AnimatedContent(
-                targetState = copied,
-                transitionSpec = {
-                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
-                        fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
-                },
-                label = "copy-icon",
-            ) { isCopied ->
-                Icon(
-                    if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
-                    contentDescription = contentDescription ?: fallbackDescription,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        CopyCheckIcon(
+            copied = copied,
+            contentDescription = contentDescription ?: fallbackDescription,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

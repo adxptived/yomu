@@ -50,7 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -257,10 +257,10 @@ fun ReaderSettingsSheet(
                                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.s),
                                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                                 ) {
-                                    TextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
+                                    YomuTextButton(onClick = viewModel::applyBookSettingsAsGlobal) {
                                         Text(stringResource(R.string.rs_book_scope_apply_global))
                                     }
-                                    TextButton(onClick = { viewModel.setPerBook(false) }) {
+                                    YomuTextButton(onClick = { viewModel.setPerBook(false) }) {
                                         Text(stringResource(R.string.rs_book_scope_reset))
                                     }
                                 }
@@ -704,7 +704,7 @@ private fun TextSettings(s: TextReaderSettings, vm: ReaderViewModel, query: Stri
             { v -> vm.updateText { it.copy(overscrollChapterPull = v) } },
             summary = stringResource(R.string.rs_overscroll_pull_summary),
         )
-        TextButton(onClick = { vm.resetTextLayout() }, modifier = Modifier.padding(start = Dimens.s, top = Dimens.s)) {
+        YomuTextButton(onClick = { vm.resetTextLayout() }, modifier = Modifier.padding(start = Dimens.s, top = Dimens.s)) {
             Icon(Icons.Default.RestartAlt, null, Modifier.size(18.dp))
             Spacer(Modifier.width(Dimens.s))
             Text(stringResource(R.string.rs_reset_layout))
@@ -821,7 +821,7 @@ private fun ThemeSection(text: TextReaderSettings, vm: ReaderViewModel, query: S
             onClick = { backgroundPicker.launch(arrayOf("image/*")) },
         )
         if (text.backgroundImageUri != null) {
-            TextButton(onClick = vm::clearBackgroundImage, modifier = Modifier.padding(horizontal = Dimens.l)) {
+            YomuTextButton(onClick = vm::clearBackgroundImage, modifier = Modifier.padding(horizontal = Dimens.l)) {
                 Text(stringResource(R.string.rs_background_image_clear))
             }
             PreferenceSlider(
