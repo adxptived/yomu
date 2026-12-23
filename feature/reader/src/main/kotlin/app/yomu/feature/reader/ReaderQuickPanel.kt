@@ -1,5 +1,16 @@
 package app.yomu.feature.reader
 
+import androidx.compose.foundation.Canvas
+import app.yomu.core.ui.components.animateMotionFloat
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.widthIn
+import kotlinx.coroutines.launch
+import app.yomu.core.ui.components.LocalReduceMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -328,7 +339,7 @@ private fun MangaQuick(s: MangaSettings, vm: ReaderViewModel) {
         )
         Text("${(brightness * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
     }
-    FitPageRow(vm)
+    FitPageRow(vm, s.scale == app.yomu.domain.model.ScaleType.FIT_WIDTH)
 }
 
 @Composable
@@ -379,7 +390,7 @@ private fun PdfQuick(s: PdfSettings, vm: ReaderViewModel) {
         PreferenceSwitch(stringResource(R.string.rs_pdf_zoom_lock), s.zoomLock, { v -> vm.updatePdf { it.copy(zoomLock = v) } })
         PreferenceSwitch(stringResource(R.string.rs_pdf_night), s.night, { v -> vm.updatePdf { it.copy(night = v) } })
         // Reflow has no page zoom to reset: the text is laid out to the screen width.
-        FitPageRow(vm)
+        FitPageRow(vm, s.fitWidth, s.autoCrop)
     }
 }
 
@@ -388,12 +399,29 @@ private fun PdfQuick(s: PdfSettings, vm: ReaderViewModel) {
  * the whole page without touching the reading position or the saved layout.
  */
 @Composable
-private fun FitPageRow(vm: ReaderViewModel) {
+private fun FitPageRow(vm: ReaderViewModel, width: Boolean, crop: Boolean = false) {
+    val fit = animateMotionFloat(if (width) 1f else 0f, "fit-width")
+    val inset = animateMotionFloat(if (crop) 1f else 0f, "crop-guides")
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
     PreferenceItem(
         title = stringResource(R.string.rs_fit_page),
         summary = stringResource(R.string.rs_fit_page_hint),
-        icon = Icons.Default.FitScreen,
         onClick = vm::fitPage,
+        showChevron = false,
+        trailing = {
+            Canvas(Modifier.size(24.dp)) {
+                val u = size.width / 24f
+                val w = (7f + 3f * fit.value - inset.value) * u
+                val h = (10f - 3f * fit.value - inset.value) * u
+                repeat(4) { corner ->
+                    val x = if (corner % 2 == 0) -1 else 1
+                    val y = if (corner < 2) -1 else 1
+                    val point = center + Offset(w * x, h * y)
+                    drawLine(ink, point, point - Offset(4f * u * x, 0f), 2f * u, StrokeCap.Round)
+                    drawLine(ink, point, point - Offset(0f, 4f * u * y), 2f * u, StrokeCap.Round)
+                }
+            }
+        },
     )
 }
 
@@ -474,6 +502,19 @@ internal fun ReaderBarsSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Un
 @Composable
 internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: Boolean = true) {
     var exact by remember { mutableStateOf(false) }
+    val flash = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    val reduce = LocalReduceMotion.current
+    val shine = MaterialTheme.colorScheme.primary
+    var side by remember { mutableStateOf(1f) }
+    fun feedback(direction: Float) {
+        if (reduce) return
+        side = direction
+        scope.launch {
+            flash.snapTo(0f)
+            flash.animateTo(1f, tween(150))
+        }
+    }
     val smaller = stringResource(R.string.rs_font_smaller)
     val larger = stringResource(R.string.rs_font_larger)
     val exactLabel = stringResource(R.string.rs_size_exact_title)
@@ -490,7 +531,7 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
             )
         }
         GlassIconButton(
-            onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent - 10).coerceAtLeast(50)) } },
+            onClick = { feedback(-1f); vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent - 10).coerceAtLeast(50)) } },
             enabled = s.fontSizePercent > 50,
             modifier = Modifier.semantics { contentDescription = smaller },
         ) { Text("A−", style = MaterialTheme.typography.labelLarge) }
@@ -500,12 +541,19 @@ internal fun FontSizeRow(s: TextReaderSettings, vm: ReaderViewModel, showLabel: 
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .padding(horizontal = Dimens.m)
+                .widthIn(min = 54.dp)
+                .drawBehind {
+                    if (flash.value < 1f) drawCircle(
+                        shine.copy(alpha = .16f * (1f - flash.value)), 19.dp.toPx(),
+                        Offset(center.x + side * (1f - flash.value) * 44.dp.toPx(), center.y),
+                    )
+                }
                 .semantics { contentDescription = exactLabel }
                 .clickable { exact = true }
                 .padding(vertical = 14.dp),
         )
         GlassIconButton(
-            onClick = { vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent + 10).coerceAtMost(250)) } },
+            onClick = { feedback(1f); vm.updateText { it.copy(fontSizePercent = (it.fontSizePercent + 10).coerceAtMost(250)) } },
             enabled = s.fontSizePercent < 250,
             modifier = Modifier.semantics { contentDescription = larger },
         ) { Text("A+", style = MaterialTheme.typography.titleMedium) }

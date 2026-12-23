@@ -1,5 +1,8 @@
 package app.yomu.feature.reader
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import app.yomu.core.ui.components.motionSpec
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -939,12 +942,13 @@ fun ThemePicker(
             val bg = Color(if (t == ReaderTheme.CUSTOM) s.customBackground else t.bg)
             val fg = Color(if (t == ReaderTheme.CUSTOM) s.customText else t.fg)
             val name = stringResource(t.label())
+            val rim = animateDpAsState(if (selected == t) 3.dp else 1.dp, motionSpec(tween(200)), label = "paper-ring")
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.clickable { onSelect(t) }.semantics { contentDescription = name; role = Role.RadioButton; this.selected = selected == t },
             ) {
                 Box(
-                    Modifier.size(48.dp).background(bg, CircleShape).border(if (selected == t) 3.dp else 1.dp, if (selected == t) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+                    Modifier.size(48.dp).background(bg, CircleShape).border(rim.value, if (selected == t) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (selected == t) Icon(ActionIcons.Check, null, tint = fg) else Text("Aa", color = fg)

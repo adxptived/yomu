@@ -1,5 +1,12 @@
 package app.yomu.feature.settings
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.unit.LayoutDirection
+import app.yomu.core.ui.components.animateMotionFloat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -73,6 +80,20 @@ internal fun SyncWizardDialog(vm: SettingsViewModel) {
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                val stepPosition = animateMotionFloat(current.step.ordinal.toFloat(), "sync-step")
+                val ink = MaterialTheme.colorScheme.primary
+                Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+                    val count = SyncStep.entries.size
+                    val gap = 14.dp.toPx()
+                    fun x(index: Float) = center.x + (index - (count - 1) / 2f) * gap *
+                        (if (layoutDirection == LayoutDirection.Rtl) -1f else 1f)
+                    repeat(count) { drawCircle(ink.copy(alpha = .22f), 3.dp.toPx(), Offset(x(it.toFloat()), center.y)) }
+                    val pos = stepPosition.value
+                    val fraction = pos % 1f
+                    val stretch = gap * fraction * (1f - fraction)
+                    drawLine(ink, Offset(x(pos) - stretch, center.y), Offset(x(pos) + stretch, center.y),
+                        strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
+                }
                 Text(stringResource(current.step.label()), style = MaterialTheme.typography.titleMedium)
                 AnimatedContent(
                     targetState = current.step,

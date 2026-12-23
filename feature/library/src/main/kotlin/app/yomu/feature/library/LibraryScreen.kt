@@ -1,5 +1,18 @@
 package app.yomu.feature.library
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import app.yomu.core.ui.components.rememberActionMotion
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.clipToBounds
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.UpdateTopBarBadge
@@ -440,6 +453,7 @@ fun LibraryScreen(
     val openScanFolder =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let(viewModel::addScanFolder) }
 
+    var importedSummary by remember { mutableStateOf<String?>(null) }
     val strImported = stringResource(R.string.library_import_result)
     val strFailed = stringResource(R.string.library_import_failed)
     val strUndo = stringResource(CoreR.string.undo)
@@ -453,7 +467,12 @@ fun LibraryScreen(
                     } else {
                         strImported.format(e.added, e.duplicates, e.failed)
                     }
-                    scope.launch { snackbar.showSnackbar(msg, withDismissAction = true) }
+                    if (e.added > 0 && e.failed == 0) {
+                        importedSummary = msg
+                    } else {
+                        importedSummary = null
+                        scope.launch { snackbar.showSnackbar(msg, withDismissAction = true) }
+                    }
                 }
                 // A partial bulk result names both numbers: the user must not read "done" over a half-finished set.
                 is LibraryEvent.BulkPartial -> scope.launch {
@@ -466,6 +485,15 @@ fun LibraryScreen(
                 is LibraryEvent.ReadChapter -> onReadChapter(e.chapterId)
                 is LibraryEvent.OpenTitle -> onOpenTitle(e.itemId)
             }
+        }
+    }
+    LaunchedEffect(progress.running) {
+        if (progress.running) importedSummary = null
+    }
+    LaunchedEffect(importedSummary) {
+        if (importedSummary != null) {
+            kotlinx.coroutines.delay(4000)
+            importedSummary = null
         }
     }
     // Deletions are owned by the ViewModel: if the screen was left while the undo prompt was showing, the prompt
@@ -485,6 +513,10 @@ fun LibraryScreen(
 
     val selecting = bulkSelect || selection.isNotEmpty() || typedSelection.isActive
     val selectionCount = typedSelection.count
+    val selectionPhase = animateFloatAsState(
+        if (selecting) 1f else 0f, motionSpec(tween(if (selecting) 240 else 150, easing = GlassEase)),
+        label = "library-bulk",
+    )
     val exitSelection: () -> Unit = { bulkSelect = false; viewModel.clearSelection() }
     BackHandler(enabled = selecting) { exitSelection() }
     val filtered = search.isNotBlank() || activeFilters > 0
@@ -562,11 +594,21 @@ fun LibraryScreen(
                             modifier = barModifier,
                             colors = glassTopBarColors(),
                             // Local books and online entries are counted together: they share one selection.
-                            title = { TopBarTitle(pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount)) },
+                            title = {
+                                Box(Modifier.widthIn(min = 64.dp).clipToBounds().graphicsLayer {
+                                    alpha = selectionPhase.value
+                                    translationX = -8.dp.toPx() * (1f - alpha)
+                                }) {
+                                    TopBarTitle(pluralStringResource(R.plurals.library_selected, selectionCount, selectionCount))
+                                }
+                            },
                             navigationIcon = {
                                 GlassIconButton(onClick = exitSelection) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
                             },
                             actions = {
+                                Row(Modifier.graphicsLayer {
+                                    alpha = ((selectionPhase.value - .35f) / .65f).coerceIn(0f, 1f)
+                                }) {
                                 GlassIconButton(onClick = { ratingCurrent = 0; ratingTitle = ""; ratingRequest = selection }) {
                                     Icon(YomuStar, stringResource(R.string.library_action_rate))
                                 }
@@ -575,6 +617,7 @@ fun LibraryScreen(
                                 }
                                 GlassIconButton(onClick = { viewModel.openBatchEdit(selection) }) { Icon(ActionIcons.Edit, stringResource(R.string.library_edit_metadata)) }
                                 GlassIconButton(onClick = { haptic.tick(); viewModel.selectAll() }) { Icon(Icons.Default.SelectAll, stringResource(CoreR.string.select_all)) }
+                                }
                             },
                         )
                     } else {
@@ -731,17 +774,25 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (progress.running) {
-                    LinearProgressIndicator(
-                        progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        stringResource(R.string.library_importing, progress.done, progress.total, progress.current.orEmpty()),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                        maxLines = 1,
-                    )
+                Column(Modifier.fillMaxWidth().animateContentSize(motionSpec(tween(360)))) {
+                    if (progress.running) {
+                        LinearProgressIndicator(
+                            progress = { if (progress.total == 0) 0f else progress.done.toFloat() / progress.total },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            stringResource(R.string.library_importing, progress.done, progress.total, progress.current.orEmpty()),
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            maxLines = 1,
+                        )
+                    } else importedSummary?.let { summary ->
+                        Text(
+                            summary, style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs)
+                                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+                        )
+                    }
                 }
             }
         },
@@ -1325,8 +1376,20 @@ private fun LibraryHeader(
             if (summary.visible) DownloadsButton(summary, onDownloads)
             if (onDisplay != null) {
                 BadgedBox(badge = { if (activeFilters > 0) Badge() }) {
-                    GlassIconButton(onClick = onDisplay) {
-                        Icon(ActionIcons.Adjust, stringResource(R.string.library_view_options))
+                    val adjust = rememberActionMotion()
+                    GlassIconButton(onClick = { adjust.play(); onDisplay() }) {
+                        val ink = LocalContentColor.current
+                        val description = stringResource(R.string.library_view_options)
+                        Canvas(Modifier.size(24.dp).semantics { contentDescription = description }) {
+                            val u = size.width / 24f
+                            repeat(2) { row ->
+                                val y = (7.5f + 9f * row) * u
+                                val x = (8.5f + 7f * row + (1 - 2 * row) * 3f * adjust.progress) * u
+                                drawLine(ink, Offset(3f * u, y), Offset(x - 2.5f * u, y), 1.8f * u, StrokeCap.Round)
+                                drawCircle(ink, 2.5f * u, Offset(x, y), style = Stroke(1.8f * u))
+                                drawLine(ink, Offset(x + 2.5f * u, y), Offset(21f * u, y), 1.8f * u, StrokeCap.Round)
+                            }
+                        }
                     }
                 }
             }
@@ -1524,6 +1587,7 @@ private fun ContinueReading(
         is ContinueItem.OnlineItem -> first.entry.type == app.yomu.domain.model.ContentType.AUDIO
     }
     val resumeLabel = stringResource(if (isAudio) R.string.details_continue_listening else R.string.library_continue)
+    val resumeMotion = rememberActionMotion()
     val open: (ContinueItem) -> Unit = { item ->
         when (item) {
             is ContinueItem.BookItem -> onOpenBook(item.book)
@@ -1538,7 +1602,7 @@ private fun ContinueReading(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.s, vertical = Dimens.xs)
                 .clip(MaterialTheme.shapes.large)
                 .combinedClickable(
-                    onClick = { open(first) },
+                    onClick = { resumeMotion.play(); open(first) },
                     onClickLabel = resumeLabel,
                     onLongClickLabel = stringResource(
                         when (first) {
@@ -1571,7 +1635,13 @@ private fun ContinueReading(
                     }
                     detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        val displayed = animateMotionFloat(fraction.coerceIn(0f, 1f), "continue-progress")
+                        val id = when (first) {
+                            is ContinueItem.BookItem -> first.book.id
+                            is ContinueItem.OnlineItem -> first.entry.id
+                        }
+                        val displayed = androidx.compose.runtime.key(first is ContinueItem.BookItem, id) {
+                            animateFloatAsState(fraction.coerceIn(0f, 1f), motionSpec(tween(180)), label = "continue-progress")
+                        }
                         LinearProgressIndicator(
                             progress = { displayed.value },
                             color = MaterialTheme.colorScheme.primary,
@@ -1581,7 +1651,7 @@ private fun ContinueReading(
                             drawStopIndicator = {},
                             modifier = Modifier.weight(1f).height(6.dp),
                         )
-                        Text("${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${(displayed.value * 100).toInt()}%", Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Surface(
                         shape = CircleShape,
@@ -1594,7 +1664,21 @@ private fun ContinueReading(
                             horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(if (isAudio) Icons.Default.PlayArrow else Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
+                            Icon(
+                                if (isAudio) Icons.Default.PlayArrow else Icons.Outlined.AutoStories, null,
+                                Modifier.size(16.dp).drawWithContent {
+                                    if (isAudio || resumeMotion.progress == 0f) {
+                                        drawContent()
+                                    } else {
+                                        clipRect(right = center.x) { this@drawWithContent.drawContent() }
+                                        clipRect(left = center.x) {
+                                            scale(1f - .3f * resumeMotion.progress, 1f, center) {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                        }
+                                    }
+                                },
+                            )
                             Text(resumeLabel, style = MaterialTheme.typography.labelLarge)
                         }
                     }
@@ -1851,6 +1935,15 @@ private fun LibraryGrid(
         if (index >= 0 && index < books.itemCount) books.peek(index)?.fastScrollLabel(sort, dateFormat, resources) else null
     }
     val scrollDescription = stringResource(R.string.library_fast_scroll)
+    // Both layouts use the same sequence of header, section labels and book keys.
+    val previousGrid = remember { booleanArrayOf(grid) }
+    LaunchedEffect(grid) {
+        if (previousGrid[0] != grid) {
+            previousGrid[0] = grid
+            if (grid) gridState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            else listState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        }
+    }
     if (grid) {
         app.yomu.core.ui.components.OnTabReselect { reduced ->
             if (reduced) gridState.scrollToItem(0) else gridState.animateScrollToItem(0)

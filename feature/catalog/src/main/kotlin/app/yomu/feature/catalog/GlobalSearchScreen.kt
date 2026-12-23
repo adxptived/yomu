@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MotionContent
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.FilterList
@@ -409,9 +410,13 @@ fun GlobalSearchScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (r.loading) CircularProgressIndicator(Modifier.padding(end = Dimens.s).size(20.dp), strokeWidth = 2.dp)
-                                    if (!r.loading && r.error != null) {
-                                        GlassIconButton(onClick = { viewModel.retry(r.sourceId) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
+                                    if (r.loading || r.error != null) {
+                                        MotionContent(r.loading, Modifier.size(48.dp), label = "source-retry") { loading ->
+                                            if (loading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            else GlassIconButton(enabled = !r.loading, onClick = { viewModel.retry(r.sourceId) }) {
+                                                Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry))
+                                            }
+                                        }
                                     }
                                     GlassIconButton(onClick = { onOpenSource(r.sourceId, activeQuery) }) {
                                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.global_search_open_source))

@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.turnOnChange
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.webkit.CookieManager
@@ -556,7 +557,7 @@ private fun InlineBrowserLoadButton(progress: () -> Float, onClick: (Boolean) ->
             if (loading) Icons.Outlined.Stop else ActionIcons.Refresh,
             stringResource(if (loading) R.string.webview_stop else R.string.webview_reload),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(20.dp).turnOnChange(loading, 90f, 180),
         )
     }
 }

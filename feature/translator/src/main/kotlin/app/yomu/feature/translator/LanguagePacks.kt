@@ -1,5 +1,6 @@
 package app.yomu.feature.translator
 
+import app.yomu.core.ui.components.ResultIcon
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import android.content.Context
@@ -206,7 +207,10 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
 private fun PackRow(p: LanguagePack, onDownload: () -> Unit, onDelete: () -> Unit) {
     ListItem(
         leadingContent = {
-            Icon(if (p.downloaded) Icons.Default.CheckCircle else Icons.Outlined.Translate, null, tint = if (p.downloaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+            ResultIcon(
+                p.downloaded, Icons.Default.CheckCircle, Icons.Outlined.Translate, null,
+                onTint = MaterialTheme.colorScheme.primary, offTint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         },
         headlineContent = { Text(p.name) },
         supportingContent = {

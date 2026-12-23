@@ -1,5 +1,6 @@
 package app.yomu.feature.translator
 
+import app.yomu.core.ui.components.turnOnChange
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,7 +96,10 @@ fun TranslationSheet(
                     onSelect = viewModel::setFrom,
                     modifier = Modifier.weight(1f),
                 )
-                GlassIconButton(onClick = viewModel::swap) { Icon(Icons.Default.SwapHoriz, stringResource(R.string.tr_swap)) }
+                var swapped by remember { mutableStateOf(false) }
+                GlassIconButton(onClick = { swapped = !swapped; viewModel.swap() }) {
+                    Icon(Icons.Default.SwapHoriz, stringResource(R.string.tr_swap), Modifier.turnOnChange(swapped, duration = 210))
+                }
                 LanguageButton(
                     current = state.to,
                     label = Languages.name(state.to),

@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -406,7 +407,10 @@ private fun MetadataPreview(
 ) {
     LazyColumn(modifier, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
         item {
-            YomuCompactCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            YomuCompactCard(
+                Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large),
+                shape = MaterialTheme.shapes.large,
+            ) {
                 Row(
                     Modifier.padding(Dimens.l),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.l),

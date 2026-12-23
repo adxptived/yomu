@@ -1,5 +1,15 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.graphicsLayer
+import app.yomu.core.ui.components.motionSpec
+import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import app.yomu.core.ui.components.SearchTransition
@@ -69,7 +79,6 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
@@ -313,6 +322,7 @@ fun CatalogSmartFeedScreen(
     var showAllGenres by remember { mutableStateOf(false) }
     var sourceScrollResetTick by remember { mutableIntStateOf(0) }
     val discoverListState = rememberLazyListState()
+    val sourceRailState = rememberLazyListState()
     val wheel = rememberRadialWheelController()
     val haptic = rememberHaptic()
     val wheelOpen = stringResource(R.string.title_open)
@@ -643,6 +653,10 @@ fun CatalogSmartFeedScreen(
         )
     }
     val discoverSearch = !managingSources && state.mode == CatalogMode.Discover && hasActiveSearch
+    val searchPhase = animateFloatAsState(
+        if (discoverSearch) 1f else 0f,
+        motionSpec(tween(if (discoverSearch) 500 else 420, easing = LinearEasing)), label = "discover-lift",
+    )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val canSwipe = if (managingSources) {
         !sourcesEditing && !sourcesSearching && !sourcesShowMenu && !sourcesShowFilters && !sourcesShowLanguages
@@ -656,14 +670,13 @@ fun CatalogSmartFeedScreen(
         transitionSpec = {
             if (reduceMotion) {
                 EnterTransition.None togetherWith ExitTransition.None
-            } else if (targetState) {
-                (fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) +
-                    slideInVertically(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) { (it * 0.04f).roundToInt() }) togetherWith
-                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
             } else {
-                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
-                    (fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)) +
-                        slideOutVertically(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)) { (it * 0.04f).roundToInt() })
+                // Transfer the field at the same height before moving it. The outgoing
+                // pane stays underneath during a reversal to avoid flashing the background.
+                (fadeIn(tween(if (targetState) 65 else 200, easing = GlassEase)) togetherWith
+                    fadeOut(tween(if (targetState) 500 else 420))).apply {
+                    targetContentZIndex = if (targetState) 1f else 0f
+                }
             }
         },
         label = "catalog-discover-search",
@@ -701,10 +714,18 @@ fun CatalogSmartFeedScreen(
                                         keyboard?.hide()
                                         viewModel.clearSearch()
                                     },
-                                    modifier = Modifier.padding(horizontal = Dimens.l),
+                                    modifier = Modifier.padding(horizontal = Dimens.l).graphicsLayer {
+                                        val lift = ((searchPhase.value - .125f) / .8125f).coerceIn(0f, 1f)
+                                        translationY = 46.dp.toPx() * (1f - GlassEase.transform(lift))
+                                        alpha = (searchPhase.value * 8f).coerceIn(0f, 1f)
+                                    },
                                 )
                                 Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l).graphicsLayer {
+                                        val reveal = GlassEase.transform(((searchPhase.value - .30f) / .7f).coerceIn(0f, 1f))
+                                        alpha = reveal
+                                        translationY = 46.dp.toPx() * (1f - reveal)
+                                    },
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -722,35 +743,35 @@ fun CatalogSmartFeedScreen(
                                         openOptions = false; showAllGenres = true
                                     }
                                 }
-                            }
-                            if (filterCount > 0) {
-                                GenreFilterRow(
-                                    leadingFilter = {
-                                        if (state.searchScope != CatalogSearchScope.HISTORY_LIBRARY) {
-                                            ActiveSearchFilters(
-                                                searchContentFilter,
-                                                if (state.searchScope == CatalogSearchScope.GLOBAL) resultFilters else CatalogResultFilters(),
-                                            ) {
-                                                focusManager.clearFocus()
-                                                keyboard?.hide()
-                                                openOptions = true
-                                                showAllGenres = true
+                                if (filterCount > 0) {
+                                    GenreFilterRow(
+                                        leadingFilter = {
+                                            if (state.searchScope != CatalogSearchScope.HISTORY_LIBRARY) {
+                                                ActiveSearchFilters(
+                                                    searchContentFilter,
+                                                    if (state.searchScope == CatalogSearchScope.GLOBAL) resultFilters else CatalogResultFilters(),
+                                                ) {
+                                                    focusManager.clearFocus()
+                                                    keyboard?.hide()
+                                                    openOptions = true
+                                                    showAllGenres = true
+                                                }
                                             }
-                                        }
-                                    },
-                                    favorites = favoriteTags,
-                                    onFavorite = viewModel.tagFavorites::toggle,
-                                    selectedGenres = if (state.searchScope == CatalogSearchScope.SOURCES) emptySet() else state.searchGenres.visibleSearchTags(!state.allowAdultSearch || (state.hideNsfwInFeed && conceal)),
-                                    onToggleGenre = {
-                                        keyboard?.hide()
-                                        viewModel.setSearchGenres(state.searchGenres - it)
-                                        if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
-                                    },
-                                    onExclude = {
-                                        viewModel.setSearchGenres(toggleNormalizedTag(it, state.searchGenres, true))
-                                        if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
-                                    },
-                                )
+                                        },
+                                        favorites = favoriteTags,
+                                        onFavorite = viewModel.tagFavorites::toggle,
+                                        selectedGenres = if (state.searchScope == CatalogSearchScope.SOURCES) emptySet() else state.searchGenres.visibleSearchTags(!state.allowAdultSearch || (state.hideNsfwInFeed && conceal)),
+                                        onToggleGenre = {
+                                            keyboard?.hide()
+                                            viewModel.setSearchGenres(state.searchGenres - it)
+                                            if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
+                                        },
+                                        onExclude = {
+                                            viewModel.setSearchGenres(toggleNormalizedTag(it, state.searchGenres, true))
+                                            if (state.searchScope == CatalogSearchScope.GLOBAL) viewModel.submitGlobalSearch()
+                                        },
+                                    )
+                                }
                             }
                         }
                     },
@@ -811,8 +832,9 @@ fun CatalogSmartFeedScreen(
                         )
                     }
                 }
-                LaunchedEffect(Unit) {
+                LaunchedEffect(discoverSearch) {
                     if (discoverSearch && state.searchQuery.isEmpty() && state.searchGenres.isEmpty()) {
+                        snapshotFlow { searchPhase.value }.first { it >= .9f }
                         focus.requestFocus()
                         keyboard?.show()
                     }
@@ -1067,7 +1089,8 @@ fun CatalogSmartFeedScreen(
                                         managing = managingSources,
                                         updates = state.extensionUpdates,
                                         compact = headerCompact,
-                                        showTabs = managingSources || !hasActiveSearch,
+                                        showTabs = managingSources || state.mode == CatalogMode.Discover || !hasActiveSearch,
+                                        searchPhase = { searchPhase.value },
                                         swipeEnabled = canSwipe,
                                         collapsedButtonsWidth = collapsedButtonsWidth,
                                         onSwitch = {
@@ -1222,6 +1245,12 @@ fun CatalogSmartFeedScreen(
                                             },
                                         ) {
                                             PinnedSourcesRail(
+                                                modifier = Modifier.graphicsLayer {
+                                                    val leave = (searchPhase.value / .52f).coerceIn(0f, 1f)
+                                                    alpha = 1f - leave
+                                                    translationY = -12.dp.toPx() * GlassEase.transform(leave)
+                                                },
+                                                listState = sourceRailState,
                                                 mode = state.mode,
                                                 railSources = state.railSources,
                                                 onSelectAll = {
@@ -2037,9 +2066,60 @@ private fun DiscoverOmnisearchBody(
 
 @Composable
 internal fun CatalogFilterButton(count: Int, onClick: () -> Unit) {
-    CountedIcon(count) {
-        GlassIconButton(onClick = onClick) {
-            Icon(Icons.Filled.FilterList, stringResource(R.string.source_filters))
+    val config = LocalConfiguration.current
+    val compact = config.screenWidthDp < 390 || config.fontScale > 1.15f
+    val label = stringResource(R.string.source_filters)
+    val semantics = Modifier.semantics {
+        contentDescription = label
+        if (count > 0) stateDescription = count.toString()
+    }
+    var pressed by remember { mutableStateOf(false) }
+    val pulse = animateFloatAsState(
+        if (pressed) 1f else 0f, motionSpec(tween(80)), label = "filter-lines",
+        finishedListener = { pressed = false },
+    )
+    val click = { pressed = true; onClick() }
+    val lines: @Composable () -> Unit = {
+        val ink = LocalContentColor.current
+        Canvas(Modifier.size(22.dp)) {
+            val u = size.width / 24f
+            repeat(3) { index ->
+                val y = center.y + (index - 1) * (6f - pulse.value) * u
+                val dx = (9f - 3f * index - pulse.value) * u
+                drawLine(ink, Offset(center.x - dx, y), Offset(center.x + dx, y), 2f * u, StrokeCap.Round)
+            }
+        }
+    }
+    if (compact) {
+        CountedIcon(count) {
+            GlassIconButton(onClick = click, modifier = semantics) { lines() }
+        }
+        return
+    }
+    var previous by remember { mutableStateOf(count) }
+    if (count > 0 && count != previous) previous = count
+    val expansion = animateFloatAsState(
+        if (count > 0) 1f else 0f, motionSpec(tween(240, easing = GlassEase)), label = "applied-filters",
+    )
+    if (count == 0 && expansion.value == 0f) {
+        GlassIconButton(onClick = click, modifier = semantics) { lines() }
+        return
+    }
+    GlassPill(
+        onClick = click, selected = count > 0,
+        modifier = semantics.height(48.dp).width(48.dp + 32.dp * expansion.value),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            lines()
+            if (expansion.value > 0f) {
+                Text(
+                    if (previous > 99) "99+" else previous.toString(),
+                    modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                        alpha = ((expansion.value - .55f) / .45f).coerceIn(0f, 1f)
+                    }.padding(start = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                )
+            }
         }
     }
 }

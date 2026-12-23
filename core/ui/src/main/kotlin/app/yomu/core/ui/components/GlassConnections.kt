@@ -226,7 +226,7 @@ internal class GlassSurfaceGroup {
             val gap = box.gapTo(target)
             val radius = minOf(box.minDimension, target.minDimension) / 2f
             val reach = minOf(11.dp.toPx(), radius * 0.62f, initial + 4.dp.toPx())
-            if (radius <= 1f || gap >= minOf(initial, reach)) continue
+            if (radius <= 1f || gap > 6.dp.toPx() || gap >= minOf(initial, reach)) continue
             val approach = ((initial - gap) / minOf(5.dp.toPx(), radius * 0.3f)).coerceIn(0f, 1f)
             val width = 2.18f * reach * approach * ((moving.pressure() - 0.12f) / 0.55f).coerceIn(0f, 1f)
             // The smooth minimum only connects once the gap is below width / 3.

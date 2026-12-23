@@ -1,5 +1,6 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
@@ -245,7 +246,12 @@ fun YomuSwitch(
         ) {
             Box(
                 Modifier.offset { IntOffset((18.dp.toPx() * progress.value).roundToInt(), 0) }
-                    .size(18.dp).background(if (checked) scheme.onPrimary else Color.White, CircleShape),
+                    .size(18.dp).drawBehind {
+                        val t = progress.value
+                        if (t > 0f && t < 1f) drawCircle(
+                            Color.White.copy(alpha = .42f * t * (1f - t)), radius = 12.dp.toPx(),
+                        )
+                    }.background(if (checked) scheme.onPrimary else Color.White, CircleShape),
             )
         }
     }

@@ -1,5 +1,10 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.LocalIndication
@@ -623,7 +628,7 @@ private fun TagGroupHeaderCard(
 ) {
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = motionSpec(),
+        animationSpec = motionSpec(tween(220)),
         label = "tag-group-chevron",
     )
     Surface(
@@ -826,14 +831,7 @@ internal fun TagPill(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                if (selected) {
-                    Icon(
-                        imageVector = if (excluded) Icons.Filled.Block else ActionIcons.Check,
-                        contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
+                TagMark(selected, excluded, fg)
                 Text(
                     label,
                     color = fg,
@@ -889,14 +887,7 @@ internal fun TagPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    if (selected) {
-                        Icon(
-                            imageVector = if (excluded) Icons.Filled.Block else ActionIcons.Check,
-                            contentDescription = null,
-                            tint = fg,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
+                    TagMark(selected, excluded, fg)
                     Text(
                         label,
                         color = fg,
@@ -1133,3 +1124,20 @@ private fun tagSubtitle(item: SearchTagItem): String? {
 }
 
 private const val CHIP_CHUNK_SIZE = 24
+
+@Composable
+private fun TagMark(selected: Boolean, excluded: Boolean, ink: Color) {
+    val draw = animateFloatAsState(if (selected) 1f else 0f, motionSpec(tween(180)), label = "tag-mark")
+    val minus = animateFloatAsState(if (excluded) 1f else 0f, motionSpec(tween(180)), label = "tag-minus")
+    Canvas(Modifier.size(15.dp)) {
+        val t = draw.value
+        if (t == 0f) return@Canvas
+        val u = size.width / 16f
+        val m = minus.value
+        val start = Offset(2f, 8f) * u
+        val joint = Offset(6f, 12f - 4f * m) * u
+        val end = Offset(14f, 4f + 4f * m) * u
+        drawLine(ink, start, start + (joint - start) * (t * 3).coerceAtMost(1f), 2 * u, StrokeCap.Round)
+        if (t > 1f / 3) drawLine(ink, joint, joint + (end - joint) * ((3 * t - 1) / 2), 2 * u, StrokeCap.Round)
+    }
+}

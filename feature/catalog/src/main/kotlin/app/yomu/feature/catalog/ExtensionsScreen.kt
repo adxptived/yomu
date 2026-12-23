@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MotionContent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -1500,14 +1501,16 @@ private fun AvailableRow(a: AvailableExtension, busy: Boolean, progress: Float?,
             }
         }} else null,
         trailingContent = {
-            when {
-                busy -> InstallProgress(progress)
-                !a.isSupported -> Text(
-                    stringResource(R.string.ext_unsupported),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                else -> YomuSecondaryButton(onClick = onInstall) { Text(stringResource(R.string.ext_install)) }
+            MotionContent(busy, label = "install-extension") { installing ->
+                when {
+                    installing -> InstallProgress(progress)
+                    !a.isSupported -> Text(
+                        stringResource(R.string.ext_unsupported),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    else -> YomuSecondaryButton(onClick = { if (!busy) onInstall() }) { Text(stringResource(R.string.ext_install)) }
+                }
             }
         },
     )

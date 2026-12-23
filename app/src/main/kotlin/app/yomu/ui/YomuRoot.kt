@@ -1,5 +1,7 @@
 package app.yomu.ui
 
+import app.yomu.core.ui.components.LocalAnimatedDock
+import app.yomu.BuildConfig
 import android.app.Activity
 import android.database.ContentObserver
 import android.os.Handler
@@ -121,6 +123,8 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
             LocalLauncherIcons provides launcherIcons,
             LocalDimTopBars provides s.dimTopBars,
             LocalReduceMotion provides reduceMotion,
+            LocalAnimatedDock provides (BuildConfig.BUILD_TYPE != "planQa" ||
+                (view.context as? Activity)?.intent?.getBooleanExtra("dockBaseline", false) != true),
             LocalCoverAccentEnabled provides uiState.coverAccent,
             LocalRadialDrag provides uiState.radialDrag,
             LocalRadialLabelMode provides radialLabelMode,

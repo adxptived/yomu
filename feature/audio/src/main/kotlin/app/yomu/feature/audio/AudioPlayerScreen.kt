@@ -1,5 +1,18 @@
 package app.yomu.feature.audio
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import android.app.Activity
@@ -1189,22 +1202,17 @@ private fun PlayerControls(
         }
         AudioTimeline(s, span, onSeek = viewModel::seekTo)
         Spacer(Modifier.height(10.dp))
-        val sleepStatus = sleepTimerStatus(s)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            val speedModified = (s?.speed ?: 1f) != 1f
-            GlassPill(
-                onClick = { onSheet("speed") },
-                selected = speedModified,
-                contentColor = if (speedModified) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.heightIn(min = Dimens.touch),
-            ) {
-                Text(
-                    speedLabel(s?.speed ?: 1f),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
+        val timer = rememberSleepTimer(s)
+        val sleepStatus = timer?.label
+        val arc = animateFloatAsState(
+            timer?.fraction ?: 0f, motionSpec(tween(460)), label = "remaining-sleep",
+        )
+        val arcInk = MaterialTheme.colorScheme.primary
+        SpeedControls(
+            current = s?.speed ?: 1f,
+            onSet = { viewModel.setSpeed(it) },
+            onMore = { onSheet("speed") },
+        ) {
             SkipButton(settings.skipBackSec, forward = false, enabled = s != null, onClick = viewModel::back)
             PlaybackButton(s, compact = false) { if (s?.error != null) viewModel.retryNow() else viewModel.playPause() }
             SkipButton(settings.skipForwardSec, forward = true, enabled = s != null, onClick = viewModel::forward)
@@ -1212,19 +1220,29 @@ private fun PlayerControls(
                 Icon(
                     Icons.Default.Bedtime,
                     stringResource(R.string.audio_sleep),
-                    Modifier.size(22.dp),
+                    Modifier.size(26.dp).semantics {
+                        if (sleepStatus != null) stateDescription = sleepStatus
+                    }.drawWithContent {
+                        drawContent()
+                        if (arc.value > 0f) drawArc(
+                            arcInk, -90f, arc.value * 360f, false,
+                            style = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round),
+                        )
+                    }.padding(2.dp),
                     tint = if (sleepStatus != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
-        sleepStatus?.let {
-            GlassPill(
-                onClick = { onSheet("sleep") },
-                selected = true,
-                contentColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 10.dp),
-            ) {
-                Text(it, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+        Box(Modifier.animateContentSize(motionSpec(tween(440)))) {
+            sleepStatus?.let { label ->
+                GlassPill(
+                    onClick = { onSheet("sleep") },
+                    selected = true,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 10.dp),
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                }
             }
         }
         s?.history?.lastOrNull()?.takeIf { it.isJump }?.let { e ->
@@ -1267,6 +1285,79 @@ private fun PlayerControls(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(vertical = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun SpeedControls(
+    current: Float,
+    onSet: (Float) -> Unit,
+    onMore: () -> Unit,
+    transport: @Composable () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        val inline = maxWidth >= 320.dp && LocalDensity.current.fontScale < 1.4f
+        LaunchedEffect(inline) { if (!inline) expanded = false }
+        BackHandler(expanded) { expanded = false }
+        val phase by animateFloatAsState(
+            if (expanded) 1f else 0f, motionSpec(tween(if (expanded) 380 else 260, easing = GlassEase)),
+            label = "player-speed",
+        )
+        val label = speedLabel(current)
+        // The transport row reserves its height even while the strip is open.
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 72.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            val description = stringResource(R.string.audio_speed)
+            GlassPill(
+                onClick = { if (inline) expanded = !expanded else onMore() },
+                selected = current != 1f,
+                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 56.dp)
+                    .semantics { stateDescription = label },
+            ) {
+                if (expanded || phase > 0f) {
+                    Icon(Icons.Default.Speed, description, Modifier.graphicsLayer { rotationZ = -30f * (1f - phase) })
+                } else {
+                    Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 6.dp))
+                }
+            }
+            if (expanded || phase > 0f) {
+                val available = (this@BoxWithConstraints.maxWidth - 56.dp).coerceAtLeast(0.dp)
+                Box(Modifier.weight(1f).clipToBounds().then(if (expanded) Modifier else Modifier.clearAndSetSemantics {})) {
+                    Row(
+                        Modifier.width(available * phase).clipToBounds(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val request = remember { BringIntoViewRequester() }
+                        val nearest = SPEEDS.minBy { kotlin.math.abs(it - current) }
+                        LaunchedEffect(phase == 1f) { if (phase == 1f) request.bringIntoView() }
+                        Row(
+                            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            SPEEDS.forEach { speed ->
+                                GlassPill(
+                                    onClick = { if (expanded) { expanded = false; onSet(speed) } },
+                                    selected = kotlin.math.abs(current - speed) < .01f,
+                                    modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 52.dp)
+                                        .semantics { selected = kotlin.math.abs(current - speed) < .01f }
+                                        .then(if (speed == nearest) Modifier.bringIntoViewRequester(request) else Modifier),
+                                ) {
+                                    Text(speedLabel(speed), style = MaterialTheme.typography.labelLarge,
+                                        modifier = Modifier.padding(horizontal = 6.dp))
+                                }
+                            }
+                        }
+                        GlassIconButton(onClick = { if (expanded) { expanded = false; onMore() } }) {
+                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                        }
+                    }
+                }
+            } else transport()
         }
     }
 }
@@ -1465,6 +1556,31 @@ private fun BelowFoldSections(
 }
 
 @Composable
+private fun PlaybackGlyph(playing: Boolean, modifier: Modifier) {
+    val progress = animateFloatAsState(if (playing) 1f else 0f, motionSpec(tween(200)), label = "play-pause")
+    val label = stringResource(if (playing) R.string.audio_pause else R.string.audio_play)
+    val ink = LocalContentColor.current
+    val path = remember { Path() }
+    Canvas(modifier.semantics { contentDescription = label }) {
+        val u = size.width / 24f
+        val t = progress.value
+        val top = (5f + 3.5f * (1f - t)) * u
+        path.reset()
+        path.moveTo((8f - 2f * t) * u, 5f * u)
+        path.lineTo((13.5f - 3.5f * t) * u, top)
+        path.lineTo((13.5f - 3.5f * t) * u, size.height - top)
+        path.lineTo((8f - 2f * t) * u, 19f * u)
+        path.close()
+        path.moveTo((13.5f + .5f * t) * u, top)
+        path.lineTo((19f - t) * u, (12f - 7f * t) * u)
+        path.lineTo((19f - t) * u, (12f + 7f * t) * u)
+        path.lineTo((13.5f + .5f * t) * u, size.height - top)
+        path.close()
+        drawPath(path, ink)
+    }
+}
+
+@Composable
 internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val iconSize = if (compact) 26.dp else 36.dp
     val interaction = remember { MutableInteractionSource() }
@@ -1479,8 +1595,7 @@ internal fun PlaybackButton(s: PlayerSnapshot?, compact: Boolean, enabled: Boole
                     color = LocalContentColor.current,
                 )
             }
-            s.playWhenReady -> Icon(Icons.Default.Pause, stringResource(R.string.audio_pause), Modifier.size(iconSize))
-            else -> Icon(Icons.Default.PlayArrow, stringResource(R.string.audio_play), Modifier.size(iconSize))
+            else -> PlaybackGlyph(s.playWhenReady, Modifier.size(iconSize))
         }
     }
     if (compact) {
@@ -2442,9 +2557,14 @@ private fun FullscreenVideoDialog(
 }
 
 @Composable
-internal fun sleepTimerStatus(s: PlayerSnapshot?): String? {
+internal fun sleepTimerStatus(s: PlayerSnapshot?): String? = rememberSleepTimer(s)?.label
+
+private data class SleepTimer(val label: String, val fraction: Float)
+
+@Composable
+private fun rememberSleepTimer(s: PlayerSnapshot?): SleepTimer? {
     if (s == null) return null
-    if (s.sleepEndOfChapter) return stringResource(R.string.audio_sleep_chapter)
+    if (s.sleepEndOfChapter) return SleepTimer(stringResource(R.string.audio_sleep_chapter), 0f)
     val deadline = s.sleepAt
     if (deadline <= 0) return null
 
@@ -2457,7 +2577,11 @@ internal fun sleepTimerStatus(s: PlayerSnapshot?): String? {
             remaining = deadline - System.currentTimeMillis()
         }
     }
-    return if (remaining > 0) stringResource(R.string.audio_sleep_left, ((remaining - 1) / 60_000L + 1).toInt()) else null
+    if (remaining <= 0) return null
+    return SleepTimer(
+        stringResource(R.string.audio_sleep_left, ((remaining - 1) / 60_000L + 1).toInt()),
+        PlayerMath.sleepFraction(remaining, s.sleepDurationMs),
+    )
 }
 
 private fun needsSignIn(message: String): Boolean =

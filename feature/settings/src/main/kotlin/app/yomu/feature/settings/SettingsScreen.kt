@@ -1,5 +1,7 @@
 package app.yomu.feature.settings
 
+import app.yomu.core.ui.components.ResultIcon
+import androidx.compose.material.icons.outlined.Visibility
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -696,7 +698,9 @@ internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
         Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, Modifier.size(20.dp), tint = tint)
+        if (icon == Icons.Outlined.VisibilityOff) {
+            ResultIcon(active, icon, Icons.Outlined.Visibility, null, Modifier.size(20.dp), tint, tint, fromTop = true)
+        } else Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 }
 

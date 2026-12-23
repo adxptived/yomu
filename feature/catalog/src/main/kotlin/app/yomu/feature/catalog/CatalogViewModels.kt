@@ -1370,6 +1370,13 @@ class TitleViewModel(
     private val _metadataWrite = MutableStateFlow<MetadataWrite>(MetadataWrite.Idle)
     val metadataWrite: StateFlow<MetadataWrite> = _metadataWrite.asStateFlow()
     private val _metadataApplied = Channel<Unit>(Channel.BUFFERED)
+    // Only an explicit, completed write may join the chain. Never replay on a database emission.
+    private var confirmedPair: Pair<String, Long>? = null
+    internal fun consumeConfirmedLink(provider: String, id: Long): Boolean {
+        if (confirmedPair != (provider to id)) return false
+        confirmedPair = null
+        return true
+    }
     val metadataApplied = _metadataApplied.receiveAsFlow()
 
     val metadataProviders: StateFlow<List<MetadataProviderState>> =
@@ -1472,6 +1479,7 @@ class TitleViewModel(
                 onSuccess = {
                     _metadataWrite.value = MetadataWrite.Idle
                     closeMetadataSearch()
+                    confirmedPair = found?.let { it.provider to it.id }
                     _metadataApplied.send(Unit)
                 },
                 onFailure = { _metadataWrite.value = MetadataWrite.Failed(AppError.from(it)) },
@@ -1480,6 +1488,7 @@ class TitleViewModel(
     }
 
     fun linkMetadata(found: ExternalMetadata?) = viewModelScope.launch(ScreenErrors) {
+        confirmedPair = null
         runCatchingApp { saveMetadataLink(found) }.onFailure { _events.send(CatalogEvent.Failure(AppError.from(it))) }
     }
 

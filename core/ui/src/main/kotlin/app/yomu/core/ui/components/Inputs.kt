@@ -554,23 +554,32 @@ fun PreferenceHeader(text: String) {
 
 /** Shared leading column for settings and collapsible groups. */
 @Composable
-fun PrefIcon(icon: ImageVector, enabled: Boolean = true) {
+fun PrefIcon(icon: ImageVector, enabled: Boolean = true, modifier: Modifier = Modifier) {
     if (LocalSettingsStyle.current) {
         Box(Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
+            Icon(icon, null, modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
         }
         return
     }
     Icon(
         icon,
         contentDescription = null,
-        modifier = Modifier.size(24.dp),
+        modifier = modifier.size(24.dp),
         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.84f else 0.38f),
     )
 }
 
 @Composable
-fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = null, enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: @Composable (() -> Unit)? = null, showChevron: Boolean = true) {
+fun PreferenceItem(
+    title: String,
+    summary: String? = null,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+    trailing: @Composable (() -> Unit)? = null,
+    showChevron: Boolean = true,
+    iconModifier: Modifier = Modifier,
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
             .clip(RoundedCornerShape(16.dp))
@@ -581,7 +590,7 @@ fun PreferenceItem(title: String, summary: String? = null, icon: ImageVector? = 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
-        if (icon != null) PrefIcon(icon, enabled)
+        if (icon != null) PrefIcon(icon, enabled, iconModifier)
         Column(Modifier.weight(1f)) {
             Text(title, style = preferenceTitleStyle(), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
             if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

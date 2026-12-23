@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -76,12 +78,16 @@ internal fun PinnedSourcesRail(
     onAddSource: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClickSource: ((GroupedSource) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val activeGroupKey = (mode as? CatalogMode.SourceScope)?.groupKey
-    val listState = rememberLazyListState()
     val reduceMotion = LocalReduceMotion.current
 
+    val previousScope = remember(listState) { mutableStateOf(activeGroupKey) }
     LaunchedEffect(activeGroupKey, railSources) {
+        // Reopening Discover should keep a manually scrolled strip.
+        if (activeGroupKey == null && previousScope.value == null) return@LaunchedEffect
+        previousScope.value = activeGroupKey
         val targetIndex = if (activeGroupKey == null) {
             0
         } else {

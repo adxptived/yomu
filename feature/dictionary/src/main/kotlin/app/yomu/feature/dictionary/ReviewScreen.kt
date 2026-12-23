@@ -1,5 +1,7 @@
 package app.yomu.feature.dictionary
 
+import app.yomu.core.ui.components.ExpandVisibility
+import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -173,13 +175,6 @@ private fun SwipeCard(
     val scope = rememberCoroutineScope()
     val reduceMotion = LocalReduceMotion.current
     val threshold = with(LocalDensity.current) { 120.dp.toPx() }
-    val rotation by animateFloatAsState(
-        targetValue = if (flipped) 180f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(320, easing = GlassEase),
-        label = "flip",
-    )
-    val density = LocalDensity.current.density
-    val faceFlipped = if (reduceMotion) flipped else rotation > 90f
     val swipeRatio = (abs(offset.value) / threshold).coerceIn(0f, 1f)
     val verdictTint = when {
         offset.value > 8f -> MaterialTheme.colorScheme.primary.copy(alpha = 0.20f * swipeRatio)
@@ -191,8 +186,6 @@ private fun SwipeCard(
             .offset { IntOffset(offset.value.roundToInt(), 0) }
             .graphicsLayer {
                 rotationZ = if (reduceMotion) 0f else offset.value / 40f
-                rotationY = if (reduceMotion) 0f else rotation
-                cameraDistance = 12f * density
             }
             .draggable(
                 orientation = Orientation.Horizontal,
@@ -215,11 +208,11 @@ private fun SwipeCard(
         contentAlignment = Alignment.Center,
     ) {
         YomuCard(
-            Modifier.fillMaxSize().graphicsLayer { rotationY = if (!reduceMotion && rotation > 90f) 180f else 0f },
+            Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Box(Modifier.fillMaxSize().background(verdictTint).padding(Dimens.xl), contentAlignment = Alignment.Center) {
-                content(faceFlipped)
+                key(key) { content(flipped) }
             }
         }
     }
@@ -239,17 +232,18 @@ private fun CardFace(card: ReviewCard, flipped: Boolean, onSpeak: () -> Unit) {
         when (card.mode) {
             ReviewMode.WORD_TO_TRANSLATION -> {
                 Text(w.term, style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
-                if (flipped) Answer(meaning)
+                ExpandVisibility(flipped) { Answer(meaning) }
             }
             ReviewMode.TRANSLATION_TO_WORD -> {
                 Text(meaning, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                if (flipped) Answer(w.term)
+                ExpandVisibility(flipped) { Answer(w.term) }
             }
             ReviewMode.CLOZE -> {
                 val ctx = w.context.orEmpty()
                 val blanked = ctx.replace(Regex(Regex.escape(w.term), RegexOption.IGNORE_CASE), "_____")
                 Text(if (flipped) ctx else blanked, style = MaterialTheme.typography.titleLarge.copy(fontStyle = FontStyle.Italic), textAlign = TextAlign.Center)
-                if (flipped) Answer(w.term + if (meaning.isNotBlank()) " — $meaning" else "") else if (meaning.isNotBlank()) Text(meaning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.m))
+                ExpandVisibility(flipped) { Answer(w.term + if (meaning.isNotBlank()) " — $meaning" else "") }
+                if (!flipped && meaning.isNotBlank()) Text(meaning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = Dimens.m))
             }
         }
         GlassIconButton(onClick = onSpeak, modifier = Modifier.padding(top = Dimens.m)) { Icon(Icons.AutoMirrored.Filled.VolumeUp, stringResource(R.string.dict_speak)) }

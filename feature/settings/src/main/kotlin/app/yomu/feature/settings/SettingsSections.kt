@@ -1,5 +1,8 @@
 package app.yomu.feature.settings
 
+import androidx.compose.animation.core.animateDpAsState
+import app.yomu.core.ui.components.motionSpec
+import androidx.compose.animation.core.tween
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -674,10 +677,13 @@ private fun AccentPicker(selected: Accent, custom: Long, amoled: Boolean, dimmed
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val color = swatches.getValue(a)
+                val inset = animateDpAsState(
+                    if (isSelected) 5.dp else 0.dp, motionSpec(tween(380)), label = "accent-rim",
+                )
                 Box(
                     Modifier.size(46.dp)
-                        .border(if (isSelected) 2.5.dp else 0.dp, if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
-                        .padding(if (isSelected) 5.dp else 0.dp)
+                        .border(inset.value / 2, if (inset.value > 0.dp) MaterialTheme.colorScheme.onSurface else Color.Transparent, CircleShape)
+                        .padding(inset.value)
                         .clip(CircleShape)
                         .background(
                             if (a == Accent.CUSTOM) {

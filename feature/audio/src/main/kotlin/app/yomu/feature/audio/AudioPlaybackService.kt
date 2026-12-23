@@ -135,6 +135,7 @@ class AudioPlaybackService : MediaSessionService() {
     private var saveJob: Job? = null
     private var sleepJob: Job? = null
     private var sleepAt = 0L
+    private var sleepDurationMs = 0L
     private var sleepChapter = false
     private var listeningSince = 0L
     private var pausedAt = 0L
@@ -1031,10 +1032,12 @@ class AudioPlaybackService : MediaSessionService() {
         sleepVolume = 1f
         player.volume = gainFactor
         sleepAt = 0
+        sleepDurationMs = 0L
         sleepChapter = false
         when {
             minutes > 0 -> {
-                sleepAt = System.currentTimeMillis() + minutes * 60_000L
+                sleepDurationMs = minutes * 60_000L
+                sleepAt = System.currentTimeMillis() + sleepDurationMs
                 sleepJob = scope.launch {
                     delay(minutes * 60_000L - SLEEP_FADE_MS)
                     // Fade out instead of cutting off mid-sentence.
@@ -1048,6 +1051,7 @@ class AudioPlaybackService : MediaSessionService() {
                     sleepVolume = 1f
                     player.volume = gainFactor
                     sleepAt = 0
+                    sleepDurationMs = 0L
                     publish()
                 }
             }
@@ -1078,6 +1082,7 @@ class AudioPlaybackService : MediaSessionService() {
             Bundle().apply {
                 putLong(KEY_BOOK, loading ?: book?.id ?: -1)
                 putLong(KEY_SLEEP_AT, sleepAt)
+                putLong(KEY_SLEEP_DURATION, sleepDurationMs)
                 putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
                 putBoolean(KEY_SKIP_SILENCE, skipSilence)
                 putString(KEY_SOURCE, syncSource.name)
@@ -1122,6 +1127,7 @@ class AudioPlaybackService : MediaSessionService() {
                         Bundle().apply {
                             putLong(KEY_BOOK, expectedLoading ?: book?.id ?: -1)
                             putLong(KEY_SLEEP_AT, sleepAt)
+                            putLong(KEY_SLEEP_DURATION, sleepDurationMs)
                             putBoolean(KEY_SLEEP_CHAPTER, sleepChapter)
                             putBoolean(KEY_SKIP_SILENCE, skipSilence)
                             putString(KEY_SOURCE, resolved.name)
@@ -1307,6 +1313,7 @@ class AudioPlaybackService : MediaSessionService() {
         const val KEY_BOOK = "book"
         const val KEY_PLAY = "play"
         const val KEY_MINUTES = "minutes"
+        const val KEY_SLEEP_DURATION = "sleepDurationMs"
         const val KEY_SLEEP_AT = "sleepAt"
         const val KEY_SLEEP_CHAPTER = "sleepChapter"
         const val KEY_ERROR = "error"

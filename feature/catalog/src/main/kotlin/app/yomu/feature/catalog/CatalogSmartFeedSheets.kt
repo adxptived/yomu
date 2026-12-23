@@ -407,6 +407,7 @@ internal fun SourcesManagerContent(
                                     val current = stringResource(sourcesLayout.labelRes())
                                     CircleIconButton(
                                         icon = sourcesLayout.icon(),
+                                        glyph = { LayoutGlyph(sourcesLayout) },
                                         contentDescription = stringResource(R.string.sources_change_layout),
                                         modifier = Modifier.semantics { stateDescription = current },
                                         size = 36.dp,

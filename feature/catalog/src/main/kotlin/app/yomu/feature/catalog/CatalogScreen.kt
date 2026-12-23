@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.turnOnChange
 import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
@@ -1121,8 +1122,8 @@ private fun CollapsibleHeader(text: String, open: Boolean, onToggle: () -> Unit)
     ) {
         Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
         Icon(
-            if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-            null,
+            Icons.Filled.ExpandMore,
+            null, Modifier.turnOnChange(open),
             tint = MaterialTheme.colorScheme.primary,
         )
     }

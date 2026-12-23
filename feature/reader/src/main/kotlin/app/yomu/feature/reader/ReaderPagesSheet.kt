@@ -222,9 +222,11 @@ internal fun PagesSheet(
 
 /** Small preview of a comic page, decoded by Coil. */
 @Composable
-internal fun MangaPageThumb(controller: MangaController, index: Int) {
+internal fun MangaPageThumb(controller: MangaController, index: Int, previewOnly: Boolean = false) {
     val file by produceState<File?>(null, controller, index) {
-        value = withContext(Dispatchers.IO) { runCatching { controller.file(index) }.getOrNull() }
+        value = withContext(Dispatchers.IO) {
+            runCatching { if (previewOnly) controller.previewFile(index) else controller.file(index) }.getOrNull()
+        }
     }
     val f = file
     if (f != null) {

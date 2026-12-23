@@ -148,4 +148,16 @@ class MangaSlotMoveTest {
         assertEquals(3, behind.remapSlot(before, 2, 1))
         assertEquals(ahead.total - 1, ahead.remapSlot(before, before.total - 1, 3))
     }
+
+    @Test
+    fun `rangeOf returns full spread range and null for breaks`() {
+        val spreads = listOf(intArrayOf(0), intArrayOf(1, 2), intArrayOf(3, 4))
+        val layout = Layout(5, hasPrev = false, spreads = spreads, breaks = mapOf(2 to "Chapter 2"))
+        // [0], [1,2], |break|, [3,4], |end|
+        assertEquals(0..0, layout.rangeOf(0))
+        assertEquals(1..2, layout.rangeOf(1))
+        assertNull(layout.rangeOf(2))
+        assertEquals(3..4, layout.rangeOf(3))
+        assertNull(layout.rangeOf(4))
+    }
 }

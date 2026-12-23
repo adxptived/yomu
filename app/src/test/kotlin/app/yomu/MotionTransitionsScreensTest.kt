@@ -516,5 +516,14 @@ class MotionTransitionsScreensTest {
         captureScreenRoboImage("build/outputs/roborazzi/motion_audit/tabs_12_end.png")
         compose.onNodeWithText("Settings pane").assertIsDisplayed()
         compose.onAllNodesWithText("Library pane").assertCountEquals(0)
+        compose.mainClock.autoAdvance = false
+        for (tab in listOf("Library", "Settings", "Library", "Settings", "Library")) {
+            compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab) and hasText(tab)).performClick()
+            compose.mainClock.advanceTimeBy(if (tab == "Library") 90 else 210)
+        }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Library pane").assertIsDisplayed()
+        compose.onAllNodesWithText("Settings pane").assertCountEquals(0)
     }
 }

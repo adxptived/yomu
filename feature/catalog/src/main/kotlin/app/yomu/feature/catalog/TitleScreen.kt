@@ -1,5 +1,9 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.rememberActionMotion
+import androidx.compose.ui.graphics.graphicsLayer
+import app.yomu.core.ui.components.ResultIcon
+import app.yomu.core.ui.components.turnOnChange
 import app.yomu.domain.model.ReadingStatus
 import app.yomu.data.source.SourceInfo
 import app.yomu.core.ui.components.FilterSheetBody
@@ -469,7 +473,7 @@ private fun TitleContent(
                             GlassIconButton(onClick = {
                                 toggleFavorite(e)
                             }) {
-                                PopIcon(
+                                ResultIcon(
                                     on = e.favorite,
                                     onIcon = Icons.Filled.Favorite,
                                     offIcon = Icons.Filled.FavoriteBorder,
@@ -707,7 +711,10 @@ private fun TitleContent(
                             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                         ) {
                             ToolbarPill(
-                                icon = if (e.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                icon = Icons.Filled.FavoriteBorder,
+                                leading = {
+                                    ResultIcon(e.favorite, Icons.Filled.Favorite, Icons.Filled.FavoriteBorder, null, Modifier.size(18.dp))
+                                },
                                 label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
                                 onClick = { toggleFavorite(e) },
                                 modifier = Modifier.weight(1f),
@@ -766,6 +773,7 @@ private fun TitleContent(
                         }
                         MetadataSummaryCard(
                             meta = meta,
+                            consumeLink = viewModel::consumeConfirmedLink,
                             details = trackerDetails,
                             onChange = onOpenMetadataMatch,
                             onReset = { viewModel.linkMetadata(null) },
@@ -907,7 +915,9 @@ private fun TitleContent(
                                 val reduce = LocalReduceMotion.current
                                 val inset = padding.calculateTopPadding() + Dimens.s
                                 val offset = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
+                                val locate = rememberActionMotion()
                                 GlassIconButton(onClick = {
+                                    locate.play()
                                     val heading = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chapters-title" }
                                     if (heading != null) scope.launch {
                                         val first = heading.index + if (missing.isNullOrEmpty()) 1 else 2
@@ -915,13 +925,19 @@ private fun TitleContent(
                                         else listState.animateScrollToItem(first + targetIndex, -offset)
                                     }
                                 }) {
-                                    Icon(Icons.Outlined.MyLocation, stringResource(R.string.title_jump_to_current))
+                                    Icon(Icons.Outlined.MyLocation, stringResource(R.string.title_jump_to_current),
+                                        Modifier.graphicsLayer {
+                                            scaleX = 1f - .15f * locate.progress
+                                            scaleY = scaleX
+                                        },
+                                    )
                                 }
                             }
                             GlassIconButton(onClick = { viewModel.updateDisplay { it.copy(descending = !it.descending) } }) {
                                 Icon(
-                                    if (display.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                                    Icons.Filled.ArrowUpward,
                                     stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
+                                    Modifier.turnOnChange(display.descending, duration = 200),
                                 )
                             }
                             GlassIconButton(onClick = { showDisplay = true }) {
@@ -1270,7 +1286,7 @@ private fun ChapterDisplaySheet(
                         )
                         if (selected) {
                             Icon(
-                                if (display.descending) Icons.Filled.ArrowDownward else Icons.Filled.ArrowUpward,
+                                Icons.Filled.ArrowUpward,
                                 stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -1353,7 +1369,7 @@ private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
             Box {
                 TextButton(onClick = { status = true }) {
                     Text(stringResource(mark.status?.markLabel() ?: R.string.title_my_status))
-                    Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp))
+                    Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp).turnOnChange(status, duration = 180))
                 }
                 YomuDropdownMenu(expanded = status, onDismissRequest = { status = false }) {
                     (ReadingStatus.entries + listOf<ReadingStatus?>(null)).forEach { option ->
@@ -1534,22 +1550,26 @@ private fun TitlePrimaryAction(
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
         val interaction = remember { MutableInteractionSource() }
+        val forward = rememberActionMotion()
         GlassButton(
             accent = true,
-            onClick = onRead,
+            onClick = { forward.play(); onRead() },
             interactionSource = interaction,
             modifier = Modifier.fillMaxWidth().clip(CircleShape).pressPulse(interaction, scaleOnPress = true),
         ) {
-            Icon(Icons.Filled.PlayArrow, null)
-            Text(
-                bookLabel ?: stringResource(
+            Icon(Icons.Filled.PlayArrow, null, Modifier.graphicsLayer {
+                translationX = 2.dp.toPx() * forward.progress
+            })
+            val chapterLabel = bookLabel ?: stringResource(
                     if (started) R.string.title_primary_continue else R.string.title_primary_start,
                     target?.name.orEmpty(),
-                ),
-                Modifier.padding(start = Dimens.s),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+                )
+            MotionContent(chapterLabel, label = "continue-chapter") { text ->
+                Text(
+                    text, Modifier.padding(start = Dimens.s),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         if (hasPages && target != null && target.lastPageRead > 0) {
             // The button already names the chapter; only the page it will resume on is new information.
@@ -1591,7 +1611,7 @@ private fun Description(text: String) {
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var overflow by remember(text) { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(Dimens.l).animateContentSize(animationSpec = motionSpec())
+        Modifier.fillMaxWidth().padding(Dimens.l).animateContentSize(animationSpec = motionSpec(tween(240)))
             .clickable(enabled = overflow || expanded) { expanded = !expanded },
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
@@ -1683,6 +1703,8 @@ private fun ChapterRow(
             }
         },
         trailingContent = {
+            val sink = animateMotionFloat(if (downloadState == RowDownload.QUEUED) 1f else 0f, "chapter-queued")
+            val complete = animateMotionFloat(if (downloadState == RowDownload.DONE) 1f else 0f, "chapter-ready")
             MotionContent(downloadState, label = "chapter-download") { st ->
                 when (st) {
                     RowDownload.FAILED -> GlassIconButton(onClick = onDownload) { Icon(Icons.Filled.ErrorOutline, stringResource(CoreR.string.retry), tint = MaterialTheme.colorScheme.error) }
@@ -1690,8 +1712,22 @@ private fun ChapterRow(
                         val progress by animateMotionFloat(pending?.progress ?: 0f, label = "chapter-progress")
                         CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                     }
-                    RowDownload.QUEUED -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Downloading, stringResource(R.string.download_queued)) }
-                    RowDownload.DONE -> GlassIconButton(onClick = onDelete) { Icon(Icons.Filled.DownloadDone, stringResource(R.string.delete_download), tint = MaterialTheme.colorScheme.primary) }
+                    RowDownload.QUEUED -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Downloading, stringResource(R.string.download_queued),
+                            Modifier.graphicsLayer { translationY = -4.dp.toPx() * (1f - sink.value) },
+                        )
+                    }
+                    RowDownload.DONE -> GlassIconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Filled.DownloadDone, stringResource(R.string.delete_download),
+                            Modifier.graphicsLayer {
+                                scaleX = .68f + .32f * complete.value
+                                scaleY = scaleX
+                            },
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     RowDownload.NONE -> GlassIconButton(onClick = onDownload) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
                 }
             }

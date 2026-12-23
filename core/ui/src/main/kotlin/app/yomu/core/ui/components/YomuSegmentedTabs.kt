@@ -173,8 +173,9 @@ fun YomuSegmentedTabs(
                 return idx to cont
             }
 
-            fun finishDrag() {
+            fun finishDrag(commit: Boolean) {
                 val endPos = draggingPos
+                if (commit && endPos != null && lastIndex != currentSelected) currentOnSelect(currentTabs[lastIndex].key)
                 scope.launch {
                     if (!reduce && endPos != null) indicatorPos.snapTo(endPos)
                     draggingPos = null
@@ -189,11 +190,10 @@ fun YomuSegmentedTabs(
                     if (idx != lastIndex) {
                         lastIndex = idx
                         haptic.tick()
-                        currentOnSelect(currentTabs[idx].key)
                     }
                 },
-                onDragEnd = ::finishDrag,
-                onDragCancel = ::finishDrag,
+                onDragEnd = { finishDrag(true) },
+                onDragCancel = { finishDrag(false) },
                 onHorizontalDrag = { change, _ ->
                     change.consume()
                     val (idx, cont) = resolve(change.position.x, size.width)
@@ -201,7 +201,6 @@ fun YomuSegmentedTabs(
                     if (idx != lastIndex) {
                         lastIndex = idx
                         haptic.tick()
-                        currentOnSelect(currentTabs[idx].key)
                     }
                 },
             )
@@ -259,6 +258,7 @@ private fun SegmentedTabsLayout(
     modifier: Modifier = Modifier,
     onSelect: (String) -> Unit,
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val gapPx = with(LocalDensity.current) { 2.dp.roundToPx() }
     val inset = with(LocalDensity.current) { 7.dp.roundToPx() }
     val minHeightPx = with(LocalDensity.current) { 36.dp.roundToPx() }
@@ -311,8 +311,10 @@ private fun SegmentedTabsLayout(
         val low = pos.toInt().coerceIn(0, (tabPlaceables.size - 1).coerceAtLeast(0))
         val high = (low + 1).coerceAtMost((tabPlaceables.size - 1).coerceAtLeast(0))
         val frac = pos - low
-        val indX = (lefts[low] + (lefts[high] - lefts[low]) * frac).roundToInt()
-        val indW = (tabPlaceables[low].width + (tabPlaceables[high].width - tabPlaceables[low].width) * frac)
+        val stretch = if (reduceMotion) 0 else
+            (minOf(tabPlaceables[low].width, tabPlaceables[high].width) * frac * (1f - frac)).roundToInt()
+        val indX = (lefts[low] + (lefts[high] - lefts[low]) * frac).roundToInt() - stretch / 2
+        val indW = (tabPlaceables[low].width + (tabPlaceables[high].width - tabPlaceables[low].width) * frac + stretch)
             .roundToInt()
             .coerceAtLeast(0)
         val indicatorPlaceable = indicatorMeasurables.firstOrNull()?.measure(Constraints.fixed(indW, (totalHeight - 2 * inset).coerceAtLeast(0)))

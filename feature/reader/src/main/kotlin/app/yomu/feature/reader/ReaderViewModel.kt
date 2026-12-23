@@ -856,10 +856,22 @@ class ReaderViewModel(
         val c = MangaController(pages)
         c.settings = mangaSettings.value
         c.page = page.coerceIn(0, (pages.count - 1).coerceAtLeast(0))
+        c.visibleRange = c.page..c.page
         // "Save mobile data": on mobile data only the next page of a chapter read from the network is preloaded.
         SourceConnectionResolver.preloadLimit(DataSaver.active, online)?.let { c.preloadLimit = it }
         _toc.value = emptyList()
-        _position.value = ReaderPosition(chapter = c.page, chapterCount = pages.count, page = c.page, pages = pages.count, chapterTitle = chapterOf)
+        val initialTotal = pageSeekFraction(c.page, pages.count)
+        _position.value = ReaderPosition(
+            chapter = c.page,
+            chapterCount = pages.count,
+            page = c.page,
+            pages = pages.count,
+            progression = initialTotal,
+            total = initialTotal,
+            bookPage = c.page + 1,
+            bookPages = pages.count,
+            chapterTitle = chapterOf,
+        )
         _content.value = UiState.Data(ReaderContent.Manga(c))
         lastPage = c.page
         // Where to tap: shown once per opened title (not again for every chapter).
@@ -1049,6 +1061,7 @@ class ReaderViewModel(
         SourceConnectionResolver.preloadLimit(DataSaver.active, online = true)?.let { controller.preloadLimit = it }
         val slice = session.slices.firstOrNull { it.chapterId == chapterId } ?: return false
         controller.page = slice.start + page.coerceIn(0, slice.pages - 1)
+        controller.visibleRange = controller.page..controller.page
         if (shifting != null) controller.restoreWindow(shifting)
         // The end page leads outside the window only when a chapter follows the last loaded one.
         val lastLoaded = loaded.last().id
@@ -1062,11 +1075,16 @@ class ReaderViewModel(
         lastChapterPage = controller.localPage
         lastChapterCount = controller.localCount
         lastPage = controller.page
+        val initialTotal = pageSeekFraction(controller.localPage, controller.localCount)
         _position.value = ReaderPosition(
             chapter = controller.localPage,
             chapterCount = controller.localCount,
             page = controller.localPage,
             pages = controller.localCount,
+            progression = initialTotal,
+            total = initialTotal,
+            bookPage = controller.localPage + 1,
+            bookPages = controller.localCount,
             chapterTitle = chapterOf,
         )
         _imageCanvas.value = true
@@ -1437,6 +1455,7 @@ class ReaderViewModel(
         val exactChars = whole && progress.bookTotal > 0
         val total = when {
             measuredPages && c.pagedBook -> pageSeekFraction(progress.bookPage, progress.bookPages)
+            scrollFraction != null && scrollFraction >= 0.999f -> 1f
             exactChars -> progress.bookOffset.toFloat() / progress.bookTotal.coerceAtLeast(1)
             else -> doc.totalProgression(chapter, progress.progression)
         }.coerceIn(0f, 1f)
@@ -1707,27 +1726,32 @@ class ReaderViewModel(
                 lastChapterPage = local
                 lastChapterCount = count
             }
-            val total = if (count <= 1) 1f else local / (count - 1).toFloat()
+            val total = pageSeekFraction(local, count)
+            val lastVisibleLocal = controller.localVisibleRange.last
             hereLocator = Locator(chapter = local, progression = 0f, totalProgression = total, onlineChapterId = chapter.id)
             _position.value = ReaderPosition(
                 chapter = local, chapterCount = count, page = local, pages = count, progression = total, total = total,
                 bookPage = local + 1, bookPages = count, chapterTitle = chapterOf,
             )
             // Incognito: an online chapter is not marked read either.
-            queueOnlineProgress(chapter.id, local, finished = count > 0 && local >= count - 1)
+            queueOnlineProgress(chapter.id, lastVisibleLocal, finished = count > 0 && lastVisibleLocal >= count - 1)
             return
         }
         // A local publication: the pager spans the whole file.
         val count = controller.count
-        val total = if (count <= 1) 1f else flat / (count - 1).toFloat()
+        val total = pageSeekFraction(flat, count)
+        val lastVisibleFlat = controller.localVisibleRange.last
         hereLocator = Locator(chapter = flat, progression = 0f, totalProgression = total)
         _position.value = ReaderPosition(
             chapter = flat, chapterCount = count, page = flat, pages = count, progression = total, total = total,
             bookPage = flat + 1, bookPages = count,
         )
         scheduleSave(Locator(chapter = flat, progression = 0f, totalProgression = total))
-        if (flat >= count - 1) {
-            viewModelScope.launch(ScreenErrors) { delay(400); if (lastPage >= count - 1) markFinishedQuietly() }
+        if (lastVisibleFlat >= count - 1) {
+            viewModelScope.launch(ScreenErrors) {
+                delay(400)
+                if (controller.localVisibleRange.last >= count - 1) markFinishedQuietly()
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 package app.yomu.feature.downloads
 
+import app.yomu.core.ui.components.ExpandVisibility
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -749,11 +750,11 @@ private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsVie
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                if (s.active) {
-                    TextButton(onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
+                ExpandVisibility(s.active) {
+                    TextButton(enabled = s.active, onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
                 }
-                if (s.paused > 0) {
-                    TextButton(onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
+                ExpandVisibility(s.paused > 0) {
+                    TextButton(enabled = s.paused > 0, onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
                 }
                 if (s.failed > 0) TextButton(onClick = vm::retryFailed) { ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all) }
             }

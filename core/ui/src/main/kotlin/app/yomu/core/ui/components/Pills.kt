@@ -199,7 +199,7 @@ fun GlassPill(
 
 /** A rounded toolbar button with an icon and a label (Filter · Sort); [badge] > 0 shows a small counter. */
 @Composable
-fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0) {
+fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0, leading: (@Composable () -> Unit)? = null) {
     val active = badge > 0
     GlassPill(onClick = onClick, selected = active, modifier = modifier) {
         Row(
@@ -207,7 +207,7 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(icon, null, Modifier.size(18.dp))
+            if (leading != null) leading() else Icon(icon, null, Modifier.size(18.dp))
             Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (active) {
                 Box(
@@ -230,6 +230,7 @@ fun CircleIconButton(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     size: androidx.compose.ui.unit.Dp = Dimens.touch - 4.dp,
+    glyph: (@Composable () -> Unit)? = null,
 ) {
     GlassPill(
         onClick = onClick,
@@ -237,7 +238,9 @@ fun CircleIconButton(
         contentColor = if (highlighted) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.minimumInteractiveComponentSize().size(size).semantics { this.contentDescription = contentDescription },
     ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, null, Modifier.size(if (size >= Dimens.touch) 22.dp else 20.dp)) }
+        Box(contentAlignment = Alignment.Center) {
+            if (glyph != null) glyph() else Icon(icon, null, Modifier.size(if (size >= Dimens.touch) 22.dp else 20.dp))
+        }
     }
 }
 

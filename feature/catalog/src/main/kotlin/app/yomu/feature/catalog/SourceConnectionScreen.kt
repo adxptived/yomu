@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ExpandVisibility
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
@@ -542,6 +543,14 @@ internal fun SourceLinkField(
                     }
                 }
             }
+        }
+        ExpandVisibility(repository && method == null && link.isNotBlank()) {
+            Text(
+                stringResource(R.string.source_repo),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = Dimens.m),
+            )
         }
         typeSelector?.invoke()
         if (onPickFolder == null && !repository && (link.isNotBlank() || method != null)) GlassButton(

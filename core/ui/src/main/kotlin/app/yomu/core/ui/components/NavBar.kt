@@ -1,5 +1,11 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import app.yomu.core.ui.theme.isDarkScheme
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
@@ -101,7 +107,7 @@ class NavResumeAction(val title: String, val onResume: () -> Unit, val onDetails
 
 /** One destination of the navigation bar or rail; [badge] puts a small dot on its icon (an update in Settings). */
 @Immutable
-data class NavItem(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: Boolean = false)
+data class NavItem(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val badge: Boolean = false, val tab: NavTab? = null)
 
 /**
  * The top-level sections in their default order. In Settings → Navigation bar the user can reorder them and hide all
@@ -135,7 +141,7 @@ enum class NavTab(@StringRes val label: Int, val icon: ImageVector, val selected
 }
 
 @Composable
-fun NavTab.item(): NavItem = NavItem(stringResource(label), icon, selectedIcon)
+fun NavTab.item(): NavItem = NavItem(stringResource(label), icon, selectedIcon, tab = this)
 
 /**
  * A floating pill above the system navigation. Its box is transparent: on the top-level screens the content runs on
@@ -259,6 +265,12 @@ private fun NavResumeButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.nav_continue_reading_content_description, action.title)
+    val reduceResume = LocalReduceMotion.current
+    var tapped by remember { mutableStateOf(false) }
+    val impulse by animateFloatAsState(
+        if (tapped) 1f else 0f, motionSpec(tween(80)), label = "resume-forward",
+        finishedListener = { tapped = false },
+    )
     val interaction = remember { MutableInteractionSource() }
     val fraction = action.progress?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
     val locale = LocalConfiguration.current.locales[0]
@@ -286,7 +298,7 @@ private fun NavResumeButton(
                         interactionSource = interaction,
                         indication = if (LocalReduceMotion.current) LocalIndication.current else null,
                         role = Role.Button,
-                        onClick = action.onResume,
+                        onClick = { tapped = !reduceResume; action.onResume() },
                         onLongClickLabel = stringResource(R.string.nav_open_details),
                         onLongClick = {
                             haptic.perform()
@@ -306,16 +318,16 @@ private fun NavResumeButton(
                     ),
                 )
                 if (fraction != null) {
-                    val sweep by animateMotionFloat(fraction, "resume-progress")
+                    val sweep = key(action.title) { animateMotionFloat(fraction, "resume-progress") }
                     Spacer(Modifier.size(diameter - 6.dp).drawBehind {
                         val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round)
                         drawCircle(colors.onSurface.copy(alpha = 0.10f), style = stroke)
-                        drawArc(colors.primary, -90f, 360f * sweep, false, style = stroke)
+                        drawArc(colors.primary, -90f, 360f * sweep.value, false, style = stroke)
                     })
                 }
                 Icon(
                     ResumeGlyph, null,
-                    Modifier.size(minOf(24.dp, diameter - 26.dp)),
+                    Modifier.size(minOf(24.dp, diameter - 26.dp)).graphicsLayer { translationX = impulse * 1.dp.toPx() },
                     tint = colors.onSurface,
                 )
             }
@@ -330,6 +342,9 @@ private fun NavResumeButton(
         )
     }
 }
+
+/** Used by the isolated planQa benchmark to compare the original dock with the moving one. */
+val LocalAnimatedDock = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 @Composable
 private fun NavBarItems(
@@ -346,6 +361,12 @@ private fun NavBarItems(
     val iconsOnly = configuration.screenWidthDp < 520 && configuration.fontScale >= 1.35f
     val interactions = rememberPressReports(items.size, onPress)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val lastTab = remember { intArrayOf(selected) }
+    val direction = remember(selected) {
+        val sign = if ((selected < lastTab[0]) != rtl) -1 else 1
+        lastTab[0] = selected
+        sign
+    }
     val currentSelected by rememberUpdatedState(selected)
     val currentOnPress by rememberUpdatedState(onPress)
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -356,6 +377,7 @@ private fun NavBarItems(
     val badgeText = stringResource(R.string.nav_badge)
     val labelStyle = if (showLabels) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall
     val iconSize = FloatingNavBarDefaults.iconSize(showLabels)
+    val animatedDock = LocalAnimatedDock.current
     Row(
         modifier = modifier.let { m ->
             if (items.size <= 1) m else m.pointerInput(items.size, rtl) {
@@ -383,11 +405,6 @@ private fun NavBarItems(
     ) {
         items.forEachIndexed { i, item ->
             val chosen = i == selected
-            val fraction by animateFloatAsState(
-                if (chosen) 1f else 0f,
-                motionSpec(tween(130, easing = GlassEase)),
-                label = "dock-selection",
-            )
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight()
                     .selectable(
@@ -408,8 +425,15 @@ private fun NavBarItems(
                     Modifier.size(iconSize)
                         .then(if (item.badge) Modifier.badgeDot(colors.error, colors.surfaceContainerHigh) else Modifier),
                 ) {
-                    Icon(item.icon, null, Modifier.size(iconSize).graphicsLayer { alpha = 1f - fraction }, tint = muted)
-                    Icon(item.selectedIcon, null, Modifier.size(iconSize).graphicsLayer { alpha = fraction }, tint = selectedInk)
+                    if (!animatedDock) {
+                        val weight by animateFloatAsState(
+                            if (chosen) 1f else 0f, motionSpec(tween(130, easing = GlassEase)), label = "dock-baseline",
+                        )
+                        Icon(item.icon, null, Modifier.size(iconSize).graphicsLayer { alpha = 1f - weight }, tint = muted)
+                        Icon(item.selectedIcon, null, Modifier.size(iconSize).graphicsLayer { alpha = weight }, tint = selectedInk)
+                    } else key(item.tab) {
+                        DockIcon(item, chosen, selectedInk, Modifier.size(iconSize), direction, muted)
+                    }
                 }
                 if (!iconsOnly) {
                     Text(
@@ -467,24 +491,53 @@ fun YomuNavRail(
     val palette = incognitoPalette()
     val indicatorColor = if (incognito) palette.selectionFill else MaterialTheme.colorScheme.glassSelection()
     val selectedInk = if (incognito) palette.selectedInk else MaterialTheme.colorScheme.onSurface
+    val centers = remember(items.map { it.tab }) { mutableStateMapOf<Int, Float>() }
+    var origin by remember { mutableStateOf(0f) }
+    val position = animateFloatAsState(selected.toFloat(), motionSpec(tween(300, easing = GlassEase)), label = "rail-position")
     NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = modifier.fillMaxHeight()) {
         Spacer(Modifier.height(Dimens.m))
-        items.forEachIndexed { index, item ->
-            val isSelected = index == selected
-            NavigationRailItem(
-                selected = isSelected,
-                onClick = { onSelect(index) },
-                interactionSource = interactions[index],
-                icon = {
-                    BadgedBox(badge = { if (item.badge) Badge() }) { Icon(if (isSelected) item.selectedIcon else item.icon, contentDescription = null) }
-                },
-                label = { Text(item.label) },
-                colors = NavigationRailItemDefaults.colors(
-                    indicatorColor = indicatorColor,
-                    selectedIconColor = selectedInk,
-                    selectedTextColor = selectedInk,
-                ),
-            )
+        Column(
+            Modifier.onGloballyPositioned { origin = it.positionInRoot().y }.drawBehind {
+                if (selected !in items.indices) return@drawBehind
+                val pos = position.value.coerceIn(0f, items.lastIndex.toFloat())
+                val low = pos.toInt()
+                val fraction = pos - low
+                val start = centers[low] ?: return@drawBehind
+                val end = centers[low + 1] ?: start
+                val y = start + (end - start) * fraction - origin
+                val h = 32.dp.toPx() + (end - start) * fraction * (1f - fraction)
+                val w = 56.dp.toPx().coerceAtMost(size.width)
+                drawRoundRect(indicatorColor, Offset(center.x - w / 2, y - h / 2), Size(w, h), CornerRadius(h / 2))
+            },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items.forEachIndexed { index, item ->
+                val isSelected = index == selected
+                NavigationRailItem(
+                    selected = isSelected,
+                    onClick = { onSelect(index) },
+                    interactionSource = interactions[index],
+                    icon = {
+                        BadgedBox(badge = { if (item.badge) Badge() }) {
+                            key(item.tab) {
+                                DockIcon(
+                                    item, isSelected, androidx.compose.material3.LocalContentColor.current,
+                                    Modifier.size(24.dp).onGloballyPositioned {
+                                        centers[index] = it.positionInRoot().y + it.size.height / 2f
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    label = { Text(item.label) },
+                    colors = NavigationRailItemDefaults.colors(
+                        indicatorColor = Color.Transparent,
+                        selectedIconColor = selectedInk,
+                        selectedTextColor = selectedInk,
+                    ),
+                )
+            }
         }
         if (resume != null) {
             Spacer(Modifier.height(Dimens.s))

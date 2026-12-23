@@ -1,5 +1,13 @@
 package app.yomu.feature.reader
 
+import app.yomu.core.ui.components.rememberActionMotion
+import androidx.compose.animation.Crossfade
+import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.searchRevealContent
+import app.yomu.core.ui.components.ResultIcon
+import app.yomu.core.ui.components.CancelableSearchField
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import android.content.Intent
@@ -326,6 +334,7 @@ fun ReaderScreen(
     var pageNote by remember { mutableStateOf<PageNoteTarget?>(null) }
     var lookup by remember { mutableStateOf<LookupRequest?>(null) }
     var lookupAnchor by remember { mutableStateOf<Rect?>(null) }
+    var typing by rememberSaveable { mutableStateOf(false) }
     var searchSeed by rememberSaveable { mutableStateOf("") }
     var seekDrag by remember { mutableStateOf<Float?>(null) }
     var sideSeekDrag by remember(common.navigator, content) { mutableStateOf<Float?>(null) }
@@ -512,15 +521,15 @@ fun ReaderScreen(
     ReaderWindowEffects(liveCommon, chrome || sheet != ReaderSheet.NONE, lastInteraction)
 
     // Auto-hide is opt-in. Changing the delay cancels any timer already in flight.
-    LaunchedEffect(chrome, common.autoHideMenuSeconds, lastInteraction, sheet, quickPanel, jumpMode, seekDrag != null, selection != null, wordTap != null) {
+    LaunchedEffect(chrome, typing, common.autoHideMenuSeconds, lastInteraction, sheet, quickPanel, jumpMode, seekDrag != null, selection != null, wordTap != null) {
         if (jumpMode != null) return@LaunchedEffect
-        val busy = selection != null || wordTap != null
+        val busy = typing || selection != null || wordTap != null
         if (chrome && sheet == ReaderSheet.NONE && !quickPanel && seekDrag == null && !busy && common.autoHideMenuSeconds > 0) {
             delay(common.autoHideMenuSeconds * 1000L)
             viewModel.chromeVisible.value = false
         }
     }
-    LaunchedEffect(chrome) { if (!chrome) quickPanel = false }
+    LaunchedEffect(chrome) { if (!chrome) { quickPanel = false; typing = false } }
     // A page menu carries a physical page and engine capability snapshot. Never leave it attached to the previous
     // controller while a chapter/window replacement is settling, otherwise a tap can run an action on stale content.
     LaunchedEffect(data, position.chapter, position.page) { viewModel.pageMenu.value = null }
@@ -1078,9 +1087,16 @@ fun ReaderScreen(
 
         val sidePreview = sideSeekDrag.takeIf { sheet == ReaderSheet.NONE }
         val drag = sidePreview ?: seekDrag
-        val sliderBounds = if (sidePreview != null) sideSliderBounds else bottomSliderBounds
-        if (drag != null && sliderBounds != null) {
-            val v = drag
+        var verticalPreview by remember { mutableStateOf(false) }
+        if (drag != null) verticalPreview = sidePreview != null
+        val sliderBounds = if (verticalPreview) sideSliderBounds else bottomSliderBounds
+        var lastDrag by remember(data) { mutableStateOf<Float?>(null) }
+        if (drag != null && lastDrag != drag) lastDrag = drag
+        val previewVisibility = animateFloatAsState(
+            if (drag != null) 1f else 0f, motionSpec(tween(160, easing = GlassEase)), label = "seek-bubble",
+        )
+        if (lastDrag != null && sliderBounds != null && (drag != null || previewVisibility.value > 0f)) {
+            val v = drag ?: lastDrag!!
             val preview = viewModel.seekPreview(v, cpm)
             val manga = (data as? ReaderContent.Manga)?.controller
             val page = manga?.globalOfCurrent(preview.page - 1)
@@ -1099,8 +1115,11 @@ fun ReaderScreen(
                 LocalLayoutDirection.current == LayoutDirection.Rtl
             AnchoredSeekPreview(
                 preview, v, thumbnail, sliderBounds, viewportBounds, seekPanelTop,
-                vertical = sidePreview != null, reversed = reversed,
-                modifier = Modifier.matchParentSize(),
+                vertical = verticalPreview, reversed = reversed,
+                modifier = Modifier.matchParentSize().graphicsLayer {
+                    alpha = previewVisibility.value
+                    translationY = 6.dp.toPx() * (1f - alpha)
+                },
             )
         }
 
@@ -1113,19 +1132,20 @@ fun ReaderScreen(
         }
 
         // ---------------------------------------------------------------- top bar
+        val barDensity = LocalDensity.current
         bars.AnimatedVisibility(
             visible = { it },
             enter = if (reduceMotion) {
                 EnterTransition.None
             } else {
-                slideInVertically(tween(260, easing = YomuMotion.EmphasizedDecelerate)) { -it } +
-                    fadeIn(tween(220, easing = GlassEase))
+                slideInVertically(tween(160, easing = YomuMotion.EmphasizedDecelerate)) { with(barDensity) { -4.dp.roundToPx() } } +
+                    fadeIn(tween(160, easing = GlassEase))
             },
             exit = if (reduceMotion) {
                 ExitTransition.None
             } else {
-                slideOutVertically(tween(200, easing = YomuMotion.EmphasizedAccelerate)) { -it } +
-                    fadeOut(tween(180, easing = GlassEase))
+                slideOutVertically(tween(160, easing = YomuMotion.EmphasizedAccelerate)) { with(barDensity) { -4.dp.roundToPx() } } +
+                    fadeOut(tween(160, easing = GlassEase))
             },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
@@ -1299,17 +1319,18 @@ fun ReaderScreen(
                 enter = if (reduceMotion) {
                     EnterTransition.None
                 } else {
-                    slideInVertically(tween(260, easing = YomuMotion.EmphasizedDecelerate)) { it } +
+                    slideInVertically(tween(220, easing = YomuMotion.EmphasizedDecelerate)) { with(barDensity) { 6.dp.roundToPx() } } +
                         fadeIn(tween(220, easing = GlassEase))
                 },
                 exit = if (reduceMotion) {
                     ExitTransition.None
                 } else {
-                    slideOutVertically(tween(200, easing = YomuMotion.EmphasizedAccelerate)) { it } +
-                        fadeOut(tween(180, easing = GlassEase))
+                    slideOutVertically(tween(160, easing = YomuMotion.EmphasizedAccelerate)) { with(barDensity) { 6.dp.roundToPx() } } +
+                        fadeOut(tween(160, easing = GlassEase))
                 },
             ) {
                 val pdfController = (data as? ReaderContent.Pdf)?.controller
+                val mangaController = (data as? ReaderContent.Manga)?.controller
                 val textController = (data as? ReaderContent.Text)?.controller
                 val viewportBookmarkMarks by produceState(
                     emptyList<Float>(), textController, bookmarks, position.viewportSeek, textReady, chapterStarts, position.bookPages,
@@ -1321,6 +1342,7 @@ fun ReaderScreen(
                     }
                 }
                 val spread = pdfController?.visiblePages(position.page)?.takeIf { it.first < it.last }
+                    ?: mangaController?.localVisibleRange?.takeIf { it.first < it.last }
                 ReaderControlsTheme(common.transparentBars, readingLight) {
                     Column(Modifier.fillMaxWidth()) {
                         if (canLockZoom && sheet == ReaderSheet.NONE && !quickPanel) {
@@ -1340,44 +1362,72 @@ fun ReaderScreen(
                                 }
                             }
                         }
-                        ReaderBottomBar(
-                            navLabels = navLabels,
-                            backdrop = backdrop,
-                            paper = readingBackground.takeIf { paperControls },
-                            preview = paperPreview,
-                            position = position,
-                            marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
-                            chapterMarks = chapterStarts,
-                            isText = data is ReaderContent.Text,
-                            pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
-                            isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
-                            spread = spread,
-                            reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
-                            canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
-                            canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
-                            cpm = cpm,
-                            onDrag = { seekDrag = it },
-                            onPanelTop = { seekPanelTop = it },
-                            onSliderBounds = { bottomSliderBounds = it },
-                            onSeek = viewModel::seekTotal,
-                            onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
-                            onGoToPage = { jumpMode = it },
-                            onPrevChapter = viewModel::prevChapter,
-                            onNextChapter = viewModel::nextChapter,
-                            bookmarked = bookmarkedHere,
-                            autoScroll = autoScroll,
-                            actions = barActions,
-                            onMore = { sheet = ReaderSheet.MORE },
-                            onBarAction = { action ->
-                                when (action) {
-                                    ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
-                                    ReaderBarAction.SEARCH -> { searchSeed = ""; sheet = ReaderSheet.SEARCH }
-                                    ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
-                                    ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
-                                    ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
+                        val focus = remember { FocusRequester() }
+                        var draft by rememberSaveable { mutableStateOf("") }
+                        BackHandler(typing) { typing = false }
+                        SearchTransition(typing, focus, openMillis = 320, alignment = Alignment.BottomCenter) { input ->
+                            if (input) {
+                                Column(
+                                    Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(Dimens.l)
+                                        .glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge)
+                                        .padding(Dimens.s),
+                                ) {
+                                    Text(stringResource(R.string.reader_search), style = MaterialTheme.typography.titleSmall,
+                                        modifier = Modifier.searchRevealContent().padding(horizontal = Dimens.l))
+                                    CancelableSearchField(
+                                        query = draft,
+                                        onQueryChange = { draft = it },
+                                        placeholder = stringResource(R.string.reader_search_hint),
+                                        focusRequester = focus,
+                                        onCancel = { typing = false },
+                                        onSearch = {
+                                            if (it.isNotBlank()) {
+                                                typing = false
+                                                searchSeed = it.trim()
+                                                sheet = ReaderSheet.SEARCH
+                                            }
+                                        },
+                                    )
                                 }
-                            },
-                        )
+                            } else ReaderBottomBar(
+                                navLabels = navLabels,
+                                backdrop = backdrop,
+                                paper = readingBackground.takeIf { paperControls },
+                                preview = paperPreview,
+                                position = position,
+                                marks = if (position.viewportSeek) viewportBookmarkMarks else remember(bookmarks) { bookmarks.map { it.locator.totalProgression } },
+                                chapterMarks = chapterStarts,
+                                isText = data is ReaderContent.Text,
+                                pageArrows = pdfController != null || (data is ReaderContent.Manga && !viewModel.isOnline),
+                                isOnlineManga = data is ReaderContent.Manga && viewModel.isOnline,
+                                spread = spread,
+                                reversed = data is ReaderContent.Manga && mangaSettings.direction == MangaDirection.RTL,
+                                canPrev = pdfController?.canTurnPage(false) ?: (position.chapter > 0 || hasPrev),
+                                canNext = pdfController?.canTurnPage(true) ?: (position.chapter < position.chapterCount - 1 || hasNext),
+                                cpm = cpm,
+                                onDrag = { seekDrag = it },
+                                onPanelTop = { seekPanelTop = it },
+                                onSliderBounds = { bottomSliderBounds = it },
+                                onSeek = viewModel::seekTotal,
+                                onSeekFailed = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.reader_seek_failed)) } },
+                                onGoToPage = { jumpMode = it },
+                                onPrevChapter = viewModel::prevChapter,
+                                onNextChapter = viewModel::nextChapter,
+                                bookmarked = bookmarkedHere,
+                                autoScroll = autoScroll,
+                                actions = barActions,
+                                onMore = { sheet = ReaderSheet.MORE },
+                                onBarAction = { action ->
+                                    when (action) {
+                                        ReaderBarAction.CHAPTERS -> sheet = ReaderSheet.TOC
+                                        ReaderBarAction.SEARCH -> { draft = searchState.query; typing = true }
+                                        ReaderBarAction.DISPLAY -> quickPanel = !quickPanel
+                                        ReaderBarAction.BOOKMARK -> { haptic.perform(); viewModel.toggleBookmark() }
+                                        ReaderBarAction.AUTOSCROLL -> { viewModel.toggleAutoScroll(); viewModel.chromeVisible.value = false }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1569,6 +1619,15 @@ fun ReaderScreen(
     if (data != null) jumpMode?.let { mode ->
         GoToPageDialog(
             initialMode = mode,
+            reverseThumbnails = data is ReaderContent.Manga &&
+                (mangaSettings.direction == MangaDirection.RTL) != (LocalLayoutDirection.current == LayoutDirection.Rtl),
+            thumbnail = when (val book = data) {
+                is ReaderContent.Manga -> { index ->
+                    MangaPageThumb(book.controller, book.controller.globalOfCurrent(index), previewOnly = true)
+                }
+                is ReaderContent.Pdf -> { index -> PdfPageThumb(book.controller, index) }
+                else -> null
+            },
             onHistory = if (jumpHistory.isEmpty()) null else {
                 { jumpMode = null; sheet = ReaderSheet.JUMPS }
             },
@@ -1676,9 +1735,11 @@ internal fun ReaderTopBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitleText != null) {
+                        if (subtitleText != null) Crossfade(
+                            subtitleText, animationSpec = motionSpec(tween(140)), label = "chapter-name",
+                        ) { chapter ->
                             Text(
-                                subtitleText,
+                                chapter,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -1692,9 +1753,11 @@ internal fun ReaderTopBar(
                     Modifier.weight(1f).padding(horizontal = Dimens.xs),
                 ) {
                     Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (subtitleText != null) {
+                    if (subtitleText != null) Crossfade(
+                        subtitleText, animationSpec = motionSpec(tween(140)), label = "chapter-name",
+                    ) { chapter ->
                         Text(
-                            subtitleText,
+                            chapter,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1706,8 +1769,9 @@ internal fun ReaderTopBar(
             val bookmarkLabel =
                 stringResource(if (bookmarked) R.string.reader_remove_bookmark else R.string.reader_add_bookmark)
             GlassIconButton(onClick = onBookmark, modifier = Modifier.semantics { stateDescription = bookmarkLabel }) {
-                PopIcon(
+                ResultIcon(
                     bookmarked, ActionIcons.BookmarkFilled, ActionIcons.Bookmark, bookmarkLabel,
+                    fromTop = true,
                     onTint = MaterialTheme.colorScheme.primary,
                     offTint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1805,8 +1869,11 @@ private fun ReaderBottomBar(
                 val progressLabel = stringResource(R.string.reader_progress_percent, percent)
                 val scopeLabel = if (isOnlineManga) stringResource(R.string.reader_chapter_progress, percent) else progressLabel
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    GlassIconButton(onClick = onPrevChapter, enabled = canPrev) {
-                        Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter))
+                    val prevMotion = rememberActionMotion()
+                    GlassIconButton(onClick = { prevMotion.play(); onPrevChapter() }, enabled = canPrev) {
+                        Icon(Icons.Default.SkipPrevious, stringResource(if (pageArrows) R.string.reader_prev_page else R.string.reader_prev_chapter),
+                            Modifier.graphicsLayer { translationX = (-3).dp.toPx() * prevMotion.progress },
+                        )
                     }
                     Row(
                         Modifier.weight(1f).padding(horizontal = Dimens.s),
@@ -1814,9 +1881,13 @@ private fun ReaderBottomBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (position.bookPages > 0) {
+                            val numberAlpha = animateFloatAsState(
+                                if (dragging == null) 1f else 0f, motionSpec(tween(if (dragging == null) 160 else 80)),
+                                label = "seek-number",
+                            )
                             PageChip(
                                 position.bookPage, position.bookPages, position.approximate, { onGoToPage(JumpMode.PAGE) },
-                                modifier = Modifier.weight(1f, fill = false), spread = spread,
+                                modifier = Modifier.weight(1f, fill = false).graphicsLayer { alpha = numberAlpha.value }, spread = spread,
                             )
                         } else {
                             Text(
@@ -1847,8 +1918,11 @@ private fun ReaderBottomBar(
                             Text(scopeLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         }
                     }
-                    GlassIconButton(onClick = onNextChapter, enabled = canNext) {
-                        Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter))
+                    val nextMotion = rememberActionMotion()
+                    GlassIconButton(onClick = { nextMotion.play(); onNextChapter() }, enabled = canNext) {
+                        Icon(Icons.Default.SkipNext, stringResource(if (pageArrows) R.string.reader_next_page else R.string.reader_next_chapter),
+                            Modifier.graphicsLayer { translationX = (3).dp.toPx() * nextMotion.progress },
+                        )
                     }
                 }
                 if (position.bookPages > 1) {
@@ -2051,6 +2125,7 @@ private fun ReaderBottomBar(
                             actions.forEach { action ->
                                 val label = stringResource(action.label(bookmarked, autoScroll))
                                 ChromeButton(
+                                    action = action,
                                     icon = action.icon(bookmarked, autoScroll),
                                     label = label,
                                     caption = if (action == ReaderBarAction.SEARCH) stringResource(CoreR.string.search) else label,
@@ -2087,6 +2162,7 @@ private fun formatMinutes(min: Int): String =
 
 @Composable
 private fun ChromeButton(
+    action: ReaderBarAction,
     icon: ImageVector,
     label: String,
     caption: String,
@@ -2094,8 +2170,9 @@ private fun ChromeButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val feedback = rememberActionMotion()
     PulseClickable(
-        onClick = onClick,
+        onClick = { feedback.play(); onClick() },
         modifier = modifier.clip(CircleShape).semantics { contentDescription = label },
         shape = CircleShape,
         scaleOnPress = true,
@@ -2105,7 +2182,13 @@ private fun ChromeButton(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, null, Modifier.size(FloatingNavBarDefaults.iconSize(showLabel)))
+            Icon(icon, null, Modifier.size(FloatingNavBarDefaults.iconSize(showLabel)).graphicsLayer {
+                when (action) {
+                    ReaderBarAction.DISPLAY -> rotationZ = 22f * feedback.progress
+                    ReaderBarAction.CHAPTERS -> translationX = 2.dp.toPx() * feedback.progress
+                    else -> Unit
+                }
+            })
             if (showLabel) {
                 Spacer(Modifier.height(2.dp))
                 Text(

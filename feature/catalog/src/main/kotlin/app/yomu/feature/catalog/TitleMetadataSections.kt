@@ -1,5 +1,16 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import app.yomu.core.ui.components.LocalReduceMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -50,6 +61,7 @@ internal fun MetadataSummaryCard(
     onChange: (() -> Unit)?,
     onReset: () -> Unit,
     onOpenTrackerPage: (() -> Unit)?,
+    consumeLink: (String, Long) -> Boolean = { _, _ -> false },
 ) {
     YomuCard(
         modifier = Modifier
@@ -71,6 +83,7 @@ internal fun MetadataSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                ConfirmedLink(meta.provider, meta.id, consumeLink)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     Text(
                         stringResource(R.string.metadata_external_title, meta.provider),
@@ -268,4 +281,27 @@ private fun trackerStatusLabel(status: String): String = when (status.uppercase(
     "NOT_YET_RELEASED", "NOT_YET_PUBLISHED" -> stringResource(R.string.tracker_status_announced)
     "CANCELLED", "DISCONTINUED" -> stringResource(R.string.tracker_status_discontinued)
     else -> status.lowercase().replace('_', ' ').replaceFirstChar { it.titlecase() }
+}
+
+@Composable
+private fun ConfirmedLink(provider: String, id: Long, consume: (String, Long) -> Boolean) {
+    val joined = remember { Animatable(1f) }
+    val reduce = LocalReduceMotion.current
+    LaunchedEffect(provider, id, reduce) {
+        if (consume(provider, id) && !reduce) {
+            joined.snapTo(0f)
+            joined.animateTo(1f, tween(240))
+        } else joined.snapTo(1f)
+    }
+    val ink = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.size(24.dp)) {
+        val u = size.width / 24f
+        rotate(-45f) {
+            repeat(2) { i ->
+                val shift = (2 * i - 1) * (7f - joined.value * 3f) * u
+                drawRoundRect(ink, center + Offset(shift - 5f * u, -3f * u), Size(10f * u, 6f * u),
+                    CornerRadius(3f * u), style = Stroke(1.7f * u))
+            }
+        }
+    }
 }
