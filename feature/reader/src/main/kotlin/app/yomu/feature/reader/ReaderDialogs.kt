@@ -39,13 +39,12 @@ import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +80,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.topBarCorner
@@ -147,7 +147,7 @@ internal fun SearchSheet(
                 }
             },
         )
-        if (matchesQuery && state.loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+        if (matchesQuery && state.loading) YomuProgressBar(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         if (matchesQuery && state.query.isNotBlank() && (state.done || state.hits.isNotEmpty())) {
             Text(
                 pluralStringResource(R.plurals.reader_search_results, state.hits.size, state.hits.size),
@@ -169,9 +169,8 @@ internal fun SearchSheet(
                 .clip(MaterialTheme.shapes.extraLarge).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)),
         ) {
             items(if (matchesQuery) state.hits else emptyList(), key = { "${it.chapter}:${it.occurrence}:${it.matchStart}" }) { hit ->
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    overlineContent = {
+                YomuListItem(
+                                        overlineContent = {
                         val chapter = hit.chapterTitle ?: stringResource(R.string.reader_chapter_n, hit.chapter + 1)
                         Text(chapter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
@@ -209,7 +208,7 @@ internal fun SearchMatchBar(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Row(
-            Modifier.glassFinish(GlassFinishRole.Menu, CircleShape).heightIn(min = 56.dp).padding(horizontal = 4.dp),
+            Modifier.glassFinish(GlassFinishRole.Dock, CircleShape, GlassBackdrop.AlreadyBlurred).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GlassIconButton(onClick = onPrev, enabled = canNavigateMatches) {
@@ -310,7 +309,7 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
     }
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(stringResource(R.string.reader_tts))
-        TextButton(onClick = { rulesOpen = true }) { Text(stringResource(R.string.tts_rules)) }
+        YomuTextButton(onClick = { rulesOpen = true }) { Text(stringResource(R.string.tts_rules)) }
         Row(
             Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally),
@@ -462,13 +461,11 @@ private fun TtsLanguageVoicesDialog(
                     loading -> Text(stringResource(R.string.tts_voices_loading), style = MaterialTheme.typography.bodyMedium)
                     voicesForLang.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(stringResource(R.string.tts_voices_none), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) }
+                        YomuTextButton(onClick = onInstallData) { Text(stringResource(R.string.tts_install_voices)) }
                     }
                     else -> app.yomu.core.ui.components.YomuCard(Modifier.fillMaxWidth()) {
-                        val rowColors = ListItemDefaults.colors(containerColor = Color.Transparent)
-                        ListItem(
-                            colors = rowColors,
-                            headlineContent = { Text(stringResource(R.string.tts_voice_default)) },
+                                                YomuListItem(
+                                                        headlineContent = { Text(stringResource(R.string.tts_voice_default)) },
                             trailingContent = {
                                 if (configured.isEmpty()) Text("✓", color = MaterialTheme.colorScheme.primary)
                             },
@@ -478,9 +475,8 @@ private fun TtsLanguageVoicesDialog(
                             app.yomu.core.ui.components.SheetRowDivider()
                             val isPrimary = configured.firstOrNull() == voice.name
                             val inSlot = voice.name in configured
-                            ListItem(
-                                colors = rowColors,
-                                headlineContent = { Text(voiceLabel(voice), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            YomuListItem(
+                                                                headlineContent = { Text(voiceLabel(voice), maxLines = 2, overflow = TextOverflow.Ellipsis) },
                                 supportingContent = if (isPrimary) {
                                     { Text(stringResource(R.string.tts_voice_primary), color = MaterialTheme.colorScheme.primary) }
                                 } else null,

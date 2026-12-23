@@ -41,15 +41,14 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -280,7 +279,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onBack: () -> Unit, onOpenTit
                 )
             }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = backdrop) },
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize(), drawBehindTopBar = true) {
             DownloadsContent(
@@ -435,7 +434,7 @@ fun DownloadsContent(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
                             horizontalArrangement = Arrangement.End,
                         ) {
-                            TextButton(onClick = viewModel::retryFailed) {
+                            YomuTextButton(onClick = viewModel::retryFailed) {
                                 ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all)
                             }
                         }
@@ -446,7 +445,7 @@ fun DownloadsContent(
             if (statusFilter == "all" || statusFilter == "done") {
                 section(R.string.downloads_finished, s.finished, viewModel, onOpenTitle, maxRetries)
                 if (s.moreHistory) item(key = "more-history") {
-                    TextButton(onClick = viewModel::moreHistory, modifier = Modifier.fillMaxWidth()) {
+                    YomuTextButton(onClick = viewModel::moreHistory, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.downloads_more_history))
                     }
                 }
@@ -540,7 +539,7 @@ private fun UsageCard(u: StorageUsage?, onClearCache: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onClearCache, enabled = u != null && u.cache > 0) { Text(stringResource(R.string.downloads_clear_cache)) }
+                YomuTextButton(onClick = onClearCache, enabled = u != null && u.cache > 0) { Text(stringResource(R.string.downloads_clear_cache)) }
             }
         }
     }
@@ -626,9 +625,9 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                         StateLine(state)
                         if (item.status == DownloadStatus.RUNNING && !retrying) {
                             if (item.progress > 0f) {
-                                LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                                YomuProgressBar(progress = item.progress, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
                             } else {
-                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                                YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.xs))
                             }
                         }
                         if (detail != null) {
@@ -735,9 +734,8 @@ private fun DownloadLayout(
                 Box(Modifier.align(Alignment.End)) { primaryAction() }
             }
         } else {
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = modifier,
+            YomuListItem(
+                                modifier = modifier,
                 headlineContent = headlineContent,
                 supportingContent = supportingContent,
                 leadingContent = leadingContent,
@@ -797,9 +795,9 @@ private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsVie
             if (s.active) {
                 val fraction = s.fraction
                 when {
-                    fraction != null -> LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                    wait == NetworkWait.NONE -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else -> LinearProgressIndicator(progress = { 0f }, modifier = Modifier.fillMaxWidth())
+                    fraction != null -> YomuProgressBar(progress = fraction, modifier = Modifier.fillMaxWidth())
+                    wait == NetworkWait.NONE -> YomuProgressBar(Modifier.fillMaxWidth())
+                    else -> YomuProgressBar(progress = 0f, modifier = Modifier.fillMaxWidth())
                 }
             }
             if (wait != NetworkWait.NONE && s.remaining > 0) {
@@ -811,12 +809,12 @@ private fun QueueSummary(s: DownloadSummary, wait: NetworkWait, vm: DownloadsVie
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 ExpandVisibility(s.active) {
-                    TextButton(enabled = s.active, onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
+                    YomuTextButton(enabled = s.active, onClick = vm::pauseAll) { ButtonLabel(Icons.Filled.Pause, R.string.downloads_pause_all) }
                 }
                 ExpandVisibility(s.paused > 0) {
-                    TextButton(enabled = s.paused > 0, onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
+                    YomuTextButton(enabled = s.paused > 0, onClick = vm::resumePaused) { ButtonLabel(Icons.Filled.PlayArrow, R.string.downloads_resume_paused) }
                 }
-                if (s.failed > 0) TextButton(onClick = vm::retryFailed) { ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all) }
+                if (s.failed > 0) YomuTextButton(onClick = vm::retryFailed) { ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all) }
             }
         }
     }
@@ -854,9 +852,8 @@ private fun AudioRow(d: AudioDownload, vm: DownloadsViewModel, modifier: Modifie
     YomuCard(
         modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
     ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            headlineContent = {
+        YomuListItem(
+                        headlineContent = {
                 Text(d.title.ifBlank { stringResource(R.string.downloads_audiobook_untitled) }, maxLines = 2, overflow = TextOverflow.Ellipsis)
             },
             supportingContent = {
@@ -864,9 +861,9 @@ private fun AudioRow(d: AudioDownload, vm: DownloadsViewModel, modifier: Modifie
                     StateLine(state)
                     if (!failed && !p.waiting) {
                         if (p.fraction > 0f) {
-                            LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                            YomuProgressBar(progress = p.fraction, modifier = Modifier.fillMaxWidth().padding(top = Dimens.xs))
                         } else {
-                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                            YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.xs))
                         }
                     }
                     val detail = when {

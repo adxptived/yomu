@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -483,6 +484,44 @@ class JournalScreensTest {
         compose.onAllNodesWithText("All history")[0].performClick()
         compose.awaitNode(hasText("History") and !hasClickAction())
         compose.onNode(hasText("All annotations")).assertDoesNotExist()
+    }
+
+    @Test
+    fun activityHubAndStatisticsRedesignShowcase() {
+        val now = System.currentTimeMillis()
+        val dayMs = 86_400_000L
+        val book1 = seedBook("Dune Messiah", progress = 0.64f)
+        val book2 = seedBook("Project Hail Mary", progress = 0.42f)
+        val book3 = seedBook("Three-Body Problem", progress = 0.18f)
+        runBlocking {
+            val minutesByDay = listOf(15, 28, 12, 42, 35, 22, 18)
+            minutesByDay.forEachIndexed { idx, mins ->
+                val start = now - (6 - idx) * dayMs - mins * 60_000L
+                val targetBook = when (idx % 3) {
+                    0 -> book1
+                    1 -> book2
+                    else -> book3
+                }
+                stats.recordSession(targetBook, start, mins * 60_000L, pages = mins + 4, chars = mins * 950L)
+            }
+            stats.recordSession(book1, now - 18 * 60_000L, 18 * 60_000L, pages = 22, chars = 18_000L)
+        }
+        setJournal(reduceMotion = true)
+        awaitText("Dune Messiah")
+        awaitText("Today")
+        shot("activity_overview_redesign")
+
+        compose.onNode(hasText("Statistics") and hasClickAction()).performClick()
+        awaitText("Time read")
+        shot("activity_statistics_top_redesign")
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Read the most"))
+        awaitText("Read the most")
+        shot("activity_statistics_mid_redesign")
+
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Days of the week"))
+        awaitText("Days of the week")
+        shot("activity_statistics_bottom_redesign")
     }
 }
 

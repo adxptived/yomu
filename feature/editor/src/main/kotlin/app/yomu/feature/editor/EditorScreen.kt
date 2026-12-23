@@ -25,7 +25,7 @@ import androidx.compose.material.icons.filled.Save
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.EditorActionBar
 import app.yomu.core.ui.components.GlassIconButton
@@ -35,7 +35,7 @@ import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -101,7 +101,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         EditorPhase.Loading -> PlainEditorScaffold(onBack) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator()
                     Text(stringResource(R.string.editor_preparing), Modifier.padding(top = 16.dp))
                 }
             }
@@ -214,7 +214,7 @@ internal fun EditorTopBar(
         )
         if (status.busy) {
             val p = status.progress
-            if (p != null) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (p != null) YomuProgressBar(progress = p, modifier = Modifier.fillMaxWidth()) else YomuProgressBar(Modifier.fillMaxWidth())
         } else {
             HorizontalDivider()
         }

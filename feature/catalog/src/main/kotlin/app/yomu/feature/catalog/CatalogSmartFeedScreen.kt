@@ -11,7 +11,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import app.yomu.core.ui.components.motionSpec
 import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.AnimatedCounter
+import app.yomu.core.ui.components.FilterAdjustIcon
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuCircularProgress
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuTextButton
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuSheet
@@ -98,15 +103,11 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -158,6 +159,8 @@ import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
+import app.yomu.core.ui.components.AnimatedCounter
+import app.yomu.core.ui.components.FilterAdjustIcon
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import app.yomu.core.ui.components.GlassTopBarBackground
@@ -696,7 +699,7 @@ fun CatalogSmartFeedScreen(
                 val searchBackdrop = rememberHazeState()
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
-                    snackbarHost = { YomuSnackbarHost(snackbar) },
+                    snackbarHost = { YomuSnackbarHost(snackbar, backdrop = searchBackdrop) },
                     topBar = {
                         GlassTopBarBackground(searchBackdrop) {
                             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = Dimens.m)) {
@@ -843,7 +846,7 @@ fun CatalogSmartFeedScreen(
                 val topBarBackdrop = rememberHazeState()
                 Scaffold(
                     contentWindowInsets = topLevelContentInsets(),
-                    snackbarHost = { YomuSnackbarHost(snackbar) },
+                    snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
                 ) { padding ->
                     val discoverTopInset = with(density) { discoverExpandedPx.toDp() }
                     val sourceScopeTopInset = with(density) { sourceScopeExpandedPx.toDp() }
@@ -1680,9 +1683,10 @@ private fun DiscoverOmnisearchBody(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                             ) {
-                                CircularProgressIndicator(
-                                    progress = { finishedCount.toFloat() / globalResults.size.coerceAtLeast(1) },
-                                    modifier = Modifier.size(20.dp), strokeWidth = 2.dp,
+                                YomuCircularProgress(
+                                    progress = finishedCount.toFloat() / globalResults.size.coerceAtLeast(1),
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp,
                                     trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
                                 )
                                 Text(
@@ -1937,9 +1941,8 @@ private fun DiscoverOmnisearchBody(
                     contentPadding = PaddingValues(top = topInset + Dimens.s, bottom = navBarBottomPadding(Dimens.xl)),
                 ) {
                     items(matching, key = { it.groupKey }) { group ->
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = { SourceIcon(group.active) },
+                        YomuListItem(
+                                                        leadingContent = { SourceIcon(group.active) },
                             headlineContent = { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
@@ -1991,16 +1994,15 @@ private fun DiscoverOmnisearchBody(
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (recentQueries.isNotEmpty()) {
-                                    TextButton(onClick = onClearHistory) {
+                                    YomuTextButton(onClick = onClearHistory) {
                                         Text(stringResource(R.string.search_history_clear))
                                     }
                                 }
                             }
                         }
                         items(historyResults, key = { "h-${it.chapter.id}-${it.readAt}" }) { entry ->
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
+                            YomuListItem(
+                                                                leadingContent = {
                                     CoverImage(
                                         entry.coverUrl,
                                         entry.entryTitle,
@@ -2030,9 +2032,8 @@ private fun DiscoverOmnisearchBody(
                             )
                         }
                         items(libraryResults, key = { "lib-${it.id}" }) { entry ->
-                            ListItem(
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                leadingContent = {
+                            YomuListItem(
+                                                                leadingContent = {
                                     CoverImage(
                                         entry.coverUrl,
                                         entry.title,
@@ -2068,22 +2069,14 @@ internal fun CatalogFilterButton(count: Int, onClick: () -> Unit) {
         contentDescription = label
         if (count > 0) stateDescription = count.toString()
     }
-    var pressed by remember { mutableStateOf(false) }
-    val pulse = animateFloatAsState(
-        if (pressed) 1f else 0f, motionSpec(tween(80)), label = "filter-lines",
-        finishedListener = { pressed = false },
-    )
-    val click = { pressed = true; onClick() }
+    var tapCount by remember { mutableStateOf(0) }
+    val click = { tapCount += 1; onClick() }
     val lines: @Composable () -> Unit = {
-        val ink = LocalContentColor.current
-        Canvas(Modifier.size(22.dp)) {
-            val u = size.width / 24f
-            repeat(3) { index ->
-                val y = center.y + (index - 1) * (6f - pulse.value) * u
-                val dx = (9f - 3f * index - pulse.value) * u
-                drawLine(ink, Offset(center.x - dx, y), Offset(center.x + dx, y), 2f * u, StrokeCap.Round)
-            }
-        }
+        FilterAdjustIcon(
+            active = count > 0,
+            trigger = tapCount,
+            modifier = Modifier.size(22.dp),
+        )
     }
     if (compact) {
         CountedIcon(count) {
@@ -2094,7 +2087,7 @@ internal fun CatalogFilterButton(count: Int, onClick: () -> Unit) {
     var previous by remember { mutableStateOf(count) }
     if (count > 0 && count != previous) previous = count
     val expansion = animateFloatAsState(
-        if (count > 0) 1f else 0f, motionSpec(tween(240, easing = GlassEase)), label = "applied-filters",
+        if (count > 0) 1f else 0f, motionSpec(tween(260, easing = YomuMotion.IconEase)), label = "applied-filters",
     )
     if (count == 0 && expansion.value == 0f) {
         GlassIconButton(onClick = click, modifier = semantics) { lines() }
@@ -2107,13 +2100,23 @@ internal fun CatalogFilterButton(count: Int, onClick: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             lines()
             if (expansion.value > 0f) {
-                Text(
-                    if (previous > 99) "99+" else previous.toString(),
-                    modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
-                        alpha = ((expansion.value - .55f) / .45f).coerceIn(0f, 1f)
-                    }.padding(start = 4.dp),
-                    style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                )
+                if (previous > 99) {
+                    Text(
+                        "99+",
+                        modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                            alpha = ((expansion.value - .55f) / .45f).coerceIn(0f, 1f)
+                        }.padding(start = 4.dp),
+                        style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    )
+                } else {
+                    AnimatedCounter(
+                        count = previous,
+                        modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                            alpha = ((expansion.value - .55f) / .45f).coerceIn(0f, 1f)
+                        }.padding(start = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
     }
@@ -2236,7 +2239,7 @@ private fun CatalogCompactTopBar(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    androidx.compose.material3.IconButton(onClick = onClearQuery, modifier = Modifier.size(36.dp)) {
+                    GlassIconButton(onClick = onClearQuery, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.AutoMirrored.Filled.Backspace, stringResource(CoreR.string.clear), Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurface,

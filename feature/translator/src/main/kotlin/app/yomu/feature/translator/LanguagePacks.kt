@@ -18,7 +18,7 @@ import androidx.compose.material.icons.outlined.Translate
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -151,7 +151,7 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
     LaunchedEffect(viewModel) { viewModel.errorFlow.collect { snackbar.showSnackbar(modelDownloadErrorMessage(context, it)) } }
     val topBarBackdrop = rememberHazeState()
     Scaffold(
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -205,7 +205,7 @@ fun LanguagePacksScreen(viewModel: LanguagePacksViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun PackRow(p: LanguagePack, onDownload: () -> Unit, onDelete: () -> Unit) {
-    ListItem(
+    YomuListItem(
         leadingContent = {
             ResultIcon(
                 p.downloaded, Icons.Default.CheckCircle, Icons.Outlined.Translate, null,

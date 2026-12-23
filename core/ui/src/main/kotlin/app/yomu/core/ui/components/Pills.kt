@@ -98,13 +98,9 @@ fun PillTabRow(
             val interaction = remember(tab.key) { MutableInteractionSource() }
             val isSelected = tab.key == selected
             val selection by animateMotionFloat(if (isSelected) 1f else 0f, "pill-tab-lift")
-            val bg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
-                animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
-                label = "pill-tab-bg",
-            )
+            val accentInk = glassAccentContentColor()
             val fg by animateColorAsState(
-                targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                targetValue = if (isSelected) accentInk else MaterialTheme.colorScheme.onSurfaceVariant,
                 animationSpec = motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
                 label = "pill-tab-fg",
             )
@@ -118,7 +114,11 @@ fun PillTabRow(
             Row(
                 reveal.minimumInteractiveComponentSize().heightIn(min = 36.dp)
                     .graphicsLayer { translationY = -1.5.dp.toPx() * 4f * selection * (1f - selection) }
-                    .glassBarControl(interaction, highlight = bg)
+                    .glassBarControl(
+                        interaction,
+                        role = if (isSelected) GlassFinishRole.Tool else GlassFinishRole.Search,
+                        accent = isSelected,
+                    )
                     .combinedClickable(interaction, glassIndication(), onClick = { onSelect(tab.key) }, onLongClick = longPress)
                     .clearAndSetSemantics {
                         text = AnnotatedString(spoken)
@@ -134,13 +134,21 @@ fun PillTabRow(
                 tab.icon?.let { Icon(it, null, Modifier.size(18.dp), tint = fg) }
                 Text(
                     tab.label,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                    ),
                     color = fg,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 180.dp),
                 )
-                tab.count?.let { Text(it.toString(), style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.72f)) }
+                tab.count?.let {
+                    Text(
+                        it.toString(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = fg.copy(alpha = 0.78f),
+                    )
+                }
             }
         }
         if (onAdd != null) {
@@ -167,13 +175,14 @@ fun GlassPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
-    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    accent: Boolean = false,
+    contentColor: Color = if (accent) glassAccentContentColor() else MaterialTheme.colorScheme.onSurface,
     onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val highlight by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
+        if (selected && !accent) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f) else Color.Transparent,
         motionSpec(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)),
         label = "glass-pill-selection",
     )
@@ -189,7 +198,15 @@ fun GlassPill(
         Modifier.clickable(source, glassIndication(), role = Role.Button, onClick = onClick)
     }
     Box(
-        modifier.minimumInteractiveComponentSize().heightIn(min = 36.dp).glassBarControl(source, highlight = highlight)
+        modifier
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 36.dp)
+            .glassBarControl(
+                source = source,
+                role = if (accent) GlassFinishRole.Tool else GlassFinishRole.Search,
+                accent = accent,
+                highlight = highlight,
+            )
             .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
@@ -201,7 +218,12 @@ fun GlassPill(
 @Composable
 fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, badge: Int = 0, leading: (@Composable () -> Unit)? = null) {
     val active = badge > 0
-    GlassPill(onClick = onClick, selected = active, modifier = modifier) {
+    GlassPill(
+        onClick = onClick,
+        selected = active,
+        accent = active,
+        modifier = modifier,
+    ) {
         Row(
             Modifier.padding(start = Dimens.m, end = if (active) Dimens.s else Dimens.l, top = Dimens.s, bottom = Dimens.s),
             verticalAlignment = Alignment.CenterVertically,
@@ -210,11 +232,16 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
             if (leading != null) leading() else Icon(icon, null, Modifier.size(18.dp))
             Text(label, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (active) {
+                val ink = LocalContentColor.current
                 Box(
-                    Modifier.defaultMinSize(20.dp, 20.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface),
+                    Modifier.defaultMinSize(20.dp, 20.dp).clip(CircleShape).background(ink.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(badge.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.surface)
+                    Text(
+                        badge.toString(),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = ink,
+                    )
                 }
             }
         }

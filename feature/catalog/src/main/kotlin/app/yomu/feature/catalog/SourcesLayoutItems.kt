@@ -45,12 +45,11 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -339,9 +338,8 @@ internal fun GroupedSourceRow(
     var langMenuOpen by remember { mutableStateOf(false) }
     var rowMenuOpen by remember(s.id) { mutableStateOf(false) }
 
-    ListItem(
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        headlineContent = {
+    YomuListItem(
+                headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 Text(
                     text = group.title,
@@ -351,7 +349,7 @@ internal fun GroupedSourceRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 when {
-                    checking -> CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                    checking -> ExpressiveLoadingIndicator(Modifier.size(12.dp))
                     health?.lastError != null -> Box(Modifier.size(8.dp).clip(CircleShape).background(errorColor))
                     health?.slow == true -> Box(Modifier.size(8.dp).clip(CircleShape).background(slowColor))
                 }
@@ -545,7 +543,7 @@ internal fun GroupedSourceCompactRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 when {
-                    checking -> CircularProgressIndicator(Modifier.size(10.dp), strokeWidth = 1.5.dp)
+                    checking -> ExpressiveLoadingIndicator(Modifier.size(10.dp))
                     health?.lastError != null -> Box(Modifier.size(7.dp).clip(CircleShape).background(errorColor))
                     health?.slow == true -> Box(Modifier.size(7.dp).clip(CircleShape).background(slowColor))
                 }
@@ -577,7 +575,7 @@ internal fun GroupedSourceCompactRow(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onPin, modifier = Modifier.size(40.dp)) {
+                GlassIconButton(onClick = onPin, modifier = Modifier.size(40.dp)) {
                     Icon(
                         if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
@@ -586,7 +584,7 @@ internal fun GroupedSourceCompactRow(
                     )
                 }
                 Box {
-                    IconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(40.dp)) {
+                    GlassIconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             ActionIcons.More,
                             stringResource(CoreR.string.more),
@@ -686,10 +684,7 @@ internal fun GroupedSourceCard(
                     Box {
                         SourceIcon(s, size = 44.dp)
                         when {
-                            checking -> CircularProgressIndicator(
-                                Modifier.align(Alignment.BottomEnd).size(12.dp),
-                                strokeWidth = 1.5.dp,
-                            )
+                            checking -> ExpressiveLoadingIndicator(Modifier.align(Alignment.BottomEnd).size(12.dp))
                             health?.lastError != null -> Box(
                                 Modifier.align(Alignment.BottomEnd)
                                     .size(9.dp)
@@ -715,7 +710,7 @@ internal fun GroupedSourceCard(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            IconButton(
+                            GlassIconButton(
                                 onClick = onPin,
                                 modifier = Modifier.size(36.dp),
                             ) {
@@ -738,7 +733,7 @@ internal fun GroupedSourceCard(
                                 }
                             }
                             Box {
-                                IconButton(
+                                GlassIconButton(
                                     onClick = { rowMenuOpen = true },
                                     modifier = Modifier.size(36.dp),
                                 ) {
@@ -907,7 +902,7 @@ internal fun GroupedSourceTile(
                 Box(Modifier.align(Alignment.BottomCenter)) {
                     SourceIcon(s, size = 56.dp)
                     when {
-                        checking -> CircularProgressIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp), strokeWidth = 2.dp)
+                        checking -> ExpressiveLoadingIndicator(Modifier.align(Alignment.BottomEnd).size(14.dp))
                         health?.lastError != null -> Box(
                             Modifier.align(Alignment.BottomEnd)
                                 .size(10.dp)

@@ -33,12 +33,13 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Source
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuCircularProgress
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -64,17 +65,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.TimeFormat
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LauncherIconImage
 import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.PreferenceHeader
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassAccent
+import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassCardPress
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -205,14 +211,14 @@ private fun UpdateItem(updates: AppUpdates, version: String, timeFormat: String)
             }
         },
         trailing = when (u) {
-            UpdateState.Checking -> ({ CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) })
+            UpdateState.Checking -> ({ ExpressiveLoadingIndicator(Modifier.size(20.dp)) })
             is UpdateState.Downloading -> ({
                 // The ring shows the progress; a tap on it cancels the download.
                 GlassIconButton(onClick = updates::cancelDownload) {
                     Box(contentAlignment = Alignment.Center) {
                         val p = u.progress
-                        if (p != null) CircularProgressIndicator(progress = { p }, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        if (p != null) YomuCircularProgress(progress = p, modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        else ExpressiveLoadingIndicator(Modifier.size(28.dp))
                         Icon(ActionIcons.Close, stringResource(R.string.set_update_cancel), Modifier.size(14.dp))
                     }
                 }
@@ -280,10 +286,14 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                                 Text(block.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             }
                             NoteBlock.Kind.TEXT -> Text(block.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            NoteBlock.Kind.NOTE -> Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                            NoteBlock.Kind.NOTE -> Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .glassFinish(GlassFinishRole.Search, MaterialTheme.shapes.medium),
+                            ) {
                                 Row(Modifier.fillMaxWidth().padding(Dimens.m), horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-                                    Text(block.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.weight(1f))
+                                    Icon(Icons.Outlined.Info, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(block.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -322,14 +332,14 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
                             modifier = Modifier.weight(1f),
                         )
                         if (release.apkSize > 0) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            Box(
+                                Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     Formatter.formatShortFileSize(context, release.apkSize),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = Dimens.s, vertical = Dimens.xxs),
                                 )
                             }
@@ -369,31 +379,42 @@ fun UpdateDialog(release: ReleaseInfo, updates: AppUpdates) {
 /** On top of the settings root while a newer version is out; [ready] says the APK is already downloaded. */
 @Composable
 internal fun UpdateCard(version: String, ready: Boolean, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    Surface(
+    val colors = MaterialTheme.colorScheme
+    YomuCard(
         onClick = onClick,
-        interactionSource = interaction,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs).glassCardPress(interaction),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
     ) {
-        Row(Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.l)) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = 0.14f), Color.Transparent))),
+        ) {
+            Row(
+                Modifier.padding(horizontal = Dimens.l, vertical = Dimens.m),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                Box(
+                    Modifier.size(40.dp).glassAccent(CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(20.dp), tint = glassAccentContentColor())
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(if (ready) R.string.set_update_card_ready_title else R.string.set_update_card_title, version),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        stringResource(if (ready) R.string.set_update_card_ready_text else R.string.set_update_card_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
             }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(if (ready) R.string.set_update_card_ready_title else R.string.set_update_card_title, version),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    stringResource(if (ready) R.string.set_update_card_ready_text else R.string.set_update_card_text),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                )
-            }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }
@@ -411,41 +432,52 @@ fun CatalogUpdateBanner(updates: AppUpdates, modifier: Modifier = Modifier) {
     // The banner opens the same details as the settings: notes, the suitable action and "Skip this version".
     dialog?.let { release -> UpdateDialog(release, updates) }
     val shown = version?.takeIf { it != dismissed } ?: return
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer,
+    val colors = MaterialTheme.colorScheme
+    YomuCard(
         modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
-        Row(
-            Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(listOf(colors.primary.copy(alpha = 0.14f), Color.Transparent))),
         ) {
-            Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.set_update_card_title, shown),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    stringResource(if (state is UpdateState.ReadyToInstall) R.string.set_update_card_ready_text else R.string.set_update_card_text),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    maxLines = 2,
-                )
-            }
-            when (state) {
-                UpdateState.Checking -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else -> TextButton(onClick = updates::openDetails) {
-                    Text(stringResource(R.string.set_update_banner_action), color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Row(
+                Modifier.padding(start = Dimens.m, end = Dimens.xs, top = Dimens.xs, bottom = Dimens.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                Box(
+                    Modifier.size(34.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(18.dp), tint = colors.primary)
                 }
-            }
-            GlassIconButton(onClick = { updates.dismissBanner(shown) }) {
-                Icon(
-                    ActionIcons.Close, stringResource(R.string.set_update_banner_dismiss), Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.set_update_card_title, shown),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        stringResource(if (state is UpdateState.ReadyToInstall) R.string.set_update_card_ready_text else R.string.set_update_card_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
+                when (state) {
+                    UpdateState.Checking -> ExpressiveLoadingIndicator(Modifier.size(20.dp))
+                    else -> GlassButton(accent = true, onClick = updates::openDetails) {
+                        Text(stringResource(R.string.set_update_banner_action))
+                    }
+                }
+                GlassIconButton(onClick = { updates.dismissBanner(shown) }) {
+                    Icon(
+                        ActionIcons.Close, stringResource(R.string.set_update_banner_dismiss), Modifier.size(18.dp),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.GlassPopupWindow
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.LocalIncognito
@@ -174,7 +175,7 @@ fun SelectionToolbar(
             shadowElevation = 0.dp,
             modifier = Modifier.widthIn(max = 408.dp).padding(horizontal = 8.dp),
         ) {
-            Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(vertical = 6.dp)) {
+            Column(Modifier.glassFinish(GlassFinishRole.Dock, shape, GlassBackdrop.AlreadyBlurred).padding(vertical = 6.dp)) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,

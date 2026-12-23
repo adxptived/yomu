@@ -23,19 +23,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -198,6 +199,7 @@ fun ProfileScreen(
     val showShare by settings.profileShowShare.flow.collectAsStateWithLifecycle(initialValue = true)
 
     Box(Modifier.fillMaxSize()) {
+        val snackbarBackdrop = rememberHazeState()
         HierarchicalDeck(
             current = page,
             canGoBack = { p -> p != ActivitySection.OVERVIEW },
@@ -210,7 +212,7 @@ fun ProfileScreen(
                 }
             },
             onBackCommit = { page = it },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().hazeSource(snackbarBackdrop),
             label = "activity-page",
         ) { activePage ->
             val pageBackdrop = rememberHazeState()
@@ -367,6 +369,7 @@ fun ProfileScreen(
         }
         YomuSnackbarHost(
             hostState = snackbar,
+            backdrop = snackbarBackdrop,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
         )
     }
@@ -391,7 +394,7 @@ fun ProfileScreen(
 internal fun ContinuePlaceholder() {
     YomuCard(modifier = Modifier.fillMaxWidth().height(88.dp)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            ExpressiveLoadingIndicator(Modifier.size(22.dp))
         }
     }
 }
@@ -399,23 +402,63 @@ internal fun ContinuePlaceholder() {
 @Composable
 internal fun StartReadingCard(onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
-    YomuCard(
-        modifier = Modifier.fillMaxWidth(),
-        color = colors.primaryContainer,
-        contentColor = colors.onPrimaryContainer,
-        border = null,
-    ) {
-        Column(Modifier.fillMaxWidth().padding(Dimens.l)) {
-            Text(stringResource(R.string.profile_start_reading), style = MaterialTheme.typography.titleLarge)
-            Text(
-                stringResource(R.string.profile_no_reading),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(top = Dimens.xs),
-            )
-            FlowRow(Modifier.padding(top = Dimens.s)) {
-                val text = ButtonDefaults.textButtonColors(contentColor = colors.onPrimaryContainer)
-                if (onOpenLibrary != null) TextButton(onClick = onOpenLibrary, colors = text) { Text(stringResource(R.string.profile_open_library)) }
-                if (onOpenCatalog != null) TextButton(onClick = onOpenCatalog, colors = text) { Text(stringResource(R.string.profile_open_catalog)) }
+    val wash = androidx.compose.ui.graphics.Brush.verticalGradient(
+        colors = listOf(
+            colors.primary.copy(alpha = 0.16f),
+            colors.primary.copy(alpha = 0.04f),
+            androidx.compose.ui.graphics.Color.Transparent,
+        ),
+    )
+    YomuCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(wash)
+                .padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                ActivityGlassIcon(Icons.Outlined.AutoStories, tint = colors.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.profile_start_reading),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.profile_no_reading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (onOpenLibrary != null || onOpenCatalog != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Dimens.xs),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    if (onOpenLibrary != null) {
+                        GlassButton(
+                            accent = true,
+                            onClick = onOpenLibrary,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.profile_open_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (onOpenCatalog != null) {
+                        YomuSecondaryButton(
+                            onClick = onOpenCatalog,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(stringResource(R.string.profile_open_catalog), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
@@ -424,22 +467,47 @@ internal fun StartReadingCard(onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -
 /** Past sessions but no history entry: offer the library and the catalog without pretending it is the first launch. */
 @Composable
 internal fun ChooseBookCard(hint: String, onOpenLibrary: (() -> Unit)?, onOpenCatalog: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
     YomuCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(Dimens.l)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.History, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(Dimens.s))
-                Text(stringResource(R.string.profile_choose_book), style = MaterialTheme.typography.titleMedium)
+        Column(
+            Modifier.fillMaxWidth().padding(Dimens.l),
+            verticalArrangement = Arrangement.spacedBy(Dimens.s),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+            ) {
+                ActivityGlassIcon(Icons.Outlined.History, tint = colors.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.profile_choose_book),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
-            Text(
-                hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = Dimens.xs),
-            )
-            FlowRow(Modifier.padding(top = Dimens.xs)) {
-                if (onOpenLibrary != null) TextButton(onClick = onOpenLibrary) { Text(stringResource(R.string.profile_open_library)) }
-                if (onOpenCatalog != null) TextButton(onClick = onOpenCatalog) { Text(stringResource(R.string.profile_open_catalog)) }
+            if (onOpenLibrary != null || onOpenCatalog != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = Dimens.xxs),
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    if (onOpenLibrary != null) {
+                        GlassButton(accent = true, onClick = onOpenLibrary, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.profile_open_library), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (onOpenCatalog != null) {
+                        YomuSecondaryButton(onClick = onOpenCatalog, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.profile_open_catalog), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
             }
         }
     }
@@ -452,15 +520,27 @@ private fun initial(name: String): String =
 
 @Composable
 private fun MilestonesCard(milestones: List<Milestone>) {
+    val colors = MaterialTheme.colorScheme
+    val reached = milestones.sumOf { it.level }
+    val total = milestones.sumOf { it.maxLevel }
     YomuCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.WorkspacePremium, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(Dimens.s))
-                Text(stringResource(R.string.profile_milestones), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                val reached = milestones.sumOf { it.level }
-                val total = milestones.sumOf { it.maxLevel }
-                Text("$reached / $total", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                ActivityGlassIcon(Icons.Outlined.WorkspacePremium, tint = colors.primary)
+                Text(
+                    stringResource(R.string.profile_milestones),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f),
+                )
+                TonalInfoPill(
+                    text = "$reached / $total",
+                    containerColor = colors.primary.copy(alpha = 0.14f),
+                    contentColor = colors.primary,
+                )
             }
             milestones.forEach { MilestoneRow(it) }
         }
@@ -490,12 +570,10 @@ private fun MilestoneRow(m: Milestone) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            LinearProgressIndicator(
-                progress = { m.progress },
-                strokeCap = StrokeCap.Round,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(5.dp),
+            YomuProgressBar(
+                progress = m.progress,
+                height = 5.dp,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
         }
     }
@@ -610,6 +688,7 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
                     onValueChange = { n = it.take(ProfileViewModel.MAX_NAME) },
                     label = { Text(stringResource(R.string.profile_name)) },
                     placeholder = { Text(stringResource(R.string.profile_default_name)) },
+                    onClear = { n = "" },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(stringResource(R.string.profile_avatar), style = MaterialTheme.typography.labelLarge)

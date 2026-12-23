@@ -49,6 +49,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -101,6 +102,7 @@ import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuBadge
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.YomuMenuItem
@@ -196,7 +198,7 @@ fun AnnotationsScreen(
 
     val topBarBackdrop = rememberHazeState()
     Scaffold(
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -265,11 +267,17 @@ fun AnnotationsScreen(
                                 Text(stringResource(tab.label()))
                                 val n = counts[tab] ?: 0
                                 if (n > 0) {
-                                    Badge(
-                                        Modifier.padding(start = 6.dp),
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    ) { Text(n.toString()) }
+                                    val selectedTab = filter.tab == tab
+                                    YomuBadge(
+                                        text = n.toString(),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                        containerColor = if (selectedTab) {
+                                            androidx.compose.material3.LocalContentColor.current.copy(alpha = 0.22f)
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                                        },
+                                        contentColor = androidx.compose.material3.LocalContentColor.current,
+                                    )
                                 }
                             }
                         },
@@ -317,11 +325,11 @@ fun AnnotationsScreen(
                     dismissButton = {
                         Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                             if (currentList.size >= 2) {
-                                androidx.compose.material3.TextButton(onClick = { randomEntry = currentList.filter { it.key != entry.key }.randomOrNull() ?: entry }) {
+                                YomuTextButton(onClick = { randomEntry = currentList.filter { it.key != entry.key }.randomOrNull() ?: entry }) {
                                     Text(stringResource(UiR.string.annotations_random_quote))
                                 }
                             }
-                            androidx.compose.material3.TextButton(onClick = { randomEntry = null }) { Text(stringResource(UiR.string.close)) }
+                            YomuTextButton(onClick = { randomEntry = null }) { Text(stringResource(UiR.string.close)) }
                         }
                     },
                 )

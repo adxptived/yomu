@@ -9,6 +9,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -35,7 +36,10 @@ import kotlinx.coroutines.withContext
 
 internal data class PaperPreview(val bitmap: ImageBitmap, val bounds: Rect)
 
-/** A small, in-memory sample keeps the WebView out of the glass capture layer. Disposed with the bars. */
+/**
+ * A small, in-memory blurred sample of the EPUB WebView for paged mode.
+ * Never called during continuous scrolling so Chromium's compositor stays 100% stall-free.
+ */
 @Composable
 internal fun rememberPaperPreview(
     view: View?,
@@ -44,7 +48,7 @@ internal fun rememberPaperPreview(
     settings: TextReaderSettings,
     bounds: Rect,
 ): PaperPreview? {
-    val sizeKey = androidx.compose.ui.unit.IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())
+    val sizeKey = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt())
     val scrollX = view?.scrollX ?: 0
     val scrollY = view?.scrollY ?: 0
     val preview by produceState<ImageBitmap?>(null, view, page, chapter, scrollX, scrollY, settings, sizeKey) {
@@ -52,8 +56,7 @@ internal fun rememberPaperPreview(
             value = null
             return@produceState
         }
-        // Keep the previous preview while computing the new one to avoid a flash.
-        val scale = 384f / maxOf(view.width, view.height)
+        val scale = 320f / maxOf(view.width, view.height)
         val sample = createBitmap(
             (view.width * scale).roundToInt().coerceAtLeast(1),
             (view.height * scale).roundToInt().coerceAtLeast(1),
@@ -61,16 +64,20 @@ internal fun rememberPaperPreview(
         val canvas = Canvas(sample)
         canvas.drawColor(Color(settings.background).toArgb())
         canvas.scale(scale, scale)
-        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+        canvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
         try {
             try {
                 view.draw(canvas)
             } catch (_: RuntimeException) {
-                // Hardware-only WebView content can reject a software canvas.
                 value = null
                 return@produceState
             }
-            value = withContext(Dispatchers.Default) { ReaderBackgroundStorage.blurBitmap(sample, 3).asImageBitmap() }
+            value = withContext(Dispatchers.Default) {
+                val pass1 = ReaderBackgroundStorage.blurBitmap(sample, 9)
+                val pass2 = ReaderBackgroundStorage.blurBitmap(pass1, 9)
+                if (pass2 !== pass1) pass1.recycle()
+                pass2.asImageBitmap()
+            }
         } finally {
             sample.recycle()
         }
@@ -78,19 +85,27 @@ internal fun rememberPaperPreview(
     return preview?.let { PaperPreview(it, bounds) }
 }
 
-/** Only the floating controls sample the page. The spaces between them stay clear. */
-@Composable
-internal fun Modifier.paperPanel(preview: PaperPreview?, shape: Shape): Modifier {
-    if (preview == null || preview.bounds.isEmpty) return this
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    val bounds = preview.bounds
-    return clip(shape).onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
-        drawImage(
-            preview.bitmap,
-            alpha = 0.78f,
-            dstOffset = IntOffset((bounds.left - origin.x).roundToInt(), (bounds.top - origin.y).roundToInt()),
-            dstSize = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt()),
-        )
+/** Only the floating controls sample the page. Falls back to a clean frosted paper backing in scroll mode (0 ms cost). */
+internal fun Modifier.paperPanel(
+    preview: PaperPreview?,
+    shape: Shape,
+    fallbackPaper: Color? = null,
+): Modifier {
+    if (preview == null || preview.bounds.isEmpty) {
+        if (fallbackPaper == null || fallbackPaper == Color.Transparent) return this
+        return clip(shape).drawBehind { drawRect(fallbackPaper.copy(alpha = 0.88f)) }
+    }
+    return composed {
+        var origin by remember { mutableStateOf(Offset.Zero) }
+        val bounds = preview.bounds
+        clip(shape).onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
+            drawImage(
+                preview.bitmap,
+                alpha = 1f,
+                dstOffset = IntOffset((bounds.left - origin.x).roundToInt(), (bounds.top - origin.y).roundToInt()),
+                dstSize = IntSize(bounds.width.roundToInt(), bounds.height.roundToInt()),
+            )
+        }
     }
 }
 
@@ -99,8 +114,9 @@ internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boole
     if (preview == null) {
         return drawWithCache {
             val scrim = Brush.verticalGradient(
-                0f to paper.copy(alpha = if (dim) 0.90f else 0.80f),
-                0.76f to paper.copy(alpha = if (dim) 0.72f else 0.56f),
+                0f to paper.copy(alpha = if (dim) 0.98f else 0.96f),
+                0.66f to paper.copy(alpha = if (dim) 0.94f else 0.90f),
+                0.86f to paper.copy(alpha = if (dim) 0.55f else 0.45f),
                 1f to Color.Transparent,
             )
             onDrawWithContent {
@@ -115,7 +131,7 @@ internal fun Modifier.paperEdge(preview: PaperPreview?, paper: Color, dim: Boole
         onDrawWithContent {
             val bitmap = preview.bitmap
             val height = (size.width * bitmap.height / bitmap.width).roundToInt()
-            drawImage(bitmap, alpha = 0.9f, dstSize = IntSize(size.width.roundToInt(), height))
+            drawImage(bitmap, alpha = 1f, dstSize = IntSize(size.width.roundToInt(), height))
             drawRect(tint)
             drawRect(mask, blendMode = BlendMode.DstIn)
             drawContent()

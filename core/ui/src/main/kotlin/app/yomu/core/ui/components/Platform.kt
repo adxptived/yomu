@@ -152,9 +152,9 @@ fun OneTimeHint(key: String, text: String, modifier: Modifier = Modifier, after:
         shape = shape,
         modifier = modifier.padding(Dimens.l),
     ) {
-        Column(Modifier.glassFinish(GlassFinishRole.Menu, shape).padding(Dimens.l)) {
+        Column(Modifier.glassFinish(GlassFinishRole.Dock, shape, GlassBackdrop.AlreadyBlurred).padding(Dimens.l)) {
             Text(text, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = { visible = false; scope.launch(ScreenErrors) { store.markShown(key) } }, modifier = Modifier.fillMaxWidth()) {
+            YomuTextButton(onClick = { visible = false; scope.launch(ScreenErrors) { store.markShown(key) } }, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.got_it), color = MaterialTheme.colorScheme.primary)
             }
         }

@@ -351,7 +351,9 @@ class DiscoverViewModel(
             try {
                 val allowAdult = isAdultAllowed()
                 DiscoverOrder.entries.forEach { loadSection(it, allowAdult, keepExistingOnRefresh = true) }
-                loadJobs[selectedOrder.value]?.join()
+                kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+                    loadJobs[selectedOrder.value]?.join()
+                }
             } finally {
                 refreshing.value = false
             }

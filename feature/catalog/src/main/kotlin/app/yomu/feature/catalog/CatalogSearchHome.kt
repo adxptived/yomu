@@ -12,10 +12,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -34,7 +34,7 @@ internal fun LazyListScope.queryHistory(
     item("recent-header") {
         Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.browse_recent), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-            TextButton(onClick = onClear) { Text(stringResource(R.string.catalog_clear_queries)) }
+            YomuTextButton(onClick = onClear) { Text(stringResource(R.string.catalog_clear_queries)) }
         }
     }
     items(history, key = { "recent:$it" }) { query ->
@@ -50,7 +50,7 @@ internal fun LazyListScope.queryHistory(
                 Icon(Icons.Outlined.History, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(query, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconButton(onClick = { onRemove(query) }) {
+            GlassIconButton(onClick = { onRemove(query) }) {
                 Icon(ActionIcons.Close, stringResource(R.string.catalog_remove_query, query),
                     Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }

@@ -1,14 +1,14 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ColorScheme
@@ -222,13 +222,19 @@ internal fun Modifier.joinedGlass(group: GlassSurfaceGroup, backdrop: GlassBackd
             if (!canvas.isHardwareAccelerated) return@drawWithContent
             val first = pair.primary
             val second = requireNotNull(pair.moving.material)
+            val firstRadius = first.material.radius(first.rest, this, layoutDirection)
+            val secondRadius = second.radius(pair.movingRest, this, layoutDirection)
+            val thirdRadius = pair.extra?.let { it.material.radius(it.rest, this, layoutDirection) }
             if (capture != null) {
                 drawContent()
-                mask.mask(canvas, size.toRect(), pair, origin)
+                mask.mask(canvas, size.toRect(), pair, origin, firstRadius, secondRadius, thirdRadius)
             }
             renderer.drawMaterial(
                 canvas, first.box.translate(-origin), first.rest, first.material.color.value, dock.role, dock.dark, density,
                 pair.box.translate(-origin), pair.movingRest, second.color.value, first.width, pair.extra, origin,
+                firstRadius = firstRadius,
+                secondRadius = secondRadius,
+                thirdRadius = thirdRadius,
             )
         }
     return if (capture == null) layer else layer.hazeEffect(capture.state) {
@@ -246,6 +252,7 @@ internal fun rememberGlassMaterial(
     group: GlassSurfaceGroup?,
     backdrop: GlassBackdrop,
     overlay: Color = Color.Transparent,
+    shape: Shape? = null,
 ): GlassMaterial? {
     if (group == null) return null
     val scheme = MaterialTheme.colorScheme
@@ -253,7 +260,7 @@ internal fun rememberGlassMaterial(
     val role = GlassFinishRole.Dock
     val base = overlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
     val color = role.surfaceTint(base, dark, scheme.background, backdrop)
-    val material = remember(group, dark) { GlassMaterial(group, role, dark) }
+    val material = remember(group, dark, shape) { GlassMaterial(group, role, dark, shape = shape) }
     material.color = rememberUpdatedState(color)
     return material
 }
@@ -379,33 +386,32 @@ internal fun Modifier.glassReflection(
 private data class GlassLens(val tint: Color, val ink: Color)
 
 @Composable
-private fun glassLens(destructive: Boolean = false, captured: Boolean = false): GlassLens {
+private fun glassLens(destructive: Boolean = false): GlassLens {
     val colors = MaterialTheme.colorScheme
     val accent = if (destructive) colors.error else colors.primary
     val dark = isDarkScheme()
     val theme = LocalThemeConfig.current
     val vivid = theme.vividGlassButtons
-    val lavender = dark && !captured && !destructive && !theme.dynamicColor && theme.accent == Accent.YOMU
-    return remember(accent, dark, vivid, captured, lavender) {
+    val lavender = dark && !destructive && !theme.dynamicColor && theme.accent == Accent.YOMU
+    return remember(accent, dark, vivid, lavender) {
         val (h, s) = hueSaturation(accent.toArgb().toLong())
         val saturation = (s * 1.15f).coerceAtMost(0.72f)
         when {
-            // Compensate for the dark surface showing through the lavender tool glass.
+            // Keep one unified accent across screens, sheets, and Haze-captured buttons (Continue == Add == Save).
             lavender && vivid -> GlassLens(
                 onWhite(h, (saturation + 0.15f).coerceAtMost(0.85f), 0.62f, min = 3.7),
                 Color.White,
             )
             lavender -> GlassLens(
-                onWhite(h, saturation, 0.66f, min = 3.4).copy(alpha = 0.78f),
+                onWhite(h, saturation, 0.66f, min = 3.4).copy(alpha = 0.80f),
                 Color.hsl(h, saturation, 0.94f),
             )
             vivid -> GlassLens(
-                // Allow for the light surface visible through the same glass as the toolbar controls.
-                onWhite(h, saturation, 0.54f, min = if (captured || !dark) 9.0 else 4.3),
+                onWhite(h, saturation, 0.54f, min = if (!dark) 7.0 else 4.3),
                 Color.White,
             )
             dark -> GlassLens(
-                onWhite(h, saturation, 0.40f, min = if (captured) 10.5 else 7.4).copy(alpha = 0.78f),
+                onWhite(h, saturation, 0.52f, min = 4.8).copy(alpha = 0.80f),
                 Color.hsl(h, saturation, 0.94f),
             )
             else -> GlassLens(
@@ -426,7 +432,7 @@ fun glassAccentContentColor(): Color = glassLens().ink
 internal fun glassAccentOverlay(): Color = glassLens().tint
 
 @Composable
-fun glassAccentTint(): Color = glassLens().contactColor(captured = false)
+fun glassAccentTint(captured: Boolean = false): Color = glassLens().contactColor(captured = captured)
 
 internal fun Color.onBlurredBar(dark: Boolean) = copy(alpha = if (dark) 0.82f else 0.86f)
 
@@ -443,6 +449,9 @@ private fun GlassLens.contactColor(captured: Boolean): Color {
 
 @Composable
 fun Modifier.glassDestructive(shape: Shape = CircleShape): Modifier = glassTinted(glassLens(destructive = true), shape)
+
+@Composable
+fun glassDestructiveContentColor(): Color = glassLens(destructive = true).ink
 
 /** Same glass, contour and reflection as GlassIconButton. Only the tint and content colour change. */
 @Composable
@@ -506,15 +515,18 @@ fun GlassButton(
     accent: Boolean = false,
     destructive: Boolean = false,
     backdrop: HazeState? = null,
+    loading: Boolean = false,
+    done: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = isDarkScheme()
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val paired = LocalPairedAction.current
+    val effectiveEnabled = enabled && !loading
     val tint = when {
-        !enabled -> null
-        destructive || accent -> glassLens(destructive, captured = backdrop != null)
+        !effectiveEnabled -> null
+        destructive || accent -> glassLens(destructive)
         else -> null
     }
     val fill = when {
@@ -523,16 +535,16 @@ fun GlassButton(
     }
     val finish = when {
         tint != null -> Modifier.glassTinted(tint, shape, backdrop)
-        !enabled && backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
-        !enabled -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.06f))
+        !effectiveEnabled && backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
+        !effectiveEnabled -> Modifier.clip(shape).background(colors.onSurface.copy(alpha = 0.06f))
         backdrop != null -> Modifier.glassFinish(GlassFinishRole.Tool, shape, GlassBackdrop.Capture(backdrop))
         else -> Modifier.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark)
     }
-    GlassControlSurface(modifier, interaction, tint?.contactColor(backdrop != null) ?: fill, shape, enabled) { surface, joined ->
+    GlassControlSurface(modifier, interaction, tint?.contactColor(backdrop != null) ?: fill, shape, effectiveEnabled) { surface, joined ->
         Button(
             onClick = onClick,
             modifier = if (joined) surface else surface.then(finish),
-            enabled = enabled,
+            enabled = effectiveEnabled,
             shape = shape,
             elevation = ButtonDefaults.buttonElevation(
                 defaultElevation = 0.dp,
@@ -555,7 +567,30 @@ fun GlassButton(
             ),
         ) {
             val label = MaterialTheme.typography.labelLarge
-            ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) { content() }
+            ProvideTextStyle(label.copy(textAlign = TextAlign.Center)) {
+                val stateKey = when {
+                    loading -> 1
+                    done -> 2
+                    else -> 0
+                }
+                Box(contentAlignment = Alignment.Center) {
+                    // Keep the label measured invisibly while loading/done so button width never jumps.
+                    androidx.compose.foundation.layout.Row(
+                        modifier = Modifier.graphicsLayer { alpha = if (stateKey == 0) 1f else 0f },
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = content,
+                    )
+                    if (stateKey != 0) {
+                        MotionContent(targetState = stateKey, label = "glass-button-state") { state ->
+                            when (state) {
+                                1 -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
+                                2 -> Icon(ActionIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -565,12 +600,12 @@ fun GlassButton(
 fun CountedIcon(count: Int, content: @Composable () -> Unit) {
     Box {
         content()
-        if (count > 0) {
-            Badge(
-                modifier = Modifier.align(Alignment.TopEnd),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) { Text(if (count > 99) "99+" else count.toString()) }
-        }
+        YomuBadge(
+            text = if (count > 99) "99+" else count.toString(),
+            visible = count > 0,
+            modifier = Modifier.align(Alignment.TopEnd),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+        )
     }
 }

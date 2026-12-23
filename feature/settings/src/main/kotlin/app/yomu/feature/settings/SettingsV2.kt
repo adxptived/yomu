@@ -38,11 +38,11 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Password
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -122,7 +122,7 @@ internal fun ActionRowTrailing(state: ActionRowState, showChevron: Boolean = tru
         label = "action-row-trailing",
     ) { target ->
         when (target) {
-            ActionRowState.RUNNING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            ActionRowState.RUNNING -> ExpressiveLoadingIndicator(Modifier.size(18.dp))
             ActionRowState.DONE -> Icon(Icons.Outlined.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
             ActionRowState.IDLE -> if (showChevron) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -664,7 +664,7 @@ internal fun MihonImportItem(vm: SettingsViewModel) {
                     }
                     Text(stringResource(R.string.set_mihon_next), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (r.repos.isNotEmpty()) {
-                        TextButton(onClick = { vm.addStores(r.repos) }) { Text(stringResource(R.string.set_mihon_add_stores, r.repos.size)) }
+                        YomuTextButton(onClick = { vm.addStores(r.repos) }) { Text(stringResource(R.string.set_mihon_add_stores, r.repos.size)) }
                     }
                 }
             },

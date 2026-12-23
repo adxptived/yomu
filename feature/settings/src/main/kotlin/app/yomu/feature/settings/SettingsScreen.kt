@@ -63,14 +63,14 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -115,6 +115,7 @@ import app.yomu.core.ui.components.CollapsibleSearchHeaderRows
 import app.yomu.core.ui.components.CollapsibleSearchMs
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpandVisibility
+import app.yomu.core.ui.components.VisibilitySlashIcon
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
@@ -297,13 +298,14 @@ fun SettingsScreen(
 
     CompositionLocalProvider(LocalSettingsFocus provides focus) {
         Box(Modifier.fillMaxSize()) {
+            val snackbarBackdrop = rememberHazeState()
             HierarchicalDeck(
                 current = section,
                 canGoBack = { s -> s != null && s != initialSection },
                 parentOf = { s -> s?.parentSection() },
                 depthOf = { it.depth() },
                 onBackCommit = { section = it },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().hazeSource(snackbarBackdrop),
                 label = "settings",
             ) { page ->
                 val pageBackdrop = rememberHazeState()
@@ -350,7 +352,7 @@ fun SettingsScreen(
                                         }
                                         val searchLabel = stringResource(R.string.set_search)
                                         Box(
-                                            Modifier.statusBarsPadding().padding(end = if (collapsed) Dimens.m else Dimens.l, top = Dimens.xs, bottom = Dimens.s),
+                                            Modifier.statusBarsPadding().padding(end = Dimens.l, top = 2.dp, bottom = Dimens.s),
                                         ) {
                                             SearchField(
                                                 query = query,
@@ -358,6 +360,7 @@ fun SettingsScreen(
                                                 placeholder = searchLabel,
                                                 focusRequester = searchFocusRequester,
                                                 placeholderModifier = hintModifier,
+                                                compact = collapsed,
                                             )
                                             if (collapsed) {
                                                 Box(
@@ -401,7 +404,7 @@ fun SettingsScreen(
                                     }
                                 }
                                 ExpandVisibility(visible = busy && activeAction == null) {
-                                    LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
+                                    YomuProgressBar(Modifier.fillMaxWidth().padding(horizontal = Dimens.l))
                                 }
                             }
                         }
@@ -441,6 +444,7 @@ fun SettingsScreen(
             }
             YomuSnackbarHost(
                 hostState = snackbar,
+                backdrop = snackbarBackdrop,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navBarBottomPadding(Dimens.s)),
             )
         }
@@ -460,7 +464,7 @@ fun SettingsScreen(
                         RestorePhase.CANCELLING -> R.string.set_restore_cancelling
                         RestorePhase.APPLYING -> R.string.set_restore_applying
                     }))
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    YomuProgressBar(Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -481,7 +485,7 @@ fun SettingsScreen(
                     }
                     Text(stringResource(if (result.syncReset) R.string.set_restore_sync_done else R.string.set_restore_sync_failed))
                     if (result.canRetry) {
-                        TextButton(onClick = { viewModel.retryRestoreFollowUp(result) }, enabled = !busy) {
+                        YomuTextButton(onClick = { viewModel.retryRestoreFollowUp(result) }, enabled = !busy) {
                             Text(stringResource(CoreR.string.retry))
                         }
                     }
@@ -699,7 +703,7 @@ internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
         contentAlignment = Alignment.Center,
     ) {
         if (icon == Icons.Outlined.VisibilityOff) {
-            ResultIcon(active, icon, Icons.Outlined.Visibility, null, Modifier.size(20.dp), tint, tint, fromTop = true)
+            VisibilitySlashIcon(hidden = active, modifier = Modifier.size(20.dp), tint = tint)
         } else Icon(icon, null, Modifier.size(20.dp), tint = tint)
     }
 }

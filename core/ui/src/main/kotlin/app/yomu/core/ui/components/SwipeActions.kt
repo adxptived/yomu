@@ -1,6 +1,5 @@
 package app.yomu.core.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -104,23 +102,32 @@ fun SwipeActionsBox(
                 else -> null
             }
             if (action != null) {
+                val p = state.progress.coerceIn(0f, 1f)
                 val armed = state.targetValue != SwipeToDismissBoxValue.Settled
-                val scale by animateFloatAsState(
-                        if (armed) 1.25f else 1f,
-                        animationSpec = motionSpec(),
-                        label = "swipeIconScale",
-                    )
+                val reduce = LocalReduceMotion.current
+                val iconScale = if (reduce) 1f else 0.75f + 0.40f * p
+                val bgAlpha = if (reduce) 1f else 0.35f + 0.65f * p
                 Box(
-                    Modifier.fillMaxSize().padding(vertical = Dimens.xs).clip(RoundedCornerShape(Dimens.m)).background(action.container)
+                    Modifier.fillMaxSize().padding(vertical = Dimens.xs).clip(RoundedCornerShape(Dimens.m))
+                        .background(action.container.copy(alpha = action.container.alpha * bgAlpha))
                         .padding(horizontal = Dimens.l),
                     contentAlignment = if (state.dismissDirection == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd,
                 ) {
-                    Icon(
-                        action.icon,
-                        action.label,
-                        Modifier.graphicsLayer { scaleX = scale; scaleY = scale },
-                        tint = action.onContainer,
-                    )
+                    if (action.icon == ActionIcons.Delete) {
+                        DeleteLidIcon(
+                            open = armed,
+                            contentDescription = action.label,
+                            modifier = Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            tint = action.onContainer,
+                        )
+                    } else {
+                        Icon(
+                            action.icon,
+                            action.label,
+                            Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                            tint = action.onContainer,
+                        )
+                    }
                 }
             }
         },
@@ -136,7 +143,7 @@ private fun SwipeActionsBoxPreview() = YomuTheme {
             start = SwipeAction.neutral(ActionIcons.Refresh, "Retry") {},
             end = SwipeAction.destructive("Delete") {},
         ) {
-            ListItem(headlineContent = { Text("Swipe me") }, supportingContent = { Text("Both directions") })
+            YomuListItem(headlineContent = { Text("Swipe me") }, supportingContent = { Text("Both directions") })
         }
     }
 }

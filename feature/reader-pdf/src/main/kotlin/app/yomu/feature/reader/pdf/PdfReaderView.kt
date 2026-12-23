@@ -31,7 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -792,7 +792,7 @@ private fun ReflowView(controller: PdfController, listener: PdfListener, s: Text
                         Text(stringResource(if (textError) R.string.pdf_reflow_text_error else R.string.pdf_reflow_no_text), color = fg.copy(alpha = 0.7f), style = MaterialTheme.typography.labelMedium)
                         PdfPage(controller, index, listener, onTap, Modifier.fillMaxWidth(), renderScale = 1f)
                     } else {
-                        TextButton(onClick = { showPage = !showPage }) {
+                        YomuTextButton(onClick = { showPage = !showPage }) {
                             Text(stringResource(if (showPage) R.string.pdf_reflow_hide_page else R.string.pdf_reflow_show_page))
                         }
                         if (showPage) PdfPage(controller, index, listener, onTap, Modifier.fillMaxWidth(), renderScale = 1f)

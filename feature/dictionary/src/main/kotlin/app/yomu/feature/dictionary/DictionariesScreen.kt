@@ -18,9 +18,8 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
@@ -92,7 +91,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
     Scaffold(
         // The import button stays above the floating bar; the list runs on under it.
         contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -122,7 +121,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                                     ?: stringResource(R.string.dicts_preparing),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                            YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.xs))
                         }
                     }
                     PreferenceSwitch(
@@ -153,7 +152,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                                         ?: stringResource(R.string.dicts_preparing),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
-                                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = Dimens.xs))
+                                YomuProgressBar(Modifier.fillMaxWidth().padding(top = Dimens.xs))
                             }
                         }
                     }
@@ -167,10 +166,9 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                     }
                     itemsIndexed(l, key = { _, d -> d.id }) { i, d ->
                         var rowMenu by remember { mutableStateOf(false) }
-                        ListItem(
+                        YomuListItem(
                             modifier = motionItem(),
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            headlineContent = { Text(d.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                                        headlineContent = { Text(d.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = {
                                 Text(
                                     listOfNotNull(

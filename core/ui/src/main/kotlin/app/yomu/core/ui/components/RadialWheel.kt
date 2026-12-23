@@ -69,6 +69,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -293,6 +295,7 @@ fun RadialMenu(
     onDismiss: () -> Unit,
     onActionChosen: () -> Unit = onDismiss,
     focusable: Boolean = true,
+    backdrop: HazeState? = null,
 ) {
     val haptic = rememberHaptic()
     val density = LocalDensity.current
@@ -383,22 +386,17 @@ fun RadialMenu(
 
     BackHandler(enabled = !closing) { closeWith(dismissLatest) }
 
-    Popup(
-        popupPositionProvider = WheelOrigin,
-        onDismissRequest = { closeWith(dismissLatest) },
-        // While the finger that opened the wheel is down, the wheel must not take the touch stream away from it.
-        // The window must be the whole screen: with the platform's default width the anchor (window coordinates)
-        // lands outside the popup, and the ring shows up somewhere far from the finger.
-        properties = PopupProperties(focusable = tappable && focusable, clippingEnabled = false, usePlatformDefaultWidth = false),
-    ) {
+    val glassBackdrop = backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred
+    val menuContent: @Composable (Offset) -> Unit = { hostOrigin ->
+        val localAnchor = if (state.anchor.isSpecified) state.anchor - hostOrigin else Offset.Unspecified
         val p = progress.value.coerceIn(0f, 1f)
         Box(
             Modifier.fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.42f * p))
+                .background(Color.Black.copy(alpha = 0.14f * p))
                 // Steering on the open wheel: preview a sector on press, drag to steer seamlessly, or lift without
                 // moving to trigger the sector/button under the finger (tapping scrim outside closes). While the long-press
                 // gesture that opened the wheel owns the stream, this stays inactive ([wheelGesture] steers instead).
-                .pointerInput(state, tappable, showList, count, base, window, density, insetLeftPx, insetTopPx, insetRightPx, insetBottomPx) {
+                .pointerInput(state, localAnchor, tappable, showList, count, base, window, density, insetLeftPx, insetTopPx, insetRightPx, insetBottomPx) {
                     if (!tappable) return@pointerInput
                     // Once "More" is open the ring is gone. Keep the scrim as a plain dismiss target instead of
                     // steering the hidden sectors behind the overflow list.
@@ -415,7 +413,7 @@ fun RadialMenu(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         val center = wheelCenter(
-                            if (state.anchor.isSpecified) state.anchor else Offset(size.width / 2f, size.height / 2f),
+                            if (localAnchor.isSpecified) localAnchor else Offset(size.width / 2f, size.height / 2f),
                             radiusPx,
                             buttonPx,
                             marginPx,
@@ -513,7 +511,7 @@ fun RadialMenu(
                 val marginPx = with(density) { RADIAL_DISC_MARGIN_DP.toPx() }
                 // Under the finger, or as close to it as the screen permits: the same point the sectors use.
                 val center = wheelCenter(
-                    if (state.anchor.isSpecified) state.anchor else Offset(widthPx / 2f, heightPx / 2f),
+                    if (localAnchor.isSpecified) localAnchor else Offset(widthPx / 2f, heightPx / 2f),
                     radiusPx,
                     buttonPx,
                     marginPx,
@@ -554,8 +552,7 @@ fun RadialMenu(
                                 .onSizeChanged { measuredPillWidthPx = it.width }
                                 .scale(0.94f + 0.06f * p)
                                 .alpha(p)
-                                .background(colors.surfaceContainerHigh.copy(alpha = 0.88f), pillShape)
-                                .glassFinish(GlassFinishRole.Menu, pillShape, GlassBackdrop.AlreadyBlurred)
+                                .glassFinish(GlassFinishRole.Menu, pillShape, glassBackdrop)
                                 .border(1.dp, colors.onSurface.copy(alpha = 0.14f), pillShape)
                                 .padding(horizontal = 16.dp, vertical = 9.dp),
                             contentAlignment = Alignment.Center,
@@ -577,7 +574,7 @@ fun RadialMenu(
                     ) {
                         Box(
                             Modifier.matchParentSize()
-                                .glassFinish(GlassFinishRole.Menu, CircleShape)
+                                .glassFinish(GlassFinishRole.Dock, CircleShape, glassBackdrop)
                                 .border(1.dp, colors.onSurface.copy(alpha = 0.10f), CircleShape)
                                 .drawBehind {
                                     val outerR = size.minDimension / 2f
@@ -691,7 +688,7 @@ fun RadialMenu(
                                     Modifier
                                         .size(40.dp)
                                         .clip(CircleShape)
-                                        .glassFinish(GlassFinishRole.Dock, CircleShape)
+                                        .glassFinish(GlassFinishRole.Dock, CircleShape, GlassBackdrop.AlreadyBlurred)
                                         .border(1.dp, hubTint.copy(alpha = if (over != null) 0.28f else 0.12f), CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -756,7 +753,7 @@ fun RadialMenu(
                         CompositionLocalProvider(LocalMenuScrubState provides scrub) {
                             Box(
                                 Modifier
-                                    .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large, GlassBackdrop.AlreadyBlurred)
+                                    .glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.large, glassBackdrop)
                                     .verticalMenuScrub(scrub, scrollState, haptic),
                             ) {
                                 Column(Modifier.verticalScroll(scrollState).padding(vertical = 6.dp)) {
@@ -790,6 +787,23 @@ fun RadialMenu(
                     }
                 }
             }
+        }
+    }
+    if (backdrop != null) {
+        var hostOrigin by remember { mutableStateOf(Offset.Zero) }
+        Box(Modifier.fillMaxSize().onGloballyPositioned { hostOrigin = it.positionInWindow() }) {
+            menuContent(hostOrigin)
+        }
+    } else {
+        Popup(
+            popupPositionProvider = WheelOrigin,
+            onDismissRequest = { closeWith(dismissLatest) },
+            // While the finger that opened the wheel is down, the wheel must not take the touch stream away from it.
+            // The window must be the whole screen: with the platform's default width the anchor (window coordinates)
+            // lands outside the popup, and the ring shows up somewhere far from the finger.
+            properties = PopupProperties(focusable = tappable && focusable, clippingEnabled = false, usePlatformDefaultWidth = false),
+        ) {
+            menuContent(Offset.Zero)
         }
     }
 }

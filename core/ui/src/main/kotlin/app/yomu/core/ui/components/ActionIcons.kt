@@ -182,6 +182,143 @@ object ActionIcons {
             lineTo(14f, 17f)
         }
     }
+
+    val Minus by lazy {
+        outline("Minus") {
+            moveTo(5f, 12f)
+            lineTo(19f, 12f)
+        }
+    }
+
+    val ChevronDown by lazy {
+        outline("ChevronDown") {
+            moveTo(6f, 9.5f)
+            lineTo(12f, 15.5f)
+            lineTo(18f, 9.5f)
+        }
+    }
+
+    val ChevronRight by lazy {
+        outline("ChevronRight", mirrored = true) {
+            moveTo(9.5f, 6f)
+            lineTo(15.5f, 12f)
+            lineTo(9.5f, 18f)
+        }
+    }
+
+    val Sort by lazy {
+        outline("Sort") {
+            moveTo(4f, 7f)
+            lineTo(20f, 7f)
+            moveTo(6.5f, 12f)
+            lineTo(17.5f, 12f)
+            moveTo(9.5f, 17f)
+            lineTo(14.5f, 17f)
+        }
+    }
+
+    val Copy by lazy {
+        outline("Copy") {
+            moveTo(8.5f, 10.5f)
+            quadTo(8.5f, 8.5f, 10.5f, 8.5f)
+            lineTo(17.5f, 8.5f)
+            quadTo(19.5f, 8.5f, 19.5f, 10.5f)
+            lineTo(19.5f, 18.5f)
+            quadTo(19.5f, 20.5f, 17.5f, 20.5f)
+            lineTo(10.5f, 20.5f)
+            quadTo(8.5f, 20.5f, 8.5f, 18.5f)
+            close()
+            moveTo(5.5f, 15.5f)
+            lineTo(5.5f, 5.5f)
+            quadTo(5.5f, 3.5f, 7.5f, 3.5f)
+            lineTo(15f, 3.5f)
+        }
+    }
+
+    val Share by lazy {
+        outline("Share") {
+            circle(18f, 5.5f, 2.5f)
+            circle(6f, 12f, 2.5f)
+            circle(18f, 18.5f, 2.5f)
+            moveTo(8.3f, 10.8f)
+            lineTo(15.7f, 6.7f)
+            moveTo(8.3f, 13.2f)
+            lineTo(15.7f, 17.3f)
+        }
+    }
+
+    val Bell by lazy {
+        outline("Bell") {
+            moveTo(5f, 17f)
+            lineTo(19f, 17f)
+            lineTo(17.5f, 15f)
+            lineTo(17.5f, 10f)
+            curveTo(17.5f, 6.2f, 15.2f, 3.8f, 12f, 3.8f)
+            curveTo(8.8f, 3.8f, 6.5f, 6.2f, 6.5f, 10f)
+            lineTo(6.5f, 15f)
+            close()
+            moveTo(10f, 20f)
+            lineTo(14f, 20f)
+        }
+    }
+
+    val Play by lazy {
+        outline("Play") {
+            moveTo(7f, 4.5f)
+            lineTo(19.5f, 12f)
+            lineTo(7f, 19.5f)
+            close()
+        }
+    }
+
+    val Pause by lazy {
+        outline("Pause") {
+            moveTo(7.5f, 5f)
+            lineTo(7.5f, 19f)
+            moveTo(16.5f, 5f)
+            lineTo(16.5f, 19f)
+        }
+    }
+
+    val Visibility by lazy {
+        outline("Visibility") {
+            moveTo(2.5f, 12f)
+            quadTo(12f, 3.5f, 21.5f, 12f)
+            quadTo(12f, 20.5f, 2.5f, 12f)
+            close()
+            circle(12f, 12f, 3f)
+        }
+    }
+
+    val VisibilityOff by lazy {
+        outline("VisibilityOff") {
+            moveTo(2.5f, 12f)
+            quadTo(12f, 3.5f, 21.5f, 12f)
+            quadTo(12f, 20.5f, 2.5f, 12f)
+            close()
+            circle(12f, 12f, 3f)
+            moveTo(4f, 4f)
+            lineTo(20f, 20f)
+        }
+    }
+
+    val OpenInNew by lazy {
+        outline("OpenInNew", mirrored = true) {
+            moveTo(14f, 4f)
+            lineTo(20f, 4f)
+            lineTo(20f, 10f)
+            moveTo(10.5f, 13.5f)
+            lineTo(19.5f, 4.5f)
+            moveTo(18f, 14f)
+            lineTo(18f, 18f)
+            quadTo(18f, 20f, 16f, 20f)
+            lineTo(6f, 20f)
+            quadTo(4f, 20f, 4f, 18f)
+            lineTo(4f, 8f)
+            quadTo(4f, 6f, 6f, 6f)
+            lineTo(10f, 6f)
+        }
+    }
 }
 
 private fun PathBuilder.circle(x: Float, y: Float, r: Float) {

@@ -1,6 +1,6 @@
 package app.yomu.feature.catalog
 
-import androidx.compose.animation.animateContentSize
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
@@ -65,7 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
@@ -91,6 +91,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassPill
 import androidx.compose.foundation.shape.CircleShape
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.YomuDropdownMenu
 import app.yomu.core.ui.components.animateMotionFloat
 import app.yomu.core.ui.components.motionItem
@@ -217,7 +218,7 @@ fun SearchHistoryRow(
                 SourceSavedPill(q, stringResource(R.string.catalog_remove_query, q), { onPick(q) }, { onRemove(q) })
             }
         }
-        TextButton(onClick = onClear) { Text(stringResource(R.string.search_history_clear)) }
+        YomuTextButton(onClick = onClear) { Text(stringResource(R.string.search_history_clear)) }
     }
 }
 
@@ -289,7 +290,7 @@ private fun ReloadHintRow(loading: Boolean, onReload: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.weight(1f),
             )
-            if (!loading) TextButton(onClick = onReload) { Text(stringResource(R.string.filters_tags_reload)) }
+            if (!loading) YomuTextButton(onClick = onReload) { Text(stringResource(R.string.filters_tags_reload)) }
         }
     }
 }
@@ -314,7 +315,7 @@ private fun FilterCard(
                 horizontalArrangement = Arrangement.spacedBy(Dimens.m),
             ) {
                 Icon(icon, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                Column(Modifier.weight(1f).animateContentSize(sizeSpec())) {
+                Column(Modifier.weight(1f).yomuAnimateContentSize()) {
                     Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (!expanded && summary != null) {
                         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -398,17 +399,10 @@ private fun GroupContent(
     childChanged: () -> Unit,
 ) {
     if (all.size > SEARCHABLE_GROUP) {
-        GlassTextField(
-            value = query,
-            onValueChange = onQuery,
-            placeholder = { Text(stringResource(R.string.filters_find_in, g.name), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { Icon(ActionIcons.Search, null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                { GlassIconButton(onClick = { onQuery("") }) { Icon(ActionIcons.Close, stringResource(CoreR.string.clear)) } }
-            } else {
-                null
-            },
-            textStyle = MaterialTheme.typography.bodyMedium,
+        SearchField(
+            query = query,
+            onQueryChange = onQuery,
+            placeholder = stringResource(R.string.filters_find_in, g.name),
             modifier = Modifier.fillMaxWidth().padding(bottom = Dimens.xs),
         )
     }
@@ -449,7 +443,7 @@ private fun ChipFlow(chips: List<Filter<*>>, ticks: FilterTicks, onChanged: (Fil
         shown.forEach { c -> FilterChipOf(c, ticks, onChanged) }
     }
     if (!all) {
-        TextButton(onClick = { all = true }) { Text(stringResource(R.string.filters_show_all, chips.size)) }
+        YomuTextButton(onClick = { all = true }) { Text(stringResource(R.string.filters_show_all, chips.size)) }
     }
 }
 
@@ -500,7 +494,6 @@ private fun SortCard(f: Filter.Sort, ticks: FilterTicks, onChanged: () -> Unit) 
                 val selected = state?.index == i
                 val ascending = state?.ascending == true
                 YomuFilterChip(
-                    shape = MaterialTheme.shapes.small,
                     selected = selected,
                     onClick = { f.state = Filter.Sort.Selection(i, if (selected) !ascending else false); ticks.bump(f); onChanged() },
                     label = { Text(v) },
@@ -526,7 +519,6 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
                 f.values.forEachIndexed { i, v ->
                     YomuFilterChip(
-                        shape = MaterialTheme.shapes.small,
                         selected = f.state == i,
                         onClick = { if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
                         label = { Text(v) },

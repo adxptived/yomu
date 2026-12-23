@@ -69,7 +69,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.YomuSecondaryButton
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -231,7 +231,7 @@ internal fun VisualEditorScreen(
                 Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                         Box {
-                            TextButton(onClick = { blockMenu = true }) {
+                            YomuTextButton(onClick = { blockMenu = true }) {
                                 Text(blockLabel(format.block), maxLines = 1)
                                 Icon(Icons.Default.ArrowDropDown, null, Modifier.turnOnChange(blockMenu, duration = 380))
                             }

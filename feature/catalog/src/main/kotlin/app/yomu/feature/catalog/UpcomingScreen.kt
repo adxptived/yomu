@@ -18,8 +18,8 @@ import androidx.compose.foundation.lazy.items
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.YomuTextButton
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -232,7 +232,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
             ) {
                 if (checking) {
-                    CircularProgressIndicator(Modifier.padding(end = Dimens.s).size(18.dp), strokeWidth = 2.dp)
+                    ExpressiveLoadingIndicator(Modifier.padding(end = Dimens.s).size(18.dp))
                     Text(stringResource(R.string.upcoming_checking))
                 } else {
                     Text(stringResource(R.string.upcoming_check_now))
@@ -265,7 +265,7 @@ fun UpcomingScreen(viewModel: UpcomingViewModel, onBack: () -> Unit, onOpenTitle
                             )
                         }
                         if (report.titles.isNotEmpty()) {
-                            TextButton(onClick = { showRunDetails = true }) { Text(stringResource(R.string.upcoming_run_details)) }
+                            YomuTextButton(onClick = { showRunDetails = true }) { Text(stringResource(R.string.upcoming_run_details)) }
                         }
                     }
                 }

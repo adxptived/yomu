@@ -228,19 +228,20 @@ fun YomuSectionHeader(
             if (badgeText != null) {
                 Box(
                     modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (accentBadge) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        .then(
+                            if (accentBadge) Modifier.glassAccent(CircleShape)
+                            else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
                         )
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(horizontal = 9.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = badgeText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = if (accentBadge) MaterialTheme.colorScheme.onPrimaryContainer
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (accentBadge) glassAccentContentColor()
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )

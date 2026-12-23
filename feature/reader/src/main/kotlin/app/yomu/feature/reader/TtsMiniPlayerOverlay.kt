@@ -47,8 +47,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.components.AudioWaveIcon
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMotion
@@ -113,12 +116,18 @@ fun TtsMiniPlayerOverlay(
                         if (dragY < -12f) change.consume()
                     }
                 }
-                .glassFinishedPress(interaction, GlassFinishRole.Tool),
+                .glassFinishedPress(interaction, GlassFinishRole.Tool, GlassBackdrop.AlreadyBlurred),
             shape = CircleShape,
             elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
             containerColor = Color.Transparent,
             contentColor = if (playing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-        ) { Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts)) }
+        ) {
+            if (playing) {
+                AudioWaveIcon(active = true, contentDescription = stringResource(R.string.reader_tts))
+            } else {
+                Icon(Icons.Default.Headphones, stringResource(R.string.reader_tts))
+            }
+        }
         return
     }
     val dragOffset = remember { Animatable(0f) }
@@ -224,7 +233,7 @@ fun TtsMiniPlayerOverlay(
         contentColor = MaterialTheme.colorScheme.onSurface,
         shadowElevation = 0.dp,
     ) {
-        Column(Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge).padding(horizontal = 8.dp, vertical = 4.dp)) {
+        Column(Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.extraLarge, GlassBackdrop.AlreadyBlurred).padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
                     Text(chapterTitle, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -264,7 +273,10 @@ fun TtsMiniPlayerOverlay(
                     Icon(Icons.Default.SkipPrevious, stringResource(R.string.tts_previous_sentence))
                 }
                 GlassIconButton(onClick = onPlayPause) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, stringResource(if (playing) R.string.tts_pause else R.string.tts_play))
+                    PlayPauseMorphIcon(
+                        playing = playing,
+                        contentDescription = stringResource(if (playing) R.string.tts_pause else R.string.tts_play),
+                    )
                 }
                 GlassIconButton(onClick = onNext, enabled = progress.first in 1 until progress.second) {
                     Icon(Icons.Default.SkipNext, stringResource(R.string.tts_next_sentence))

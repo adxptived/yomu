@@ -31,7 +31,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Icon
@@ -39,9 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -125,13 +125,13 @@ fun TrackerTitleScreen(
     ) { padding ->
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(backdrop), drawBehindTopBar = true) {
             when (val s = state) {
-                TrackerDetailsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                TrackerDetailsState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
                 is TrackerDetailsState.Failed -> Column(
                     Modifier.fillMaxSize().padding(top = padding.calculateTopPadding() + Dimens.l, start = Dimens.l, end = Dimens.l),
                     verticalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
                     Text(errorMessage(context, s.error), color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = viewModel::load) { Text(stringResource(R.string.tracker_page_retry)) }
+                    YomuTextButton(onClick = viewModel::load) { Text(stringResource(R.string.tracker_page_retry)) }
                 }
                 is TrackerDetailsState.Ready -> TrackerTitleContent(
                     state = s,
@@ -178,17 +178,11 @@ private fun TrackerTitleContent(
     val refreshState = rememberPullToRefreshState()
     var openSheet by remember { mutableStateOf<TrackerSection?>(null) }
 
-    PullToRefreshBox(
+    YomuPullToRefresh(
         isRefreshing = refreshing,
         onRefresh = onRefresh,
         state = refreshState,
-        indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = refreshState,
-                isRefreshing = refreshing,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = topInset),
-            )
-        },
+        indicatorTopPadding = topInset,
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
@@ -355,7 +349,7 @@ internal fun ExpandableDescription(description: String, modifier: Modifier = Mod
             onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
         )
         if (overflow || expanded) {
-            TextButton(
+            YomuTextButton(
                 onClick = { expanded = !expanded },
                 contentPadding = PaddingValues(horizontal = Dimens.xs, vertical = 0.dp),
             ) {
@@ -602,7 +596,7 @@ private fun InlineLoadMoreCard(
     ) {
         Box(Modifier.fillMaxSize().padding(Dimens.s), contentAlignment = Alignment.Center) {
             when {
-                loading -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                loading -> ExpressiveLoadingIndicator(Modifier.size(24.dp))
                 error -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                     Icon(ActionIcons.Refresh, null, tint = MaterialTheme.colorScheme.error)
                     Text(
@@ -895,7 +889,7 @@ internal fun formatRole(role: String): String = when (role.trim().uppercase()) {
 @Composable
 private fun SectionLoading() {
     Box(Modifier.fillMaxWidth().heightIn(min = 72.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        ExpressiveLoadingIndicator(Modifier.size(24.dp))
     }
 }
 
@@ -925,6 +919,6 @@ private fun SectionError(error: Throwable, onRetry: () -> Unit) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        TextButton(onClick = onRetry) { Text(stringResource(R.string.tracker_page_retry)) }
+        YomuTextButton(onClick = onRetry) { Text(stringResource(R.string.tracker_page_retry)) }
     }
 }

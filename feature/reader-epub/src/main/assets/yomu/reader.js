@@ -416,7 +416,10 @@
   function scrollPageCount() { return Math.ceil(scrollExtent() / Math.max(1, pageH)) + 1; }
   function scrollPageAt(top) {
     var extent = scrollExtent();
-    return extent === 0 ? 0 : Math.round(Math.max(0, Math.min(1, top / extent)) * (scrollPageCount() - 1));
+    if (extent === 0) return 0;
+    var count = scrollPageCount();
+    if (top >= extent - 2) return count - 1;
+    return Math.max(0, Math.min(count - 1, Math.floor(Math.max(0, top) / Math.max(1, pageH))));
   }
   function currentScrollPage() { return scrollPageAt(se.scrollTop); }
   function indexOfSection(sec) {
@@ -606,6 +609,23 @@
     drawAll(g);
   }
   var reportLater = debounce(report, 160);
+  var lastScrollReport = 0;
+  var scrollReportTimer = null;
+  function reportScroll() {
+    var now = Date.now();
+    if (now - lastScrollReport >= 50) {
+      lastScrollReport = now;
+      if (scrollReportTimer) { clearTimeout(scrollReportTimer); scrollReportTimer = null; }
+      report();
+    } else {
+      if (scrollReportTimer) clearTimeout(scrollReportTimer);
+      scrollReportTimer = setTimeout(function () {
+        scrollReportTimer = null;
+        lastScrollReport = Date.now();
+        report();
+      }, 90);
+    }
+  }
 
   function rectOfOffset(off) {
     var r = rangeFor(off, Math.min(off + 1, nodes().total));
@@ -1510,6 +1530,13 @@
       // A late picture changes the line breaks above it: keep the same text on screen and send the new page map.
       var imageLoaded = debounce(function () {
         if (!ready) return;
+        // In continuous vertical scroll, re-anchoring via goToGlobal fights the user's active scroll/fling.
+        if (!cfg.paged && !cfg.vertical) {
+          invalidatePages();
+          if (isSectioned()) B.onLayout(json(layoutInfo()));
+          report();
+          return;
+        }
         var keep = firstVisibleOffset();
         applyLayout(); invalidatePages();
         setTimeout(function () {
@@ -1525,7 +1552,7 @@
     document.addEventListener('touchend', onTouchEnd, { passive: true });
     document.addEventListener('touchcancel', clearPull, { passive: true });
     document.addEventListener('click', onClick, true);
-    window.addEventListener('scroll', function () { if (!cfg.paged || cfg.vertical) reportLater(); stripManage(); }, { passive: true });
+    window.addEventListener('scroll', function () { if (!cfg.paged || cfg.vertical) reportScroll(); stripManage(); }, { passive: true });
     window.addEventListener('resize', debounce(function () {
       var keep = firstVisibleOffset();
       applyLayout(); invalidatePages();

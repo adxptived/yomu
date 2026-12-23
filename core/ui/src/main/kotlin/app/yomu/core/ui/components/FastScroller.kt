@@ -3,8 +3,12 @@ package app.yomu.core.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -21,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -137,13 +140,31 @@ fun FastScroller(
                 Modifier.offset { IntOffset(0, (fraction * range).roundToInt()) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (text != null) {
-                    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 4.dp) {
+                AnimatedVisibility(
+                    visible = text != null,
+                    enter = if (reduce) {
+                        EnterTransition.None
+                    } else {
+                        fadeIn(tween(220, easing = YomuMotion.IconEase)) +
+                            scaleIn(tween(240, easing = YomuMotion.IconEase), initialScale = 0.86f)
+                    },
+                    exit = if (reduce) {
+                        ExitTransition.None
+                    } else {
+                        fadeOut(tween(150, easing = GlassEase)) +
+                            scaleOut(tween(160, easing = GlassEase), targetScale = 0.9f)
+                    },
+                ) {
+                    Box(
+                        Modifier
+                            .padding(end = 6.dp)
+                            .glassFinish(GlassFinishRole.Dock, RoundedCornerShape(18.dp), GlassBackdrop.AlreadyBlurred)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
                         Text(
-                            text,
-                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            text.orEmpty(),
                             style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                         )
                     }
@@ -181,10 +202,20 @@ fun FastScroller(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    val thumbWidth by animateDpAsState(
+                        targetValue = if (dragging) 8.dp else 6.dp,
+                        animationSpec = motionSpec(tween(160, easing = GlassEase)),
+                        label = "fast-thumb-width",
+                    )
+                    val thumbAlpha by animateFloatAsState(
+                        targetValue = if (dragging) 1f else 0.7f,
+                        animationSpec = motionSpec(tween(160, easing = GlassEase)),
+                        label = "fast-thumb-alpha",
+                    )
                     Box(
                         Modifier
-                            .width(if (dragging) 8.dp else 6.dp).height(40.dp)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (dragging) 1f else 0.7f), CircleShape),
+                            .width(thumbWidth).height(40.dp)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = thumbAlpha), CircleShape),
                     )
                 }
             }

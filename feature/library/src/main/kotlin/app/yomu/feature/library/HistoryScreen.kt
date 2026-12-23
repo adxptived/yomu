@@ -2,6 +2,9 @@ package app.yomu.feature.library
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,17 +19,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import app.yomu.core.ui.components.asFastScrollTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.YomuCircularProgress
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -64,6 +74,7 @@ import app.yomu.core.ui.components.BookListItem
 import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RadialAction
@@ -76,8 +87,10 @@ import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.TopLevelBody
 import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuDropdownMenu
+import app.yomu.core.ui.components.YomuFilterChip
 import app.yomu.core.ui.components.YomuMenuItem
 import app.yomu.core.ui.components.YomuSnackbarHost
+import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
@@ -169,7 +182,7 @@ fun HistoryScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         contentWindowInsets = topLevelContentInsets(),
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
         topBar = {
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
@@ -349,19 +362,25 @@ fun HistoryPane(
         }
         val contentTop = if (searching) 0.dp else topInset
         if (!rawList.isNullOrEmpty()) {
-            androidx.compose.foundation.layout.FlowRow(
-                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs).padding(top = if (searching) 0.dp else contentTop),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs),
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState(), overscrollEffect = null)
+                    .padding(horizontal = Dimens.l, vertical = Dimens.xs)
+                    .padding(top = if (searching) 0.dp else contentTop),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(
-                    "all" to stringResource(app.yomu.core.ui.R.string.pages_filter_all),
-                    "books" to stringResource(app.yomu.core.ui.R.string.history_filter_books),
-                    "manga" to stringResource(app.yomu.core.ui.R.string.history_filter_manga),
-                    "audio" to stringResource(app.yomu.core.ui.R.string.history_filter_audio),
-                ).forEach { (key, label) ->
-                    app.yomu.core.ui.components.YomuFilterChip(
+                    Triple("all", stringResource(CoreR.string.pages_filter_all), Icons.Outlined.GridView),
+                    Triple("books", stringResource(CoreR.string.history_filter_books), Icons.AutoMirrored.Outlined.MenuBook),
+                    Triple("manga", stringResource(CoreR.string.history_filter_manga), Icons.Outlined.AutoStories),
+                    Triple("audio", stringResource(CoreR.string.history_filter_audio), Icons.Outlined.Headphones),
+                ).forEach { (key, label, icon) ->
+                    YomuFilterChip(
                         selected = typeFilter == key,
                         onClick = { typeFilter = key },
+                        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         label = { Text(label) },
                     )
                 }
@@ -447,8 +466,8 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
     ) {
         Row(Modifier.padding(Dimens.l), verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    progress = { (minutes.toFloat() / goal).coerceIn(0f, 1f) },
+                YomuCircularProgress(
+                    progress = (minutes.toFloat() / goal).coerceIn(0f, 1f),
                     modifier = Modifier.size(56.dp),
                     strokeWidth = 6.dp,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -479,13 +498,33 @@ private fun TodayCard(t: TodaySummary, onOpenStats: () -> Unit) {
 
 @Composable
 private fun DayHeader(day: HistoryDay) {
+    val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier
+            .fillMaxWidth()
+            .background(colors.background.copy(alpha = 0.92f))
+            .padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(dayLabel(day.day), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        Text(
+            dayLabel(day.day),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.primary,
+            modifier = Modifier.weight(1f),
+        )
         if (day.totalMs >= 60_000) {
-            Text(formatDuration(day.totalMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                Modifier.glassFinish(GlassFinishRole.Tool, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    formatDuration(day.totalMs),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
         }
     }
 }

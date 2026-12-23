@@ -24,10 +24,9 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.FilterSheetBody
-import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.YomuSegmentedTab
 import app.yomu.core.ui.components.YomuSegmentedTabs
@@ -249,7 +246,7 @@ internal fun SourceExcludedNoticeRow(
             searching -> R.string.source_show_filtered_matches
             else -> R.string.source_show_all
         }
-        TextButton(onClick = onToggleExcluded) {
+        YomuTextButton(onClick = onToggleExcluded) {
             Text(stringResource(label))
         }
     }
@@ -271,7 +268,6 @@ private fun <T : Enum<T>> SourceChoices(
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
         horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
         options.forEach { option ->
             YomuFilterChip(
@@ -348,14 +344,9 @@ internal fun SourceFilterSheet(
             SheetTitle(
                 text = stringResource(R.string.source_filters_title),
                 trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                        ActiveCountBadge(filter.activeCount)
-                        TextButton(onClick = onReset, enabled = filter.isActive) {
-                            Text(stringResource(R.string.filters_reset))
-                        }
-                        GlassIconButton(onClick = onDismiss) {
-                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                        }
+                    ActiveCountBadge(filter.activeCount)
+                    YomuTextButton(onClick = onReset, enabled = filter.isActive) {
+                        Text(stringResource(R.string.filters_reset))
                     }
                 },
             )
@@ -368,7 +359,6 @@ internal fun SourceFilterSheet(
                 tabs = SourceSortMode.entries.map { YomuSegmentedTab(it.name, sourceSortLabel(it)) },
                 selectedKey = sort.name,
                 onSelect = { onSort(SourceSortMode.valueOf(it)) },
-                glass = true,
             )
             SheetLabel(stringResource(R.string.source_filter_content))
             SourceChoices(SourceContent.entries, filter.content, { contentLabel(context, it) }) { name ->
@@ -385,7 +375,6 @@ internal fun SourceFilterSheet(
                 tabs = NsfwFilter.entries.map { YomuSegmentedTab(it.name, nsfwLabel(it)) },
                 selectedKey = filter.nsfw.name,
                 onSelect = { name -> onUpdate { it.copy(nsfw = NsfwFilter.valueOf(name)) } },
-                glass = true,
             )
             SheetLabel(stringResource(R.string.source_filter_show))
             SettingsGroup {
@@ -399,7 +388,7 @@ internal fun SourceFilterSheet(
                 visibilityOptions()
             }
             if (onUnhideAll != null) {
-                TextButton(
+                YomuTextButton(
                     onClick = onUnhideAll,
                     modifier = Modifier.padding(horizontal = Dimens.xl, vertical = Dimens.xs).heightIn(min = Dimens.touch),
                 ) {
@@ -437,14 +426,7 @@ internal fun SourceLanguagesSheet(
     YomuSheet(onDismiss = onDismiss) {
         SheetTitle(
             text = stringResource(R.string.source_filter_languages_title),
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    ActiveCountBadge(selectedCount)
-                    GlassIconButton(onClick = onDismiss) {
-                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                    }
-                }
-            },
+            trailing = { ActiveCountBadge(selectedCount) },
         )
         if (all.size > 6) {
             SearchField(
@@ -457,7 +439,6 @@ internal fun SourceLanguagesSheet(
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
             horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
         ) {
             YomuFilterChip(
                 selected = everything,

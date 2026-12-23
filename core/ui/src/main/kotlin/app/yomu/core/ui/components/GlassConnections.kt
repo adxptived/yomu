@@ -221,10 +221,14 @@ internal class GlassSurfaceGroup {
             val dy = maxOf(rest.top - next.bottom, next.top - rest.bottom)
             if (other !== dockTarget && maxOf(dx, dy) !in 0f..22.dp.toPx()) continue
             if (other.coordinates?.boundsInRoot()?.contains(next.center) != true) continue
-            val initial = rest.gapTo(next).coerceAtLeast(0f)
+            val rMoving = moving.material?.radius(rest, this, LayoutDirection.Ltr) ?: (rest.minDimension / 2f)
+            val rOther = other.material?.radius(next, this, LayoutDirection.Ltr) ?: (next.minDimension / 2f)
+            val initial = rest.roundedGapTo(rMoving, next, rOther).coerceAtLeast(0f)
             val target = other.transformed(next, this)
-            val gap = box.gapTo(target)
-            val radius = minOf(box.minDimension, target.minDimension) / 2f
+            val rMovingBox = rMoving * minOf(box.width / rest.width, box.height / rest.height)
+            val rOtherBox = rOther * minOf(target.width / next.width, target.height / next.height)
+            val gap = box.roundedGapTo(rMovingBox, target, rOtherBox)
+            val radius = minOf(rMovingBox, rOtherBox)
             val reach = minOf(11.dp.toPx(), radius * 0.62f, initial + 4.dp.toPx())
             if (radius <= 1f || gap > 6.dp.toPx() || gap >= minOf(initial, reach)) continue
             val approach = ((initial - gap) / minOf(5.dp.toPx(), radius * 0.3f)).coerceIn(0f, 1f)
@@ -247,8 +251,20 @@ internal class GlassSurfaceGroup {
     }
 }
 
-private fun Rect.gapTo(other: Rect) = (capTowards(other) - other.capTowards(this)).getDistance() -
-    (minDimension + other.minDimension) / 2f
+private fun Rect.roundedGapTo(r1: Float, other: Rect, r2: Float): Float {
+    val ra = r1.coerceIn(0f, minDimension / 2f)
+    val rb = r2.coerceIn(0f, other.minDimension / 2f)
+    fun nearest(mid: Float, half: Float, opposite: Float, span: Float): Float {
+        val low = maxOf(mid - half, opposite - span)
+        val high = minOf(mid + half, opposite + span)
+        return if (low <= high) (low + high) / 2f else opposite.coerceIn(mid - half, mid + half)
+    }
+    val ax = nearest(center.x, width / 2f - ra, other.center.x, other.width / 2f - rb)
+    val ay = nearest(center.y, height / 2f - ra, other.center.y, other.height / 2f - rb)
+    val bx = nearest(other.center.x, other.width / 2f - rb, center.x, width / 2f - ra)
+    val by = nearest(other.center.y, other.height / 2f - rb, center.y, height / 2f - ra)
+    return (Offset(ax, ay) - Offset(bx, by)).getDistance() - (ra + rb)
+}
 
 internal class GlassLink(
     val contact: GlassContact,

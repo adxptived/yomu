@@ -105,12 +105,14 @@ fun CancelableSearchField(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     glass: GlassBackdrop = GlassBackdrop.AlreadyBlurred,
+    underlay: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
     onSearch: (String) -> Unit = {},
 ) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         SearchField(
             query, onQueryChange, placeholder, Modifier.weight(1f),
-            onSearch = onSearch, focusRequester = focusRequester, glass = glass,
+            onSearch = onSearch, focusRequester = focusRequester, trailing = trailing, glass = glass, underlay = underlay,
         )
         GlassIconButton(onClick = onCancel, modifier = Modifier.searchRevealContent()) {
             Icon(
@@ -132,6 +134,8 @@ fun SearchField(
     trailing: @Composable (() -> Unit)? = null,
     glass: GlassBackdrop = GlassBackdrop.AlreadyBlurred,
     placeholderModifier: Modifier = Modifier,
+    compact: Boolean = false,
+    underlay: Modifier = Modifier,
 ) {
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
@@ -149,7 +153,7 @@ fun SearchField(
                 val width = start + ((full - start) * (reveal?.value ?: 1f)).roundToInt()
                 val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                 layout(full, child.height) { child.placeRelative(full - width, 0) }
-            }.then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, glass)),
+            }.then(underlay).then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, glass)),
         )
         BasicTextField(
             value = query,
@@ -162,26 +166,31 @@ fun SearchField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
             decorationBox = { input ->
-                Row(Modifier.padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.padding(start = if (compact) 10.dp else 14.dp, end = if (compact) 0.dp else 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Icon(ActionIcons.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
-                    Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
-                            Text(
-                                placeholder, modifier = placeholderModifier, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                    if (!compact) {
+                        Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    placeholder, modifier = placeholderModifier, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            input()
                         }
-                        input()
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.clear), Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                            )
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.clear), Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
+                        trailing?.invoke()
                     }
-                    trailing?.invoke()
                 }
             },
         )
@@ -204,6 +213,8 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
             }
             GlassPill(
                 selected = item.selected,
+                accent = item.selected,
+                contentColor = if (item.selected) glassAccentContentColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                 onClick = item.onClick,
                 modifier = Modifier.bringIntoViewRequester(reveal).onPlaced { placed = true }.semantics { selected = item.selected },
             ) {
@@ -214,7 +225,13 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
                 ) {
                     val icon = if (item.selected) ActionIcons.Check else item.icon
                     icon?.let { Icon(it, null, Modifier.size(18.dp)) }
-                    Text(item.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(
+                        item.label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (item.selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                    )
                 }
             }
         }

@@ -2,7 +2,7 @@ package app.yomu.feature.catalog
 
 import app.yomu.core.ui.components.MotionContent
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.animation.core.tween
 import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.components.ActionIcons
@@ -62,19 +62,19 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Badge
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.YomuCircularProgress
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -113,7 +113,6 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetRowDivider
-import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.TabCrossfade
@@ -410,7 +409,7 @@ fun ExtensionsScreen(
                             },
                         )
                         if (refreshing || installing.isNotEmpty() || lnInstalling.isNotEmpty()) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            YomuProgressBar(Modifier.fillMaxWidth())
                         } else {
                             Spacer(Modifier.height(4.dp))
                         }
@@ -418,7 +417,7 @@ fun ExtensionsScreen(
                     }
                 }
             },
-            snackbarHost = { YomuSnackbarHost(snackbar) },
+            snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
         ) { padding ->
             val topInset = padding.calculateTopPadding()
             TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
@@ -437,7 +436,7 @@ fun ExtensionsScreen(
                                 }
                                 SectionHeader(stringResource(R.string.ext_package_summary, shown, total, updates.size))
                                 if (queue.isNotEmpty()) {
-                                    TextButton(onClick = { queueOpen = true }) {
+                                    YomuTextButton(onClick = { queueOpen = true }) {
                                         Text(stringResource(R.string.ext_queue) + " · " +
                                             queue.count { it.phase == UpdatePhase.DONE } + "/" + queue.size)
                                     }
@@ -500,7 +499,7 @@ fun ExtensionsScreen(
                             item(key = "filters") {
                                 val count = listOf(provider != null, safe, compatible,
                                     scopeFilter != ExtensionScopeFilter.ALL, languages != ExtensionsViewModel.defaultLanguages()).count { it }
-                                TextButton(onClick = { filterOpen = true }, modifier = Modifier.padding(horizontal = Dimens.m)) {
+                                YomuTextButton(onClick = { filterOpen = true }, modifier = Modifier.padding(horizontal = Dimens.m)) {
                                     Text(stringResource(R.string.ext_filters) + " · " + count)
                                     provider?.let { Text(" · " + android.net.Uri.parse(it).host.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 }
@@ -587,7 +586,7 @@ fun ExtensionsScreen(
                                 if (scopeFilter != ExtensionScopeFilter.MANGA && novels.isNotEmpty()) {
                                     if (ordered.grouped) item(key = "ln-h") { SectionHeader(stringResource(R.string.ext_repo_section_ln)) }
                                     items(novels, key = { "js-$it" }, contentType = { "novel-store" }) { url ->
-                                        ListItem(
+                                        YomuListItem(
                                             headlineContent = { Text(android.net.Uri.parse(url).host.orEmpty()) },
                                             supportingContent = {
                                                 val status = lnStatus[url]
@@ -629,7 +628,7 @@ fun ExtensionsScreen(
                                 if (suggested.isNotEmpty()) {
                                     item(key = "rec-h") { SectionHeader(stringResource(R.string.ext_rec_title)) }
                                     items(suggested, key = { "rec-" + it.url }) { rec ->
-                                        ListItem(
+                                        YomuListItem(
                                             leadingContent = { Icon(Icons.Outlined.Storage, null, tint = MaterialTheme.colorScheme.primary) },
                                             headlineContent = { Text(rec.name) },
                                             supportingContent = { Text(stringResource(rec.description), style = MaterialTheme.typography.bodySmall) },
@@ -673,15 +672,15 @@ fun ExtensionsScreen(
         YomuSheet(onDismiss = { storeDetails = null }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(Dimens.l)) {
                 Text(publicUrl, style = MaterialTheme.typography.titleMedium)
-                TextButton(enabled = !paused, onClick = { browse(url); storeDetails = null }) { Text(stringResource(R.string.ext_available_tab)) }
+                YomuTextButton(enabled = !paused, onClick = { browse(url); storeDetails = null }) { Text(stringResource(R.string.ext_available_tab)) }
                 CopyActionButton(text = publicUrl, label = publicUrl)
-                TextButton(enabled = !paused, onClick = { viewModel.refreshRepository(url, novel); storeDetails = null }) {
+                YomuTextButton(enabled = !paused, onClick = { viewModel.refreshRepository(url, novel); storeDetails = null }) {
                     Text(stringResource(R.string.ext_refresh))
                 }
-                TextButton(onClick = { viewModel.setPaused(url, novel, !paused); storeDetails = null }) {
+                YomuTextButton(onClick = { viewModel.setPaused(url, novel, !paused); storeDetails = null }) {
                     Text(stringResource(if (paused) R.string.source_enable else R.string.source_disable))
                 }
-                TextButton(onClick = {
+                YomuTextButton(onClick = {
                     if (novel) removeNovel = url else removeStore = store
                     storeDetails = null
                 }) { Text(stringResource(CoreR.string.delete)) }
@@ -770,18 +769,12 @@ fun ExtensionsScreen(
     if (showMenu) {
         YomuSheet(onDismiss = { showMenu = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
-                SheetTitle(stringResource(R.string.ext_title), trailing = {
-                    GlassIconButton(onClick = { showMenu = false }) {
-                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                    }
-                })
+                SheetTitle(stringResource(R.string.ext_title))
                 SettingsGroup {
                     if (!embedded) {
-                        SheetAction(Icons.Filled.Extension, stringResource(R.string.ext_installed_tab), showChevron = true) { selectedTab = 0; showMenu = false }
-                        SheetRowDivider()
-                        SheetAction(ActionIcons.Download, stringResource(R.string.ext_available_tab), showChevron = true) { selectedTab = 1; showMenu = false }
-                        SheetRowDivider()
-                        SheetAction(Icons.Filled.Public, stringResource(R.string.ext_repos_tab), showChevron = true) { selectedTab = 2; showMenu = false }
+                        SheetAction(Icons.Filled.Extension, stringResource(R.string.ext_installed_tab)) { selectedTab = 0; showMenu = false }
+                        SheetAction(ActionIcons.Download, stringResource(R.string.ext_available_tab)) { selectedTab = 1; showMenu = false }
+                        SheetAction(Icons.Filled.Public, stringResource(R.string.ext_repos_tab)) { selectedTab = 2; showMenu = false }
                         SheetRowDivider()
                     }
                     SheetAction(ActionIcons.Refresh, stringResource(R.string.ext_refresh)) {
@@ -789,24 +782,24 @@ fun ExtensionsScreen(
                         viewModel.refresh()
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Outlined.FileOpen, stringResource(R.string.ext_install_file), showChevron = true) {
+                    SheetAction(Icons.Outlined.FileOpen, stringResource(R.string.ext_install_file)) {
                         showMenu = false
                         selectFile()
                     }
                 }
-                SheetSectionHeader(stringResource(CoreR.string.settings), Modifier.padding(top = Dimens.s))
+                SheetTitle(stringResource(CoreR.string.settings))
                 SettingsGroup {
-                    SheetAction(Icons.Filled.Translate, stringResource(R.string.ext_languages), showChevron = true) {
+                    SheetAction(Icons.Filled.Translate, stringResource(R.string.ext_languages)) {
                         showMenu = false
                         pickLanguages = true
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Filled.Settings, stringResource(R.string.source_view), showChevron = true) {
+                    SheetAction(Icons.Filled.Settings, stringResource(R.string.source_view)) {
                         showMenu = false
                         viewOpen = true
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Outlined.Settings, stringResource(R.string.ln_network_title), showChevron = true) {
+                    SheetAction(Icons.Outlined.Settings, stringResource(R.string.ln_network_title)) {
                         showMenu = false
                         networkOpen = true
                     }
@@ -857,49 +850,32 @@ fun ExtensionsScreen(
         YomuSheet(onDismiss = { filterOpen = false }) {
             FilterSheetBody(stringResource(CoreR.string.done), { filterOpen = false }) {
                 SheetTitle(stringResource(R.string.ext_filters), trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                        TextButton(onClick = {
-                            viewModel.provider.value = null
-                            viewModel.safeOnly.value = false
-                            viewModel.compatibleOnly.value = false
-                            scopes[1].value = ExtensionScopeFilter.ALL
-                            viewModel.resetLanguages()
-                        }) { Text(stringResource(R.string.filters_reset)) }
-                        GlassIconButton(onClick = { filterOpen = false }) {
-                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                        }
-                    }
+                    YomuTextButton(onClick = {
+                        viewModel.provider.value = null
+                        viewModel.safeOnly.value = false
+                        viewModel.compatibleOnly.value = false
+                        scopes[1].value = ExtensionScopeFilter.ALL
+                        viewModel.resetLanguages()
+                    }) { Text(stringResource(R.string.filters_reset)) }
                 })
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
-                        ExtensionScopeFilterBar(scopes[1].value, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
-                        LanguageChips(languages, onClick = { pickLanguages = true })
+                Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
+                    ExtensionScopeFilterBar(scopes[1].value, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
+                    LanguageChips(languages, onClick = { pickLanguages = true })
+                    ViewSwitch(R.string.ext_compatible, compatible) { viewModel.compatibleOnly.value = !compatible }
+                    if (nsfw) ViewSwitch(R.string.ext_show_nsfw, !safe) { viewModel.safeOnly.value = !safe }
+                    if (stores.isNotEmpty() || lnRepos.isNotEmpty()) {
+                        Text(stringResource(R.string.ext_repos_tab), style = MaterialTheme.typography.titleSmall)
                     }
-                    SettingsGroup {
-                        ViewSwitch(R.string.ext_compatible, compatible) { viewModel.compatibleOnly.value = !compatible }
-                        if (nsfw) {
-                            SheetRowDivider()
-                            ViewSwitch(R.string.ext_show_nsfw, !safe) { viewModel.safeOnly.value = !safe }
-                        }
-                    }
-                    val repos = (stores.map { it.url } + lnRepos).distinct()
-                    if (repos.isNotEmpty()) {
-                        SheetSectionHeader(stringResource(R.string.ext_repos_tab))
-                        SettingsGroup {
-                            repos.forEachIndexed { index, url ->
-                                if (index > 0) SheetRowDivider()
-                                Row(
-                                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Checkbox) {
-                                        viewModel.provider.value = if (provider == url) null else url
-                                    }.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
-                                ) {
-                                    YomuCheckbox(checked = provider == url, onCheckedChange = null)
-                                    val address = android.net.Uri.parse(url)
-                                    Text(address.host.orEmpty() + address.path.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                    (stores.map { it.url } + lnRepos).distinct().forEach { url ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Checkbox) {
+                                viewModel.provider.value = if (provider == url) null else url
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            YomuCheckbox(checked = provider == url, onCheckedChange = null)
+                            val address = android.net.Uri.parse(url)
+                            Text(address.host.orEmpty() + address.path.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -973,12 +949,12 @@ internal fun ExtensionUpdateDialog(
                 }
             },
             confirmButton = {
-                TextButton(enabled = targets.isNotEmpty() && !running, onClick = {
+                YomuTextButton(enabled = targets.isNotEmpty() && !running, onClick = {
                     queueOpen = true
                     batches.start(targets)
                 }) { Text(stringResource(R.string.ext_update) + " · " + targets.size) }
             },
-            dismissButton = { TextButton(onClick = { onDismiss() }) { Text(stringResource(CoreR.string.cancel)) } },
+            dismissButton = { YomuTextButton(onClick = { onDismiss() }) { Text(stringResource(CoreR.string.cancel)) } },
         )
     } else {
         val failed = queue.filter { it.phase == UpdatePhase.FAILED }.map { it.pkg }
@@ -989,7 +965,7 @@ internal fun ExtensionUpdateDialog(
             text = {
                 LazyColumn {
                     items(queue, key = { it.pkg }) { entry ->
-                        ListItem(
+                        YomuListItem(
                             headlineContent = { Text(entry.name) },
                             supportingContent = {
                                 Text(stringResource(when (entry.phase) {
@@ -1001,7 +977,7 @@ internal fun ExtensionUpdateDialog(
                             },
                             trailingContent = {
                                 when (entry.phase) {
-                                    UpdatePhase.WAITING -> TextButton(onClick = { batches.queue.cancel(entry.pkg) }) {
+                                    UpdatePhase.WAITING -> YomuTextButton(onClick = { batches.queue.cancel(entry.pkg) }) {
                                         Text(stringResource(CoreR.string.cancel))
                                     }
                                     UpdatePhase.INSTALLING -> InstallProgress(installing[entry.pkg])
@@ -1012,9 +988,9 @@ internal fun ExtensionUpdateDialog(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { onDismiss() }) { Text(stringResource(CoreR.string.done)) } },
+            confirmButton = { YomuTextButton(onClick = { onDismiss() }) { Text(stringResource(CoreR.string.done)) } },
             dismissButton = {
-                if (!running && retry.isNotEmpty()) TextButton(onClick = { batches.start(retry) }) {
+                if (!running && retry.isNotEmpty()) YomuTextButton(onClick = { batches.start(retry) }) {
                     Text(stringResource(CoreR.string.retry) + " · " + retry.size)
                 }
             },
@@ -1062,7 +1038,7 @@ private fun LazyListScope.lnInstalledTabSection(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onManageRepos) {
+                YomuTextButton(onClick = onManageRepos) {
                     Text(stringResource(R.string.ext_ln_manage_repos))
                 }
             }
@@ -1073,9 +1049,8 @@ private fun LazyListScope.lnInstalledTabSection(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
             ) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = if (view.logo) {{ PackageIcon(null, plugin.manifest.name) }} else null,
+                YomuListItem(
+                                        leadingContent = if (view.logo) {{ PackageIcon(null, plugin.manifest.name) }} else null,
                     modifier = Modifier.sourceRowSize(),
                     headlineContent = {
                         Text(
@@ -1136,9 +1111,8 @@ private fun LazyListScope.lnAvailableTabSection(
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xxs),
             ) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    leadingContent = if (view.logo) {{
+                YomuListItem(
+                                        leadingContent = if (view.logo) {{
                         Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                             if (manifest.iconUrl.isNotBlank()) {
                                 AsyncImage(manifest.iconUrl, null, Modifier.fillMaxSize())
@@ -1290,7 +1264,7 @@ private fun LazyListScope.installedTab(
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onUpdateAll, enabled = !running) { Text(stringResource(R.string.ext_update_all) + " · " + updates.size) }
+                YomuTextButton(onClick = onUpdateAll, enabled = !running) { Text(stringResource(R.string.ext_update_all) + " · " + updates.size) }
                 GroupToggle("updates", collapsed, toggle)
             }
         }
@@ -1332,7 +1306,7 @@ private fun LazyListScope.installedTab(
 
 @Composable
 private fun GroupToggle(key: String, collapsed: List<String>, toggle: (String) -> Unit) {
-    TextButton(onClick = { toggle(key) }) {
+    YomuTextButton(onClick = { toggle(key) }) {
         Text(stringResource(if (key in collapsed) R.string.ext_expand else R.string.ext_collapse))
     }
 }
@@ -1408,13 +1382,13 @@ private fun installedSummary(ext: InstalledExtension, next: String?): String {
 
 @Composable
 private fun Modifier.sourceRowSize(): Modifier {
-    val row = if (LocalReduceMotion.current) this else animateContentSize(tween(160))
+    val row = yomuAnimateContentSize(160)
     return row.heightIn(min = if (LocalSourceView.current.expanded) 88.dp else 56.dp)
 }
 
 @Composable
 private fun InstalledRow(ext: InstalledExtension, onClick: () -> Unit, hidden: Boolean = false, next: String? = null, trailing: @Composable () -> Unit) {
-    ListItem(
+    YomuListItem(
         modifier = Modifier.clickable(onClick = onClick).sourceRowSize().alpha(if (hidden) 0.6f else 1f),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
@@ -1464,9 +1438,9 @@ private fun brokenText(ext: InstalledExtension, short: Boolean = false): String 
 private fun InstallProgress(progress: Float?) {
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         if (progress != null && progress > 0f) {
-            CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+            YomuCircularProgress(progress = progress, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
         } else {
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
+            ExpressiveLoadingIndicator(Modifier.size(28.dp))
         }
     }
 }
@@ -1489,7 +1463,7 @@ private fun UntrustedHeader(count: Int, onTrustAll: () -> Unit) {
                 }
             }
             if (count > 1) {
-                TextButton(onClick = onTrustAll, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.ext_trust_all)) }
+                YomuTextButton(onClick = onTrustAll, modifier = Modifier.align(Alignment.End)) { Text(stringResource(R.string.ext_trust_all)) }
             }
         }
     }
@@ -1498,7 +1472,7 @@ private fun UntrustedHeader(count: Int, onTrustAll: () -> Unit) {
 @Composable
 private fun AvailableRow(a: AvailableExtension, busy: Boolean, progress: Float?, multiStore: Boolean, onDetails: () -> Unit, onInstall: () -> Unit) {
     val view = LocalSourceView.current
-    ListItem(
+    YomuListItem(
         modifier = Modifier.clickable(onClick = onDetails).sourceRowSize(),
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
@@ -1562,7 +1536,7 @@ private fun RepositoryStatus(type: String, paused: Boolean, count: Int?, sync: L
 @Composable
 private fun StoreRow(s: StoreState, onDetails: () -> Unit, onRemove: () -> Unit) {
     val uri = LocalUriHandler.current
-    ListItem(
+    YomuListItem(
         modifier = Modifier.clickable(onClick = onDetails).sourceRowSize(),
         headlineContent = { Text(s.name.ifBlank { android.net.Uri.parse(s.url).host.orEmpty() }) },
         supportingContent = {
@@ -1580,7 +1554,7 @@ private fun StoreRow(s: StoreState, onDetails: () -> Unit, onRemove: () -> Unit)
                     )
                 }
                 s.website?.takeIf { it.startsWith("http") }?.let { site ->
-                    TextButton(onClick = { runCatching { uri.openUri(site) } }, contentPadding = PaddingValues(0.dp)) {
+                    YomuTextButton(onClick = { runCatching { uri.openUri(site) } }, contentPadding = PaddingValues(0.dp)) {
                         Text(stringResource(R.string.ext_repo_website))
                     }
                 }
@@ -1724,7 +1698,7 @@ private fun AddStoreCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    ExpressiveLoadingIndicator(Modifier.size(20.dp))
                     Text(stringResource(R.string.ext_repo_checking), style = MaterialTheme.typography.bodyMedium)
                 }
                 ready != null -> Surface(
@@ -1957,9 +1931,8 @@ private fun ExtensionDetailsContent(
                     }
                     Spacer(Modifier.height(Dimens.s))
                     SettingsGroup {
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable(role = Role.Switch) { onHide(!hidden) },
+                        YomuListItem(
+                                                        modifier = Modifier.clickable(role = Role.Switch) { onHide(!hidden) },
                             leadingContent = { Icon(Icons.Outlined.VisibilityOff, null) },
                             headlineContent = { Text(stringResource(R.string.ext_hide_switch)) },
                             supportingContent = { Text(stringResource(R.string.ext_hide_switch_sum)) },
@@ -1978,7 +1951,7 @@ private fun ExtensionDetailsContent(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            TextButton(onClick = onShowContent, contentPadding = PaddingValues(0.dp)) {
+                            YomuTextButton(onClick = onShowContent, contentPadding = PaddingValues(0.dp)) {
                                 Text(stringResource(R.string.ext_show_nsfw))
                             }
                         }
@@ -2000,7 +1973,7 @@ private fun ExtensionDetailsContent(
                                 )
                                 else -> stringResource(R.string.ext_source_safe)
                             }
-                            ListItem(
+                            YomuListItem(
                                 headlineContent = { Text(src.name) },
                                 supportingContent = { Text(reason) },
                             )
@@ -2057,7 +2030,7 @@ private fun ExtensionSourceRow(
     var showMenu by remember(info.id) { mutableStateOf(false) }
     val openLabel = stringResource(R.string.ext_open_source)
     val language = langLabel(info.lang, single = true)
-    ListItem(
+    YomuListItem(
         modifier = Modifier.clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen),
         leadingContent = { SourceIcon(info, size = 36.dp) },
         headlineContent = { Text(language, maxLines = 1, overflow = TextOverflow.Ellipsis) },

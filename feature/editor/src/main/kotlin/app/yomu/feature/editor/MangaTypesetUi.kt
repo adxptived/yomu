@@ -27,18 +27,18 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
-import androidx.compose.material3.CircularProgressIndicator
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuFilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
+import app.yomu.core.ui.components.YomuProgressBar
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.GlassTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.GlassButton
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -160,7 +160,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
             bottomBar = {
                 Surface(color = androidx.compose.ui.graphics.Color.Transparent) {
                     Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-                        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if (busy) YomuProgressBar(Modifier.fillMaxWidth())
                         Text(
                             stringResource(
                                 when {
@@ -179,7 +179,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
             BoxWithConstraints(Modifier.padding(padding).fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 val image = base
                 if (image == null) {
-                    CircularProgressIndicator()
+                    ExpressiveLoadingIndicator()
                     return@BoxWithConstraints
                 }
                 val density = LocalDensity.current
@@ -297,7 +297,7 @@ private fun BlockDialog(block: TypesetBlock, viewModel: EditorViewModel, onSave:
                 if (block.original.isNotBlank()) {
                     Text(stringResource(R.string.editor_typeset_original), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(block.original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton(enabled = !translating, onClick = {
+                    YomuTextButton(enabled = !translating, onClick = {
                         scope.launch {
                             translating = true
                             text = viewModel.retranslate(block.original)

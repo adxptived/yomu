@@ -20,7 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import app.yomu.core.ui.components.AudioWaveIcon
+import app.yomu.core.ui.components.GlassIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassEase
+import app.yomu.core.ui.components.GlassBackdrop
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
 import app.yomu.core.ui.components.LocalReduceMotion
@@ -288,7 +290,7 @@ fun NowPlayingBar(
                         scaleY = s
                     }
                 }
-                .glassFinish(GlassFinishRole.Dock, RoundedCornerShape(20.dp))
+                .glassFinish(GlassFinishRole.Dock, RoundedCornerShape(20.dp), GlassBackdrop.AlreadyBlurred)
                 .then(if (useCoverAccent) Modifier.background(tint.copy(alpha = 0.17f)) else Modifier)
                 .drawBehind {
                     val width = size.width * fraction
@@ -319,17 +321,22 @@ fun NowPlayingBar(
                 ) {
                     CoverImage(artwork, state.bookTitle, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), aspect = 1f)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Text(
-                            state.bookTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (state.playWhenReady && !state.isBuffering) {
+                                AudioWaveIcon(active = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Text(
+                                state.bookTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Text(
                             if (scrub == null) secondary else position, style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                IconButton(onClick = onStop, enabled = !dismissing) { Icon(ActionIcons.Close, stringResource(R.string.audio_stop), Modifier.size(21.dp)) }
+                GlassIconButton(onClick = onStop, enabled = !dismissing) { Icon(ActionIcons.Close, stringResource(R.string.audio_stop), Modifier.size(21.dp)) }
                 PlaybackButton(state, compact = true, onClick = onToggle, enabled = !dismissing)
             }
             if (duration > 0) {

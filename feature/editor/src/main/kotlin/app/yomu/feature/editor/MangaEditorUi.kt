@@ -59,13 +59,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuSecondaryButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import app.yomu.core.ui.components.YomuSwitch
 import androidx.compose.material3.Text
 import app.yomu.core.ui.components.GlassButton
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.ExpressiveSlider
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -539,7 +539,7 @@ private fun CropDialog(viewModel: EditorViewModel, s: MangaState, selection: Set
 private fun CropSlider(label: String, value: Float, onChange: (Float) -> Unit) {
     Column {
         Text("$label: ${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium)
-        Slider(value = value, onValueChange = onChange, valueRange = 0f..0.4f)
+        ExpressiveSlider(value = value, onValueChange = onChange, valueRange = 0f..0.4f, valueLabel = { "${(it * 100).toInt()}%" })
     }
 }
 
@@ -577,7 +577,7 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
                     Text(stringResource(R.string.editor_grayscale), Modifier.weight(1f))
                     YomuSwitch(checked = a.grayscale, onCheckedChange = null)
                 }
-                TextButton(onClick = { a = Adjust() }, enabled = !a.isIdentity) { Text(stringResource(R.string.editor_reset)) }
+                YomuTextButton(onClick = { a = Adjust() }, enabled = !a.isIdentity) { Text(stringResource(R.string.editor_reset)) }
             }
         },
         confirmButton = {
@@ -598,7 +598,7 @@ private fun AdjustDialog(viewModel: EditorViewModel, s: MangaState, selection: S
 private fun AdjustSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, valueLabel: String, onChange: (Float) -> Unit) {
     Column {
         Text("$label: $valueLabel", style = MaterialTheme.typography.labelMedium)
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        ExpressiveSlider(value = value, onValueChange = onChange, valueRange = range, valueLabel = { valueLabel })
     }
 }
 
@@ -620,7 +620,7 @@ private fun RecompressDialog(count: Int, onApply: (Recompress) -> Unit, onDismis
                 }
                 if (format != OutFormat.PNG) {
                     Text(stringResource(R.string.editor_quality, quality.roundToInt()), style = MaterialTheme.typography.labelLarge)
-                    Slider(value = quality, onValueChange = { quality = it }, valueRange = 40f..100f, steps = 11)
+                    ExpressiveSlider(value = quality, onValueChange = { quality = it }, valueRange = 40f..100f, steps = 11, valueLabel = { "${it.toInt()}%" })
                 }
                 Text(stringResource(R.string.editor_max_width), style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

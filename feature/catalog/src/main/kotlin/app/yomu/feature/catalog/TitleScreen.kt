@@ -9,6 +9,7 @@ import app.yomu.domain.model.ReadingStatus
 import app.yomu.data.source.SourceInfo
 import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.components.RatingStars
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.MyLocation
@@ -17,7 +18,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.foundation.text.selection.SelectionContainer
 import app.yomu.core.ui.components.asFastScrollTarget
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -103,10 +103,30 @@ import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
+import app.yomu.core.ui.components.AnimatedCountLabel
+import app.yomu.core.ui.components.BookmarkAnimatedIcon
+import app.yomu.core.ui.components.ConnectedActionButtons
+import app.yomu.core.ui.components.DownloadIconState
+import app.yomu.core.ui.components.DownloadStateIcon
+import app.yomu.core.ui.components.ExpandChevronIcon
+import app.yomu.core.ui.components.ExpandableText
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.FilterAdjustIcon
+import app.yomu.core.ui.components.HeartFillAnimatedIcon
+import app.yomu.core.ui.components.SearchCloseMorphIcon
+import app.yomu.core.ui.components.SearchField
+import app.yomu.core.ui.components.SortDirectionIcon
+import app.yomu.core.ui.components.TargetConvergeIcon
+import app.yomu.core.ui.components.YomuBadge
+import app.yomu.core.ui.components.YomuCircularProgress
+import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.YomuMotion
+import app.yomu.core.ui.components.YomuProgressBar
+import app.yomu.core.ui.components.YomuPullToRefresh
+import app.yomu.core.ui.components.YomuTextButton
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.material3.BottomAppBar
 import app.yomu.core.ui.components.YomuCheckbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.GlassPill
@@ -115,9 +135,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import app.yomu.core.ui.components.YomuRadioButton
 import app.yomu.core.ui.components.YomuSwitch
@@ -127,10 +145,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -433,7 +449,13 @@ private fun TitleContent(
                 TopAppBar(
                     colors = glassTopBarColors(),
                     windowInsets = barInsets,
-                    title = { TopBarTitle(stringResource(R.string.selected_count, selection.size)) },
+                    title = {
+                        AnimatedCountLabel(
+                            count = selection.size,
+                            formatted = stringResource(R.string.selected_count, selection.size),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    },
                     navigationIcon = { GlassIconButton(onClick = viewModel::clearSelection) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) } },
                     actions = {
                         GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Filled.SelectAll, stringResource(CoreR.string.select_all)) }
@@ -466,7 +488,7 @@ private fun TitleContent(
                         if (compactTitle) {
                             Text(
                                 e?.title.orEmpty(),
-                                modifier = Modifier.glassFinish(GlassFinishRole.Search, CircleShape)
+                                modifier = Modifier.glassFinish(GlassFinishRole.Search, CircleShape, GlassBackdrop.AlreadyBlurred)
                                     .padding(horizontal = Dimens.m, vertical = Dimens.xs),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -612,7 +634,10 @@ private fun TitleContent(
                     }
                     val allBookmarked = selected.all { it.bookmarked }
                     GlassIconButton(onClick = { haptic.confirm(); viewModel.setBookmarked(selection, !allBookmarked) }) {
-                        Icon(if (allBookmarked) ActionIcons.Bookmark else ActionIcons.BookmarkFilled, stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark))
+                        BookmarkAnimatedIcon(
+                            bookmarked = allBookmarked,
+                            contentDescription = stringResource(if (allBookmarked) R.string.unbookmark else R.string.bookmark),
+                        )
                     }
                     GlassIconButton(onClick = { haptic.confirm(); viewModel.download(selection) }) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
                     if (selected.any { it.downloaded }) {
@@ -626,14 +651,14 @@ private fun TitleContent(
                                 Icon(Icons.Outlined.Visibility, stringResource(R.string.chapter_preview_action))
                             }
                         }
-                        TextButton(onClick = { haptic.confirm(); viewModel.markPreviousRead(selected.first()); viewModel.clearSelection() }) {
+                        YomuTextButton(onClick = { haptic.confirm(); viewModel.markPreviousRead(selected.first()); viewModel.clearSelection() }) {
                             Text(stringResource(R.string.mark_previous_read))
                         }
                     }
                 }
             }
         },
-        snackbarHost = { YomuSnackbarHost(snackbar) },
+        snackbarHost = { YomuSnackbarHost(snackbar, backdrop = topBarBackdrop) },
     ) { padding ->
         if (e == null) {
             SkeletonList(Modifier.padding(padding).fillMaxSize())
@@ -641,18 +666,12 @@ private fun TitleContent(
         }
         // The list runs on under the floating bar: only the sides and the top are inset, the bottom is list padding.
         val direction = LocalLayoutDirection.current
-        PullToRefreshBox(
+        YomuPullToRefresh(
             isRefreshing = refreshing,
             onRefresh = refreshTitle,
             state = refreshState,
-            indicator = {
-                // The page now starts above the bar, so the spinner is placed below the glass instead of behind it.
-                PullToRefreshDefaults.Indicator(
-                    state = refreshState,
-                    isRefreshing = refreshing,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = padding.calculateTopPadding()),
-                )
-            },
+            indicatorTopPadding = padding.calculateTopPadding(),
+            backdrop = topBarBackdrop,
             modifier = Modifier
                 .padding(
                     start = padding.calculateStartPadding(direction),
@@ -718,34 +737,42 @@ private fun TitleContent(
                 if (!selecting) {
                     item(key = "personal-mark") { TitleMarkRow(e, viewModel) }
                     item(key = "actions") {
-                        Row(
+                        ConnectedActionButtons(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                         ) {
-                            ToolbarPill(
-                                icon = Icons.Filled.FavoriteBorder,
-                                leading = {
-                                    ResultIcon(e.favorite, Icons.Filled.Favorite, Icons.Filled.FavoriteBorder, null, Modifier.size(18.dp))
-                                },
-                                label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
-                                onClick = { toggleFavorite(e) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (!isBook) GlassIconButton(onClick = { showTracking = true }) {
-                                Icon(
-                                    Icons.Outlined.TrackChanges,
-                                    if (tracks.isEmpty()) stringResource(R.string.track_button) else stringResource(R.string.track_button_n, tracks.size),
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                            ) {
+                                ToolbarPill(
+                                    icon = Icons.Filled.FavoriteBorder,
+                                    leading = {
+                                        HeartFillAnimatedIcon(
+                                            filled = e.favorite,
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (e.favorite) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                                        )
+                                    },
+                                    label = stringResource(if (e.favorite) R.string.in_library else R.string.title_add_to_library),
+                                    onClick = { toggleFavorite(e) },
+                                    modifier = Modifier.weight(1f),
                                 )
-                            }
-                            viewModel.webUrl()?.let { url ->
-                                GlassIconButton(onClick = { onOpenWebView(url) }) {
-                                    Icon(Icons.Filled.Public, stringResource(R.string.title_open_webview))
+                                if (!isBook) GlassIconButton(onClick = { showTracking = true }) {
+                                    Icon(
+                                        Icons.Outlined.TrackChanges,
+                                        if (tracks.isEmpty()) stringResource(R.string.track_button) else stringResource(R.string.track_button_n, tracks.size),
+                                    )
                                 }
-                            }
-                            if (!isBook && onOpenMetadataMatch != null) {
-                                GlassIconButton(onClick = onOpenMetadataMatch) {
-                                    Icon(ActionIcons.Search, stringResource(R.string.metadata_find))
+                                viewModel.webUrl()?.let { url ->
+                                    GlassIconButton(onClick = { onOpenWebView(url) }) {
+                                        Icon(Icons.Filled.Public, stringResource(R.string.title_open_webview))
+                                    }
+                                }
+                                if (!isBook && onOpenMetadataMatch != null) {
+                                    GlassIconButton(onClick = onOpenMetadataMatch) {
+                                        Icon(ActionIcons.Search, stringResource(R.string.metadata_find))
+                                    }
                                 }
                             }
                         }
@@ -867,7 +894,7 @@ private fun TitleContent(
                             (sourceHealth[e.sourceId]?.unstable == true || app is AppError.Incompatible ||
                                 app is AppError.Http && app.code in listOf(404, 410))
                         ) {
-                            TextButton(onClick = { onMigrate(e.id, e.title) }, modifier = Modifier.padding(horizontal = Dimens.l)) {
+                            YomuTextButton(onClick = { onMigrate(e.id, e.title) }, modifier = Modifier.padding(horizontal = Dimens.l)) {
                                 Text(stringResource(R.string.title_find_replacement))
                             }
                         }
@@ -881,7 +908,7 @@ private fun TitleContent(
                     val l = links
                     when {
                         l == null -> item(key = "links-loading") {
-                            Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                            Box(Modifier.fillMaxWidth().padding(Dimens.l), contentAlignment = Alignment.Center) { ExpressiveLoadingIndicator() }
                         }
                         l.isEmpty() && loadError == null && !refreshing -> item(key = "links-empty") {
                             Text(stringResource(R.string.title_no_files), modifier = Modifier.padding(horizontal = Dimens.l), color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -940,9 +967,9 @@ private fun TitleContent(
                                     showChapterSearch = !showChapterSearch
                                     if (!showChapterSearch) chapterQuery = ""
                                 }) {
-                                    Icon(
-                                        ActionIcons.Search,
-                                        stringResource(CoreR.string.search),
+                                    SearchCloseMorphIcon(
+                                        isClose = showChapterSearch,
+                                        contentDescription = stringResource(if (showChapterSearch) CoreR.string.close else CoreR.string.search),
                                         tint = if (showChapterSearch || chapterQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -966,9 +993,9 @@ private fun TitleContent(
                                 val reduce = LocalReduceMotion.current
                                 val inset = padding.calculateTopPadding() + Dimens.s
                                 val offset = with(androidx.compose.ui.platform.LocalDensity.current) { inset.roundToPx() }
-                                val locate = rememberActionMotion()
+                                var locateTrigger by remember { mutableStateOf(0) }
                                 GlassIconButton(onClick = {
-                                    locate.play()
+                                    locateTrigger += 1
                                     val heading = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "chapters-title" }
                                     if (heading != null) scope.launch {
                                         val first = heading.index + if (missing.isNullOrEmpty()) 1 else 2
@@ -976,46 +1003,36 @@ private fun TitleContent(
                                         else listState.animateScrollToItem(first + targetIndex, -offset)
                                     }
                                 }) {
-                                    Icon(Icons.Outlined.MyLocation, stringResource(R.string.title_jump_to_current),
-                                        Modifier.graphicsLayer {
-                                            scaleX = 1f - .15f * locate.progress
-                                            scaleY = scaleX
-                                        },
+                                    TargetConvergeIcon(
+                                        trigger = locateTrigger,
+                                        contentDescription = stringResource(R.string.title_jump_to_current),
                                     )
                                 }
                             }
                             GlassIconButton(onClick = { viewModel.updateDisplay { it.copy(descending = !it.descending) } }) {
-                                Icon(
-                                    Icons.Filled.ArrowUpward,
-                                    stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
-                                    Modifier.turnOnChange(display.descending, duration = 200),
+                                SortDirectionIcon(
+                                    ascending = !display.descending,
+                                    contentDescription = stringResource(if (display.descending) R.string.sort_newest_first else R.string.sort_oldest_first),
                                 )
                             }
                             GlassIconButton(onClick = { showDisplay = true }) {
-                                BadgedBox(badge = { if (display.isFiltered) Badge() }) {
-                                    Icon(
-                                        Icons.Filled.FilterList,
-                                        stringResource(R.string.sort_and_filter),
+                                Box {
+                                    FilterAdjustIcon(
+                                        active = display.isFiltered,
+                                        contentDescription = stringResource(R.string.sort_and_filter),
                                         tint = if (display.isFiltered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
+                                    YomuBadge("", visible = display.isFiltered, modifier = Modifier.align(Alignment.TopEnd))
                                 }
                             }
                         }
                     }
                     if (showChapterSearch && !selecting) {
                         item(key = "chapters-search") {
-                            app.yomu.core.ui.components.GlassTextField(
-                                value = chapterQuery,
-                                onValueChange = { chapterQuery = it },
-                                placeholder = { Text(stringResource(CoreR.string.chapter_search_hint)) },
-                                singleLine = true,
-                                trailingIcon = {
-                                    if (chapterQuery.isNotEmpty()) {
-                                        GlassIconButton(onClick = { chapterQuery = "" }) {
-                                            Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
-                                        }
-                                    }
-                                },
+                            SearchField(
+                                query = chapterQuery,
+                                onQueryChange = { chapterQuery = it },
+                                placeholder = stringResource(CoreR.string.chapter_search_hint),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = Dimens.l, vertical = Dimens.xs),
@@ -1390,7 +1407,7 @@ private fun ChapterProgress(stats: ChapterStats) {
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
         verticalArrangement = Arrangement.spacedBy(Dimens.xs),
     ) {
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+        YomuProgressBar(progress = fraction, modifier = Modifier.fillMaxWidth())
         MetaLine(
             listOfNotNull(
                 MetaItem(Icons.Outlined.TaskAlt, stringResource(R.string.chapters_read_of, stats.read, stats.total)),
@@ -1427,13 +1444,8 @@ private fun ChapterDisplaySheet(
     YomuSheet(onDismiss = onDismiss) {
         FilterSheetBody(stringResource(R.string.chapter_display_for_all), onUseForAll) {
             SheetTitle(stringResource(R.string.sort_and_filter), trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-                    TextButton(onClick = onReset, enabled = display.isFiltered) {
-                        Text(stringResource(R.string.filters_reset))
-                    }
-                    GlassIconButton(onClick = onDismiss) {
-                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
-                    }
+                YomuTextButton(onClick = onReset, enabled = display.isFiltered) {
+                    Text(stringResource(R.string.filters_reset))
                 }
             })
             SheetSectionHeader(stringResource(R.string.chapter_sort))
@@ -1481,7 +1493,6 @@ private fun ChapterDisplaySheet(
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.xl),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
-                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
                     scanlators.forEach { name ->
                         val included = name !in display.excludedScanlators
@@ -1538,7 +1549,7 @@ private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
         }
         val picker: @Composable () -> Unit = {
             Box {
-                TextButton(onClick = { status = true }) {
+                YomuTextButton(onClick = { status = true }) {
                     Text(stringResource(mark.status?.markLabel() ?: R.string.title_my_status))
                     Icon(Icons.Outlined.UnfoldMore, null, Modifier.size(18.dp).turnOnChange(status, duration = 180))
                 }
@@ -1840,55 +1851,39 @@ private fun MissingSourceCard(onMigrate: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
     ) {
         Row(
-            Modifier.glassFinish(GlassFinishRole.Menu, MaterialTheme.shapes.medium)
+            Modifier.glassFinish(GlassFinishRole.Dock, MaterialTheme.shapes.medium, GlassBackdrop.AlreadyBlurred)
                 .padding(start = Dimens.l, top = Dimens.s, bottom = Dimens.s, end = Dimens.xs),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
         ) {
             Icon(Icons.Outlined.ExtensionOff, null, tint = MaterialTheme.colorScheme.error)
             Text(stringResource(R.string.title_source_missing), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = onMigrate) { Text(stringResource(R.string.title_find_replacement)) }
+            YomuTextButton(onClick = onMigrate) { Text(stringResource(R.string.title_find_replacement)) }
         }
     }
 }
 
 @Composable
 private fun Description(text: String) {
-    var expanded by rememberSaveable(text) { mutableStateOf(false) }
-    var overflow by remember(text) { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxWidth().padding(Dimens.l).animateContentSize(animationSpec = motionSpec(tween(240)))
-            .clickable(enabled = overflow || expanded) { expanded = !expanded },
+        Modifier.fillMaxWidth().padding(Dimens.l),
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
         Text(stringResource(R.string.title_about_heading), style = MaterialTheme.typography.titleMedium)
-        val body: @Composable () -> Unit = {
-            Text(
-                text.trim(),
-                onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (expanded) Int.MAX_VALUE else 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (expanded) {
-            SelectionContainer { body() }
-        } else {
-            body()
-        }
-        if (overflow || expanded) Text(
-            stringResource(if (expanded) R.string.show_less else R.string.show_more),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = Dimens.xs),
+        ExpandableText(
+            text = text.trim(),
+            collapsedMaxLines = 3,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            expandLabel = stringResource(R.string.show_more),
+            collapseLabel = stringResource(R.string.show_less),
+            selectableWhenExpanded = true,
         )
     }
 }
 
 @Composable
 private fun LinkRow(link: SBookLink, onDownload: () -> Unit) {
-    ListItem(
+    YomuListItem(
         headlineContent = { Text(if (link.isAudioStream) stringResource(R.string.title_listen_online) else link.title?.takeIf { it.isNotBlank() } ?: link.formatLabel) },
         supportingContent = { Text(listOfNotNull(if (link.isAudioStream) stringResource(R.string.title_listen_online_hint) else link.formatLabel, link.size?.takeIf { it > 0 }?.let { Files.humanSize(it) }).joinToString(" · ")) },
         leadingContent = { Icon(if (link.isAudioStream) Icons.Outlined.Headphones else Icons.Outlined.FileDownload, null) },
@@ -1932,7 +1927,7 @@ private fun ChapterRow(
         motionSpec(tween(200, easing = GlassEase)),
         label = "row-container",
     )
-    ListItem(
+    YomuListItem(
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
                 if (chapter.bookmarked) Icon(Icons.Outlined.Bookmarks, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
@@ -1957,37 +1952,46 @@ private fun ChapterRow(
             }
         },
         trailingContent = {
-            val sink = animateMotionFloat(if (downloadState == RowDownload.QUEUED) 1f else 0f, "chapter-queued")
-            val complete = animateMotionFloat(if (downloadState == RowDownload.DONE) 1f else 0f, "chapter-ready")
             if (!showDownload) Spacer(Modifier.size(Dimens.touch)) else MotionContent(downloadState, label = "chapter-download") { st ->
                 when (st) {
-                    RowDownload.FAILED -> GlassIconButton(onClick = onDownload) { Icon(Icons.Filled.ErrorOutline, stringResource(CoreR.string.retry), tint = MaterialTheme.colorScheme.error) }
+                    RowDownload.FAILED -> GlassIconButton(onClick = onDownload) {
+                        Icon(Icons.Filled.ErrorOutline, stringResource(CoreR.string.retry), tint = MaterialTheme.colorScheme.error)
+                    }
                     RowDownload.RUNNING -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {
                         val progress by animateMotionFloat(pending?.progress ?: 0f, label = "chapter-progress")
-                        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                    }
-                    RowDownload.QUEUED -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Filled.Downloading, stringResource(R.string.download_queued),
-                            Modifier.graphicsLayer { translationY = -4.dp.toPx() * (1f - sink.value) },
-                        )
-                    }
-                    RowDownload.DONE -> GlassIconButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Filled.DownloadDone, stringResource(R.string.delete_download),
-                            Modifier.graphicsLayer {
-                                scaleX = .68f + .32f * complete.value
-                                scaleY = scaleX
-                            },
+                        DownloadStateIcon(
+                            state = DownloadIconState.Downloading,
+                            progress = progress,
+                            contentDescription = stringResource(R.string.download),
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    RowDownload.NONE -> GlassIconButton(onClick = onDownload) { Icon(ActionIcons.Download, stringResource(R.string.download)) }
+                    RowDownload.QUEUED -> Box(Modifier.size(Dimens.touch), contentAlignment = Alignment.Center) {
+                        DownloadStateIcon(
+                            state = DownloadIconState.Downloading,
+                            progress = null,
+                            contentDescription = stringResource(R.string.download_queued),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    RowDownload.DONE -> GlassIconButton(onClick = onDelete) {
+                        DownloadStateIcon(
+                            state = DownloadIconState.Done,
+                            contentDescription = stringResource(R.string.delete_download),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    RowDownload.NONE -> GlassIconButton(onClick = onDownload) {
+                        DownloadStateIcon(
+                            state = DownloadIconState.Idle,
+                            contentDescription = stringResource(R.string.download),
+                        )
+                    }
                 }
             }
         },
         leadingContent = { ChapterNumber(number, selected, chapter.isNew && !chapter.read, numberWidth) },
-        colors = ListItemDefaults.colors(containerColor = container),
+        containerColor = container,
         modifier = modifier
             .alpha(if (chapter.read && !selected) 0.55f else 1f)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),

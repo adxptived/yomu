@@ -18,7 +18,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -221,7 +221,7 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
                 stringResource(R.string.mr_webtoon_double_tap_sum),
             )
             if (s.zoomLock) {
-                androidx.compose.material3.TextButton(onClick = { update { it.copy(zoomLock = false) } }) {
+                YomuTextButton(onClick = { update { it.copy(zoomLock = false) } }) {
                     Text(stringResource(R.string.mr_unlock))
                 }
             }
@@ -278,7 +278,7 @@ fun MangaPageSettings(s: MangaSettings, update: MangaSettingsUpdate, query: Stri
         PreferenceSwitch(stringResource(R.string.mr_gray), s.grayscale, { v -> update { it.copy(grayscale = v) } }, summary = stringResource(R.string.mr_gray_sum))
         PreferenceSwitch(stringResource(R.string.mr_invert), s.invert, { v -> update { it.copy(invert = v) } }, summary = stringResource(R.string.mr_invert_sum))
         if (s.hasImageFilters) {
-            TextButton(
+            YomuTextButton(
                 onClick = { update { it.copy(brightness = 0f, contrast = 1f, grayscale = false, invert = false) } },
                 modifier = Modifier.padding(horizontal = Dimens.s),
             ) {
@@ -312,7 +312,7 @@ fun MangaControlSettings(s: MangaSettings, update: MangaSettingsUpdate, onPrevie
         PreferenceSwitch(stringResource(R.string.mr_invert_zones_y), s.zonesInvertedY, { v -> update { it.copy(invertTapZonesY = v) } }, enabled = zones)
         PreferenceSwitch(stringResource(R.string.mr_show_zones), s.showTapZonesOnOpen, { v -> update { it.copy(showTapZonesOnOpen = v) } }, enabled = zones)
         if (onPreviewZones != null && zones && s.direction != MangaDirection.WEBTOON) {
-            TextButton(onClick = onPreviewZones, modifier = Modifier.padding(horizontal = Dimens.s)) {
+            YomuTextButton(onClick = onPreviewZones, modifier = Modifier.padding(horizontal = Dimens.s)) {
                 Icon(Icons.Filled.TouchApp, null)
                 Text(stringResource(R.string.mr_preview_zones), Modifier.padding(start = Dimens.s))
             }

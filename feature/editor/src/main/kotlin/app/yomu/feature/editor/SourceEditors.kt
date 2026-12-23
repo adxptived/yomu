@@ -17,7 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -171,7 +171,7 @@ internal fun SourceEditorScreen(
                     navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
                         GlassIconButton(onClick = { findOpen = !findOpen }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
-                        TextButton(enabled = dirty, onClick = {
+                        YomuTextButton(enabled = dirty, onClick = {
                             scope.launch(ScreenErrors) {
                                 val error = if (lang == CodeLang.MARKUP) checkXml(value.text) else null
                                 if (error != null) xmlError = error else onSave(value.text)

@@ -42,7 +42,6 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Wifi
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,7 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -103,6 +101,7 @@ import app.yomu.core.ui.components.LocalLauncherIcons
 import app.yomu.core.ui.components.NavTab
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.TextInputDialog
+import app.yomu.core.ui.components.YomuCard
 import app.yomu.core.ui.components.YomuCheckbox
 import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuFilterChip
@@ -382,7 +381,7 @@ private fun DiscoverBannerPreviewCard(style: String, autoRotate: Boolean) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        ElevatedCard(Modifier.fillMaxWidth()) {
+        YomuCard(Modifier.fillMaxWidth()) {
             when (style) {
                 "PANELS" -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(84.dp).height(96.dp).background(previewBrush))
@@ -637,12 +636,21 @@ private fun ThemePreview(tabs: List<NavTab>, modifier: Modifier = Modifier) {
 @Composable
 private fun PreviewPill(text: String, selected: Boolean) {
     val c = MaterialTheme.colorScheme
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = if (selected) c.onSurface else c.onSurfaceVariant,
-        modifier = Modifier.clip(CircleShape).background(if (selected) c.glassSelection() else c.surfaceContainerHigh).padding(horizontal = Dimens.m, vertical = 6.dp),
-    )
+    Box(
+        modifier = if (selected) {
+            Modifier.glassAccent(CircleShape)
+        } else {
+            Modifier.glassFinish(GlassFinishRole.Search, CircleShape)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) glassAccentContentColor() else c.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = Dimens.m, vertical = 6.dp),
+        )
+    }
 }
 
 /**

@@ -1,8 +1,13 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,15 +16,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -36,6 +43,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.R as CoreR
+import kotlinx.coroutines.delay
 
 /** Five stars for the reader's own score; supports tapping or sliding across the star row. */
 @Composable
@@ -108,17 +116,50 @@ fun RatingStars(current: Int, onRate: (Int) -> Unit, modifier: Modifier = Modifi
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val reduce = LocalReduceMotion.current
         for (star in 1..5) {
             val active = star <= shownRating
-            val scale by animateFloatAsState(
-                if (scrubbing && star == preview) 1.15f else 1f,
+            val wave = remember { Animatable(1f) }
+            val previousRating = remember { intArrayOf(shownRating) }
+            LaunchedEffect(shownRating) {
+                val rising = shownRating > previousRating[0] && active
+                previousRating[0] = shownRating
+                if (reduce || !rising || scrubbing) {
+                    wave.snapTo(1f)
+                    return@LaunchedEffect
+                }
+                delay((star - 1) * 65L)
+                wave.snapTo(0.72f)
+                wave.animateTo(1.24f, tween(180, easing = YomuMotion.IconEase))
+                wave.animateTo(1f, tween(300, easing = YomuMotion.IconEase))
+            }
+            val scrubScale by animateFloatAsState(
+                if (scrubbing && star == preview) 1.22f else 1f,
                 motionSpec(),
                 label = "rating-star-$star",
             )
-            IconButton(
-                onClick = { onRate(if (current == star) 0 else star) },
-                modifier = Modifier.weight(1f).height(Dimens.touch).scale(scale)
+            val starInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(Dimens.touch)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = starInteraction,
+                        indication = glassIndication(),
+                        role = Role.RadioButton,
+                        onClick = {
+                            haptic.tick()
+                            onRate(if (current == star) 0 else star)
+                        },
+                    )
+                    .graphicsLayer {
+                        val s = scrubScale * wave.value
+                        scaleX = s
+                        scaleY = s
+                    }
                     .semantics { selected = current == star },
+                contentAlignment = Alignment.Center,
             ) {
                 ResultIcon(
                     active, YomuStar, YomuStarOutline,

@@ -29,12 +29,11 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -188,19 +187,17 @@ private fun LookupTab(
             r == null && query.isNotBlank() -> LazyColumn(contentPadding = PaddingValues(bottom = navBarBottomPadding())) {
                 val term = query.trim()
                 item(key = "lookup") {
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(stringResource(R.string.dict_search_for, term)) },
                         leadingContent = { Icon(ActionIcons.Search, null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { submit(term) },
+                                                modifier = Modifier.clickable { submit(term) },
                     )
                 }
                 items(suggestions.filterNot { it.equals(term, ignoreCase = true) }) { suggestion ->
-                    ListItem(
+                    YomuListItem(
                         headlineContent = { Text(suggestion) },
                         leadingContent = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { submit(suggestion) },
+                                                modifier = Modifier.clickable { submit(suggestion) },
                     )
                 }
             }
@@ -211,13 +208,12 @@ private fun LookupTab(
                             Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
                             color = MaterialTheme.colorScheme.secondaryContainer,
                         ) {
-                            ListItem(
+                            YomuListItem(
                                 headlineContent = { Text(stringResource(R.string.review_title)) },
                                 supportingContent = { Text(pluralStringResource(R.plurals.review_due, due, due)) },
                                 leadingContent = { Icon(Icons.Default.School, null) },
                                 trailingContent = { YomuSecondaryButton(onClick = onStartReview) { Text(stringResource(R.string.review_start)) } },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
+                                                            )
                         }
                     }
                 }
@@ -227,7 +223,7 @@ private fun LookupTab(
                             Column(Modifier.padding(Dimens.l)) {
                                 Text(stringResource(R.string.dict_no_dicts_title), style = MaterialTheme.typography.titleSmall)
                                 Text(stringResource(R.string.dict_no_dicts_text), style = MaterialTheme.typography.bodyMedium)
-                                TextButton(
+                                YomuTextButton(
                                     onClick = onOpenDictionaries,
                                     contentPadding = PaddingValues(horizontal = 0.dp),
                                 ) { Text(stringResource(R.string.dicts_import)) }
@@ -239,15 +235,14 @@ private fun LookupTab(
                     item {
                         Row(Modifier.padding(start = Dimens.l, top = Dimens.m), verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.dict_history), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = viewModel::clearHistory) { Text(stringResource(app.yomu.core.ui.R.string.clear)) }
+                            YomuTextButton(onClick = viewModel::clearHistory) { Text(stringResource(app.yomu.core.ui.R.string.clear)) }
                         }
                     }
                     items(history.take(50)) { h ->
-                        ListItem(
+                        YomuListItem(
                             headlineContent = { Text(h) },
                             leadingContent = { Icon(Icons.Default.History, null) },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier.clickable { submit(h) },
+                                                        modifier = Modifier.clickable { submit(h) },
                         )
                     }
                 }
@@ -265,7 +260,7 @@ private fun LookupTab(
                 }
                 if (dicts?.isEmpty() == true) {
                     item {
-                        TextButton(onClick = onOpenDictionaries, modifier = Modifier.fillMaxWidth()) {
+                        YomuTextButton(onClick = onOpenDictionaries, modifier = Modifier.fillMaxWidth()) {
                             Text(stringResource(R.string.dicts_import))
                         }
                     }
