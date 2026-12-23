@@ -283,7 +283,11 @@ fun TabsPickerSheet(
             actionLabel = confirmLabel ?: stringResource(R.string.done),
             onAction = { onConfirm?.invoke() ?: sheetDismiss() },
         ) {
-            SheetTitle(title)
+            SheetTitle(title, trailing = {
+            GlassIconButton(onClick = sheetDismiss) {
+                Icon(ActionIcons.Close, stringResource(R.string.close))
+            }
+        })
             subtitle?.let {
                 Text(
                     it,
@@ -300,25 +304,29 @@ fun TabsPickerSheet(
                     modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
                 )
             } else {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
-                ) {
-                    tabs.forEach { t ->
+                SettingsGroup {
+                    tabs.forEachIndexed { index, t ->
+                        if (index > 0) SheetRowDivider()
                         val active = t.state != ToggleableState.Off
                         val colors = MaterialTheme.colorScheme
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
                                 .clip(MaterialTheme.shapes.medium)
                                 .triStateToggleable(state = t.state, role = Role.Checkbox, onClick = { onToggle(t.id) })
-                                .padding(horizontal = Dimens.xs, vertical = Dimens.xs),
+                                .padding(horizontal = Dimens.m, vertical = Dimens.xs),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                         ) {
-                            Icon(
-                                if (active) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
-                                null, Modifier.size(22.dp),
-                                tint = if (active) colors.primary else colors.onSurfaceVariant,
-                            )
+                            Box(
+                                Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (active) Icons.Outlined.FolderOpen else Icons.Outlined.Folder,
+                                    null, Modifier.size(20.dp),
+                                    tint = if (active) colors.primary else colors.onSurfaceVariant,
+                                )
+                            }
                             Text(t.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                             TabChoiceMark(t.state)
                         }
@@ -365,9 +373,13 @@ fun TabActionsSheet(
     var dismissSheet: () -> Unit = onDismiss
     YomuSheet(onDismiss = onDismiss) {
         dismissSheet = LocalSheetDismiss.current ?: onDismiss
-        SheetTitle(name)
+        SheetTitle(name, trailing = {
+            GlassIconButton(onClick = dismissSheet) {
+                Icon(ActionIcons.Close, stringResource(R.string.close))
+            }
+        })
         SettingsGroup {
-            SheetAction(ActionIcons.Edit, stringResource(R.string.rename)) { renaming = true }
+            SheetAction(ActionIcons.Edit, stringResource(R.string.rename), showChevron = true) { renaming = true }
             if (canMoveLeft) {
                 SheetRowDivider()
                 SheetAction(ActionIcons.Back, stringResource(R.string.tabs_move_left)) { onMove(-1); dismissSheet() }

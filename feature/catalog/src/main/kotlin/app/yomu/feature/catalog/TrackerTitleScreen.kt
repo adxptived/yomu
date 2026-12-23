@@ -647,15 +647,22 @@ internal fun TrackerSectionSheet(
     val subtitleCount = activeReady?.let { if (it.hasMore) "${it.items.size}+" else it.items.size.toString() }
 
     YomuSheet(onDismiss = onDismiss) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(end = Dimens.xl),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.weight(1f)) { SheetTitle(title) }
-            if (subtitleCount != null) {
-                Text(subtitleCount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
+        SheetTitle(
+            text = title,
+            trailing = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                ) {
+                    if (subtitleCount != null) {
+                        Text(subtitleCount, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    GlassIconButton(onClick = onDismiss) {
+                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                    }
+                }
+            },
+        )
         when (section) {
             TrackerSection.CHARACTERS -> PeopleGridSheetBody(
                 state = characters,

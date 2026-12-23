@@ -984,24 +984,30 @@ internal fun SourceScopeFilterSheet(
     YomuSheet(onDismiss = onDismiss) {
         val heightLimit = LocalConfiguration.current.screenHeightDp.dp * 0.85f
         Column(Modifier.fillMaxWidth().heightIn(max = heightLimit)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(end = Dimens.l),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-            ) {
-                Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.filters)) }
-                TextButton(onClick = {
-                    library = SearchRule.OFF
-                    covers = SearchRule.OFF
-                    if (draftFilters.isNotEmpty()) onResetDraft()
-                }) {
-                    Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
-                    Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
-                }
-                if (draftFilters.isNotEmpty()) GlassIconButton(onClick = { savingTemplate = true }) {
-                    Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
-                }
-            }
+            SheetTitle(
+                stringResource(R.string.filters),
+                trailing = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        TextButton(onClick = {
+                            library = SearchRule.OFF
+                            covers = SearchRule.OFF
+                            if (draftFilters.isNotEmpty()) onResetDraft()
+                        }) {
+                            Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
+                            Text(stringResource(R.string.filters_reset), Modifier.padding(start = Dimens.xs))
+                        }
+                        if (draftFilters.isNotEmpty()) GlassIconButton(onClick = { savingTemplate = true }) {
+                            Icon(ActionIcons.Add, stringResource(R.string.filter_template_save))
+                        }
+                        GlassIconButton(onClick = onDismiss) {
+                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                        }
+                    }
+                },
+            )
 
             if (searchable) {
                 SearchField(

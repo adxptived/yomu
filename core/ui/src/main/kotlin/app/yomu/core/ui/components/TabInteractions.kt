@@ -7,8 +7,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +43,7 @@ fun OnTabReselect(scroll: suspend (Boolean) -> Unit) {
     }
 }
 
-/** Shared directional slide and fade-through spec for sibling tabs or panels. */
+/** Smooth crossfade spec for sibling tabs or panels (matching top-level bottom bar transitions). */
 fun yomuTabTransition(
     forward: Boolean,
     rtl: Boolean,
@@ -53,12 +51,8 @@ fun yomuTabTransition(
     shiftPx: Int,
 ): ContentTransform {
     if (reduceMotion) return EnterTransition.None togetherWith ExitTransition.None
-    val dir = if (forward != rtl) 1 else -1
-    val enter = slideInHorizontally(tween(YomuMotion.TAB_SWITCH_MS, delayMillis = 30, easing = YomuMotion.ScreenEase)) { dir * shiftPx } +
-        fadeIn(tween(220, delayMillis = 45, easing = YomuMotion.ScreenEase))
-    val exit = slideOutHorizontally(tween(130, easing = YomuMotion.EmphasizedAccelerate)) { -dir * (shiftPx / 2) } +
-        fadeOut(tween(100, easing = YomuMotion.EmphasizedAccelerate))
-    return enter togetherWith exit
+    return fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) togetherWith
+        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
 }
 
 /** Directional shared-axis glide between sibling panels, retaining their saveable scroll and filter state. */

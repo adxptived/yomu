@@ -908,13 +908,9 @@ fun CatalogSmartFeedScreen(
                                         transitionSpec = {
                                             if (reduceMotion) {
                                                 EnterTransition.None togetherWith ExitTransition.None
-                                            } else if (targetState is CatalogMode.SourceScope && initialState is CatalogMode.Discover) {
-                                                yomuPushEnter(rtl, reduceMotion = false) togetherWith yomuPushExit(rtl, reduceMotion = false)
-                                            } else if (targetState is CatalogMode.Discover && initialState is CatalogMode.SourceScope) {
-                                                yomuPopEnter(rtl, reduceMotion = false) togetherWith yomuPopExit(rtl, reduceMotion = false)
                                             } else {
-                                                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) togetherWith
-                                                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                                                fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) togetherWith
+                                                    fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
                                             }
                                         },
                                         label = "catalog-mode",

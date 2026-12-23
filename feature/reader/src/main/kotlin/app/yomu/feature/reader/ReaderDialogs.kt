@@ -128,10 +128,9 @@ internal fun SearchSheet(
         if (initial.isBlank()) runCatching { focus.requestFocus() }
     }
     YomuSheet(onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_search)) }
+        SheetTitle(stringResource(R.string.reader_search), trailing = {
             GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
-        }
+        })
         SearchField(
             query = query,
             onQueryChange = {
@@ -242,10 +241,9 @@ internal fun SearchMatchBar(
 @Composable
 internal fun RecentJumpsSheet(history: List<JumpBack>, onOpen: (JumpBack) -> Unit, onDismiss: () -> Unit) {
     YomuSheet(onDismiss = onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SheetTitle(stringResource(R.string.reader_recent_jumps)) }
+        SheetTitle(stringResource(R.string.reader_recent_jumps), trailing = {
             GlassIconButton(onClick = onDismiss) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
-        }
+        })
         if (history.isEmpty()) {
             EmptyLine(stringResource(R.string.reader_recent_jumps_empty))
         } else {

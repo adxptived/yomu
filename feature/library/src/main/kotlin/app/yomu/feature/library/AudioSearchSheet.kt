@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,8 +27,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
+import app.yomu.core.ui.components.GlassIconButton
+import app.yomu.core.ui.components.LocalSheetDismiss
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.data.audio.YouTubeResult
@@ -37,7 +42,15 @@ import coil3.compose.AsyncImage
 @Composable
 internal fun AudioSearchSheet(state: AudioSearch, onPick: (YouTubeResult) -> Unit, onRetry: () -> Unit, onDismiss: () -> Unit) {
     YomuSheet(onDismiss = onDismiss) {
-        SheetTitle(stringResource(R.string.library_audio_search_title, state.query))
+        val dismiss = LocalSheetDismiss.current ?: onDismiss
+        SheetTitle(
+            text = stringResource(R.string.library_audio_search_title, state.query),
+            trailing = {
+                GlassIconButton(onClick = dismiss) {
+                    Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                }
+            },
+        )
         when {
             state.loading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             state.error != null -> ErrorState(state.error, Modifier.fillMaxWidth().heightIn(min = 200.dp), onRetry = onRetry)

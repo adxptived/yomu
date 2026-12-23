@@ -113,6 +113,7 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetRowDivider
+import app.yomu.core.ui.components.SheetSectionHeader
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.TabCrossfade
@@ -769,12 +770,18 @@ fun ExtensionsScreen(
     if (showMenu) {
         YomuSheet(onDismiss = { showMenu = false }) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
-                SheetTitle(stringResource(R.string.ext_title))
+                SheetTitle(stringResource(R.string.ext_title), trailing = {
+                    GlassIconButton(onClick = { showMenu = false }) {
+                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                    }
+                })
                 SettingsGroup {
                     if (!embedded) {
-                        SheetAction(Icons.Filled.Extension, stringResource(R.string.ext_installed_tab)) { selectedTab = 0; showMenu = false }
-                        SheetAction(ActionIcons.Download, stringResource(R.string.ext_available_tab)) { selectedTab = 1; showMenu = false }
-                        SheetAction(Icons.Filled.Public, stringResource(R.string.ext_repos_tab)) { selectedTab = 2; showMenu = false }
+                        SheetAction(Icons.Filled.Extension, stringResource(R.string.ext_installed_tab), showChevron = true) { selectedTab = 0; showMenu = false }
+                        SheetRowDivider()
+                        SheetAction(ActionIcons.Download, stringResource(R.string.ext_available_tab), showChevron = true) { selectedTab = 1; showMenu = false }
+                        SheetRowDivider()
+                        SheetAction(Icons.Filled.Public, stringResource(R.string.ext_repos_tab), showChevron = true) { selectedTab = 2; showMenu = false }
                         SheetRowDivider()
                     }
                     SheetAction(ActionIcons.Refresh, stringResource(R.string.ext_refresh)) {
@@ -782,24 +789,24 @@ fun ExtensionsScreen(
                         viewModel.refresh()
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Outlined.FileOpen, stringResource(R.string.ext_install_file)) {
+                    SheetAction(Icons.Outlined.FileOpen, stringResource(R.string.ext_install_file), showChevron = true) {
                         showMenu = false
                         selectFile()
                     }
                 }
-                SheetTitle(stringResource(CoreR.string.settings))
+                SheetSectionHeader(stringResource(CoreR.string.settings), Modifier.padding(top = Dimens.s))
                 SettingsGroup {
-                    SheetAction(Icons.Filled.Translate, stringResource(R.string.ext_languages)) {
+                    SheetAction(Icons.Filled.Translate, stringResource(R.string.ext_languages), showChevron = true) {
                         showMenu = false
                         pickLanguages = true
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Filled.Settings, stringResource(R.string.source_view)) {
+                    SheetAction(Icons.Filled.Settings, stringResource(R.string.source_view), showChevron = true) {
                         showMenu = false
                         viewOpen = true
                     }
                     SheetRowDivider()
-                    SheetAction(Icons.Outlined.Settings, stringResource(R.string.ln_network_title)) {
+                    SheetAction(Icons.Outlined.Settings, stringResource(R.string.ln_network_title), showChevron = true) {
                         showMenu = false
                         networkOpen = true
                     }
@@ -850,32 +857,49 @@ fun ExtensionsScreen(
         YomuSheet(onDismiss = { filterOpen = false }) {
             FilterSheetBody(stringResource(CoreR.string.done), { filterOpen = false }) {
                 SheetTitle(stringResource(R.string.ext_filters), trailing = {
-                    TextButton(onClick = {
-                        viewModel.provider.value = null
-                        viewModel.safeOnly.value = false
-                        viewModel.compatibleOnly.value = false
-                        scopes[1].value = ExtensionScopeFilter.ALL
-                        viewModel.resetLanguages()
-                    }) { Text(stringResource(R.string.filters_reset)) }
-                })
-                Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
-                    ExtensionScopeFilterBar(scopes[1].value, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
-                    LanguageChips(languages, onClick = { pickLanguages = true })
-                    ViewSwitch(R.string.ext_compatible, compatible) { viewModel.compatibleOnly.value = !compatible }
-                    if (nsfw) ViewSwitch(R.string.ext_show_nsfw, !safe) { viewModel.safeOnly.value = !safe }
-                    if (stores.isNotEmpty() || lnRepos.isNotEmpty()) {
-                        Text(stringResource(R.string.ext_repos_tab), style = MaterialTheme.typography.titleSmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                        TextButton(onClick = {
+                            viewModel.provider.value = null
+                            viewModel.safeOnly.value = false
+                            viewModel.compatibleOnly.value = false
+                            scopes[1].value = ExtensionScopeFilter.ALL
+                            viewModel.resetLanguages()
+                        }) { Text(stringResource(R.string.filters_reset)) }
+                        GlassIconButton(onClick = { filterOpen = false }) {
+                            Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                        }
                     }
-                    (stores.map { it.url } + lnRepos).distinct().forEach { url ->
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Checkbox) {
-                                viewModel.provider.value = if (provider == url) null else url
-                            },
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            YomuCheckbox(checked = provider == url, onCheckedChange = null)
-                            val address = android.net.Uri.parse(url)
-                            Text(address.host.orEmpty() + address.path.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                })
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                        ExtensionScopeFilterBar(scopes[1].value, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
+                        LanguageChips(languages, onClick = { pickLanguages = true })
+                    }
+                    SettingsGroup {
+                        ViewSwitch(R.string.ext_compatible, compatible) { viewModel.compatibleOnly.value = !compatible }
+                        if (nsfw) {
+                            SheetRowDivider()
+                            ViewSwitch(R.string.ext_show_nsfw, !safe) { viewModel.safeOnly.value = !safe }
+                        }
+                    }
+                    val repos = (stores.map { it.url } + lnRepos).distinct()
+                    if (repos.isNotEmpty()) {
+                        SheetSectionHeader(stringResource(R.string.ext_repos_tab))
+                        SettingsGroup {
+                            repos.forEachIndexed { index, url ->
+                                if (index > 0) SheetRowDivider()
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Checkbox) {
+                                        viewModel.provider.value = if (provider == url) null else url
+                                    }.padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                ) {
+                                    YomuCheckbox(checked = provider == url, onCheckedChange = null)
+                                    val address = android.net.Uri.parse(url)
+                                    Text(address.host.orEmpty() + address.path.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                         }
                     }
                 }

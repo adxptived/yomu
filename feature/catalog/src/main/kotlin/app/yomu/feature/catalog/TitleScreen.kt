@@ -1427,8 +1427,13 @@ private fun ChapterDisplaySheet(
     YomuSheet(onDismiss = onDismiss) {
         FilterSheetBody(stringResource(R.string.chapter_display_for_all), onUseForAll) {
             SheetTitle(stringResource(R.string.sort_and_filter), trailing = {
-                TextButton(onClick = onReset, enabled = display.isFiltered) {
-                    Text(stringResource(R.string.filters_reset))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    TextButton(onClick = onReset, enabled = display.isFiltered) {
+                        Text(stringResource(R.string.filters_reset))
+                    }
+                    GlassIconButton(onClick = onDismiss) {
+                        Icon(ActionIcons.Close, stringResource(CoreR.string.close))
+                    }
                 }
             })
             SheetSectionHeader(stringResource(R.string.chapter_sort))
@@ -1476,6 +1481,7 @@ private fun ChapterDisplaySheet(
                 FlowRow(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.xl),
                     horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.xs),
                 ) {
                     scanlators.forEach { name ->
                         val included = name !in display.excludedScanlators

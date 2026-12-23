@@ -255,7 +255,7 @@ internal fun CatalogFiltersSheet(
                             },
                             selectedKey = tab,
                             onSelect = { focus.clearFocus(); tab = it },
-                            transparent = false,
+                            glass = true,
                             contentPadding = PaddingValues(vertical = Dimens.xs),
                         )
                     } else {

@@ -68,23 +68,42 @@ fun YomuFilterChip(
     selectedFill: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
     val interaction = remember { MutableInteractionSource() }
-    val normal = scheme.onSurface.copy(alpha = 0.075f)
-    val active = selectedFill ?: scheme.glassSelection()
+    val normal = scheme.onSurface.copy(alpha = if (dark) 0.075f else 0.055f)
+    val active = selectedFill ?: if (LocalInsideSheet.current) {
+        scheme.primary.copy(alpha = if (dark) 0.22f else 0.16f)
+    } else {
+        scheme.glassSelection()
+    }
     val palette = colors ?: FilterChipDefaults.filterChipColors(
-        containerColor = normal,
+        containerColor = if (LocalInsideSheet.current) Color.Transparent else normal,
         labelColor = scheme.onSurfaceVariant,
-        selectedContainerColor = active,
+        iconColor = scheme.onSurfaceVariant,
+        selectedContainerColor = if (LocalInsideSheet.current) Color.Transparent else active,
         selectedLabelColor = scheme.onSurface,
-        selectedLeadingIconColor = scheme.onSurface,
+        selectedLeadingIconColor = if (LocalInsideSheet.current) scheme.primary else scheme.onSurface,
     )
     val fill = if (selected) active else normal
+    val sheen = LocalInsideSheet.current
     GlassControlSurface(modifier, interaction, fill, shape, enabled) { surface, joined ->
+        val painted = if (sheen && !joined) {
+            surface
+                .clip(shape)
+                .background(fill)
+                .glassReflection(
+                    GlassFinishRole.Tool,
+                    shape,
+                    dark,
+                    rimTint = if (selected) scheme.primary.copy(alpha = if (dark) 0.26f else 0.18f) else Color.Transparent,
+                    compactEdges = true,
+                )
+        } else surface
         FilterChip(
             selected = selected,
             onClick = onClick,
             label = label,
-            modifier = surface,
+            modifier = painted,
             enabled = enabled,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
@@ -92,9 +111,9 @@ fun YomuFilterChip(
             shape = shape,
             border = null,
             colors = if (joined) palette.copy(
-                    containerColor = Color.Transparent,
-                    selectedContainerColor = Color.Transparent,
-                ) else palette,
+                containerColor = Color.Transparent,
+                selectedContainerColor = Color.Transparent,
+            ) else palette,
         )
     }
 }
@@ -113,23 +132,41 @@ fun YomuInputChip(
     selectedFill: Color? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
     val interaction = remember { MutableInteractionSource() }
-    val normal = scheme.onSurface.copy(alpha = 0.075f)
-    val active = selectedFill ?: scheme.glassSelection()
+    val normal = scheme.onSurface.copy(alpha = if (dark) 0.075f else 0.055f)
+    val active = selectedFill ?: if (LocalInsideSheet.current) {
+        scheme.primary.copy(alpha = if (dark) 0.22f else 0.16f)
+    } else {
+        scheme.glassSelection()
+    }
     val palette = colors ?: InputChipDefaults.inputChipColors(
-        containerColor = normal,
+        containerColor = if (LocalInsideSheet.current) Color.Transparent else normal,
         labelColor = scheme.onSurfaceVariant,
-        selectedContainerColor = active,
+        selectedContainerColor = if (LocalInsideSheet.current) Color.Transparent else active,
         selectedLabelColor = scheme.onSurface,
-        selectedLeadingIconColor = scheme.onSurface,
+        selectedLeadingIconColor = if (LocalInsideSheet.current) scheme.primary else scheme.onSurface,
     )
     val fill = if (selected) active else normal
+    val sheen = LocalInsideSheet.current
     GlassControlSurface(modifier, interaction, fill, shape, enabled) { surface, joined ->
+        val painted = if (sheen && !joined) {
+            surface
+                .clip(shape)
+                .background(fill)
+                .glassReflection(
+                    GlassFinishRole.Tool,
+                    shape,
+                    dark,
+                    rimTint = if (selected) scheme.primary.copy(alpha = if (dark) 0.26f else 0.18f) else Color.Transparent,
+                    compactEdges = true,
+                )
+        } else surface
         InputChip(
             selected = selected,
             onClick = onClick,
             label = label,
-            modifier = surface,
+            modifier = painted,
             enabled = enabled,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
@@ -137,9 +174,9 @@ fun YomuInputChip(
             shape = shape,
             border = null,
             colors = if (joined) palette.copy(
-                    containerColor = Color.Transparent,
-                    selectedContainerColor = Color.Transparent,
-                ) else palette,
+                containerColor = Color.Transparent,
+                selectedContainerColor = Color.Transparent,
+            ) else palette,
         )
     }
 }
@@ -154,20 +191,25 @@ fun YomuAssistChip(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val scheme = MaterialTheme.colorScheme
-    val fill = scheme.onSurface.copy(alpha = 0.08f)
+    val dark = isDarkScheme()
+    val fill = scheme.onSurface.copy(alpha = if (dark) 0.08f else 0.055f)
     val shape = if (LocalSheetDismiss.current != null) MaterialTheme.shapes.small else CircleShape
+    val sheen = LocalInsideSheet.current
     GlassControlSurface(modifier, interaction, fill, shape) { surface, joined ->
+        val painted = if (sheen && !joined) {
+            surface.clip(shape).background(fill).glassReflection(GlassFinishRole.Tool, shape, dark, compactEdges = true)
+        } else surface
         AssistChip(
             onClick = onClick,
             label = label,
-            modifier = surface,
+            modifier = painted,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             interactionSource = interaction,
             shape = shape,
             border = null,
             colors = AssistChipDefaults.assistChipColors(
-                containerColor = if (joined) Color.Transparent else fill,
+                containerColor = if (joined || sheen) Color.Transparent else fill,
                 labelColor = scheme.onSurface,
                 leadingIconContentColor = scheme.onSurfaceVariant,
             ),

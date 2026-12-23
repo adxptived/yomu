@@ -95,7 +95,9 @@ import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.topBarCorner
 import app.yomu.core.ui.components.GlassTextField
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TextInputDialog
 import app.yomu.core.ui.components.YomuSheet
@@ -308,55 +310,81 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
         )
         MangaDialog.More -> YomuSheet(onDismiss = { dialog = null }) {
             SheetTitle(pluralStringResource(R.plurals.editor_selected, selection.size, selection.size))
-            SheetAction(Icons.Default.Crop, stringResource(R.string.editor_crop)) { dialog = MangaDialog.Crop }
-            SheetAction(ActionIcons.Adjust, stringResource(R.string.editor_adjust)) { dialog = MangaDialog.Adjust }
-            SheetAction(Icons.Default.SwapHoriz, stringResource(R.string.editor_move_to_page)) { dialog = MangaDialog.MoveTo }
-            SheetAction(Icons.Default.AddPhotoAlternate, stringResource(R.string.editor_insert_after)) {
-                dialog = null
-                insert((selection.maxOrNull() ?: pages.lastIndex) + 1)
-            }
-            SheetAction(Icons.AutoMirrored.Filled.RotateLeft, stringResource(R.string.editor_rotate_left)) {
-                dialog = null
-                viewModel.rotatePages(selection, -90)
-            }
-            if (selection.size == 1) {
-                SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_page)) {
-                    dialog = null
-                    typeset = selection.first()
-                }
-            }
-            SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_pages)) { dialog = MangaDialog.TranslatePages }
-            if (selection.size == 1) {
-                val index = selection.first()
-                SheetAction(Icons.Default.Image, stringResource(R.string.editor_set_cover)) {
-                    dialog = null
-                    viewModel.setCoverPage(index)
-                    selection = setOf(0)
-                }
-                SheetAction(Icons.Default.VerticalSplit, stringResource(R.string.editor_split_spread)) {
-                    dialog = null
-                    viewModel.splitSpread(index)
-                    selection = emptySet()
-                }
-                if (index < pages.lastIndex) {
-                    SheetAction(Icons.AutoMirrored.Filled.CallMerge, stringResource(R.string.editor_join_next)) {
-                        dialog = null
-                        viewModel.joinPages(index, index + 1)
-                        selection = setOf(index)
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                val actions = buildList<@Composable () -> Unit> {
+                    add { SheetAction(Icons.Default.Crop, stringResource(R.string.editor_crop), showChevron = true) { dialog = MangaDialog.Crop } }
+                    add { SheetAction(ActionIcons.Adjust, stringResource(R.string.editor_adjust), showChevron = true) { dialog = MangaDialog.Adjust } }
+                    add { SheetAction(Icons.Default.SwapHoriz, stringResource(R.string.editor_move_to_page), showChevron = true) { dialog = MangaDialog.MoveTo } }
+                    add {
+                        SheetAction(Icons.Default.AddPhotoAlternate, stringResource(R.string.editor_insert_after), showChevron = true) {
+                            dialog = null
+                            insert((selection.maxOrNull() ?: pages.lastIndex) + 1)
+                        }
+                    }
+                    add {
+                        SheetAction(Icons.AutoMirrored.Filled.RotateLeft, stringResource(R.string.editor_rotate_left)) {
+                            dialog = null
+                            viewModel.rotatePages(selection, -90)
+                        }
+                    }
+                    if (selection.size == 1) {
+                        add {
+                            SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_page), showChevron = true) {
+                                dialog = null
+                                typeset = selection.first()
+                            }
+                        }
+                    }
+                    add { SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_pages), showChevron = true) { dialog = MangaDialog.TranslatePages } }
+                    if (selection.size == 1) {
+                        val index = selection.first()
+                        add {
+                            SheetAction(Icons.Default.Image, stringResource(R.string.editor_set_cover)) {
+                                dialog = null
+                                viewModel.setCoverPage(index)
+                                selection = setOf(0)
+                            }
+                        }
+                        add {
+                            SheetAction(Icons.Default.VerticalSplit, stringResource(R.string.editor_split_spread)) {
+                                dialog = null
+                                viewModel.splitSpread(index)
+                                selection = emptySet()
+                            }
+                        }
+                        if (index < pages.lastIndex) {
+                            add {
+                                SheetAction(Icons.AutoMirrored.Filled.CallMerge, stringResource(R.string.editor_join_next)) {
+                                    dialog = null
+                                    viewModel.joinPages(index, index + 1)
+                                    selection = setOf(index)
+                                }
+                            }
+                        }
+                    } else if (selection.size == 2) {
+                        val (a, b) = selection.sorted()
+                        add {
+                            SheetAction(Icons.AutoMirrored.Filled.CallMerge, stringResource(R.string.editor_join_pages)) {
+                                dialog = null
+                                viewModel.joinPages(a, b)
+                                selection = setOf(a)
+                            }
+                        }
+                    }
+                    add { SheetAction(Icons.Default.Compress, stringResource(R.string.editor_recompress), showChevron = true) { dialog = MangaDialog.Recompress(all = false) } }
+                    add {
+                        SheetAction(Icons.Default.SelectAll, stringResource(CoreR.string.select_all)) {
+                            dialog = null
+                            selection = pages.indices.toSet()
+                        }
                     }
                 }
-            } else if (selection.size == 2) {
-                val (a, b) = selection.sorted()
-                SheetAction(Icons.AutoMirrored.Filled.CallMerge, stringResource(R.string.editor_join_pages)) {
-                    dialog = null
-                    viewModel.joinPages(a, b)
-                    selection = setOf(a)
+                SettingsGroup {
+                    actions.forEachIndexed { idx, row ->
+                        if (idx > 0) SheetRowDivider()
+                        row()
+                    }
                 }
-            }
-            SheetAction(Icons.Default.Compress, stringResource(R.string.editor_recompress)) { dialog = MangaDialog.Recompress(all = false) }
-            SheetAction(Icons.Default.SelectAll, stringResource(CoreR.string.select_all)) {
-                dialog = null
-                selection = pages.indices.toSet()
             }
         }
         null -> Unit

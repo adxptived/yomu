@@ -8,8 +8,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -216,7 +216,6 @@ internal fun CatalogTabTransition(
     sources: @Composable () -> Unit,
     discover: @Composable () -> Unit,
 ) {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val reduceMotion = LocalReduceMotion.current
     AnimatedContent(
         targetState = managingSources,
@@ -225,9 +224,8 @@ internal fun CatalogTabTransition(
             if (reduceMotion) {
                 EnterTransition.None togetherWith ExitTransition.None
             } else {
-                val direction = if (targetState != rtl) 1 else -1
-                slideInHorizontally(tween(360, easing = GlassEase)) { it * direction } togetherWith
-                    slideOutHorizontally(tween(360, easing = GlassEase)) { -it * direction }
+                fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) togetherWith
+                    fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
             }
         },
         label = "catalog-tabs",

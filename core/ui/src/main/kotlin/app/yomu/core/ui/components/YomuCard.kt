@@ -37,20 +37,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.LocalIsAmoled
+import app.yomu.core.ui.theme.isDarkScheme
 
 @Composable
 fun SettingsGroup(active: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val insideSheet = LocalInsideSheet.current
+    val dark = isDarkScheme()
+    val shape = MaterialTheme.shapes.large
+    val restColor = if (insideSheet) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.065f else 0.042f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     val containerColor by animateColorAsState(
-        targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-        else MaterialTheme.colorScheme.surfaceContainerHigh,
+        targetValue = if (active) MaterialTheme.colorScheme.primary.copy(alpha = if (insideSheet) 0.16f else 0.12f)
+        else restColor,
         animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "settings-group-color",
     )
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = shape,
         color = containerColor,
-        border = yomuCardBorder(),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
+        border = if (insideSheet) null else yomuCardBorder(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs)
+            .then(if (insideSheet) Modifier.glassSheetCardRim(shape, dark) else Modifier),
     ) {
         Column(content = content)
     }

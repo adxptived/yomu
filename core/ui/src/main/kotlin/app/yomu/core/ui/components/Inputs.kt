@@ -1,5 +1,7 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -73,6 +75,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -220,6 +224,9 @@ fun FilterChipsRow(items: List<ChipItem>, modifier: Modifier = Modifier, content
 /** Animated dismiss action provided inside [YomuSheet] so buttons smoothly slide the sheet away. */
 val LocalSheetDismiss = compositionLocalOf<(() -> Unit)?> { null }
 
+/** True inside a [YomuSheet], allowing nested groups, chips and segmented controls to adapt to frosted glass surfaces. */
+val LocalInsideSheet = compositionLocalOf { false }
+
 // At the end of a list, Material otherwise passes the unused upward velocity
 // to the already expanded sheet's spring. Keep downward drags for dismissal.
 internal object SheetFlingBoundary : NestedScrollConnection {
@@ -238,6 +245,8 @@ fun YomuSheet(
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartial)
     val scope = rememberCoroutineScope()
     val reduce = LocalReduceMotion.current
+    val dark = isDarkScheme()
+    val sheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
     val dismiss = remember(state, onDismiss, reduce) {
         {
             if (reduce) {
@@ -254,13 +263,19 @@ fun YomuSheet(
             Unit
         }
     }
+    val blurEnabled = android.os.Build.VERSION.SDK_INT >= 31 && !reduce
     // Route scrim/back dismissals through the same animated path as the sheet's buttons. Calling [onDismiss]
     // directly removes the composable before the Material sheet can play its exit motion (and bypasses the
     // reduced-motion branch).
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = state,
-        scrimColor = if (previewBackground == null) BottomSheetDefaults.ScrimColor else Color.Transparent,
+        scrimColor = when {
+            previewBackground != null -> Color.Transparent
+            blurEnabled && dark -> Color.Black.copy(alpha = 0.42f)
+            blurEnabled -> Color.Black.copy(alpha = 0.28f)
+            else -> BottomSheetDefaults.ScrimColor
+        },
         properties = if (previewBackground == null) {
             ModalBottomSheetDefaults.properties
         } else {
@@ -269,45 +284,74 @@ fun YomuSheet(
                 isAppearanceLightNavigationBars = MaterialTheme.colorScheme.surfaceContainerLow.luminance() > 0.5f,
             )
         },
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { SheetDragHandle() },
+        shape = sheetShape,
+        containerColor = Color.Transparent,
+        tonalElevation = 0.dp,
+        dragHandle = null,
     ) {
-        CompositionLocalProvider(LocalSheetDismiss provides dismiss) {
+        val windowBlurred = rememberSheetWindowBlur(enabled = blurEnabled && previewBackground == null)
+        CompositionLocalProvider(
+            LocalSheetDismiss provides dismiss,
+            LocalInsideSheet provides true,
+        ) {
             GlassOverlayHost {
                 Column(
-                    Modifier.fillMaxWidth().nestedScroll(SheetFlingBoundary).navigationBarsPadding().padding(bottom = Dimens.l),
-                    content = content,
-                )
+                    Modifier
+                        .fillMaxWidth()
+                        .glassSheetFinish(sheetShape, blurredWindow = windowBlurred)
+                        .nestedScroll(SheetFlingBoundary)
+                        .navigationBarsPadding()
+                        .padding(bottom = Dimens.l),
+                ) {
+                    SheetDragHandle()
+                    content()
+                }
             }
         }
     }
 }
 
 @Composable
+private fun rememberSheetWindowBlur(enabled: Boolean): Boolean {
+    if (!enabled || android.os.Build.VERSION.SDK_INT < 31) return false
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val radiusPx = remember(density) { with(density) { 26.dp.roundToPx() } }
+    var applied by remember { mutableStateOf(false) }
+    androidx.compose.runtime.DisposableEffect(view, radiusPx) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val wm = window?.windowManager
+        val supported = runCatching { wm?.isCrossWindowBlurEnabled == true }.getOrDefault(false)
+        if (window != null && supported) {
+            runCatching {
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = radiusPx
+                }
+                applied = true
+            }
+        }
+        onDispose {
+            if (window != null && applied) {
+                runCatching {
+                    window.attributes = window.attributes.apply { blurBehindRadius = 0 }
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+            }
+        }
+    }
+    return applied
+}
+
+@Composable
 private fun SheetDragHandle() {
-    val rimColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isDarkScheme()) 0.14f else 0.08f)
     Box(
-        Modifier
-            .fillMaxWidth()
-            .drawWithCache {
-                val r = 32.dp.toPx().coerceAtMost(size.width / 2f)
-                val stroke = 1.dp.toPx()
-                val path = Path().apply {
-                    moveTo(0f, r)
-                    arcTo(Rect(0f, 0f, r * 2f, r * 2f), 180f, 90f, false)
-                    lineTo(size.width - r, 0f)
-                    arcTo(Rect(size.width - r * 2f, 0f, size.width, r * 2f), -90f, 90f, false)
-                }
-                onDrawBehind {
-                    drawPath(path, rimColor, style = Stroke(stroke))
-                }
-            },
+        Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Box(
-            Modifier.padding(top = 10.dp, bottom = 4.dp).size(width = 36.dp, height = 4.dp)
-                .clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)),
+            Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 38.dp, height = 4.dp)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)),
         )
     }
 }
@@ -317,6 +361,7 @@ fun SheetTitle(
     text: String,
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
+    showClose: Boolean = LocalInsideSheet.current && trailing == null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
@@ -337,7 +382,15 @@ fun SheetTitle(
                 )
             }
         }
-        trailing?.invoke()
+        if (trailing != null) {
+            trailing()
+        } else if (showClose) {
+            LocalSheetDismiss.current?.let { dismiss ->
+                GlassIconButton(onClick = dismiss) {
+                    Icon(ActionIcons.Close, stringResource(R.string.close))
+                }
+            }
+        }
     }
 }
 
@@ -375,18 +428,62 @@ fun SheetEmptyState(
 }
 
 @Composable
-fun SheetAction(icon: ImageVector, label: String, destructive: Boolean = false, onClick: () -> Unit) {
+fun SheetAction(
+    icon: ImageVector,
+    label: String,
+    destructive: Boolean = false,
+    subtitle: String? = null,
+    showChevron: Boolean = false,
+    onClick: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
+    val settingsStyle = LocalSettingsStyle.current
+    val insideSheet = LocalInsideSheet.current
+    val useGlassBadge = settingsStyle || insideSheet
+    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+    val badgeTint = if (destructive) MaterialTheme.colorScheme.error.copy(alpha = 0.14f) else Color.Transparent
     Row(
-        Modifier.fillMaxWidth().heightIn(min = Dimens.touch)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = if (useGlassBadge) 4.dp else 0.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .heightIn(min = if (useGlassBadge) 58.dp else Dimens.touch)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Dimens.l, vertical = Dimens.m),
+            .padding(horizontal = if (useGlassBadge) Dimens.s else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Dimens.l),
+        horizontalArrangement = Arrangement.spacedBy(if (useGlassBadge) Dimens.m else Dimens.l),
     ) {
-        val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-        Icon(icon, contentDescription = null, tint = color)
-        Text(label, color = color, style = MaterialTheme.typography.bodyLarge)
+        if (useGlassBadge) {
+            Box(
+                Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape, tintOverlay = badgeTint),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
+            }
+        } else {
+            Icon(icon, contentDescription = null, tint = color)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                color = color,
+                style = if (useGlassBadge) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        if (showChevron && !destructive) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -414,11 +511,22 @@ fun SheetRowDivider(modifier: Modifier = Modifier) {
 /** Single-clip tonal card for scrollable or lazy lists inside a [YomuSheet]. */
 @Composable
 fun SheetListCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val insideSheet = LocalInsideSheet.current
+    val dark = isDarkScheme()
+    val shape = MaterialTheme.shapes.large
+    val color = if (insideSheet) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.065f else 0.042f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = yomuCardBorder(),
-        modifier = modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs),
+        shape = shape,
+        color = color,
+        border = if (insideSheet) null else yomuCardBorder(),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Dimens.l, vertical = Dimens.xs + Dimens.xxs)
+            .then(if (insideSheet) Modifier.glassSheetCardRim(shape, dark) else Modifier),
         content = content,
     )
 }

@@ -279,6 +279,47 @@ internal fun Modifier.glassDropdownFinish(shape: Shape): Modifier {
     return clip(shape).background(fill).glassReflection(role, shape, dark, compactEdges = true)
 }
 
+/** Liquid Glass surface for bottom sheets: frosted translucent tint with a soft upper specular rim. */
+@Composable
+internal fun Modifier.glassSheetFinish(shape: Shape, blurredWindow: Boolean): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val role = GlassFinishRole.Menu
+    val page = colors.background
+    val isAmoled = dark && page == Color.Black
+    val base = when {
+        isAmoled -> lerp(Color.Black, colors.surfaceContainerLow, 0.94f)
+        dark -> lerp(page, colors.surfaceContainerLow, 0.86f)
+        else -> colors.surfaceContainerLow
+    }
+    val alpha = when {
+        blurredWindow && isAmoled -> 0.80f
+        blurredWindow && dark -> 0.78f
+        blurredWindow -> 0.84f
+        isAmoled -> 0.96f
+        dark -> 0.94f
+        else -> 0.96f
+    }
+    val fill = if (blurredWindow) base.copy(alpha = alpha) else base.copy(alpha = alpha).compositeOver(page)
+    return clip(shape).background(fill).glassReflection(role, shape, dark, compactEdges = true)
+}
+
+/** Crisp 1px specular rim for frosted tonal cards nested inside a Liquid Glass sheet (no thick glow halo). */
+internal fun Modifier.glassSheetCardRim(shape: Shape, dark: Boolean): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val edge = (36.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(1f)
+    val rim = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = if (dark) 0.14f else 0.35f),
+        0.35f * edge to Color.White.copy(alpha = if (dark) 0.04f else 0.10f),
+        (1f - 0.35f * edge) to Color.Transparent,
+        1f to (if (dark) Color.White else Color.Black).copy(alpha = if (dark) 0.08f else 0.06f),
+    )
+    val stroke = Stroke(width = 1.5f)
+    onDrawBehind {
+        drawOutline(outline, rim, style = stroke)
+    }
+}
+
 /** A narrow reflection along the shape: two bright arcs, almost no light on the sides, and a darker centre. */
 internal fun Modifier.glassReflection(
     role: GlassFinishRole,

@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,12 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.feature.settings.SettingsLinks
@@ -55,7 +50,6 @@ internal fun SettingsTwoPane(selected: SettingsSection, onSelect: (SettingsSecti
     // Picking the same result again must scroll and flash again, so every pick gets a fresh right pane.
     var pick by remember { mutableIntStateOf(0) }
     val reduce = LocalReduceMotion.current
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val currentPane = PaneSelection(selected, pick, anchor)
     Row(Modifier.fillMaxSize()) {
         Box(Modifier.width(360.dp).fillMaxSize()) {
@@ -79,15 +73,12 @@ internal fun SettingsTwoPane(selected: SettingsSection, onSelect: (SettingsSecti
                 }
             }
         } else {
-            val shiftPx = with(LocalDensity.current) { 8.dp.roundToPx() }
-            val dir = if (rtl) -1 else 1
             AnimatedContent(
                 targetState = currentPane,
                 modifier = Modifier.weight(1f).fillMaxSize(),
                 transitionSpec = {
-                    (slideInHorizontally(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)) { dir * shiftPx } +
-                        fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))) togetherWith
-                        fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
+                    fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) togetherWith
+                        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
                 },
                 label = "settings-two-pane",
             ) { pane ->

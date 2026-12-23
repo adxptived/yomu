@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -79,6 +80,7 @@ fun YomuOptions(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    glass: Boolean = LocalInsideSheet.current,
 ) {
     YomuSegmentedTabs(
         tabs = labels.mapIndexed { index, label -> YomuSegmentedTab(index.toString(), label) },
@@ -86,6 +88,7 @@ fun YomuOptions(
         onSelect = { onSelect(it.toInt()) },
         modifier = modifier,
         contentPadding = PaddingValues(0.dp),
+        glass = glass,
     )
 }
 
@@ -101,7 +104,7 @@ fun YomuSegmentedTabs(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(horizontal = Dimens.l),
     transparent: Boolean = false,
-    glass: Boolean = false,
+    glass: Boolean = LocalInsideSheet.current,
 ) {
     if (tabs.isEmpty()) return
     val selectedIndex = tabs.indexOfFirst { it.key == selectedKey }
@@ -241,6 +244,7 @@ fun YomuSegmentedTabs(
                 tabLefts = tabLefts,
                 tabWidths = tabWidths,
                 modifier = scrubModifier,
+                glass = glass,
                 onSelect = onSelect,
             )
         }
@@ -256,9 +260,11 @@ private fun SegmentedTabsLayout(
     tabLefts: IntArray,
     tabWidths: IntArray,
     modifier: Modifier = Modifier,
+    glass: Boolean = false,
     onSelect: (String) -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
+    val dark = isDarkScheme()
     val gapPx = with(LocalDensity.current) { 2.dp.roundToPx() }
     val inset = with(LocalDensity.current) { 7.dp.roundToPx() }
     val minHeightPx = with(LocalDensity.current) { 36.dp.roundToPx() }
@@ -269,7 +275,14 @@ private fun SegmentedTabsLayout(
                 Box(
                     Modifier
                         .clip(CircleShape)
-                        .background(indicatorColor),
+                        .background(indicatorColor)
+                        .then(
+                            if (glass && indicatorColor != Color.Transparent) {
+                                Modifier.glassReflection(GlassFinishRole.Tool, CircleShape, dark)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             },
             {

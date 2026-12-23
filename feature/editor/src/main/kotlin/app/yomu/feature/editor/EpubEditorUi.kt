@@ -102,7 +102,9 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.PreferenceHeader
 import app.yomu.core.ui.components.PreferenceSwitch
+import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
+import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
 import app.yomu.core.ui.components.TabCrossfade
 import app.yomu.core.ui.components.TextInputDialog
@@ -351,28 +353,40 @@ private fun ChaptersTab(
                 selected = null
                 block()
             }
-            SheetAction(ActionIcons.Edit, stringResource(R.string.editor_edit_visual)) { act { onEdit(c) } }
-            SheetAction(Icons.Default.Code, stringResource(R.string.editor_edit_source)) { act { onSource(c.path) } }
-            SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_chapter)) { act { onTranslate(c) } }
-            SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(CoreR.string.rename)) { act { dialog = ChapterDialog.Rename(c) } }
-            SheetAction(ActionIcons.Add, stringResource(R.string.editor_insert_after)) { act { dialog = ChapterDialog.Add(c.index) } }
-            SheetAction(Icons.Default.SwapVert, stringResource(R.string.editor_move_to)) { act { dialog = ChapterDialog.MoveTo(c) } }
-            SheetAction(Icons.Default.ContentCut, stringResource(R.string.editor_split)) { act { dialog = ChapterDialog.Split(c) } }
-            if (c.index < s.chapters.lastIndex) {
-                SheetAction(Icons.AutoMirrored.Filled.MergeType, stringResource(R.string.editor_merge_next)) { act { viewModel.mergeWithNext(c.path) } }
-            }
-            val volumeIndex = s.volumes.indexOfFirst { v -> v.chapters.any { it.path == c.path } }
-            if (volumeIndex >= 0) {
-                val volume = s.volumes[volumeIndex]
-                if (volume.chapters.last().path == c.path && volumeIndex < s.volumes.lastIndex) {
-                    SheetAction(Icons.AutoMirrored.Filled.MergeType, stringResource(R.string.editor_volume_merge)) { act { viewModel.mergeVolumeWithNext(c.path) } }
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                val actions = buildList<@Composable () -> Unit> {
+                    add { SheetAction(ActionIcons.Edit, stringResource(R.string.editor_edit_visual), showChevron = true) { act { onEdit(c) } } }
+                    add { SheetAction(Icons.Default.Code, stringResource(R.string.editor_edit_source), showChevron = true) { act { onSource(c.path) } } }
+                    add { SheetAction(Icons.Default.Translate, stringResource(R.string.editor_translate_chapter), showChevron = true) { act { onTranslate(c) } } }
+                    add { SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(CoreR.string.rename), showChevron = true) { act { dialog = ChapterDialog.Rename(c) } } }
+                    add { SheetAction(ActionIcons.Add, stringResource(R.string.editor_insert_after), showChevron = true) { act { dialog = ChapterDialog.Add(c.index) } } }
+                    add { SheetAction(Icons.Default.SwapVert, stringResource(R.string.editor_move_to), showChevron = true) { act { dialog = ChapterDialog.MoveTo(c) } } }
+                    add { SheetAction(Icons.Default.ContentCut, stringResource(R.string.editor_split), showChevron = true) { act { dialog = ChapterDialog.Split(c) } } }
+                    if (c.index < s.chapters.lastIndex) {
+                        add { SheetAction(Icons.AutoMirrored.Filled.MergeType, stringResource(R.string.editor_merge_next)) { act { viewModel.mergeWithNext(c.path) } } }
+                    }
+                    val volumeIndex = s.volumes.indexOfFirst { v -> v.chapters.any { it.path == c.path } }
+                    if (volumeIndex >= 0) {
+                        val volume = s.volumes[volumeIndex]
+                        if (volume.chapters.last().path == c.path && volumeIndex < s.volumes.lastIndex) {
+                            add { SheetAction(Icons.AutoMirrored.Filled.MergeType, stringResource(R.string.editor_volume_merge)) { act { viewModel.mergeVolumeWithNext(c.path) } } }
+                        }
+                        if (volume.chapters.first().path != c.path) {
+                            add { SheetAction(Icons.Default.ContentCut, stringResource(R.string.editor_volume_split)) { act { viewModel.splitVolumeAt(c.path) } } }
+                        }
+                    }
                 }
-                if (volume.chapters.first().path != c.path) {
-                    SheetAction(Icons.Default.ContentCut, stringResource(R.string.editor_volume_split)) { act { viewModel.splitVolumeAt(c.path) } }
+                SettingsGroup {
+                    actions.forEachIndexed { idx, row ->
+                        if (idx > 0) SheetRowDivider()
+                        row()
+                    }
                 }
-            }
-            if (s.chapters.size > 1) {
-                SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act { dialog = ChapterDialog.Delete(c) } }
+                if (s.chapters.size > 1) {
+                    SettingsGroup {
+                        SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act { dialog = ChapterDialog.Delete(c) } }
+                    }
+                }
             }
         }
     }
@@ -503,16 +517,28 @@ private fun TocTab(viewModel: EditorViewModel, s: EpubState) {
                 selected = null
                 update(list)
             }
-            SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(CoreR.string.rename)) { selected = null; renaming = i }
-            if (i > 0) SheetAction(Icons.Default.ArrowUpward, stringResource(R.string.editor_move_up)) { act(entries.toMutableList().apply { add(i - 1, removeAt(i)) }) }
-            if (i < entries.lastIndex) SheetAction(Icons.Default.ArrowDownward, stringResource(R.string.editor_move_down)) { act(entries.toMutableList().apply { add(i + 1, removeAt(i)) }) }
-            if (i > 0 && e.level <= entries[i - 1].level) {
-                SheetAction(Icons.AutoMirrored.Filled.FormatIndentIncrease, stringResource(R.string.editor_toc_indent)) { act(entries.toMutableList().apply { set(i, e.copy(level = e.level + 1)) }) }
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
+                val actions = buildList<@Composable () -> Unit> {
+                    add { SheetAction(Icons.Default.DriveFileRenameOutline, stringResource(CoreR.string.rename), showChevron = true) { selected = null; renaming = i } }
+                    if (i > 0) add { SheetAction(Icons.Default.ArrowUpward, stringResource(R.string.editor_move_up)) { act(entries.toMutableList().apply { add(i - 1, removeAt(i)) }) } }
+                    if (i < entries.lastIndex) add { SheetAction(Icons.Default.ArrowDownward, stringResource(R.string.editor_move_down)) { act(entries.toMutableList().apply { add(i + 1, removeAt(i)) }) } }
+                    if (i > 0 && e.level <= entries[i - 1].level) {
+                        add { SheetAction(Icons.AutoMirrored.Filled.FormatIndentIncrease, stringResource(R.string.editor_toc_indent)) { act(entries.toMutableList().apply { set(i, e.copy(level = e.level + 1)) }) } }
+                    }
+                    if (e.level > 0) {
+                        add { SheetAction(Icons.AutoMirrored.Filled.FormatIndentDecrease, stringResource(R.string.editor_toc_outdent)) { act(entries.toMutableList().apply { set(i, e.copy(level = e.level - 1)) }) } }
+                    }
+                }
+                SettingsGroup {
+                    actions.forEachIndexed { idx, row ->
+                        if (idx > 0) SheetRowDivider()
+                        row()
+                    }
+                }
+                SettingsGroup {
+                    SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act(entries.filterIndexed { j, _ -> j != i }) }
+                }
             }
-            if (e.level > 0) {
-                SheetAction(Icons.AutoMirrored.Filled.FormatIndentDecrease, stringResource(R.string.editor_toc_outdent)) { act(entries.toMutableList().apply { set(i, e.copy(level = e.level - 1)) }) }
-            }
-            SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) { act(entries.filterIndexed { j, _ -> j != i }) }
         }
     }
     renaming?.let { i ->
@@ -764,20 +790,25 @@ private fun ImagesTab(viewModel: EditorViewModel, s: EpubState) {
     selected?.let { img ->
         YomuSheet(onDismiss = { selected = null }) {
             SheetTitle(img.path.substringAfterLast('/'))
-            SheetAction(Icons.Default.Image, stringResource(R.string.editor_replace_image)) {
-                selected = null
-                replaceTarget = img.path
-                replacePicker.launch(arrayOf("image/*"))
-            }
-            if (!img.isCover) {
-                SheetAction(Icons.Default.CheckCircle, stringResource(R.string.editor_set_cover)) {
+            SettingsGroup {
+                SheetAction(Icons.Default.Image, stringResource(R.string.editor_replace_image), showChevron = true) {
                     selected = null
-                    viewModel.setCover(Uri.fromFile(File(s.root, img.path)))
+                    replaceTarget = img.path
+                    replacePicker.launch(arrayOf("image/*"))
+                }
+                if (!img.isCover) {
+                    SheetRowDivider()
+                    SheetAction(Icons.Default.CheckCircle, stringResource(R.string.editor_set_cover)) {
+                        selected = null
+                        viewModel.setCover(Uri.fromFile(File(s.root, img.path)))
+                    }
                 }
             }
-            SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) {
-                selected = null
-                confirmDelete = img
+            SettingsGroup {
+                SheetAction(ActionIcons.Delete, stringResource(CoreR.string.delete), destructive = true) {
+                    selected = null
+                    confirmDelete = img
+                }
             }
         }
     }
