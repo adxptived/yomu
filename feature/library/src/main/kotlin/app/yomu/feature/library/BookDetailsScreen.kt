@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -188,6 +189,7 @@ private fun BookDetailsContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by rememberSaveable { mutableStateOf(false) }
+    var showCoverViewer by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var tagDialog by rememberSaveable { mutableStateOf(false) }
     var deleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -215,8 +217,22 @@ private fun BookDetailsContent(
     val wheelRate = stringResource(R.string.library_action_rate)
     val wheelCover = stringResource(R.string.details_change_cover)
     val wheelCoverShort = stringResource(R.string.details_cover_short)
+    val wheelViewCover = stringResource(app.yomu.core.ui.R.string.image_view_full)
     val wheelShare = stringResource(app.yomu.core.ui.R.string.share)
     val wheelDelete = stringResource(app.yomu.core.ui.R.string.delete)
+    val resetCoverDone = stringResource(app.yomu.core.ui.R.string.image_cover_reset_done)
+    val resetCoverNone = stringResource(app.yomu.core.ui.R.string.image_cover_reset_none)
+    val coverMenuLabel = stringResource(app.yomu.core.ui.R.string.image_cover_menu_label)
+    val hideCovers = app.yomu.core.ui.components.LocalHideCovers.current
+
+    if (showCoverViewer && current != null && current.id > 0) {
+        val viewerModel = current.coverPath?.takeIf { !hideCovers }?.let { File(it) }
+        app.yomu.core.ui.components.FullscreenImageViewer(
+            model = viewerModel,
+            contentDescription = current.title,
+            onDismiss = { showCoverViewer = false },
+        )
+    }
 
     fun openCoverWheel(target: Book) {
         haptic.perform()
@@ -229,6 +245,13 @@ private fun BookDetailsContent(
                         RadialAction(ReadingGlyph, wheelRead, shortLabel = wheelRead) { onRead(target) }
                     },
                 )
+                if (!target.coverPath.isNullOrBlank() && !hideCovers) {
+                    add(
+                        RadialAction(Icons.Filled.Fullscreen, wheelViewCover, shortLabel = wheelCoverShort) {
+                            showCoverViewer = true
+                        },
+                    )
+                }
                 add(
                     RadialAction(
                         if (target.favorite) YomuStar else YomuStarOutline,
@@ -303,6 +326,28 @@ private fun BookDetailsContent(
                                             pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                         },
                                     )
+                                    if (!current.coverPath.isNullOrBlank() && !hideCovers) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = wheelViewCover,
+                                                icon = Icons.Filled.Fullscreen,
+                                            ) {
+                                                showCoverViewer = true
+                                            },
+                                        )
+                                    }
+                                    if (editable && !current.format.isAudio) {
+                                        add(
+                                            ExpressiveMenuItem(
+                                                label = stringResource(app.yomu.core.ui.R.string.image_reset_cover),
+                                                icon = ActionIcons.Refresh,
+                                            ) {
+                                                viewModel.resetCover { ok ->
+                                                    android.widget.Toast.makeText(context, if (ok) resetCoverDone else resetCoverNone, android.widget.Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                        )
+                                    }
                                     if (!incognito) {
                                         add(
                                             ExpressiveMenuItem(
@@ -427,6 +472,7 @@ private fun BookDetailsContent(
                                         onClick = { onRead(current) },
                                         onClickLabel = readActionLabel,
                                         onLongClick = { openCoverWheel(current) },
+                                        onLongClickLabel = coverMenuLabel,
                                     ),
                             ) {
                                 CoverImage(
@@ -597,14 +643,21 @@ private fun BookDetailsContent(
                 // instead of showing an empty gap. The text keeps its paragraphs and is never fetched on open.
                 plainDescription(current.description)?.let { d ->
                     var overflows by remember(d) { mutableStateOf(false) }
-                    Text(
-                        d,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = if (descriptionExpanded) Int.MAX_VALUE else DESCRIPTION_COLLAPSED_LINES,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { overflows = it.hasVisualOverflow || descriptionExpanded },
-                        modifier = Modifier.animateContentSize(animationSpec = app.yomu.core.ui.components.motionSpec()),
-                    )
+                    val descBody: @Composable () -> Unit = {
+                        Text(
+                            d,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (descriptionExpanded) Int.MAX_VALUE else DESCRIPTION_COLLAPSED_LINES,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = { overflows = it.hasVisualOverflow || descriptionExpanded },
+                            modifier = Modifier.animateContentSize(animationSpec = app.yomu.core.ui.components.motionSpec()),
+                        )
+                    }
+                    if (descriptionExpanded) {
+                        androidx.compose.foundation.text.selection.SelectionContainer { descBody() }
+                    } else {
+                        descBody()
+                    }
                     if (overflows || descriptionExpanded) {
                         TextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
                             Text(stringResource(if (descriptionExpanded) R.string.details_description_collapse else R.string.details_description_expand))
@@ -645,34 +698,40 @@ private fun BookDetailsContent(
                         }
                     }
                 }
-                val personalRating = if (current.rating > 0) "${current.rating}/5" else null
                 YomuCard(Modifier.fillMaxWidth()) {
                     CompositionLocalProvider(LocalSettingsStyle provides true) {
-                        PreferenceItem(
-                            title = stringResource(R.string.library_action_rate),
-                            icon = YomuStarOutline,
-                            onClick = { showRating = true },
-                            trailing = if (personalRating != null) {
-                                {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-                                    ) {
-                                        Text(
-                                            personalRating,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            null,
-                                            Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { showRating = true }
+                                .padding(horizontal = Dimens.m, vertical = Dimens.s),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(R.string.library_action_rate),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                if (current.rating > 0) {
+                                    Text(
+                                        "${current.rating}/5",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
-                            } else null,
-                        )
+                            }
+                            app.yomu.core.ui.components.RatingStars(
+                                current = current.rating,
+                                onRate = { score ->
+                                    haptic.confirm()
+                                    viewModel.setRating(if (score == current.rating) 0 else score)
+                                },
+                            )
+                        }
                         SheetRowDivider()
                         PreferenceItem(
                             title = stringResource(R.string.details_organize),
@@ -690,6 +749,7 @@ private fun BookDetailsContent(
                         )
                     }
                 }
+                BookFileInfoCard(current)
             }
         }
     }
@@ -856,15 +916,144 @@ private fun BookDetailsContent(
 }
 
 @Composable
+private fun BookFileInfoCard(book: Book) {
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val copiedMsg = stringResource(CoreR.string.copied)
+    val dateFormat = remember { android.text.format.DateFormat.getMediumDateFormat(context) }
+    val fileName = remember(book.uri) {
+        val parsed = android.net.Uri.parse(book.uri)
+        parsed.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: book.uri
+    }
+    YomuCard(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(Dimens.m),
+            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+        ) {
+            Text(
+                stringResource(CoreR.string.file_info_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            FileInfoRow(
+                label = stringResource(CoreR.string.file_info_name),
+                value = fileName,
+                onClick = {
+                    haptic.perform()
+                    app.yomu.core.ui.components.copyText(context, fileName, fileName)
+                },
+            )
+            if (book.fileSize > 0) {
+                FileInfoRow(
+                    label = stringResource(CoreR.string.file_info_size),
+                    value = "${Files.humanSize(book.fileSize)} · ${book.format.name}",
+                )
+            }
+            if (book.addedAt > 0) {
+                FileInfoRow(
+                    label = stringResource(CoreR.string.file_info_added),
+                    value = dateFormat.format(java.util.Date(book.addedAt)),
+                )
+            }
+            book.lastReadAt?.takeIf { it > 0 }?.let { last ->
+                FileInfoRow(
+                    label = stringResource(CoreR.string.file_info_last_read),
+                    value = dateFormat.format(java.util.Date(last)),
+                )
+            }
+            FileInfoRow(
+                label = stringResource(CoreR.string.file_info_source),
+                value = book.uri,
+                onClick = {
+                    haptic.perform()
+                    app.yomu.core.ui.components.copyText(context, book.uri, book.uri)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FileInfoRow(
+    label: String,
+    value: String,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(120.dp),
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
 private fun BookHeaderText(book: Book) {
+    val context = LocalContext.current
+    val haptic = rememberHaptic()
+    val copiedMsg = stringResource(CoreR.string.copied)
+    val copyLabel = stringResource(CoreR.string.copy)
     Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
-        Text(book.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            book.title,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.combinedClickable(
+                onClick = {},
+                onLongClick = {
+                    haptic.perform()
+                    app.yomu.core.ui.components.copyText(context, book.title, book.title)
+                },
+                onLongClickLabel = copyLabel,
+            ),
+        )
         if (book.authors.isNotEmpty()) {
-            Text(book.authorsText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                book.authorsText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        haptic.perform()
+                        app.yomu.core.ui.components.copyText(context, book.authorsText, book.authorsText)
+                    },
+                    onLongClickLabel = copyLabel,
+                ),
+            )
         }
         book.series?.let { series ->
             val index = book.seriesIndex?.toString()?.removeSuffix(".0")
-            Text(if (index == null) series else "$series #$index", style = MaterialTheme.typography.bodySmall)
+            val seriesText = if (index == null) series else "$series #$index"
+            Text(
+                seriesText,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        haptic.perform()
+                        app.yomu.core.ui.components.copyText(context, series, series)
+                    },
+                    onLongClickLabel = copyLabel,
+                ),
+            )
         }
         Text(
             listOfNotNull(book.format.name, Files.humanSize(book.fileSize).takeIf { book.fileSize > 0 }, book.language?.uppercase(), book.publisher)

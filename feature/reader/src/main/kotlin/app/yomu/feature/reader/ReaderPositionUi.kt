@@ -4,7 +4,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,7 +33,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import app.yomu.core.ui.components.GlassControlSurface
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -72,9 +76,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuOptions
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.glassFinish
-import app.yomu.core.ui.components.glassSelection
 import coil3.compose.AsyncImage
-import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import org.koin.compose.koinInject
 import java.io.File
@@ -94,14 +96,13 @@ internal fun PageChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     spread: IntRange? = null,
-    backdrop: HazeState? = null,
 ) {
     val label = if (spread != null) {
         stringResource(R.string.reader_spread_short, spread.first + 1, spread.last + 1, pages)
     } else {
         pageOfText(page, pages, approximate)
     }
-    ReaderPositionButton(onClick, modifier, backdrop) {
+    ReaderPositionButton(onClick, modifier) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.AutoStories, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
@@ -114,23 +115,14 @@ internal fun PageChip(
 internal fun ReaderPositionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: HazeState? = null,
     content: @Composable () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    val fill = colors.glassSelection()
-    GlassControlSurface(modifier, interaction, fill) { surface, joined ->
-        Surface(
-            onClick = onClick,
-            interactionSource = interaction,
-            shape = CircleShape,
-            color = if (joined || backdrop != null) Color.Transparent else fill,
-            contentColor = colors.onSurface,
-            modifier = if (joined || backdrop == null) surface else surface.clip(CircleShape).readerBarBackdrop(backdrop),
-            content = content,
-        )
-    }
+    Box(
+        modifier.glassBarControl(interaction, GlassFinishRole.Tool)
+            .clickable(interaction, glassIndication(), role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** Destination shown beside the active page slider while the thumb is dragged. */

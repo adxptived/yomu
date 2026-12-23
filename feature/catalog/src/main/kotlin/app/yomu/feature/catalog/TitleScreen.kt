@@ -9,6 +9,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.foundation.text.selection.SelectionContainer
+import app.yomu.core.ui.components.asFastScrollTarget
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -345,6 +349,10 @@ private fun TitleContent(
     var editTabs by remember { mutableStateOf(false) }
     var updateSchedule by remember { mutableStateOf(false) }
     var showTracking by remember { mutableStateOf(false) }
+    var showChapterSearch by rememberSaveable { mutableStateOf(false) }
+    var chapterQuery by rememberSaveable { mutableStateOf("") }
+    var showJumpChapter by rememberSaveable { mutableStateOf(false) }
+    var jumpInput by rememberSaveable { mutableStateOf("") }
     var expandedSection by remember { mutableStateOf<TrackerSection?>(null) }
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val trackPromptState by viewModel.trackPromptState.collectAsStateWithLifecycle()
@@ -467,7 +475,7 @@ private fun TitleContent(
                         }
                     },
                     actions = {
-                        if (e != null) {
+                        if (e != null && compactTitle) {
                             GlassIconButton(onClick = {
                                 toggleFavorite(e)
                             }) {
@@ -659,6 +667,8 @@ private fun TitleContent(
                         sourceName ?: if (sourceMissing) stringResource(R.string.source_not_installed) else null,
                         inPane = inPane,
                         coverUrl = displayCover,
+                        sourceCoverUrl = e.coverUrl,
+                        trackerCoverUrl = trackerDetails?.coverUrl ?: externalMetadata?.coverUrl,
                         topInset = padding.calculateTopPadding(),
                         sourceInfo = sourceInfo,
                         onOpenSource = if (sourceMissing) null else onOpenSource,
@@ -870,7 +880,19 @@ private fun TitleContent(
                         else -> items(l, key = { it.url }) { link -> LinkRow(link) { viewModel.downloadBook(link) } }
                     }
                 } else {
-                    val list = chapters
+                    val rawList = chapters
+                    val list = if (chapterQuery.isBlank() || rawList == null) rawList
+                    else {
+                        val q = chapterQuery.trim()
+                        rawList.filter { ch ->
+                            ch.name.contains(q, ignoreCase = true) ||
+                                (ch.scanlator?.contains(q, ignoreCase = true) == true) ||
+                                (ch.number?.let { n ->
+                                    val formatted = if (n % 1f == 0f) n.toInt().toString() else n.toString()
+                                    formatted.contains(q)
+                                } == true)
+                        }
+                    }
                     item(key = "chapters-title") {
                         Row(Modifier.fillMaxWidth().padding(start = Dimens.l, end = Dimens.s, top = Dimens.s), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -901,6 +923,29 @@ private fun TitleContent(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.clickable { read(target) },
+                                    )
+                                }
+                            }
+                            if (!selecting && total > 6) {
+                                GlassIconButton(onClick = {
+                                    showChapterSearch = !showChapterSearch
+                                    if (!showChapterSearch) chapterQuery = ""
+                                }) {
+                                    Icon(
+                                        ActionIcons.Search,
+                                        stringResource(CoreR.string.search),
+                                        tint = if (showChapterSearch || chapterQuery.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (!selecting && total > 20) {
+                                GlassIconButton(onClick = {
+                                    jumpInput = ""
+                                    showJumpChapter = true
+                                }) {
+                                    Icon(
+                                        Icons.Filled.FormatListNumbered,
+                                        stringResource(CoreR.string.jump_to_chapter),
                                     )
                                 }
                             }
@@ -938,6 +983,26 @@ private fun TitleContent(
                                     )
                                 }
                             }
+                        }
+                    }
+                    if (showChapterSearch && !selecting) {
+                        item(key = "chapters-search") {
+                            app.yomu.core.ui.components.GlassTextField(
+                                value = chapterQuery,
+                                onValueChange = { chapterQuery = it },
+                                placeholder = { Text(stringResource(CoreR.string.chapter_search_hint)) },
+                                singleLine = true,
+                                trailingIcon = {
+                                    if (chapterQuery.isNotEmpty()) {
+                                        GlassIconButton(onClick = { chapterQuery = "" }) {
+                                            Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            )
                         }
                     }
                     // A gap is named only when the numbering can be trusted; a restarted volume would make this a lie.
@@ -1017,7 +1082,99 @@ private fun TitleContent(
                     }
                 }
             }
+            app.yomu.core.ui.components.FastScroller(
+                target = listState.asFastScrollTarget(),
+                contentDescription = stringResource(R.string.chapters),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(96.dp)),
+                label = { idx ->
+                    val offset = (listState.layoutInfo.totalItemsCount - (chapters?.size ?: 0)).coerceAtLeast(0)
+                    chapters?.getOrNull(idx - offset)?.numberLabel()
+                },
+            )
+            val showScrollButtons by remember {
+                derivedStateOf {
+                    !selecting && listState.layoutInfo.totalItemsCount > 24 && listState.firstVisibleItemIndex > 4
+                }
+            }
+            AnimatedVisibility(
+                visible = showScrollButtons,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = Dimens.l, bottom = navBarBottomPadding(24.dp)),
+            ) {
+                val reduce = LocalReduceMotion.current
+                Column(verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                    GlassIconButton(onClick = {
+                        scope.launch {
+                            if (reduce) listState.scrollToItem(0)
+                            else listState.animateScrollToItem(0)
+                        }
+                    }) {
+                        Icon(Icons.Filled.ArrowUpward, stringResource(CoreR.string.scroll_to_top))
+                    }
+                    GlassIconButton(onClick = {
+                        scope.launch {
+                            val last = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            if (reduce) listState.scrollToItem(last)
+                            else listState.animateScrollToItem(last)
+                        }
+                    }) {
+                        Icon(Icons.Filled.ArrowDownward, stringResource(CoreR.string.scroll_to_bottom))
+                    }
+                }
+            }
         }
+    }
+
+    if (showJumpChapter) {
+        val notFoundMsg = stringResource(CoreR.string.chapter_not_found)
+        val reduce = LocalReduceMotion.current
+        YomuDialog(
+            onDismissRequest = { showJumpChapter = false },
+            title = { Text(stringResource(CoreR.string.jump_to_chapter)) },
+            text = {
+                app.yomu.core.ui.components.GlassTextField(
+                    value = jumpInput,
+                    onValueChange = { raw -> jumpInput = raw.filter { it.isDigit() || it == '.' || it == ',' } },
+                    label = { Text(stringResource(CoreR.string.chapter_number_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                GlassButton(
+                    accent = true,
+                    enabled = jumpInput.isNotBlank(),
+                    onClick = {
+                        val number = jumpInput.replace(',', '.').toFloatOrNull()
+                        val list = chapters
+                        showJumpChapter = false
+                        if (number != null && !list.isNullOrEmpty()) {
+                            val idx = list.indexOfFirst { ch -> ch.number != null && kotlin.math.abs(ch.number!! - number) < 0.01f }
+                                .takeIf { it >= 0 }
+                                ?: list.indexOfFirst { ch -> ch.name.contains(jumpInput.trim(), ignoreCase = true) }
+                            if (idx >= 0) {
+                                val headerOffset = (listState.layoutInfo.totalItemsCount - list.size).coerceAtLeast(0)
+                                val targetPos = (headerOffset + idx).coerceIn(0, (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+                                scope.launch {
+                                    if (reduce) listState.scrollToItem(targetPos)
+                                    else listState.animateScrollToItem(targetPos)
+                                }
+                            } else {
+                                scope.launch { snackbar.showSnackbar(notFoundMsg) }
+                            }
+                        } else {
+                            scope.launch { snackbar.showSnackbar(notFoundMsg) }
+                        }
+                    },
+                ) { Text(stringResource(CoreR.string.go)) }
+            },
+            dismissButton = {
+                YomuSecondaryButton(onClick = { showJumpChapter = false }) { Text(stringResource(CoreR.string.cancel)) }
+            },
+        )
     }
 
     editionComparison?.let { comparison ->
@@ -1406,12 +1563,43 @@ private fun TitleHeader(
     sourceName: String?,
     inPane: Boolean,
     coverUrl: String?,
+    sourceCoverUrl: String? = null,
+    trackerCoverUrl: String? = null,
     topInset: Dp,
     sourceInfo: SourceInfo?,
     onOpenSource: ((Long) -> Unit)?,
     onAuthor: ((String) -> Unit)?,
 ) {
     val context = LocalContext.current
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    var showCoverViewer by rememberSaveable(e.id, coverUrl) { mutableStateOf(false) }
+    val sourceLabel = stringResource(app.yomu.core.ui.R.string.image_cover_source)
+    val trackerLabel = stringResource(app.yomu.core.ui.R.string.image_cover_tracker)
+    val copiedMsg = stringResource(app.yomu.core.ui.R.string.copied)
+    val copyActionLabel = stringResource(app.yomu.core.ui.R.string.copy)
+    val viewCoverLabel = stringResource(app.yomu.core.ui.R.string.image_view_full)
+    val viewerItems = remember(sourceCoverUrl, trackerCoverUrl, coverUrl, sourceLabel, trackerLabel, e.title) {
+        val src = sourceCoverUrl?.takeIf { it.isNotBlank() }
+        val trk = trackerCoverUrl?.takeIf { it.isNotBlank() }
+        when {
+            src != null && trk != null && src != trk -> listOf(
+                app.yomu.core.ui.components.ImageViewerItem(trk, label = trackerLabel, title = e.title),
+                app.yomu.core.ui.components.ImageViewerItem(src, label = sourceLabel, title = e.title),
+            )
+            coverUrl != null -> listOf(app.yomu.core.ui.components.ImageViewerItem(coverUrl, title = e.title))
+            else -> emptyList()
+        }
+    }
+    if (showCoverViewer && viewerItems.isNotEmpty()) {
+        val initialIdx = if (viewerItems.size > 1 && coverUrl == sourceCoverUrl) 1 else 0
+        app.yomu.core.ui.components.FullscreenImageViewer(
+            model = coverUrl,
+            contentDescription = e.title,
+            items = viewerItems,
+            initialIndex = initialIdx,
+            onDismiss = { showCoverViewer = false },
+        )
+    }
     val tint = app.yomu.core.ui.components.rememberCoverColor(coverUrl, app.yomu.core.ui.components.coverPlaceholderColor(e.title))
     Box(Modifier.fillMaxWidth()) {
         if (coverUrl != null && !app.yomu.core.ui.components.LocalHideCovers.current) {
@@ -1449,7 +1637,21 @@ private fun TitleHeader(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = if (poster) Alignment.CenterHorizontally else Alignment.Start,
                 ) {
-                    Text(e.title, textAlign = if (poster) TextAlign.Center else TextAlign.Start, style = MaterialTheme.typography.headlineSmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        e.title,
+                        textAlign = if (poster) TextAlign.Center else TextAlign.Start,
+                        style = MaterialTheme.typography.headlineSmall,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClick = {
+                                haptic.perform()
+                                app.yomu.core.ui.components.copyText(context, e.title, e.title)
+                            },
+                            onLongClickLabel = copyActionLabel,
+                        ),
+                    )
                     val people = listOfNotNull(e.author, e.artist).map { it.trim().trimEnd(',', ';').trim() }
                         .filter { it.isNotBlank() }.distinctBy { it.lowercase() }
                     FlowRow(
@@ -1459,7 +1661,15 @@ private fun TitleHeader(
                     ) {
                         people.forEach { person ->
                             Row(
-                                Modifier.clickable(enabled = onAuthor != null) { onAuthor?.invoke(person) }
+                                Modifier.combinedClickable(
+                                    enabled = true,
+                                    onClick = { onAuthor?.invoke(person) },
+                                    onLongClick = {
+                                        haptic.perform()
+                                        app.yomu.core.ui.components.copyText(context, person, person)
+                                    },
+                                    onLongClickLabel = copyActionLabel,
+                                )
                                     .heightIn(min = Dimens.touch),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -1498,7 +1708,17 @@ private fun TitleHeader(
                     CoverImage(
                         model = coverUrl,
                         title = e.title,
-                        modifier = Modifier.width(coverWidth).clip(MaterialTheme.shapes.extraLarge),
+                        modifier = Modifier
+                            .width(coverWidth)
+                            .clip(MaterialTheme.shapes.extraLarge)
+                            .clickable(
+                                enabled = viewerItems.isNotEmpty(),
+                                onClickLabel = viewCoverLabel,
+                                onClick = {
+                                    haptic.perform()
+                                    showCoverViewer = true
+                                },
+                            ),
                         adaptiveAspect = true,
                         minAspect = 2f / 3f,
                         maxAspect = 16f / 10f,
@@ -1512,7 +1732,17 @@ private fun TitleHeader(
                     CoverImage(
                         model = coverUrl,
                         title = e.title,
-                        modifier = Modifier.width(coverWidth),
+                        modifier = Modifier
+                            .width(coverWidth)
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(
+                                enabled = viewerItems.isNotEmpty(),
+                                onClickLabel = viewCoverLabel,
+                                onClick = {
+                                    haptic.perform()
+                                    showCoverViewer = true
+                                },
+                            ),
                         adaptiveAspect = true,
                         minAspect = 2f / 3f,
                         maxAspect = 16f / 10f,
@@ -1603,14 +1833,21 @@ private fun Description(text: String) {
         verticalArrangement = Arrangement.spacedBy(Dimens.s),
     ) {
         Text(stringResource(R.string.title_about_heading), style = MaterialTheme.typography.titleMedium)
-        Text(
-            text.trim(),
-            onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = if (expanded) Int.MAX_VALUE else 3,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val body: @Composable () -> Unit = {
+            Text(
+                text.trim(),
+                onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (expanded) {
+            SelectionContainer { body() }
+        } else {
+            body()
+        }
         if (overflow || expanded) Text(
             stringResource(if (expanded) R.string.show_less else R.string.show_more),
             style = MaterialTheme.typography.labelLarge,

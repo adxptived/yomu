@@ -8,6 +8,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.coil.compose)
+    api(libs.telephoto.zoomable.coil)
     api(libs.compose.material3.adaptive.navigation.suite)
     api(libs.compose.material3.window.size)
 }

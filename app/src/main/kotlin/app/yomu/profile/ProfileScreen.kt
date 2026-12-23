@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -577,8 +578,22 @@ internal fun cardContent(context: Context, s: ProfileUi): ProfileCard.Content = 
 
 @Composable
 private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var n by rememberSaveable { mutableStateOf(name) }
     var a by rememberSaveable { mutableStateOf(avatar) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                val outFile = java.io.File(context.filesDir, "profile_avatar.img")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    outFile.outputStream().use { output -> input.copyTo(output) }
+                }
+                a = "file://${outFile.absolutePath}"
+            }
+        }
+    }
     YomuAlertDialog(
         title = stringResource(R.string.profile_edit),
         onDismiss = onDismiss,
@@ -599,6 +614,40 @@ private fun EditProfileDialog(name: String, avatar: String, onDismiss: () -> Uni
                 )
                 Text(stringResource(R.string.profile_avatar), style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Dimens.s), verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                    val isPhoto = a.startsWith("file://") || a.startsWith("content://")
+                    Box(
+                        Modifier
+                            .size(Dimens.touch)
+                            .background(if (isPhoto) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                            .border(
+                                if (isPhoto) 2.dp else 1.dp,
+                                if (isPhoto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                CircleShape,
+                            )
+                            .clickable {
+                                pickPhoto.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isPhoto) {
+                            coil3.compose.AsyncImage(
+                                model = a,
+                                contentDescription = stringResource(CoreR.string.profile_pick_photo),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Outlined.Image,
+                                contentDescription = stringResource(CoreR.string.profile_pick_photo),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
                     AvatarChoice(initial(n), selected = a.isEmpty(), onClick = { a = "" })
                     AVATARS.forEach { e -> AvatarChoice(e, selected = a == e, onClick = { a = e }) }
                 }

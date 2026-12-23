@@ -560,6 +560,23 @@ class LibraryViewModel(
     /** The open tab picker, if any. */
     val tabPick: StateFlow<TabPick?> = _pick
 
+    val recentSearches: StateFlow<List<String>> = settings.recentLibrarySearches.flow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun recordSearch(raw: String) {
+        val q = raw.trim()
+        if (q.length < 2) return
+        viewModelScope.launch(ScreenErrors) {
+            if (settings.incognito.get()) return@launch
+            val updated = (listOf(q) + settings.recentLibrarySearches.get().filterNot { it.equals(q, ignoreCase = true) }).take(10)
+            settings.recentLibrarySearches.set(updated)
+        }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch(ScreenErrors) { settings.recentLibrarySearches.set(emptyList()) }
+    }
+
     fun setSearch(text: String) { search.value = text }
 
     fun setSort(value: LibrarySort) = viewModelScope.launch(ScreenErrors) {

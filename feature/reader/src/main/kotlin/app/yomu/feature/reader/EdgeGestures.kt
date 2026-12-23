@@ -36,10 +36,11 @@ import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.glassFinish
 import kotlin.math.abs
 
-/** Value being changed by an edge swipe: screen brightness (0..1) or the warm filter (0..[WARM_MAX]). */
+/** Value being changed by an edge swipe: screen brightness (-0.5..1, negative = software dim) or the warm filter (0..[WARM_MAX]). */
 internal data class EdgeAdjust(val brightness: Boolean, val value: Float)
 
 internal const val WARM_MAX = 0.8f
+internal const val DIM_MIN = -0.5f
 private const val EDGE_FRACTION = 0.12f
 
 /**
@@ -90,8 +91,13 @@ internal fun Modifier.edgeAdjust(
                 }
                 if (active) {
                     c.consume()
-                    val v = (from - (total.y - anchorY) / (size.height * 0.6f) * range)
-                        .coerceIn(if (brightness) 0.01f else 0f, range)
+                    val v = if (brightness) {
+                        (from - (total.y - anchorY) / (size.height * 0.6f) * (1f - DIM_MIN))
+                            .coerceIn(DIM_MIN, 1f)
+                    } else {
+                        (from - (total.y - anchorY) / (size.height * 0.6f) * range)
+                            .coerceIn(0f, range)
+                    }
                     last = EdgeAdjust(brightness, v)
                     change(last)
                 }
@@ -121,8 +127,13 @@ internal fun EdgeAdjustPill(edge: EdgeAdjust?, visible: Boolean, modifier: Modif
                 stringResource(if (edge.brightness) R.string.rs_brightness_pill else R.string.rs_warm_pill),
                 tint = MaterialTheme.colorScheme.onSurface,
             )
+            val pillText = if (edge.brightness && edge.value < 0f) {
+                stringResource(app.yomu.core.ui.R.string.reader_dim_pill, ((-edge.value / -DIM_MIN) * 100).toInt().coerceIn(1, 100))
+            } else {
+                "${(percent * 100).toInt().coerceIn(0, 100)}%"
+            }
             Text(
-                "${(percent * 100).toInt()}%",
+                pillText,
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = 8.dp),

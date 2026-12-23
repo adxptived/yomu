@@ -6,7 +6,9 @@ import app.yomu.core.ui.components.FilterActionOverlay
 import dev.chrisbanes.haze.hazeSource
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -127,6 +129,9 @@ fun TitleTags(
                                 onClick = if (onSearchTags != null) {
                                     { firstTag = tag; showAll = true }
                                 } else onTagClick?.let { cb -> { cb(tag) } },
+                                onLongClick = if (onFavorite != null) {
+                                    { onFavorite(tag) }
+                                } else null,
                             )
                         }
                     }
@@ -145,22 +150,43 @@ fun TitleTags(
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun CompactTag(
     text: String,
     saved: Boolean,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val shape = CircleShape
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    val copiedMsg = stringResource(app.yomu.core.ui.R.string.copied)
+    val favoritedMsg = stringResource(app.yomu.core.ui.R.string.tag_favorited)
+    val unfavoritedMsg = stringResource(app.yomu.core.ui.R.string.tag_unfavorited)
     Surface(
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (saved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = if (onClick != null) {
-            Modifier.clip(shape).clickable(role = Role.Button, onClick = onClick)
-        } else {
-            Modifier
-        },
+        modifier = Modifier
+            .clip(shape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = { onClick?.invoke() },
+                onLongClick = {
+                    haptic.perform()
+                    if (onLongClick != null) {
+                        onLongClick()
+                        android.widget.Toast.makeText(
+                            context,
+                            if (saved) unfavoritedMsg else favoritedMsg,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        app.yomu.core.ui.components.copyText(context, text, text)
+                    }
+                },
+            ),
     ) {
         Text(
             text,

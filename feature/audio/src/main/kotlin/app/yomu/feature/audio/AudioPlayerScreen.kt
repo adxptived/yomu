@@ -1063,23 +1063,11 @@ private fun PlayerCover(
 /** The whole artwork, uncropped and zoomable: for covers whose interesting part is not in the middle. */
 @Composable
 private fun CoverViewerDialog(model: File?, title: String, onDismiss: () -> Unit) {
-    GlassDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            if (model != null) {
-                ZoomableAsyncImage(
-                    model = model,
-                    contentDescription = title,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                CoverImage(null, title, Modifier.fillMaxSize())
-            }
-            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
-                Icon(ActionIcons.Close, stringResource(CoreR.string.close), tint = Color.White)
-            }
-        }
-    }
+    app.yomu.core.ui.components.FullscreenImageViewer(
+        model = model,
+        contentDescription = title,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

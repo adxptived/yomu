@@ -94,6 +94,23 @@ private val SEARCH_ALIASES: Map<String, List<String>> = mapOf(
     "set_direction" to listOf("webtoon", "вебтун", "лента", "прокрутка", "vertical", "scroll"),
     "set_always_open_browser" to listOf("браузер", "ссылка", "внешний", "browser", "external"),
     "set_discover_preferences" to listOf("discover", "обзор", "подборки", "баннер", "карусель", "карусели", "banner", "carousel"),
+    "set_backup" to listOf("бэкап", "бекап", "резерв", "резервная копия", "копия", "экспорт", "импорт", "архив", "восстановление", "backup", "restore", "export"),
+    "set_backup_create" to listOf("бэкап", "бекап", "резервная копия", "сохранить копию", "backup", "create backup", "export"),
+    "set_backup_restore" to listOf("бэкап", "бекап", "восстановить", "импорт", "резервная копия", "restore", "import", "backup"),
+    "set_backup_folder" to listOf("папка бэкапов", "синхронизация", "облако", "webdav", "sync", "cloud", "backup folder"),
+    "set_tts" to listOf("tts", "ттс", "озвучка", "чтение вслух", "голос", "диктор", "аудио", "speech", "voice", "read aloud"),
+    "set_tts_speed" to listOf("скорость речи", "скорость озвучки", "tts", "speech rate", "speed"),
+    "set_tts_pitch" to listOf("тон голоса", "высота голоса", "tts", "pitch"),
+    "set_dictionary" to listOf("словарь", "словари", "перевод слов", "карточки", "anki", "yomitan", "stardict", "dictionary", "vocab"),
+    "set_dictionaries" to listOf("словарь", "словари", "stardict", "dsl", "yomitan", "csv", "dictionary", "dictionaries", "import"),
+    "set_dictionary_lang" to listOf("язык словаря", "словарь", "dictionary language"),
+    "set_translation" to listOf("перевод", "переводчик", "гугл", "deepl", "ai", "ии", "gemini", "translator", "translate", "translation"),
+    "set_translation_mode" to listOf("переводчик", "режим перевода", "офлайн перевод", "онлайн перевод", "translation mode", "translator"),
+    "set_translation_cache" to listOf("кэш перевода", "кеш перевода", "переводчик", "translation cache"),
+    "set_crop_borders" to listOf("обрезка", "белые поля", "поля манги", "рамки", "crop", "margins", "borders", "trim"),
+    "set_manga" to listOf("манга", "комиксы", "поля", "обрезка", "вебтун", "manga", "comic", "crop", "margins", "ocr"),
+    "set_reader_theme" to listOf("тема чтения", "ночная тема", "amoled", "амолед", "сепия", "тёмная", "темная", "dark", "sepia", "theme"),
+    "set_cover_accent" to listOf("обложка", "цвет обложки", "обложки", "акцент", "кнопка", "cover", "accent", "continue", "player"),
 )
 
 /** Index built from the same string resources the sections render; `<title>_sum` is used as the summary when present. */

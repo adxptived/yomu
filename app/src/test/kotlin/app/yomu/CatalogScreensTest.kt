@@ -264,7 +264,7 @@ class CatalogScreensTest {
         }
         showTitle(incoming)
         awaitText("Find a replacement")
-        topmost("Add to library").performClick()
+        compose.onAllNodesWithText("Add to library")[0].performClick()
         awaitText("Possible duplicate")
         awaitText("Read 4 of 12")
         assertFalse(runBlocking { requireNotNull(db.catalog().get(incoming)).favorite })

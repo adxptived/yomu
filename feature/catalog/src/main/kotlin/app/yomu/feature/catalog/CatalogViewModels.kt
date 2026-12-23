@@ -1063,6 +1063,25 @@ class GlobalSearchViewModel(
         .map { it == ContentPreference.SAFE }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
     val health: StateFlow<Map<Long, SourceHealth>> = catalog.health
+    val recentSearches: StateFlow<List<String>> = settings.recentCatalogSearches.flow.state(this, emptyList())
+    val hideInLibrary = MutableStateFlow(false)
+    val libraryTitles: StateFlow<Set<String>> = catalog.observeFavorites()
+        .map { entries -> entries.mapTo(hashSetOf()) { it.title.trim().lowercase() } }
+        .state(this, emptySet())
+
+    fun recordSearch(raw: String) {
+        val q = raw.trim()
+        if (q.length < 2) return
+        viewModelScope.launch(ScreenErrors) {
+            if (settings.incognito.get()) return@launch
+            val updated = (listOf(q) + settings.recentCatalogSearches.get().filterNot { it.equals(q, ignoreCase = true) }).take(10)
+            settings.recentCatalogSearches.set(updated)
+        }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch(ScreenErrors) { settings.recentCatalogSearches.set(emptyList()) }
+    }
 
     /** Rows searched again with "Retry", replacing the rows of the running search. */
     private val retried = MutableStateFlow<Map<Long, GlobalSearchResult>>(emptyMap())

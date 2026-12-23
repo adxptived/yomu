@@ -300,6 +300,20 @@ class MainViewModel(
             delay(UPDATE_CHECK_DELAY_MS)
             updates.checkIfDue()
         }
+        viewModelScope.launch(ScreenErrors) {
+            if (!settings.openLastBookOnStartup.get() || settings.incognito.get()) return@launch
+            if (!settings.onboardingDone.get()) return@launch
+            lock.locked.first { it == false }
+            val latest = withContext(Dispatchers.IO) {
+                history.observe().first().firstOrNull()
+            } ?: return@launch
+            val event = latest.bookId?.let { MainEvent.OpenBook(it) }
+                ?: latest.catalogItemId?.let { id ->
+                    val chapter = withContext(Dispatchers.IO) { history.resumeChapter(id, latest.chapterId) }
+                    if (chapter == null) MainEvent.OpenTitle(id) else MainEvent.OpenChapter(chapter)
+                }
+            if (event != null) _events.send(event)
+        }
     }
 
     fun dismissWhatsNew() {

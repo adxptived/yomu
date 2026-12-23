@@ -770,6 +770,43 @@ private fun ThemeSection(text: TextReaderSettings, vm: ReaderViewModel, query: S
         initiallyExpanded = true,
     ) {
         ThemePicker(text, { t -> vm.updateText { it.copy(theme = t) } }, title = "")
+        if (text.theme == ReaderTheme.BLACK || text.theme == ReaderTheme.DARK ||
+            (text.theme == ReaderTheme.CUSTOM && text.background == ReaderTheme.BLACK.bg)
+        ) {
+            Text(
+                stringResource(app.yomu.core.ui.R.string.reader_text_brightness),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(start = Dimens.l, top = Dimens.xs),
+            )
+            val darkBg = if (text.theme == ReaderTheme.DARK) ReaderTheme.DARK.bg else ReaderTheme.BLACK.bg
+            val presets = listOf(
+                "55%" to 0xFF8A8A8AL,
+                "70%" to 0xFFB0B0B0L,
+                "82%" to 0xFFCFCFCFL,
+                "90%" to 0xFFE6E6E6L,
+            )
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                presets.forEach { (label, fg) ->
+                    val active = text.foreground == fg
+                    YomuFilterChip(
+                        selected = active,
+                        onClick = {
+                            vm.updateText {
+                                it.copy(
+                                    theme = ReaderTheme.CUSTOM,
+                                    customBackground = darkBg,
+                                    customText = fg,
+                                )
+                            }
+                        },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
         PreferenceItem(
             title = stringResource(R.string.rs_background_image),
             summary = text.backgroundImageUri?.let { stringResource(R.string.rs_background_image_selected) } ?: stringResource(R.string.rs_background_image_none),

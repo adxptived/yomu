@@ -76,6 +76,9 @@ fun TtsMiniPlayerOverlay(
     speed: Float,
     onSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    sleepRemainingMs: Long? = null,
+    onSleepAddFive: (() -> Unit)? = null,
+    onSleepOff: (() -> Unit)? = null,
 ) {
     val reduce = LocalReduceMotion.current
     val haptic = rememberHaptic()
@@ -239,6 +242,21 @@ fun TtsMiniPlayerOverlay(
             ) {
                 listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
                     YomuFilterChip(selected = speed == value, onClick = { onSpeed(value) }, label = { Text("${value}x") })
+                }
+                if (sleepRemainingMs != null && sleepRemainingMs > 0L) {
+                    val mins = ((sleepRemainingMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+                    YomuFilterChip(
+                        selected = true,
+                        onClick = { onSleepOff?.invoke() },
+                        label = { Text(stringResource(app.yomu.core.ui.R.string.tts_sleep_chip, mins)) },
+                    )
+                    if (onSleepAddFive != null) {
+                        YomuFilterChip(
+                            selected = false,
+                            onClick = onSleepAddFive,
+                            label = { Text(stringResource(app.yomu.core.ui.R.string.tts_sleep_plus5)) },
+                        )
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

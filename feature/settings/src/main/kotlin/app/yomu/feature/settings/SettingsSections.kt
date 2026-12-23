@@ -334,6 +334,7 @@ internal fun ColumnScope.AppearanceSection(vm: SettingsViewModel) {
         )
         SwitchPref(vm, s.haptics, R.string.set_haptics)
         SwitchPref(vm, s.reduceMotion, R.string.set_reduce_motion, R.string.set_reduce_motion_sum)
+        SwitchPref(vm, s.openLastBookOnStartup, app.yomu.core.ui.R.string.set_open_last_book, app.yomu.core.ui.R.string.set_open_last_book_sum)
         SwitchPref(vm, s.paperPressIndicationEnabled, R.string.set_paper_press, R.string.set_paper_press_sum)
     }
     PreferenceHeader(stringResource(R.string.set_discover_preferences))

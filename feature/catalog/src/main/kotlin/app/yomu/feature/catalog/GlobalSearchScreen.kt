@@ -185,7 +185,10 @@ fun GlobalSearchScreen(
                             onQueryChange = { viewModel.query.value = it },
                             placeholder = stringResource(R.string.global_search_hint),
                             modifier = Modifier.weight(1f),
-                            onSearch = { viewModel.submit() },
+                            onSearch = {
+                                viewModel.recordSearch(query)
+                                viewModel.submit()
+                            },
                             focusRequester = focus,
                         )
                         CatalogFilterButton(selectedGenres.size + content.count + listOf(onlyWithResults, strictTags).count { it }) {
@@ -353,21 +356,78 @@ fun GlobalSearchScreen(
                 }
             } else {
                 val list = results
+                val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+                val hideInLibrary by viewModel.hideInLibrary.collectAsStateWithLifecycle()
+                val libraryTitles by viewModel.libraryTitles.collectAsStateWithLifecycle()
                 if (list == null) {
                     LaunchedEffect(Unit) { if (focusSearchOnOpen && query.isEmpty() && selectedGenres.isEmpty()) runCatching { focus.requestFocus() } }
-                    EmptyState(
-                        title = stringResource(R.string.global_search_empty),
-                        message = stringResource(if (viewModel.migrateFrom != null) R.string.migrate_hint else R.string.global_search_empty_hint),
-                        icon = Icons.Outlined.TravelExplore,
-                        modifier = sides.fillMaxSize().padding(top = padding.calculateTopPadding()),
-                    )
+                    Column(sides.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+                        if (recentSearches.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    stringResource(CoreR.string.search_recent),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(onClick = viewModel::clearRecentSearches) {
+                                    Text(stringResource(CoreR.string.clear))
+                                }
+                            }
+                            androidx.compose.foundation.layout.FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                            ) {
+                                recentSearches.forEach { term ->
+                                    app.yomu.core.ui.components.YomuAssistChip(
+                                        onClick = {
+                                            viewModel.query.value = term
+                                            viewModel.submit()
+                                        },
+                                        label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    )
+                                }
+                            }
+                        }
+                        EmptyState(
+                            title = stringResource(R.string.global_search_empty),
+                            message = stringResource(if (viewModel.migrateFrom != null) R.string.migrate_hint else R.string.global_search_empty_hint),
+                            icon = Icons.Outlined.TravelExplore,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 } else {
-                    val shown = if (onlyWithResults) list.filter { it.loading || it.error != null || it.items.isNotEmpty() } else list
+                    val filteredList = remember(list, hideInLibrary, libraryTitles) {
+                        if (!hideInLibrary || libraryTitles.isEmpty()) list
+                        else list.map { r ->
+                            r.copy(items = r.items.filterNot { it.title.trim().lowercase() in libraryTitles })
+                        }
+                    }
+                    val shown = if (onlyWithResults) filteredList.filter { it.loading || it.error != null || it.items.isNotEmpty() } else filteredList
                     val answered = list.count { !it.loading }
                     LazyColumn(
                         sides.fillMaxSize(),
                         contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = navBarBottomPadding(Dimens.xl)),
                     ) {
+                        if (list.isNotEmpty()) {
+                            item(key = "hide-in-library") {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                ) {
+                                    app.yomu.core.ui.components.YomuFilterChip(
+                                        selected = hideInLibrary,
+                                        onClick = { viewModel.hideInLibrary.value = !hideInLibrary },
+                                        label = { Text(stringResource(CoreR.string.search_hide_in_library)) },
+                                    )
+                                }
+                            }
+                        }
                         if (list.isEmpty()) item(key = "no-sources") { EmptyState(title = stringResource(R.string.sources_empty), modifier = Modifier.fillMaxWidth()) }
                         if (list.isNotEmpty()) {
                             item(key = "summary") {

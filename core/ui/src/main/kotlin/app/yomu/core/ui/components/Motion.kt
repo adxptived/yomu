@@ -464,7 +464,8 @@ internal fun Modifier.glassMaterialPress(
     }
     val colors = MaterialTheme.colorScheme
     val dark = isDarkScheme()
-    val tint = overlay.compositeOver(role.base(colors.background, colors.surfaceContainerHigh, dark)).onBlurredBar(dark)
+    val base = overlay.compositeOver(role.base(colors.background, colors.surfaceContainerHigh, dark))
+    val tint = role.surfaceTint(base, dark, colors.background, GlassBackdrop.AlreadyBlurred)
     val material = remember(row, source, role, dark) { GlassMaterial(row, role, dark) }
     val pressed = source?.collectIsPressedAsState()?.value ?: false
     val kind = if (source == null) GlassTarget.Field else GlassTarget.Button

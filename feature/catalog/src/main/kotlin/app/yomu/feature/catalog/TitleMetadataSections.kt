@@ -1,7 +1,11 @@
 package app.yomu.feature.catalog
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import app.yomu.core.ui.components.GlassActionRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -166,6 +170,17 @@ internal fun TitleRelatedSection(
     onFindInSources: (RelatedTitle) -> Unit,
 ) {
     if (related.isEmpty()) return
+    var previewRelated by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<RelatedTitle?>(null) }
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    previewRelated?.let { item ->
+        if (!item.coverUrl.isNullOrBlank()) {
+            app.yomu.core.ui.components.FullscreenImageViewer(
+                model = item.coverUrl,
+                contentDescription = item.title,
+                onDismiss = { previewRelated = null },
+            )
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -195,7 +210,17 @@ internal fun TitleRelatedSection(
                             title = item.title,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(2f / 3f),
+                                .aspectRatio(2f / 3f)
+                                .combinedClickable(
+                                    onClick = { onFindInSources(item) },
+                                    onLongClick = {
+                                        if (!item.coverUrl.isNullOrBlank()) {
+                                            haptic.perform()
+                                            previewRelated = item
+                                        }
+                                    },
+                                    onLongClickLabel = stringResource(app.yomu.core.ui.R.string.image_view_full),
+                                ),
                         )
                         Text(
                             text = relationLabel(item.relation),

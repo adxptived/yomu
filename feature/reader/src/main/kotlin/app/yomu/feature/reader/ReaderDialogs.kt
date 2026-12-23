@@ -541,21 +541,14 @@ internal fun FootnoteDialog(html: String, onDismiss: () -> Unit) {
     )
 }
 
-/** Full-screen illustration viewer with pinch zoom, double tap and panning. */
+/** Full-screen illustration viewer with pinch zoom, double tap, panning, swipe-to-dismiss, save and share. */
 @Composable
 internal fun ImageViewerDialog(model: Any, onDismiss: () -> Unit) {
-    GlassDialogWindow(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            ZoomableAsyncImage(
-                model = model,
-                contentDescription = stringResource(R.string.reader_image),
-                modifier = Modifier.fillMaxSize(),
-            )
-            GlassIconButton(onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).topBarCorner()) {
-                Icon(ActionIcons.Close, stringResource(CoreR.string.close), tint = Color.White)
-            }
-        }
-    }
+    app.yomu.core.ui.components.FullscreenImageViewer(
+        model = model,
+        contentDescription = stringResource(R.string.reader_image),
+        onDismiss = onDismiss,
+    )
 }
 
 /** Asked when a PDF is protected with a password. */

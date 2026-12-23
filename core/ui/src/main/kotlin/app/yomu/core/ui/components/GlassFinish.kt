@@ -108,6 +108,22 @@ enum class GlassFinishRole(
     }
 }
 
+/** A page of the opposite brightness can wash out translucent controls.
+ * Resolve the backing into the tint so joined and separate glass sample it exactly once. */
+val LocalGlassBacking = androidx.compose.runtime.compositionLocalOf { Color.Transparent }
+
+@Composable
+internal fun GlassFinishRole.surfaceTint(base: Color, dark: Boolean, page: Color, backdrop: GlassBackdrop): Color {
+    val tint = when {
+        backdrop == GlassBackdrop.Solid -> return base
+        backdrop == GlassBackdrop.AlreadyBlurred && (this == GlassFinishRole.Tool || this == GlassFinishRole.Search) ->
+            base.onBlurredBar(dark)
+        else -> tint(base, dark, page)
+    }
+    val backing = LocalGlassBacking.current
+    return if (backing.alpha == 0f) tint else tint.compositeOver(backing)
+}
+
 sealed interface GlassBackdrop {
     data class Capture(val state: HazeState, val untinted: Boolean = false) : GlassBackdrop
     data object AlreadyBlurred : GlassBackdrop
@@ -126,7 +142,7 @@ fun Modifier.glassFinishedPress(
     val scheme = MaterialTheme.colorScheme
     val dark = isDarkScheme()
     val base = tintOverlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
-    val fill = if (backdrop == GlassBackdrop.Solid) base else role.tint(base, dark, scheme.background)
+    val fill = role.surfaceTint(base, dark, scheme.background, backdrop)
     return glassControlPress(
         interaction, fill, underlay.glassFinish(role, CircleShape, backdrop, tintOverlay, rimTint),
     )
@@ -146,11 +162,7 @@ fun Modifier.glassFinish(
     val dark = isDarkScheme()
     val neutral = role.base(scheme.background, scheme.surfaceContainerHigh, dark)
     val base = if (tintOverlay == Color.Transparent) neutral else tintOverlay.compositeOver(neutral)
-    val tint = if (backdrop == GlassBackdrop.AlreadyBlurred && (role == GlassFinishRole.Tool || role == GlassFinishRole.Search)) {
-        base.onBlurredBar(dark)
-    } else {
-        role.tint(base, dark, scheme.background)
-    }
+    val tint = role.surfaceTint(base, dark, scheme.background, backdrop)
     val tail = if (role == GlassFinishRole.TopBar) {
         // Fade only the bottom margin. A percentage mask reaches into the last
         // row of a tall catalog header, especially with larger system text.
@@ -240,7 +252,7 @@ internal fun rememberGlassMaterial(
     val dark = isDarkScheme()
     val role = GlassFinishRole.Dock
     val base = overlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
-    val color = if (backdrop == GlassBackdrop.Solid) base else role.tint(base, dark, scheme.background)
+    val color = role.surfaceTint(base, dark, scheme.background, backdrop)
     val material = remember(group, dark) { GlassMaterial(group, role, dark) }
     material.color = rememberUpdatedState(color)
     return material

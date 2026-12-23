@@ -1,6 +1,7 @@
 package app.yomu.feature.annotations
 
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.asFastScrollTarget
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuStarOutline
 import app.yomu.core.ui.components.YomuStar
@@ -277,8 +278,20 @@ fun AnnotationsScreen(
                 }
             }
             val hasFilterableItems = (counts[filter.tab] ?: 0) > 0 || filter.color != null || filter.favoritesOnly
+            var randomEntry by remember { mutableStateOf<AnnotationEntry?>(null) }
+            val currentList = (items as? UiState.Data)?.value.orEmpty()
             ExpandVisibility(visible = (filter.tab == AnnotationTab.HIGHLIGHTS || filter.tab == AnnotationTab.QUOTES) && hasFilterableItems) {
                 val chips = buildList {
+                    if (currentList.size >= 2) {
+                        add(
+                            ChipItem(
+                                stringResource(UiR.string.annotations_random_quote),
+                                false,
+                                { randomEntry = currentList.random() },
+                                Icons.Default.FormatQuote,
+                            ),
+                        )
+                    }
                     add(ChipItem(stringResource(R.string.annotations_all_colors), filter.color == null, { viewModel.setColor(null) }))
                     HighlightColor.entries.forEach { c ->
                         add(ChipItem(stringResource(c.label()), filter.color == c, { viewModel.setColor(if (filter.color == c) null else c) }, Icons.Default.Palette))
@@ -286,6 +299,33 @@ fun AnnotationsScreen(
                     add(ChipItem(stringResource(R.string.annotations_favorites_only), filter.favoritesOnly, viewModel::toggleFavorites, YomuStar))
                 }
                 FilterChipsRow(chips, Modifier.padding(vertical = Dimens.xs))
+            }
+            randomEntry?.let { entry ->
+                app.yomu.core.ui.components.YomuDialog(
+                    onDismissRequest = { randomEntry = null },
+                    title = { Text(entry.bookTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(Dimens.s)) {
+                            Text(entry.text, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    },
+                    confirmButton = {
+                        app.yomu.core.ui.components.GlassButton(accent = true, onClick = {
+                            randomEntry = null
+                            onOpen(entry.bookId, entry.locator, "${entry.key.first()}:${entry.key.drop(1)}:${entry.createdAt}")
+                        }) { Text(stringResource(UiR.string.go)) }
+                    },
+                    dismissButton = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.xs)) {
+                            if (currentList.size >= 2) {
+                                androidx.compose.material3.TextButton(onClick = { randomEntry = currentList.filter { it.key != entry.key }.randomOrNull() ?: entry }) {
+                                    Text(stringResource(UiR.string.annotations_random_quote))
+                                }
+                            }
+                            androidx.compose.material3.TextButton(onClick = { randomEntry = null }) { Text(stringResource(UiR.string.close)) }
+                        }
+                    },
+                )
             }
             val reduce = LocalReduceMotion.current
             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -316,37 +356,49 @@ fun AnnotationsScreen(
                         )
                     }
                     is UiState.Error -> ErrorState(s.error, onRetry = viewModel::retry)
-                    is UiState.Data -> LazyColumn(
-                        contentPadding = PaddingValues(start = Dimens.l, top = Dimens.s, end = Dimens.l, bottom = navBarBottomPadding(Dimens.s)),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        item(key = "swipe-hint") { OneTimeHint("annotations_swipe", stringResource(R.string.hint_annotations_swipe), Modifier.fillMaxWidth()) }
-                        var lastBook: Long? = null
-                        s.value.forEach { e ->
-                            if (viewModel.allBooks && filter.sort == AnnotationSort.POSITION && e.bookId != lastBook) {
-                                lastBook = e.bookId
-                                item(key = "header-${e.bookId}-${e.key}") {
-                                    Text(
-                                        e.bookTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(top = Dimens.m, bottom = Dimens.xs),
-                                    )
+                    is UiState.Data -> {
+                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        Box(Modifier.fillMaxSize()) {
+                            LazyColumn(
+                                state = listState,
+                                contentPadding = PaddingValues(start = Dimens.l, top = Dimens.s, end = Dimens.l, bottom = navBarBottomPadding(Dimens.s)),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                item(key = "swipe-hint") { OneTimeHint("annotations_swipe", stringResource(R.string.hint_annotations_swipe), Modifier.fillMaxWidth()) }
+                                var lastBook: Long? = null
+                                s.value.forEach { e ->
+                                    if (viewModel.allBooks && filter.sort == AnnotationSort.POSITION && e.bookId != lastBook) {
+                                        lastBook = e.bookId
+                                        item(key = "header-${e.bookId}-${e.key}") {
+                                            Text(
+                                                e.bookTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = Dimens.m, bottom = Dimens.xs),
+                                            )
+                                        }
+                                    }
+                                    item(key = e.key) {
+                                        SwipeActionsBox(
+                                            modifier = motionItem(),
+                                            end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(e) },
+                                        ) {
+                                            AnnotationCard(
+                                                entry = e,
+                                                showBook = viewModel.allBooks && filter.sort == AnnotationSort.DATE,
+                                                onClick = { onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}") },
+                                                onLongClick = { sheetFor = e },
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            item(key = e.key) {
-                                SwipeActionsBox(
-                                    modifier = motionItem(),
-                                    end = SwipeAction.destructive(stringResource(UiR.string.delete)) { viewModel.delete(e) },
-                                ) {
-                                    AnnotationCard(
-                                        entry = e,
-                                        showBook = viewModel.allBooks && filter.sort == AnnotationSort.DATE,
-                                        onClick = { onOpen(e.bookId, e.locator, "${e.key.first()}:${e.key.drop(1)}:${e.createdAt}") },
-                                        onLongClick = { sheetFor = e },
-                                    )
-                                }
-                            }
+                            app.yomu.core.ui.components.FastScroller(
+                                target = listState.asFastScrollTarget(),
+                                contentDescription = stringResource(R.string.annotations_title),
+                                modifier = Modifier.align(Alignment.CenterEnd).padding(top = Dimens.s, bottom = navBarBottomPadding(Dimens.s)),
+                                label = { null },
+                            )
                         }
                     }
                 }

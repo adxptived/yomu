@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import app.yomu.core.ui.components.asFastScrollTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -326,6 +327,7 @@ fun HistoryPane(
     BackHandler(enabled = searching, onBack = closeSearch)
 
     Column(modifier.fillMaxSize().radialHost(wheel)) {
+        var typeFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
         SearchTransition(searching, searchFocus) { active ->
             if (active) CancelableSearchField(
                 query = query,
@@ -336,58 +338,97 @@ fun HistoryPane(
                 modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = Dimens.s),
             )
         }
-        val list = days
+        val rawList = days
+        val list = remember(rawList, typeFilter) {
+            when (typeFilter) {
+                "audio" -> rawList?.mapNotNull { d -> d.items.filter { it.isAudio }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                "books" -> rawList?.mapNotNull { d -> d.items.filter { !it.isAudio && it.bookId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                "manga" -> rawList?.mapNotNull { d -> d.items.filter { !it.isAudio && it.catalogItemId != null }.takeIf { it.isNotEmpty() }?.let { d.copy(items = it) } }
+                else -> rawList
+            }
+        }
         val contentTop = if (searching) 0.dp else topInset
+        if (!rawList.isNullOrEmpty()) {
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs).padding(top = if (searching) 0.dp else contentTop),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(Dimens.xs),
+            ) {
+                listOf(
+                    "all" to stringResource(app.yomu.core.ui.R.string.pages_filter_all),
+                    "books" to stringResource(app.yomu.core.ui.R.string.history_filter_books),
+                    "manga" to stringResource(app.yomu.core.ui.R.string.history_filter_manga),
+                    "audio" to stringResource(app.yomu.core.ui.R.string.history_filter_audio),
+                ).forEach { (key, label) ->
+                    app.yomu.core.ui.components.YomuFilterChip(
+                        selected = typeFilter == key,
+                        onClick = { typeFilter = key },
+                        label = { Text(label) },
+                    )
+                }
+            }
+        }
+        val listContentTop = if (rawList.isNullOrEmpty()) contentTop else 0.dp
         when {
-            list == null -> SkeletonList(Modifier.padding(top = contentTop))
-            list.isEmpty() && query.isBlank() -> EmptyState(
+            list == null -> SkeletonList(Modifier.padding(top = listContentTop))
+            list.isEmpty() && query.isBlank() && typeFilter == "all" -> EmptyState(
                 title = stringResource(R.string.history_empty_title),
                 message = stringResource(R.string.history_empty_text),
                 icon = Icons.Outlined.History,
-                modifier = Modifier.padding(top = contentTop),
+                modifier = Modifier.padding(top = listContentTop),
             )
             list.isEmpty() -> EmptyState(
                 title = stringResource(R.string.history_nothing_found),
                 icon = ActionIcons.Search,
                 actionLabel = stringResource(R.string.library_clear_search),
-                onAction = { viewModel.query.value = "" },
-                modifier = Modifier.padding(top = contentTop),
+                onAction = {
+                    viewModel.query.value = ""
+                    typeFilter = "all"
+                },
+                modifier = Modifier.padding(top = listContentTop),
             )
-            else -> LazyColumn(
-                Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = PaddingValues(top = contentTop, bottom = navBarBottomPadding(Dimens.xl)),
-            ) {
-                if (showToday) {
-                    today?.takeIf { query.isBlank() }?.let { t ->
-                        item(key = "today") { TodayCard(t, onOpenStats) }
+            else -> Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = PaddingValues(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
+                ) {
+                    if (showToday) {
+                        today?.takeIf { query.isBlank() }?.let { t ->
+                            item(key = "today") { TodayCard(t, onOpenStats) }
+                        }
                     }
-                }
-                list.forEach { day ->
-                    stickyHeader(key = "d:${day.day}") { DayHeader(day) }
-                    items(day.items, key = { it.key }) { item ->
-                        val remove: () -> Unit = {
-                            viewModel.remove(item)
-                            scope.launch {
-                                snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(resources.getString(R.string.history_removed, item.title))
+                    list.forEach { day ->
+                        stickyHeader(key = "d:${day.day}") { DayHeader(day) }
+                        items(day.items, key = { it.key }) { item ->
+                            val remove: () -> Unit = {
+                                viewModel.remove(item)
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar(resources.getString(R.string.history_removed, item.title))
+                                }
+                            }
+                            SwipeActionsBox(
+                                modifier = motionItem(),
+                                end = SwipeAction.destructive(stringResource(R.string.history_remove), remove),
+                            ) {
+                                HistoryRow(
+                                    item = item,
+                                    timeFormat = timeFormat,
+                                    onOpen = { open(item) },
+                                    onDetails = { details(item) },
+                                    onRemove = remove,
+                                    onLongClick = { openWheel(item, remove) },
+                                )
                             }
                         }
-                        SwipeActionsBox(
-                            modifier = motionItem(),
-                            end = SwipeAction.destructive(stringResource(R.string.history_remove), remove),
-                        ) {
-                            HistoryRow(
-                                item = item,
-                                timeFormat = timeFormat,
-                                onOpen = { open(item) },
-                                onDetails = { details(item) },
-                                onRemove = remove,
-                                onLongClick = { openWheel(item, remove) },
-                            )
-                        }
                     }
                 }
+                app.yomu.core.ui.components.FastScroller(
+                    target = listState.asFastScrollTarget(),
+                    contentDescription = stringResource(R.string.history_search),
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(top = listContentTop, bottom = navBarBottomPadding(Dimens.xl)),
+                    label = { null },
+                )
             }
         }
     }

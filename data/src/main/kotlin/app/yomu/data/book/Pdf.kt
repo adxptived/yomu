@@ -314,6 +314,11 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
             return PdfSource(c, doc, pfd)
         }
 
+        /**
+         * Smart dark-mode recoloring: inverts neutral/low-saturation pixels (white paper -> soft dark #121212,
+         * black text -> soft light #DCDCDC) while preserving the hues of colorful photos and charts instead of
+         * turning them into negatives.
+         */
         fun invert(bmp: Bitmap) {
             val w = bmp.width
             val h = bmp.height
@@ -322,7 +327,26 @@ class PdfSource private constructor(private val core: PdfiumCore, private val do
                 bmp.getPixels(row, 0, w, 0, y, w, 1)
                 for (x in 0 until w) {
                     val c = row[x]
-                    row[x] = (c and 0xFF000000.toInt()) or (0xFFFFFF - (c and 0xFFFFFF))
+                    val a = c and 0xFF000000.toInt()
+                    val r = (c shr 16) and 0xFF
+                    val g = (c shr 8) and 0xFF
+                    val b = c and 0xFF
+                    val max = maxOf(r, g, b)
+                    val min = minOf(r, g, b)
+                    val sat = max - min
+                    if (sat < 36) {
+                        // Achromatic (paper background & dark text): map 255 -> 18, 0 -> 220
+                        val lum = (r * 77 + g * 150 + b * 29) shr 8
+                        val mapped = (220 - (lum * 202) / 255).coerceIn(18, 224)
+                        row[x] = a or (mapped shl 16) or (mapped shl 8) or mapped
+                    } else {
+                        // Chromatic (photos, charts, colored highlights): preserve hue and gently dim
+                        val factor = if (max > 200) 0.78f else 0.88f
+                        val nr = (r * factor).toInt().coerceIn(0, 255)
+                        val ng = (g * factor).toInt().coerceIn(0, 255)
+                        val nb = (b * factor).toInt().coerceIn(0, 255)
+                        row[x] = a or (nr shl 16) or (ng shl 8) or nb
+                    }
                 }
                 bmp.setPixels(row, 0, w, 0, y, w, 1)
             }

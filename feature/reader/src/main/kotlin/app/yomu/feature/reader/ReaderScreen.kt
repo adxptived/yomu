@@ -176,7 +176,9 @@ import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.YomuSheet
 import app.yomu.core.ui.components.YomuSnackbarHost
 import app.yomu.core.ui.components.LocalDimTopBars
-import app.yomu.core.ui.components.barBackdrop
+import app.yomu.core.ui.components.LocalGlassBacking
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.theme.isDarkScheme
 import app.yomu.core.ui.components.copyText
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.core.ui.components.glassFinish
@@ -840,7 +842,7 @@ fun ReaderScreen(
                 allowWarm = common.edgeWarm,
                 startValue = { brightness ->
                     if (!brightness) common.warmFilter
-                    else if (common.brightness >= 0f) common.brightness
+                    else if (common.brightness > -0.9f) common.brightness
                     else runCatching { Settings.System.getInt(context0.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f }.getOrDefault(0.5f)
                 },
                 onChange = { edge = it; edgeHold = it; edgeShown = true },
@@ -975,6 +977,10 @@ fun ReaderScreen(
 
         if (liveCommon.warmFilter > 0f) {
             Box(Modifier.matchParentSize().background(Color(0xFFFF8A1F).copy(alpha = (liveCommon.warmFilter * 0.35f).coerceIn(0f, 0.35f))))
+        }
+        if (liveCommon.brightness in -0.9f..-0.001f) {
+            val dimAlpha = ((-liveCommon.brightness / -DIM_MIN) * 0.65f).coerceIn(0f, 0.65f)
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = dimAlpha)))
         }
 
         EdgeAdjustPill(edge, edgeShown, Modifier.align(Alignment.Center))
@@ -1200,6 +1206,7 @@ fun ReaderScreen(
                         }
                     }
                     if (ttsActive && sheet != ReaderSheet.TTS) {
+                        val sleepLeft by viewModel.sleepRemainingMs.collectAsStateWithLifecycle()
                         TtsMiniPlayerOverlay(
                             playing = ttsPlaying,
                             collapsed = ttsCollapsed,
@@ -1214,6 +1221,9 @@ fun ReaderScreen(
                             onSettings = { sheet = ReaderSheet.TTS },
                             speed = common.ttsSpeed,
                             onSpeed = { speed -> viewModel.updateCommon { it.copy(ttsSpeed = speed) } },
+                            sleepRemainingMs = sleepLeft,
+                            onSleepAddFive = { viewModel.extendSleepTimerMinutes(5) },
+                            onSleepOff = { viewModel.setSleepTimer(SleepTimer.OFF) },
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
@@ -1590,14 +1600,13 @@ private fun ReaderControlsTheme(onPaper: Boolean, light: Boolean, content: @Comp
         YomuTheme(LocalThemeConfig.current, forceDark = !light) {
             CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
         }
+    } else if (light == isDarkScheme()) {
+        // Keep the page visible between controls. Only the glass gets the app's backing.
+        val backing = MaterialTheme.colorScheme.background.copy(alpha = 0.64f)
+        CompositionLocalProvider(LocalGlassBacking provides backing, content = content)
     } else {
         content()
     }
-}
-
-@Composable
-internal fun Modifier.readerBarBackdrop(backdrop: HazeState?): Modifier {
-    return if (backdrop == null) this else barBackdrop(backdrop)
 }
 
 @Composable
@@ -1665,10 +1674,7 @@ internal fun ReaderTopBar(
                     Column(
                         Modifier
                             .heightIn(min = 40.dp)
-                            .glassFinishedPress(
-                                remember { MutableInteractionSource() }, GlassFinishRole.Search,
-                                GlassBackdrop.AlreadyBlurred, underlay = Modifier.paperPanel(preview, CircleShape),
-                            )
+                            .glassBarControl(remember { MutableInteractionSource() }, GlassFinishRole.Tool)
                             .padding(horizontal = Dimens.m, vertical = if (subtitleText != null) 5.dp else 8.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {

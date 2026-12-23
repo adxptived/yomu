@@ -355,6 +355,7 @@ fun DownloadsContent(
     val wait by viewModel.networkWait.collectAsStateWithLifecycle()
     val audio by viewModel.audio.collectAsStateWithLifecycle()
     var confirmClearCache by remember { mutableStateOf(false) }
+    var statusFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     val s = sections
     val effectiveSummary = remember(summary, s) {
         if (summary.visible || s == null) summary
@@ -369,6 +370,37 @@ fun DownloadsContent(
                 item(key = "loading") { SkeletonList(Modifier.fillMaxWidth()) }
                 return@LazyColumn
             }
+            if (!s.isEmpty || audio.isNotEmpty()) {
+                item(key = "status-filters") {
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                    ) {
+                        val activeCount = s.running.size + s.queued.size + audio.size
+                        app.yomu.core.ui.components.YomuFilterChip(
+                            selected = statusFilter == "all",
+                            onClick = { statusFilter = "all" },
+                            label = { Text(stringResource(app.yomu.core.ui.R.string.pages_filter_all)) },
+                        )
+                        app.yomu.core.ui.components.YomuFilterChip(
+                            selected = statusFilter == "active",
+                            onClick = { statusFilter = if (statusFilter == "active") "all" else "active" },
+                            label = { Text("${stringResource(app.yomu.core.ui.R.string.downloads_filter_active)} ($activeCount)") },
+                        )
+                        app.yomu.core.ui.components.YomuFilterChip(
+                            selected = statusFilter == "failed",
+                            onClick = { statusFilter = if (statusFilter == "failed") "all" else "failed" },
+                            label = { Text("${stringResource(app.yomu.core.ui.R.string.downloads_filter_failed)} (${s.failed.size})") },
+                        )
+                        app.yomu.core.ui.components.YomuFilterChip(
+                            selected = statusFilter == "done",
+                            onClick = { statusFilter = if (statusFilter == "done") "all" else "done" },
+                            label = { Text("${stringResource(app.yomu.core.ui.R.string.downloads_filter_done)} (${s.finished.size})") },
+                        )
+                    }
+                }
+            }
             if (s.isEmpty && audio.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
@@ -379,25 +411,43 @@ fun DownloadsContent(
                     )
                 }
             }
-            section(R.string.downloads_running, s.running, viewModel, onOpenTitle, maxRetries)
-            audioSection(audio, viewModel)
-            if (s.queued.isNotEmpty()) {
-                item(key = "h-queued") { SectionHeader(R.string.downloads_queued, s.queued.size) }
-                s.queueGroups.forEach { group ->
-                    val title = group.entryId?.let { titles[it] }?.takeIf { it.isNotEmpty() }
-                    if (title != null && group.items.size > 1) {
-                        item(key = "g-${group.entryId}") { GroupHeader(title, group.items, viewModel) }
-                        items(group.items, key = { it.id }) { DownloadRow(it, viewModel, DownloadSections.shortTitle(it, title), maxRetries, onOpenTitle, motionItem().padding(start = Dimens.l)) }
-                    } else {
-                        items(group.items, key = { it.id }) { DownloadRow(it, viewModel, it.title, maxRetries, onOpenTitle, motionItem()) }
+            if (statusFilter == "all" || statusFilter == "active") {
+                section(R.string.downloads_running, s.running, viewModel, onOpenTitle, maxRetries)
+                audioSection(audio, viewModel)
+                if (s.queued.isNotEmpty()) {
+                    item(key = "h-queued") { SectionHeader(R.string.downloads_queued, s.queued.size) }
+                    s.queueGroups.forEach { group ->
+                        val title = group.entryId?.let { titles[it] }?.takeIf { it.isNotEmpty() }
+                        if (title != null && group.items.size > 1) {
+                            item(key = "g-${group.entryId}") { GroupHeader(title, group.items, viewModel) }
+                            items(group.items, key = { it.id }) { DownloadRow(it, viewModel, DownloadSections.shortTitle(it, title), maxRetries, onOpenTitle, motionItem().padding(start = Dimens.l)) }
+                        } else {
+                            items(group.items, key = { it.id }) { DownloadRow(it, viewModel, it.title, maxRetries, onOpenTitle, motionItem()) }
+                        }
                     }
                 }
             }
-            section(R.string.downloads_failed, s.failed, viewModel, onOpenTitle, maxRetries)
-            section(R.string.downloads_finished, s.finished, viewModel, onOpenTitle, maxRetries)
-            if (s.moreHistory) item(key = "more-history") {
-                TextButton(onClick = viewModel::moreHistory, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.downloads_more_history))
+            if (statusFilter == "all" || statusFilter == "failed") {
+                if (s.failed.isNotEmpty()) {
+                    item(key = "retry-all-failed") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.xs),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(onClick = viewModel::retryFailed) {
+                                ButtonLabel(ActionIcons.Refresh, R.string.downloads_retry_all)
+                            }
+                        }
+                    }
+                }
+                section(R.string.downloads_failed, s.failed, viewModel, onOpenTitle, maxRetries)
+            }
+            if (statusFilter == "all" || statusFilter == "done") {
+                section(R.string.downloads_finished, s.finished, viewModel, onOpenTitle, maxRetries)
+                if (s.moreHistory) item(key = "more-history") {
+                    TextButton(onClick = viewModel::moreHistory, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.downloads_more_history))
+                    }
                 }
             }
             item(key = "usage") { UsageCard(usage, onClearCache = { confirmClearCache = true }) }

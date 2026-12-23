@@ -208,6 +208,21 @@ class BookDetailsViewModel(
         }
     }
 
+    /** Re-extracts the embedded cover from the book file, reverting any manually chosen cover. */
+    fun resetCover(onResult: (Boolean) -> Unit) = viewModelScope.launch(ScreenErrors) {
+        val ok = withContext(Dispatchers.IO) {
+            val b = books.getBook(bookId) ?: return@withContext false
+            val uri = Uri.parse(b.uri)
+            val fileName = uri.lastPathSegment ?: b.title
+            val meta = runCatching {
+                app.yomu.data.library.MetadataExtractor.extract(context, uri, b.format, fileName)
+            }.getOrNull() ?: return@withContext false
+            val bytes = meta.cover ?: return@withContext false
+            books.setCover(bookId, bytes) != null
+        }
+        onResult(ok)
+    }
+
     fun delete(deleteFiles: Boolean) = viewModelScope.launch(ScreenErrors) { books.delete(listOf(bookId), deleteFiles) }
 
     suspend fun defaultTarget(): String = translation.targetLanguage()

@@ -5,8 +5,10 @@ import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuStar
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -363,12 +365,37 @@ internal fun ExpandableDescription(description: String, modifier: Modifier = Mod
 
 @Composable
 private fun TrackerHeader(d: TrackerTitleDetails) {
+    var showCover by rememberSaveable(d.coverUrl) { mutableStateOf(false) }
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    if (showCover && !d.coverUrl.isNullOrBlank()) {
+        app.yomu.core.ui.components.FullscreenImageViewer(
+            model = d.coverUrl,
+            contentDescription = d.title,
+            onDismiss = { showCover = false },
+        )
+    }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverImage(d.coverUrl, d.title, Modifier.width(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 72.dp else 104.dp).clip(MaterialTheme.shapes.medium))
+        val coverShape = MaterialTheme.shapes.medium
+        val viewLabel = stringResource(app.yomu.core.ui.R.string.image_view_full)
+        CoverImage(
+            d.coverUrl,
+            d.title,
+            Modifier
+                .width(if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 72.dp else 104.dp)
+                .clip(coverShape)
+                .clickable(
+                    enabled = !d.coverUrl.isNullOrBlank(),
+                    onClickLabel = viewLabel,
+                    onClick = {
+                        haptic.perform()
+                        showCover = true
+                    },
+                ),
+        )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xs)) {
             Text(
                 d.title,
@@ -435,6 +462,17 @@ internal fun PeopleRow(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    var previewPerson by remember { mutableStateOf<TrackerPerson?>(null) }
+    val haptic = app.yomu.core.ui.components.rememberHaptic()
+    previewPerson?.let { person ->
+        if (!person.imageUrl.isNullOrBlank()) {
+            app.yomu.core.ui.components.FullscreenImageViewer(
+                model = person.imageUrl,
+                contentDescription = person.name,
+                onDismiss = { previewPerson = null },
+            )
+        }
+    }
     when (state) {
         TrackerSectionState.Loading -> SectionLoading()
         is TrackerSectionState.Failed -> SectionError(state.error, onRetry)
@@ -448,7 +486,21 @@ internal fun PeopleRow(
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {
                     items(state.items, key = { it.id }) { person ->
-                        Column(Modifier.width(84.dp), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
+                        Column(
+                            Modifier
+                                .width(84.dp)
+                                .combinedClickable(
+                                    onClick = {},
+                                    onLongClick = {
+                                        if (!person.imageUrl.isNullOrBlank()) {
+                                            haptic.perform()
+                                            previewPerson = person
+                                        }
+                                    },
+                                    onLongClickLabel = stringResource(app.yomu.core.ui.R.string.image_view_full),
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(Dimens.xxs),
+                        ) {
                             PersonAvatar(person.imageUrl, person.name, Modifier.width(84.dp))
                             Text(person.name, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             person.role?.takeIf { it.isNotBlank() }?.let { role ->

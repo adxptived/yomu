@@ -132,6 +132,10 @@ class AppSettings(
     val haptics = bool("haptics", true)
     val dimTopBars = bool("dim_top_bars", false)
     val reduceMotion = bool("reduce_motion", false)
+    val openLastBookOnStartup = bool("open_last_book_on_startup", false)
+    val recentLibrarySearches = json("recent_library_searches", emptyList(), ListSerializer(String.serializer()))
+    val recentCatalogSearches = json("recent_catalog_searches", emptyList(), ListSerializer(String.serializer()))
+    val profileAvatarUri = string("profile_avatar_uri", "")
     val onboardingDone = bool("onboarding_done", false)
     val shownHints = stringSet("shown_hints")
 

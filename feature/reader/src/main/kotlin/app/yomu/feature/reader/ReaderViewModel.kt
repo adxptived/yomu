@@ -3358,6 +3358,28 @@ class ReaderViewModel(
         }
     }
 
+    /** Extends an active sleep timer (or starts a new one) by [minutes]. */
+    fun extendSleepTimerMinutes(minutes: Int) {
+        val currentLeft = sleepRemainingMs.value ?: 0L
+        val targetMs = currentLeft + minutes * 60_000L
+        sleepJob?.cancel()
+        sleepTimer.value = SleepTimer.MIN_5
+        sleepRemainingMs.value = targetMs
+        sleepJob = viewModelScope.launch(ScreenErrors) {
+            val end = System.currentTimeMillis() + targetMs
+            while (isActive) {
+                val left = end - System.currentTimeMillis()
+                if (left <= 0) break
+                sleepRemainingMs.value = left
+                delay(1000)
+            }
+            sleepRemainingMs.value = null
+            sleepTimer.value = SleepTimer.OFF
+            stopTts()
+            stopAutoScroll()
+        }
+    }
+
     /** Voices of the current language; starts the engine, so the picker works before the first playback. */
     suspend fun ttsVoices() = tts.prepareVoices()
 

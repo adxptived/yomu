@@ -37,7 +37,11 @@ fun ReaderWindowEffects(common: CommonReaderSettings, chromeVisible: Boolean, la
     LaunchedEffect(common.brightness) {
         if (common.brightness < 0f && !applied[0]) return@LaunchedEffect
         val lp = window.attributes
-        lp.screenBrightness = if (common.brightness < 0f) WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE else common.brightness.coerceIn(0.01f, 1f)
+        lp.screenBrightness = when {
+            common.brightness <= -0.9f -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            common.brightness < 0f -> 0.01f
+            else -> common.brightness.coerceIn(0.01f, 1f)
+        }
         window.attributes = lp
         applied[0] = common.brightness >= 0f
     }

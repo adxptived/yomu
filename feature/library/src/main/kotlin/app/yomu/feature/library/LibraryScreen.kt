@@ -577,15 +577,42 @@ fun LibraryScreen(
                         Column(barModifier.fillMaxWidth().statusBarsPadding().padding(top = Dimens.xs)) {
                             SearchTransition(searching, searchFocus) { active ->
                                 if (active) {
-                                    CancelableSearchField(
-                                        modifier = Modifier.padding(start = Dimens.l, end = Dimens.m),
-                                        query = search,
-                                        onQueryChange = viewModel::setSearch,
-                                        placeholder = stringResource(R.string.library_search_hint),
-                                        focusRequester = searchFocus,
-                                        glass = if (drawBehindTopBar) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
-                                        onCancel = { searching = false; viewModel.setSearch("") },
-                                    )
+                                    val recentLibrarySearches by viewModel.recentSearches.collectAsStateWithLifecycle()
+                                    Column {
+                                        CancelableSearchField(
+                                            modifier = Modifier.padding(start = Dimens.l, end = Dimens.m),
+                                            query = search,
+                                            onQueryChange = viewModel::setSearch,
+                                            placeholder = stringResource(R.string.library_search_hint),
+                                            focusRequester = searchFocus,
+                                            glass = if (drawBehindTopBar) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
+                                            onCancel = {
+                                                if (search.isNotBlank()) viewModel.recordSearch(search)
+                                                searching = false
+                                                viewModel.setSearch("")
+                                            },
+                                        )
+                                        if (search.isBlank() && recentLibrarySearches.isNotEmpty()) {
+                                            androidx.compose.foundation.layout.FlowRow(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = Dimens.l, vertical = Dimens.xxs),
+                                                horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                                            ) {
+                                                recentLibrarySearches.take(6).forEach { term ->
+                                                    app.yomu.core.ui.components.YomuAssistChip(
+                                                        onClick = { viewModel.setSearch(term) },
+                                                        label = { Text(term, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                                    )
+                                                }
+                                                app.yomu.core.ui.components.YomuAssistChip(
+                                                    onClick = viewModel::clearRecentSearches,
+                                                    label = { Text(stringResource(CoreR.string.clear)) },
+                                                )
+                                            }
+                                        }
+                                    }
                                 } else LibraryHeader(
                                     onDisplay = if (inOnline) null else ({ showDisplay = true }),
                                     activeFilters = activeFilters,

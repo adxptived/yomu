@@ -77,7 +77,8 @@ internal fun PagesSheet(
     // Keep sheet state scoped to the document. Without the key, opening a second PDF/manga in
     // the same reader could restore the previous filter or selection and make the page grid look
     // as if pages were missing.
-    var onlyMarked by rememberSaveable(chapter, count) { mutableStateOf(false) }
+    var filterMode by rememberSaveable(chapter, count) { mutableStateOf("all") }
+    var jumpText by rememberSaveable(chapter, count) { mutableStateOf("") }
     var selecting by rememberSaveable(chapter, count) { mutableStateOf(false) }
     var selectedPages by rememberSaveable(chapter, count) { mutableStateOf(intArrayOf()) }
     val exportResult = export.result.takeIf { export.chapter == chapter }
@@ -90,13 +91,19 @@ internal fun PagesSheet(
     // Bookmarks are persisted data. Ignore stale/out-of-range entries so a deleted page can
     // never produce a broken thumbnail or an invalid jump target.
     val validMarked = remember(marked, count) { marked.asSequence().filter { it in 0 until count }.sorted().toList() }
-    val pages = if (onlyMarked) validMarked else (0 until count).toList()
+    val pages = remember(filterMode, validMarked, count, current) {
+        when (filterMode) {
+            "marked" -> validMarked
+            "unread" -> (current until count).toList()
+            else -> (0 until count).toList()
+        }
+    }
     val currentIndex = pages.indexOf(current).coerceAtLeast(0)
     // The grid opens on the page being read, so a 300-page scan does not start at its cover.
     // When the filter changes, move to the current page in the filtered list rather than using
     // its absolute page number as a LazyGrid item index.
     val gridState = rememberLazyGridState(initialFirstVisibleItemIndex = currentIndex)
-    LaunchedEffect(onlyMarked, current, pages.size) {
+    LaunchedEffect(filterMode, current, pages.size) {
         if (pages.isNotEmpty()) gridState.scrollToItem(currentIndex)
     }
     YomuSheet(onDismiss = onDismiss) {
@@ -146,14 +153,52 @@ internal fun PagesSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(stringResource(R.string.reader_page_n, current + 1), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            val subtitle = if (selecting && selectedPages.isNotEmpty()) {
+                stringResource(app.yomu.core.ui.R.string.pages_selected_count, selectedPages.size)
+            } else {
+                stringResource(R.string.reader_page_n, current + 1)
+            }
+            Text(subtitle, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            YomuFilterChip(
+                selected = filterMode == "all",
+                onClick = { filterMode = "all" },
+                label = { Text(stringResource(app.yomu.core.ui.R.string.pages_filter_all)) },
+            )
+            if (current < count - 1) {
+                YomuFilterChip(
+                    selected = filterMode == "unread",
+                    onClick = { filterMode = if (filterMode == "unread") "all" else "unread" },
+                    label = { Text(stringResource(app.yomu.core.ui.R.string.pages_filter_unread)) },
+                )
+            }
             if (validMarked.isNotEmpty()) {
                 YomuFilterChip(
-                    selected = onlyMarked,
-                    onClick = { onlyMarked = !onlyMarked },
+                    selected = filterMode == "marked",
+                    onClick = { filterMode = if (filterMode == "marked") "all" else "marked" },
                     label = { Text(stringResource(R.string.reader_pages_marked)) },
                     leadingIcon = { Icon(ActionIcons.BookmarkFilled, null, Modifier.padding(0.dp)) },
                 )
+            }
+        }
+        if (count > 20 && !selecting) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                app.yomu.core.ui.components.GlassTextField(
+                    value = jumpText,
+                    onValueChange = { raw -> jumpText = raw.filter(Char::isDigit).take(5) },
+                    placeholder = { Text("${stringResource(app.yomu.core.ui.R.string.pages_jump_label)} (1–$count)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                val targetPage = jumpText.toIntOrNull()?.takeIf { it in 1..count }
+                GlassButton(
+                    accent = true,
+                    enabled = targetPage != null,
+                    onClick = { targetPage?.let { onPick(it - 1) } },
+                ) { Text(stringResource(app.yomu.core.ui.R.string.go)) }
             }
         }
         LazyVerticalGrid(
