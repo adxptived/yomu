@@ -32,7 +32,7 @@ Modules and data flows are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Code rules
 
-Before changing or reviewing UI/UX, read the [design code](DESIGN.md), open the matching visual reference and check the affected states.
+Before changing or reviewing UI/UX, read the [design code](DESIGN.md), check the references in [docs/design/README.md](docs/design/README.md), inspect the live app for details, and check the affected states.
 
 - Kotlin, idiomatic, without deprecated APIs; formatting — `kotlin.code.style=official` (detekt + formatting rules).
 - Dependencies only through `gradle/libs.versions.toml`; shared module settings — convention plugins in `build-logic`.
