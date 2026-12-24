@@ -78,6 +78,8 @@ import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -387,11 +389,13 @@ private fun HeroSlideCard(
                             }
                         }
                         val isFresh = slide.browseTab == BrowseTab.LATEST
+                        val accentBg = yomuAccentContainerColor()
+                        val accentFg = yomuAccentContentColor()
                         Surface(
                             shape = CircleShape,
-                            color = if (isFresh) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f)
+                            color = if (isFresh) accentBg.copy(alpha = 0.88f)
                             else Color.White.copy(alpha = 0.15f),
-                            contentColor = if (isFresh) MaterialTheme.colorScheme.onPrimary
+                            contentColor = if (isFresh) accentFg
                             else Color.White.copy(alpha = 0.92f),
                         ) {
                             Text(
@@ -407,8 +411,8 @@ private fun HeroSlideCard(
                         if (onToggleLibrary == null && inLibrary) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.90f),
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                color = accentBg.copy(alpha = 0.90f),
+                                contentColor = accentFg,
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.BookmarkAdded,
@@ -518,7 +522,7 @@ private fun HeroSlideCard(
                             .size(32.dp)
                             .clip(CircleShape)
                             .background(
-                                if (inLibrary) MaterialTheme.colorScheme.primary.copy(alpha = 0.90f)
+                                if (inLibrary) yomuAccentContainerColor().copy(alpha = 0.90f)
                                 else Color.White.copy(alpha = 0.16f),
                             ),
                         contentAlignment = Alignment.Center,
@@ -526,7 +530,7 @@ private fun HeroSlideCard(
                         BookmarkAnimatedIcon(
                             bookmarked = inLibrary,
                             modifier = Modifier.size(16.dp),
-                            tint = if (inLibrary) MaterialTheme.colorScheme.onPrimary else Color.White,
+                            tint = if (inLibrary) yomuAccentContentColor() else Color.White,
                         )
                     }
                 }

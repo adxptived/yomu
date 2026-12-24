@@ -122,6 +122,8 @@ import app.yomu.core.ui.components.motionItem
 import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import app.yomu.data.source.SourceInfo
 import app.yomu.domain.catalog.SourceViewLayout
 import app.yomu.domain.model.CatalogEntry
@@ -1013,14 +1015,14 @@ internal fun CatalogGridItem(
             )
             if (inLibrary) {
                 Surface(
-                    color = MaterialTheme.colorScheme.primary,
+                    color = yomuAccentContainerColor(),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                 ) {
                     Text(
                         text = "✓",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = yomuAccentContentColor(),
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
@@ -1115,8 +1117,8 @@ internal fun CatalogDetailedListCard(
                 )
                 if (inLibrary) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        color = yomuAccentContainerColor(),
+                        contentColor = yomuAccentContentColor(),
                         shape = CircleShape,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                     ) {

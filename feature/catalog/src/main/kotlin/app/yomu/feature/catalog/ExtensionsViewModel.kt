@@ -11,6 +11,10 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.errorMessage
 import app.yomu.data.source.AvailableExtension
+import app.yomu.data.source.AvailablePackEntry
+import app.yomu.data.source.CatalogPack
+import app.yomu.data.source.CatalogPackManager
+import app.yomu.data.source.CatalogPackRepoState
 import app.yomu.data.source.ExtensionException
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.ExtensionStatus
@@ -62,6 +66,14 @@ sealed interface StorePreview {
     data class Failed(override val input: String, val message: Int, val detail: String?) : StorePreview
 }
 
+/** State of previewing a `yomu-catalog-pack-v1` JSON catalog pack URL. */
+sealed interface CatalogPackPreview {
+    val url: String
+    data class Loading(override val url: String) : CatalogPackPreview
+    data class Ready(override val url: String, val pack: CatalogPack) : CatalogPackPreview
+    data class Failed(override val url: String, val message: String) : CatalogPackPreview
+}
+
 /** Extensions screen: installed (with updates, untrusted and broken ones), available by language, and repositories. */
 class ExtensionsViewModel(
     private val context: Context,
@@ -70,7 +82,73 @@ class ExtensionsViewModel(
     private val sources: SourceManager,
     private val lnPlugins: LnPluginManager? = null,
     internal val batches: ExtensionUpdates = ExtensionUpdates(extensions, app.yomu.core.common.AppScope()),
+    private val catalogPacks: CatalogPackManager? = null,
 ) : ViewModel() {
+    val packRepos: StateFlow<List<CatalogPackRepoState>> = catalogPacks?.repos ?: MutableStateFlow(emptyList())
+    val packAvailable: StateFlow<List<AvailablePackEntry>> = catalogPacks?.available ?: MutableStateFlow(emptyList())
+    private val _packPreview = MutableStateFlow<CatalogPackPreview?>(null)
+    val packPreview: StateFlow<CatalogPackPreview?> = _packPreview.asStateFlow()
+    private var packPreviewJob: Job? = null
+    private val _packInstalling = MutableStateFlow<Set<String>>(emptySet())
+    val packInstalling: StateFlow<Set<String>> = _packInstalling.asStateFlow()
+
+    fun previewCatalogPack(input: String) {
+        val url = input.trim()
+        if (url.isEmpty()) return
+        val manager = catalogPacks ?: return
+        packPreviewJob?.cancel()
+        _packPreview.value = CatalogPackPreview.Loading(url)
+        packPreviewJob = viewModelScope.launch(ScreenErrors) {
+            _packPreview.value = try {
+                val pack = manager.preview(url)
+                ensureActive()
+                CatalogPackPreview.Ready(url, pack)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                CatalogPackPreview.Failed(url, errorMessage(context, e))
+            }
+        }
+    }
+
+    fun dismissPackPreview() {
+        packPreviewJob?.cancel()
+        _packPreview.value = null
+    }
+
+    fun saveCatalogPack(input: String) = viewModelScope.launch(ScreenErrors) {
+        val manager = catalogPacks ?: return@launch
+        val url = input.trim()
+        if (url.isEmpty()) return@launch
+        runCatchingApp {
+            val pack = manager.addPack(url)
+            connected.value = pack.url
+            dismissPackPreview()
+            _events.send(CatalogEvent.Message(R.string.ext_pack_added, pack.name))
+        }.onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun removeCatalogPack(url: String) = viewModelScope.launch(ScreenErrors) {
+        val manager = catalogPacks ?: return@launch
+        runCatchingApp {
+            manager.removePack(url, removeInstalledSources = false)
+            _events.send(CatalogEvent.Message(R.string.ext_pack_removed))
+        }.onFailure { _events.send(CatalogEvent.Failure(it)) }
+    }
+
+    fun installPackEntry(item: AvailablePackEntry) = viewModelScope.launch(ScreenErrors) {
+        val manager = catalogPacks ?: return@launch
+        val key = item.entry.url
+        if (key in _packInstalling.value) return@launch
+        _packInstalling.update { it + key }
+        try {
+            manager.installEntry(item)
+                .onSuccess { _events.send(CatalogEvent.Message(R.string.ext_installed, item.entry.name)) }
+                .onFailure { _events.send(CatalogEvent.Failure(it)) }
+        } finally {
+            _packInstalling.update { it - key }
+        }
+    }
     val lnInstalled: StateFlow<List<LnPlugin>> = lnPlugins?.plugins ?: MutableStateFlow(emptyList())
     val lnRepos: StateFlow<Set<String>> = settings.lnReaderRepos.flow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -318,6 +396,9 @@ class ExtensionsViewModel(
                 if (missing.isNotEmpty()) refreshLnRepos(missing)
             }
         }
+        viewModelScope.launch(ScreenErrors) {
+            catalogPacks?.refreshAll()
+        }
     }
 
     fun refresh() = viewModelScope.launch(ScreenErrors) {
@@ -325,6 +406,7 @@ class ExtensionsViewModel(
         refreshStores()
         val savedLn = lnRepos.value - pausedLn.value
         if (savedLn.isNotEmpty()) refreshLnRepos(savedLn)
+        runCatchingApp { catalogPacks?.refreshAll() }
     }
 
     private suspend fun refreshLnRepos(urls: Collection<String>) {

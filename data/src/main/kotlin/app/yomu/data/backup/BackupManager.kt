@@ -1156,7 +1156,7 @@ class BackupManager(
             "words" -> BackupCategory.WORDS
             "glossary_entries" -> BackupCategory.GLOSSARY
             "sources", "catalog_items", "chapters", "catalog_collections", "extension_repos", "lookup_history",
-            "tracks", "audio_subscriptions",
+            "tracks", "audio_subscriptions", "remote_book_bindings",
             -> BackupCategory.CATALOG
             "reading_sessions" -> BackupCategory.SESSIONS
             else -> BackupCategory.BOOKS
@@ -1177,6 +1177,7 @@ class BackupManager(
             "notes" to listOf("bookId", "createdAt"),
             "glossary_entries" to listOf("bookId", "normalized", "kind"),
             "audio_subscriptions" to listOf("feedUrl"),
+            "remote_book_bindings" to listOf("sourceId", "remoteItemId"),
         )
 
         /** Columns that hold a primary key of another table. */
@@ -1198,13 +1199,14 @@ class BackupManager(
             "tracks" to mapOf("itemId" to "catalog_items", "bookId" to "books"),
             "downloads" to mapOf("chapterId" to "chapters", "itemId" to "catalog_items", "sourceId" to "sources"),
             "audio_subscriptions" to mapOf("bookId" to "books"),
+            "remote_book_bindings" to mapOf("bookId" to "books"),
         )
 
         val TABLES = listOf(
             "books", "authors", "book_authors", "series", "collections", "book_collections", "tags", "book_tags",
             "reading_progress", "chapter_progress", "bookmarks", "highlights", "notes", "words", "glossary_entries",
             "sources", "catalog_items", "chapters", "catalog_collections", "reading_sessions", "extension_repos",
-            "lookup_history", "tracks", "audio_subscriptions",
+            "lookup_history", "tracks", "audio_subscriptions", "remote_book_bindings",
         )
     }
 }

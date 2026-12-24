@@ -31,6 +31,8 @@ import app.yomu.data.catalog.SearchTagSnapshot
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.ExtensionStatus
+import app.yomu.data.source.RemoveSourceResult
+import app.yomu.data.source.RemovedBuiltInSource
 import app.yomu.data.source.SourceHealth
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
@@ -768,7 +770,8 @@ class CatalogSmartFeedViewModel(
         allUnfilteredGroups,
         catalogLanguagesFlow,
         prefsSnapshot,
-    ) { groups, langs, prefs ->
+        settings.preferredContentTypes.flow,
+    ) { groups, langs, prefs, preferredTypes ->
         val hideNsfw = prefs.contentPreference == ContentPreference.SAFE || prefs.hideNsfwInFeed
         groups.filter { group ->
             val s = group.active
@@ -777,11 +780,7 @@ class CatalogSmartFeedViewModel(
                 (s.kind != SourceInfo.Kind.LOCAL || sources.local.isConfigured) &&
                 (s.pinned || sources.isShown(s, langs)) &&
                 (s.capabilities.popular || s.capabilities.latest)
-        }.sortedWith(
-            compareByDescending<GroupedSource> { it.pinned }
-                .thenByDescending { it.lastUsedAt }
-                .thenBy(NaturalOrder) { it.title },
-        )
+        }.sortedWith(hubGroupComparator(preferredTypes))
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val availableHubTypes: StateFlow<List<SourceContent>> = eligibleHubGroups
@@ -1911,7 +1910,28 @@ class CatalogSmartFeedViewModel(
     }
     fun unhideAllSources() = viewModelScope.launch(ScreenErrors) { sources.unhideAll() }
     fun setIncognito(value: Boolean) = viewModelScope.launch(ScreenErrors) { settings.incognito.set(value) }
-    fun removeOpds(id: Long) = viewModelScope.launch(ScreenErrors) { sources.removeOpds(id) }
+    val removedBuiltIns: StateFlow<List<RemovedBuiltInSource>> = sources.removedBuiltIns
+
+    fun removeOpds(id: Long) = removeSource(id)
+
+    fun removeSource(id: Long) = viewModelScope.launch(ScreenErrors) {
+        when (val result = sources.removeSource(id)) {
+            RemoveSourceResult.Removed -> _events.send(CatalogEvent.Message(R.string.source_removed))
+            is RemoveSourceResult.BlockedByLibraryTitles ->
+                _events.send(CatalogEvent.Count(R.plurals.source_remove_blocked_titles, result.count))
+            RemoveSourceResult.NotRemovable -> Unit
+        }
+    }
+
+    fun restoreBuiltInSource(id: Long) = viewModelScope.launch(ScreenErrors) {
+        sources.restoreBuiltInSource(id)
+        _events.send(CatalogEvent.Message(R.string.source_restored))
+    }
+
+    fun restoreAllBuiltInSources() = viewModelScope.launch(ScreenErrors) {
+        sources.restoreAllBuiltInSources()
+        _events.send(CatalogEvent.Message(R.string.source_restored))
+    }
 
     fun configureLocal(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -2487,6 +2507,19 @@ class CatalogSmartFeedViewModel(
 }
 
 internal fun detailPreviewKey(sourceId: Long, url: String): String = "$sourceId:$url"
+
+/**
+ * Ordering for the Discover hub shelves: pinned and recently used sources always come first (preserving existing
+ * users' order), then sources matching [preferredTypes] (defaulting to books and audiobooks on fresh installs),
+ * then natural alphabetical order.
+ */
+internal fun hubGroupComparator(preferredTypes: Set<String>): Comparator<GroupedSource> {
+    val effective = preferredTypes.ifEmpty { setOf(SourceContent.BOOK.name, SourceContent.AUDIO.name) }
+    return compareByDescending<GroupedSource> { it.pinned }
+        .thenByDescending { it.lastUsedAt }
+        .thenBy { if (it.active.content.name in effective) 0 else 1 }
+        .thenBy(NaturalOrder) { it.title }
+}
 
 internal fun GroupedSource.matchesSourceQuery(query: String): Boolean {
     val names = listOf(title) + variants.flatMap { source ->

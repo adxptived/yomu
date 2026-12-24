@@ -82,6 +82,8 @@ import app.yomu.core.ui.components.glassAccentContentColor
 import app.yomu.core.ui.components.glassCardPress
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.roundToInt
@@ -507,8 +509,8 @@ internal fun AboutHeader(version: String, code: Long, onClick: (() -> Unit)? = n
             } else if (icon != null) {
                 Image(icon, null, Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)))
             } else {
-                Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
-                    Text("読", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onPrimary)
+                Box(Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(yomuAccentContainerColor()), contentAlignment = Alignment.Center) {
+                    Text("読", style = MaterialTheme.typography.headlineMedium, color = yomuAccentContentColor())
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {

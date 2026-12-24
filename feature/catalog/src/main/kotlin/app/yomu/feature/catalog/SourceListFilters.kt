@@ -81,6 +81,7 @@ internal fun kindLabel(kind: SourceInfo.Kind): String = stringResource(
         SourceInfo.Kind.EXTENSION -> R.string.source_filter_kind_extension
         SourceInfo.Kind.BUILT_IN -> R.string.source_filter_kind_built_in
         SourceInfo.Kind.OPDS -> R.string.source_filter_kind_opds
+        SourceInfo.Kind.SERVER -> R.string.source_kind_server
         SourceInfo.Kind.LOCAL -> R.string.source_filter_kind_local
     },
 )
@@ -366,7 +367,7 @@ internal fun SourceFilterSheet(
             }
             SheetLabel(stringResource(R.string.source_filter_kind))
             SourceChoices(
-                listOf(SourceInfo.Kind.EXTENSION, SourceInfo.Kind.BUILT_IN, SourceInfo.Kind.OPDS, SourceInfo.Kind.LOCAL),
+                listOf(SourceInfo.Kind.EXTENSION, SourceInfo.Kind.BUILT_IN, SourceInfo.Kind.OPDS, SourceInfo.Kind.SERVER, SourceInfo.Kind.LOCAL),
                 filter.kinds,
                 { kindLabel(it) },
             ) { name -> onUpdate { it.copy(kinds = it.kinds.toggled(name)) } }

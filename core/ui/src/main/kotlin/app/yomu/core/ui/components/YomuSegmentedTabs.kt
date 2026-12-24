@@ -41,6 +41,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -232,6 +234,7 @@ fun YomuSegmentedTabs(
                     val height = size.height - inset * 2
                     drawRoundRect(trackColor, Offset(0f, inset), Size(size.width, height), CornerRadius(height / 2))
                 }
+                .clip(CircleShape)
                 .horizontalScroll(scrollState)
                 .padding(horizontal = 3.dp),
             propagateMinConstraints = true,
@@ -398,12 +401,12 @@ private fun SegmentedTabCell(
                 val badgeBg = if (selected) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    yomuAccentContainerColor()
                 }
                 val badgeFg = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.onPrimary
+                    yomuAccentContentColor()
                 }
                 Text(
                     text = count.toString(),

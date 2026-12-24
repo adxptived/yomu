@@ -29,7 +29,16 @@ data class LnPluginManifest(
     val site: String = "",
     val sha256: String = "",
     val repoUrl: String = "",
-)
+    /** Content type served by this JS plugin: NOVEL (default LNReader), BOOK, AUDIO, or MANGA. */
+    val content: String = "NOVEL",
+) {
+    fun sourceContent(): app.yomu.source.SourceContent = when (content.trim().uppercase()) {
+        "BOOK", "BOOKS" -> app.yomu.source.SourceContent.BOOK
+        "AUDIO", "AUDIOBOOK", "AUDIOBOOKS" -> app.yomu.source.SourceContent.AUDIO
+        "MANGA", "COMIC", "COMICS" -> app.yomu.source.SourceContent.MANGA
+        else -> app.yomu.source.SourceContent.NOVEL
+    }
+}
 
 data class LnPlugin(val manifest: LnPluginManifest, val directory: File)
 

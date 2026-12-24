@@ -59,9 +59,9 @@
     <string name="library_import_subtitle">Добавляйте книги, комиксы, аудиокниги и источники</string>
     <string name="library_import_device">С устройства</string>
     <string name="library_import_online">Каталог и сеть</string>
-    <string name="library_import_files">Файлы (EPUB, PDF, CBZ, CBR, FB2, MOBI, TXT…)</string>
+    <string name="library_import_files">Файлы (EPUB, FB2, PDF, M4B, MP3, CBZ…)</string>
     <string name="library_import_files_title">Файлы</string>
-    <string name="library_import_files_desc">EPUB, PDF, CBZ, CBR, FB2, MOBI, TXT…</string>
+    <string name="library_import_files_desc">EPUB, FB2, PDF, M4B, MP3, CBZ…</string>
     <string name="library_import_folder_book">Папка как одна книга (комикс из картинок или треки аудиокниги)</string>
     <string name="library_import_folder_book_title">Папка как одна книга</string>
     <string name="library_import_folder_book_desc">Картинки комикса или треки аудиокниги</string>
@@ -71,12 +71,24 @@
     <string name="library_import_audio_link_desc">YouTube, RSS подкаста или ссылка на аудио</string>
     <string name="library_find_online">Найти книги в сети</string>
     <string name="library_import_find_online_desc">Свободные книги и тайтлы из каталога</string>
-    <string name="library_add_source">Добавить источник</string>
-    <string name="library_import_add_source_desc">Расширения, OPDS и веб-каталоги</string>
+    <string name="library_add_source">Сервер, подкаст или репозиторий</string>
+    <string name="library_import_add_source_desc">OPDS, RSS-ленты, расширения и каталоги</string>
     <string name="library_sources">Источники</string>
     <string name="details_subscription">Подписка на ленту</string>
     <string name="details_subscription_check">Проверить сейчас</string>
     <string name="details_subscription_stop">Не обновлять</string>
+    <string name="subscriptions_title">Подписки на подкасты</string>
+    <string name="subscriptions_subtitle">Проверяются в фоне автоматически; нажмите на подкаст, чтобы открыть выпуски.</string>
+    <string name="subscriptions_empty_title">Нет подписок на подкасты</string>
+    <string name="subscriptions_empty_text">Подпишитесь на любую RSS или Atom-ленту, чтобы новые выпуски появлялись автоматически.</string>
+    <string name="subscriptions_add_feed">Добавить подкаст</string>
+    <string name="subscriptions_refresh_all">Обновить все</string>
+    <string name="subscriptions_never_checked">Ещё не проверялось</string>
+    <string name="subscriptions_remove_confirm">Отписаться от обновлений «%1$s»? Уже добавленные выпуски останутся в библиотеке.</string>
+    <string name="subscriptions_updated">Добавлены новые выпуски</string>
+    <string name="subscriptions_up_to_date">Новых выпусков нет</string>
+    <string name="subscriptions_refresh_failed">Не удалось обновить ленту</string>
+    <string name="subscriptions_removed">Подписка удалена</string>
 
     <!-- Import report (N01) -->
     <string name="import_report_title">Отчёт импорта</string>
@@ -100,7 +112,7 @@
     <string name="library_continue_page">Стр. %1$d</string>
     <string name="library_continue_chapter">Глава %1$d</string>
     <string name="library_empty_title">Библиотека пуста</string>
-    <string name="library_empty_text">Импортируйте книги и комиксы с устройства или найдите бесплатные книги в каталоге.</string>
+    <string name="library_empty_text">Добавьте книги или аудиокниги с устройства, подключите OPDS-сервер или подкаст, либо откройте источники в каталоге.</string>
     <string name="library_nothing_found">Ничего не найдено</string>
     <string name="library_details">Подробнее</string>
     <string name="library_read_book">Читать</string>

@@ -9,6 +9,8 @@ import app.yomu.data.catalog.HistoryEntry
 import app.yomu.data.catalog.MetadataRepository
 import app.yomu.data.download.DownloadRepository
 import app.yomu.data.source.ExtensionManager
+import app.yomu.data.source.RemoveSourceResult
+import app.yomu.data.source.RemovedBuiltInSource
 import app.yomu.data.source.SourceHealth
 import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.SourceManager
@@ -86,6 +88,8 @@ class CatalogSmartFeedViewModelTest {
     private val newCountFlow = MutableStateFlow(0)
     private val onlineFlow = MutableStateFlow(true)
     private val heroRecentKeysFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val preferredContentTypesFlow = MutableStateFlow<Set<String>>(emptySet())
+    private val removedBuiltInsFlow = MutableStateFlow<List<RemovedBuiltInSource>>(emptyList())
     private var nowMs = 1_000_000_000L
 
     @BeforeEach
@@ -102,6 +106,7 @@ class CatalogSmartFeedViewModelTest {
 
         every { sources.infos } returns infosFlow
         every { sources.ready } returns readyFlow
+        every { sources.removedBuiltIns } returns removedBuiltInsFlow
         every { sources.isShown(any(), any()) } returns true
         every { catalog.health } returns MutableStateFlow<Map<Long, SourceHealth>>(emptyMap())
         every { catalog.observeHistory() } returns historyFlow
@@ -129,6 +134,7 @@ class CatalogSmartFeedViewModelTest {
         }
         every { settings.catalogSourceViewLayout } returns mockPref(viewLayoutFlow)
         every { settings.catalogHeroRecentKeys } returns mockPref(heroRecentKeysFlow)
+        every { settings.preferredContentTypes } returns mockPref(preferredContentTypesFlow)
     }
 
     @AfterEach
@@ -759,6 +765,46 @@ class CatalogSmartFeedViewModelTest {
         assertEquals(SourcesListLayout.LIST, vm.sourcesLayout.first { it == SourcesListLayout.LIST })
         assertFalse(sourceGridFlow.value)
 
+        collector.cancel()
+        vm.clearAndAwaitForTest()
+    }
+
+    @Test
+    fun `hubGroupComparator prioritizes books and audiobooks by default while respecting pinned and recent`() {
+        fun group(id: Long, title: String, content: SourceContent, pinned: Boolean = false, lastUsedAt: Long = 0L): GroupedSource {
+            val info = sourceInfo(id, title, pinned = pinned, lastUsedAt = lastUsedAt).copy(content = content)
+            return GroupedSource(
+                groupKey = "g-$id",
+                title = title,
+                active = info,
+                variants = listOf(info),
+                pinned = pinned,
+                lastUsedAt = lastUsedAt,
+                isNsfw = false,
+            )
+        }
+        val manga = group(1, "AComics", SourceContent.MANGA)
+        val book = group(2, "Project Gutenberg", SourceContent.BOOK)
+        val audio = group(3, "LibriVox", SourceContent.AUDIO)
+        val pinnedManga = group(4, "MangaDex", SourceContent.MANGA, pinned = true)
+
+        val defaultOrder = listOf(manga, book, audio, pinnedManga).sortedWith(hubGroupComparator(emptySet())).map { it.title }
+        assertEquals(listOf("MangaDex", "LibriVox", "Project Gutenberg", "AComics"), defaultOrder)
+
+        val mangaOrder = listOf(manga, book, audio).sortedWith(hubGroupComparator(setOf("MANGA", "NOVEL"))).map { it.title }
+        assertEquals(listOf("AComics", "LibriVox", "Project Gutenberg"), mangaOrder)
+    }
+
+    @Test
+    fun `removeSource emits blocked count event when source still owns saved library titles`() = runTest(dispatcher) {
+        coEvery { sources.removeSource(42L) } returns RemoveSourceResult.BlockedByLibraryTitles(3)
+        val vm = createVm()
+        val events = mutableListOf<CatalogEvent>()
+        val collector = backgroundScope.launch { vm.events.collect { events.add(it) } }
+
+        vm.removeSource(42L)
+
+        assertEquals(listOf(CatalogEvent.Count(R.plurals.source_remove_blocked_titles, 3)), events)
         collector.cancel()
         vm.clearAndAwaitForTest()
     }

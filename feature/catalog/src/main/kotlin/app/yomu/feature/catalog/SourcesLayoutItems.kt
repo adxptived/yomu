@@ -12,6 +12,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,8 +47,12 @@ import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
+import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.YomuListItem
+import app.yomu.core.ui.components.glassAccentContentColor
+import app.yomu.core.ui.components.glassBarControl
+import app.yomu.core.ui.components.glassIndication
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -142,6 +148,7 @@ private fun sourceKindLabel(kind: SourceInfo.Kind): String = when (kind) {
     SourceInfo.Kind.BUILT_IN -> stringResource(R.string.source_kind_builtin)
     SourceInfo.Kind.EXTENSION -> stringResource(R.string.source_kind_extension)
     SourceInfo.Kind.OPDS -> "OPDS"
+    SourceInfo.Kind.SERVER -> stringResource(R.string.source_kind_server)
     SourceInfo.Kind.LOCAL -> stringResource(R.string.source_kind_local)
 }
 
@@ -292,7 +299,7 @@ private fun SourceGroupActionsMenu(
                 onClick = { onDismiss(); onPickFolder() },
             )
         }
-        if (s.kind == SourceInfo.Kind.OPDS) {
+        if (s.removable) {
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             YomuMenuItem(
                 text = stringResource(R.string.source_remove),
@@ -575,7 +582,7 @@ internal fun GroupedSourceCompactRow(
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GlassIconButton(onClick = onPin, modifier = Modifier.size(40.dp)) {
+                GlassIconButton(onClick = onPin) {
                     Icon(
                         if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
@@ -584,7 +591,7 @@ internal fun GroupedSourceCompactRow(
                     )
                 }
                 Box {
-                    GlassIconButton(onClick = { rowMenuOpen = true }, modifier = Modifier.size(40.dp)) {
+                    GlassIconButton(onClick = { rowMenuOpen = true }) {
                         Icon(
                             ActionIcons.More,
                             stringResource(CoreR.string.more),
@@ -707,50 +714,56 @@ internal fun GroupedSourceCard(
                         YomuCheckbox(checked = selected, onCheckedChange = null)
                     } else {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            GlassIconButton(
-                                onClick = onPin,
-                                modifier = Modifier.size(36.dp),
+                            val pinInteraction = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .glassBarControl(
+                                        source = pinInteraction,
+                                        role = GlassFinishRole.Tool,
+                                        accent = group.pinned,
+                                    )
+                                    .clickable(
+                                        interactionSource = pinInteraction,
+                                        indication = glassIndication(),
+                                        role = Role.Button,
+                                        onClick = onPin,
+                                    ),
+                                contentAlignment = Alignment.Center,
                             ) {
+                                Icon(
+                                    if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                    stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                                    modifier = Modifier.size(17.dp),
+                                    tint = if (group.pinned) glassAccentContentColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box {
+                                val menuInteraction = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (group.pinned) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                            else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        .size(36.dp)
+                                        .glassBarControl(
+                                            source = menuInteraction,
+                                            role = GlassFinishRole.Tool,
+                                        )
+                                        .clickable(
+                                            interactionSource = menuInteraction,
+                                            indication = glassIndication(),
+                                            role = Role.Button,
+                                            onClick = { rowMenuOpen = true },
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        if (group.pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                        stringResource(if (group.pinned) R.string.source_unpin else R.string.source_pin),
+                                        ActionIcons.More,
+                                        stringResource(CoreR.string.more),
                                         modifier = Modifier.size(17.dp),
-                                        tint = if (group.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                }
-                            }
-                            Box {
-                                GlassIconButton(
-                                    onClick = { rowMenuOpen = true },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            ActionIcons.More,
-                                            stringResource(CoreR.string.more),
-                                            modifier = Modifier.size(17.dp),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
                                 }
                                 SourceGroupActionsMenu(
                                     expanded = rowMenuOpen,

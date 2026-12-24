@@ -864,6 +864,8 @@
     <string name="set_notify_kinds">Уведомлять о</string>
     <string name="set_notify_new_chapters">Новых главах</string>
     <string name="set_notify_new_chapters_sum">Тайтлы библиотеки, в которых после проверки появились новые главы</string>
+    <string name="set_notify_podcast_episodes">Новых выпусках подкастов</string>
+    <string name="set_notify_podcast_episodes_sum">Подписки на RSS-ленты и подкасты, в которых вышли новые выпуски</string>
     <string name="set_notify_downloads">Загрузках</string>
     <string name="set_notify_downloads_sum">Завершённые, неудачные или приостановленные загрузки (прогресс во время загрузки виден всегда)</string>
     <string name="set_notify_sync">Проблемах синхронизации</string>

@@ -724,8 +724,8 @@
     <string name="connection_feed_url">Feed address (URL)</string>
     <string name="connection_feed_placeholder">https://example.org/feed.xml</string>
     <string name="connection_help_feed">An RSS or Atom feed with audio episodes. After adding, the feed is checked once a day and new episodes appear in the audiobook without moving your place.</string>
-    <string name="connection_help_opds">An OPDS address is a link to a catalog. It is usually the server address with /opds at the end: Calibre, Standard Ebooks, Flibusta, your own server.</string>
-    <string name="connection_help_audio">A file, a podcast feed or a YouTube link. It is imported once as an audiobook; a subscription that updates itself is not available yet.</string>
+    <string name="connection_help_opds">An OPDS address is a link to a catalog. It is usually the server address with /opds at the end: Calibre, Calibre-Web, Kavita, ImWerden, or your own server.</string>
+    <string name="connection_help_audio">A direct audio file, YouTube link, or RSS/Atom podcast feed. Podcast feeds subscribe automatically and check for new episodes.</string>
     <string name="connection_signin">The server needs a login</string>
     <string name="connection_check">Check connection</string>
     <string name="connection_checking">Checking the address…</string>
@@ -760,7 +760,7 @@
     <string name="connection_imported_text">Added: %1$d · already in the library: %2$d · failed: %3$d</string>
     <string name="connection_import_more">Import more</string>
     <string name="connection_handoff_extension">Extensions are installed on the Extensions screen: add a repository, then install the sources you need.</string>
-    <string name="connection_handoff_rss">A podcast feed is imported once as an audiobook from the library\'s Add sheet; a subscription that updates itself is not available yet.</string>
+    <string name="connection_handoff_rss">Paste a podcast RSS or Atom feed address to subscribe and receive new episodes automatically.</string>
     <string name="connection_handoff_files">Files are added from the library\'s Add sheet; the import report lists every file, including the ones that failed.</string>
     <string name="connection_handoff_folder">A folder is added from the library\'s Add sheet: as one image book or as a folder to scan for books.</string>
     <string name="connection_handoff_generic">This way is handled elsewhere in the app.</string>
@@ -1030,7 +1030,7 @@
     <string name="source_reset">Reset this screen</string>
     <string name="source_reset_all">Reset all views</string>
     <string name="source_link">Source link</string>
-    <string name="source_repo_hint">Check a manga or LNReader package index</string>
+    <string name="source_repo_hint">APK extensions, JS plugins, or OPDS/RSS catalog packs</string>
     <string name="source_add_repo">Add repository</string>
     <string name="webview_back">Back on site</string>
     <string name="webview_dock">Move page below toolbar</string>

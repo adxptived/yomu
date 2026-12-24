@@ -352,6 +352,8 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
                         miniSwipedAway = true
                         audio.stop()
                     },
+                    backdrop = navBackdrop.takeIf { captureBackdrop && adaptive == NavigationSuiteType.NavigationBar && barVisible },
+                    translucentFallback = !captureBackdrop || !barVisible,
                 )
             }
         }
@@ -384,7 +386,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
 }
 
 /** Room the mini player needs above the floating navigation bar (cover row and the seek line). */
-private val MINI_PLAYER_ROOM = 88.dp
+private val MINI_PLAYER_ROOM = 74.dp
 
 /** The mini player alone collects the moving position, so the rest of the shell does not recompose every second. */
 @Composable
@@ -395,6 +397,8 @@ private fun MiniPlayer(
     onSwipeUp: () -> Unit,
     onSwipeDown: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    translucentFallback: Boolean = false,
 ) {
     val live by audio.miniState.collectAsStateWithLifecycle(np)
     NowPlayingBar(
@@ -406,6 +410,8 @@ private fun MiniPlayer(
         onSwipeUp = onSwipeUp,
         onSwipeDown = onSwipeDown,
         modifier = modifier,
+        backdrop = backdrop,
+        translucentFallback = translucentFallback,
     )
 }
 

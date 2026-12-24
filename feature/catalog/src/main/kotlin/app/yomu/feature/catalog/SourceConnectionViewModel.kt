@@ -13,6 +13,7 @@ import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.library.ImportOutcome
 import app.yomu.data.library.ImportService
 import app.yomu.data.source.SourceManager
+import app.yomu.data.source.audiobookshelf.AudiobookshelfClient
 import app.yomu.source.ConnectionKind
 import app.yomu.source.ConnectionProbe
 import app.yomu.source.ProbeResult
@@ -54,6 +55,7 @@ class SourceConnectionViewModel(
     private val audiobooks: AudiobookStore,
     private val subscriptions: AudioSubscriptionRepository,
     private val importer: ImportService,
+    private val httpClient: () -> okhttp3.OkHttpClient = { app.yomu.source.SourceNetwork.client },
 ) : ViewModel() {
     private val _state = MutableStateFlow(SourceConnectionFlow.initial)
     val state: StateFlow<SourceConnectionState> = _state
@@ -78,8 +80,14 @@ class SourceConnectionViewModel(
 
     fun setLogin(enabled: Boolean) = _state.update { SourceConnectionFlow.setLogin(it, enabled) }
 
-    fun editAddress(address: String? = null, username: String? = null, password: String? = null) = _state.update {
-        SourceConnectionFlow.editAddress(it, address ?: it.address, username ?: it.username, password ?: it.password)
+    fun editAddress(address: String? = null, username: String? = null, password: String? = null, apiKey: String? = null) = _state.update {
+        SourceConnectionFlow.editAddress(
+            it,
+            address ?: it.address,
+            username ?: it.username,
+            password ?: it.password,
+            apiKey ?: it.apiKey,
+        )
     }
 
     fun back() {
@@ -102,8 +110,8 @@ class SourceConnectionViewModel(
         if (next.method == null) {
             SourceConnectionFlow.detectRepoLink(rawAddress)?.let { repo ->
                 val isNovel = repo.kind == RepoLinkKind.LNREADER
-                ExtensionRepoHandoff.set(repo.url, isNovel)
-                _state.update { SourceConnectionFlow.extensionRepoDetected(it, repo.url, isNovel) }
+                ExtensionRepoHandoff.set(repo.url, repo.kind)
+                _state.update { SourceConnectionFlow.extensionRepoDetected(it, repo.url, isNovel, repo.kind) }
                 _events.trySend(SourceConnectionEvent.OpenExtensionRepo(repo.url, isNovel))
                 return
             }
@@ -141,6 +149,66 @@ class SourceConnectionViewModel(
             return
         }
 
+        if (next.method == ConnectionMethod.AUDIOBOOKSHELF) {
+            ConnectionProbe.validateUrl(probeUrl)?.let { invalid ->
+                _state.update { SourceConnectionFlow.checked(it, invalid) }
+                return
+            }
+            checkJob = viewModelScope.launch(ScreenErrors) {
+                val cleanUrl = probeUrl.trim().trimEnd('/')
+                val key = next.apiKey.trim()
+                val user = next.username.trim()
+                val pass = next.password
+                val outcome = try {
+                    when {
+                        key.isNotEmpty() -> {
+                            val auth = AudiobookshelfClient.authorize(cleanUrl, key, httpClient)
+                            val libs = AudiobookshelfClient(cleanUrl, auth.token, httpClient).libraries()
+                            Triple(
+                                ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
+                                auth.token,
+                                sources.existingAudiobookshelf(cleanUrl),
+                            )
+                        }
+                        user.isNotEmpty() -> {
+                            val auth = AudiobookshelfClient.login(cleanUrl, user, pass, httpClient)
+                            val libs = AudiobookshelfClient(cleanUrl, auth.token, httpClient).libraries()
+                            Triple(
+                                ProbeResult.Recognised(ConnectionKind.AUDIOBOOKSHELF, title = auth.serverName ?: "Audiobookshelf", sampleItems = libs.size),
+                                auth.token,
+                                sources.existingAudiobookshelf(cleanUrl),
+                            )
+                        }
+                        else -> {
+                            val alive = AudiobookshelfClient.ping(cleanUrl, httpClient)
+                            Triple(if (alive) ProbeResult.NeedsAuth else ProbeResult.NetworkError, null, null)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val res = if (e.message?.contains("Invalid", ignoreCase = true) == true || e.message?.contains("401") == true) {
+                        ProbeResult.NeedsAuth
+                    } else {
+                        ProbeResult.NetworkError
+                    }
+                    Triple(res, null, null)
+                }
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                _state.update {
+                    if (it.step is ConnectionStep.Probing && it.checkedAddress == probing.address) {
+                        SourceConnectionFlow.detected(
+                            it.normalized(cleanUrl).copy(absToken = outcome.second, existingCatalog = outcome.third),
+                            outcome.first,
+                        )
+                    } else {
+                        it
+                    }
+                }
+            }
+            return
+        }
+
         if (next.method == ConnectionMethod.AUDIO_LINK) {
             ConnectionProbe.validateUrl(probeUrl)?.let { invalid ->
                 _state.update { SourceConnectionFlow.checked(it, invalid) }
@@ -149,11 +217,14 @@ class SourceConnectionViewModel(
         }
 
         checkJob = viewModelScope.launch(ScreenErrors) {
+            val login = next.loginFor(probeUrl)
             val result = catalog.probeConnection(
                 url = probeUrl,
-                username = next.loginFor(probeUrl)?.username,
-                password = next.loginFor(probeUrl)?.password,
+                username = login?.username?.ifBlank { null },
+                password = login?.password?.ifBlank { null },
                 supported = supported(next.method),
+                apiKey = login?.apiKey?.ifBlank { null },
+                discoverOpdsPath = next.method == null || next.method == ConnectionMethod.OPDS,
             )
             val resolved = if (
                 next.method == ConnectionMethod.AUDIO_LINK &&
@@ -164,15 +235,16 @@ class SourceConnectionViewModel(
             } else {
                 result
             }
+            val finalUrl = (resolved as? ProbeResult.Recognised)?.resolvedUrl ?: probeUrl
             val existing = if (resolved is ProbeResult.Recognised && resolved.kind == ConnectionKind.OPDS) {
-                sources.existingOpds(probeUrl)
+                sources.existingOpds(finalUrl)
             } else null
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             // A late answer to an address the user already replaced must not overwrite the current one.
             _state.update {
                 if (it.step is ConnectionStep.Probing && it.checkedAddress == probing.address) {
                     SourceConnectionFlow.detected(
-                        it.normalized(probeUrl).copy(existingCatalog = existing),
+                        it.normalized(finalUrl).copy(existingCatalog = existing),
                         resolved,
                     )
                 } else {
@@ -217,8 +289,9 @@ class SourceConnectionViewModel(
     fun save(catalogName: String = "") {
         if (saveJob?.isActive == true) return
         val next = SourceConnectionFlow.startSave(_state.value) ?: return
-        val name = catalogName.trim().takeIf { next.method == ConnectionMethod.OPDS && it.isNotEmpty() }
-            ?: SourceConnectionFlow.suggestedName(next)
+        val name = catalogName.trim().takeIf {
+            (next.method == ConnectionMethod.OPDS || next.method == ConnectionMethod.AUDIOBOOKSHELF) && it.isNotEmpty()
+        } ?: SourceConnectionFlow.suggestedName(next)
         _state.value = next
         saveJob = viewModelScope.launch(ScreenErrors) {
             withContext(NonCancellable) {
@@ -229,13 +302,29 @@ class SourceConnectionViewModel(
                         ConnectionMethod.OPDS -> {
                             // The probe already answered for this address; the source is saved with the same name the
                             // preview showed.
+                            val login = next.loginFor(next.checkedAddress)
                             sourceId = next.existingCatalog ?: sources.addOpds(
                                 name = name,
                                 url = next.checkedAddress,
-                                username = next.loginFor(next.checkedAddress)?.username,
-                                password = next.loginFor(next.checkedAddress)?.password,
+                                username = login?.username?.ifBlank { null },
+                                password = login?.password?.ifBlank { null },
                                 preserveExisting = true,
+                                apiKey = login?.apiKey?.ifBlank { null },
                             )
+                            bookId = null
+                        }
+                        ConnectionMethod.AUDIOBOOKSHELF -> {
+                            val token = next.absToken?.takeIf { it.isNotBlank() }
+                                ?: next.apiKey.trim().takeIf { it.isNotEmpty() }
+                            sourceId = if (token != null) {
+                                sources.addAudiobookshelf(
+                                    name = name,
+                                    url = next.checkedAddress,
+                                    token = token,
+                                )
+                            } else {
+                                next.existingCatalog ?: throw IllegalStateException("Audiobookshelf sign-in required")
+                            }
                             bookId = null
                         }
                         ConnectionMethod.AUDIO_LINK -> {

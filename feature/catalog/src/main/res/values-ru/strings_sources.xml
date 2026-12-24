@@ -19,7 +19,7 @@
     <string name="connection_connect">Подключить</string>
     <string name="connection_quick_choices">Или выберите тип источника</string>
     <string name="connection_card_extensions_title">Расширения и плагины ранобэ</string>
-    <string name="connection_card_extensions_hint">Источники манги, комиксов и ранобэ</string>
+    <string name="connection_card_extensions_hint">Источники книг, аудио, манги и ранобэ</string>
     <string name="connection_card_opds_title">OPDS / Каталог книг</string>
     <string name="connection_card_opds_hint">Ссылка и вход для Calibre, Standard Ebooks и серверов</string>
     <string name="connection_card_audio_title">YouTube / Подкаст / Аудио</string>
@@ -41,8 +41,8 @@
 
     <!-- Расширения и плагины ранобэ -->
     <string name="ext_scope_all">Все</string>
-    <string name="ext_scope_manga">Расширения манги</string>
-    <string name="ext_scope_novels">Плагины ранобэ</string>
+    <string name="ext_scope_manga">Манга</string>
+    <string name="ext_scope_novels">Ранобэ</string>
     <string name="ext_ln_installed_header">Плагины ранобэ (LNReader JS)</string>
     <string name="ext_ln_discover_title">Источники ранобэ (LNReader JS)</string>
     <string name="ext_ln_discover_hint">Добавьте репозиторий plugins.min.json во вкладке «Репозитории», чтобы устанавливать источники ранобэ.</string>
@@ -52,4 +52,86 @@
     <string name="ext_repo_section_ln">Репозитории плагинов ранобэ (LNReader JS)</string>
     <string name="ext_repos_jump_manga">Репо манги</string>
     <string name="ext_repos_jump_novels">Репо ранобэ</string>
+
+    <!-- Удаление и возврат встроенных источников -->
+    <string name="source_remove_builtin_confirm">Удалить «%1$s» из каталога? Скачанные книги останутся в библиотеке, а источник можно вернуть в любой момент в списке источников.</string>
+    <plurals name="source_remove_blocked_titles">
+        <item quantity="one">Нельзя удалить: в библиотеке %d сохранённый тайтл. Скройте источник или сначала удалите тайтл.</item>
+        <item quantity="few">Нельзя удалить: в библиотеке %d сохранённых тайтла. Скройте источник или сначала удалите их.</item>
+        <item quantity="many">Нельзя удалить: в библиотеке %d сохранённых тайтлов. Скройте источник или сначала удалите их.</item>
+        <item quantity="other">Нельзя удалить: в библиотеке %d сохранённых тайтлов. Скройте источник или сначала удалите их.</item>
+    </plurals>
+    <string name="source_removed_builtin_header">Удалённые встроенные</string>
+    <string name="source_restore_action">Вернуть</string>
+    <string name="source_restore_all">Вернуть все</string>
+    <string name="source_removed">Источник удалён</string>
+    <string name="source_restored">Источник возвращён</string>
+
+    <!-- OPDS v2 авторизация и шаблоны -->
+    <string name="opds_api_key">API-ключ (необязательно)</string>
+    <string name="opds_api_key_hint">X-API-Key для Komga и серверов с токеном</string>
+    <string name="opds_quick_templates">Примеры и открытые каталоги</string>
+
+    <!-- Единые репозитории и JSON-подборки -->
+    <string name="ext_scope_books_audio">Книги</string>
+    <string name="ext_repo_tab_pack">OPDS / RSS</string>
+    <string name="ext_repo_section_packs">Подборки каталогов (OPDS / RSS)</string>
+    <string name="ext_pack_available_header">Книги и аудиокниги (подборки)</string>
+    <string name="ext_pack_added">Подборка «%1$s» добавлена</string>
+    <string name="ext_pack_removed">Подборка удалена</string>
+    <string name="ext_pack_remove_confirm">Удалить подборку «%1$s»? Уже добавленные каталоги останутся в списке источников.</string>
+    <plurals name="ext_pack_entry_count">
+        <item quantity="one">%d каталог в подборке</item>
+        <item quantity="few">%d каталога в подборке</item>
+        <item quantity="many">%d каталогов в подборке</item>
+        <item quantity="other">%d каталога в подборке</item>
+    </plurals>
+    <string name="ext_pack_requires_auth">Нужен вход</string>
+
+    <!-- Личные серверы и Audiobookshelf -->
+    <string name="source_kind_server">Сервер</string>
+    <string name="connection_card_abs_title">Audiobookshelf</string>
+    <string name="connection_card_abs_hint">Домашний сервер аудиокниг, подкастов и синк прогресса</string>
+    <string name="connection_kind_audiobookshelf">Сервер Audiobookshelf</string>
+    <string name="connection_help_abs">Введите адрес сервера Audiobookshelf и войдите по логину с паролем или API-токену.</string>
+    <string name="connection_abs_placeholder">http://192.168.1.10:13378</string>
+    <string name="connection_abs_url">Адрес сервера (URL)</string>
+    <string name="connection_abs_token_label">API-токен (необязательно)</string>
+    <string name="connection_abs_token_hint">API-токен из настроек Audiobookshelf</string>
+
+    <!-- Встроенный гайд по источникам -->
+    <string name="sources_guide_chip">Гайд</string>
+    <string name="sources_guide_menu">Как добавить источники</string>
+    <string name="sources_guide_title">Как добавлять источники</string>
+    <string name="sources_guide_subtitle">Краткая инструкция по каждому типу источников в Yomu.</string>
+    <string name="sources_guide_auto_title">Быстрый способ: просто вставьте ссылку</string>
+    <string name="sources_guide_auto_body">На вкладке «Источники» оставьте режим «Авто» и вставьте любую ссылку. Yomu сам определит OPDS-каталог, RSS-подкаст, Audiobookshelf, подборку каталогов или репозиторий расширений.</string>
+    <string name="sources_guide_group_books_audio">Книги и аудиокниги</string>
+    <string name="sources_guide_group_manga_novels">Манга и ранобэ</string>
+    <string name="sources_guide_local_title">Локальные файлы, папки и «Поделиться»</string>
+    <string name="sources_guide_local_body">Нажмите значок папки рядом с полем ссылки (или импорт в Библиотеке), чтобы выбрать папку или файлы. Также можно отправить любой файл из другого приложения через «Поделиться → Yomu».</string>
+    <string name="sources_guide_local_example">EPUB · FB2 · PDF · DJVU · CBZ · MP3 · M4B · FLAC · WAV</string>
+    <string name="sources_guide_opds_title">OPDS-каталоги книг</string>
+    <string name="sources_guide_opds_body">Вставьте ссылку на OPDS 1.2/2.0 (открытые библиотеки, Calibre-Web, Komga, Kavita). Для закрытых серверов включите вход по логину/паролю или X-API-Key.</string>
+    <string name="sources_guide_opds_example">https://openlibrary.org/opds/ · https://server/opds</string>
+    <string name="sources_guide_packs_title">Подборки каталогов (Catalog Packs JSON)</string>
+    <string name="sources_guide_packs_body">Вставьте ссылку на JSON-подборку в поле ссылки или в «Репозитории», чтобы загрузить список каталогов книг и аудио, а затем добавьте нужные в «Доступные → Книги».</string>
+    <string name="sources_guide_packs_example">https://…/catalog-pack.json</string>
+    <string name="sources_guide_audio_title">Подкасты (RSS), YouTube и аудиоссылки</string>
+    <string name="sources_guide_audio_body">Вставьте RSS/Atom-ленту подкаста, ссылку на видео, плейлист или канал YouTube либо прямой аудиофайл. Подписками можно управлять в Библиотеке, а уведомления включаются в «Настройки → Уведомления».</string>
+    <string name="sources_guide_audio_example">https://…/feed.xml · youtube.com/watch?v=…</string>
+    <string name="sources_guide_abs_title">Сервер Audiobookshelf</string>
+    <string name="sources_guide_abs_body">Укажите адрес домашнего сервера Audiobookshelf и войдите по логину с паролем или API-токену. Обложки, стриминг и прогресс прослушивания синхронизируются автоматически.</string>
+    <string name="sources_guide_abs_example">http://192.168.1.10:13378</string>
+    <string name="sources_guide_manga_title">Расширения манги (APK / Tachiyomi)</string>
+    <string name="sources_guide_manga_body">Вставьте ссылку на репозиторий index.min.json в поле ссылки или «Репозитории», затем установите нужные источники в «Доступные → Манга». Готовый .apk можно поставить через «⋮ → Установить из файла».</string>
+    <string name="sources_guide_manga_example">https://…/index.min.json · .apk</string>
+    <string name="sources_guide_novels_title">Плагины ранобэ (LNReader JS)</string>
+    <string name="sources_guide_novels_body">Вставьте ссылку на репозиторий plugins.min.json в поле ссылки или «Репозитории», а затем выберите нужные источники в «Доступные → Ранобэ».</string>
+    <string name="sources_guide_novels_example">https://…/plugins.min.json</string>
+    <string name="sources_guide_action_folder">Выбрать папку</string>
+    <string name="sources_guide_action_connect">Подключить</string>
+    <string name="sources_guide_action_audio">Добавить аудио</string>
+    <string name="sources_guide_action_repos">Репозитории</string>
+    <string name="sources_guide_action_available">Доступные</string>
 </resources>

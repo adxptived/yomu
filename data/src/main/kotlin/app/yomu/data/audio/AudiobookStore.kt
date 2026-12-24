@@ -175,7 +175,11 @@ class AudiobookStore(
     // ---------------------------------------------------------------- adding
 
     /** Adds an audiobook described by [manifest]; a book from the same source is not added twice. */
-    suspend fun add(manifest: AudiobookManifest, cover: ByteArray? = null): ImportOutcome = withContext(Dispatchers.IO) {
+    suspend fun add(
+        manifest: AudiobookManifest,
+        cover: ByteArray? = null,
+        coverHeaders: Map<String, String> = emptyMap(),
+    ): ImportOutcome = withContext(Dispatchers.IO) {
         require(manifest.tracks.isNotEmpty()) { "An audiobook needs tracks" }
         val hash = "yaudio:" + sha1(manifest.sourceUrl ?: manifest.tracks.joinToString("\n") { it.uri })
         books.findByHash(hash)?.let { return@withContext ImportOutcome.Duplicate(manifest.title, it) }
@@ -187,7 +191,7 @@ class AudiobookStore(
             file.delete()
             throw e
         }
-        (cover ?: manifest.coverUrl?.let(::download))?.let { runCatching { books.setCover(id, it) } }
+        (cover ?: manifest.coverUrl?.let { download(it, coverHeaders) })?.let { runCatching { books.setCover(id, it) } }
         ImportOutcome.Added(manifest.title, id)
     }
 
@@ -229,6 +233,33 @@ class AudiobookStore(
         }
     }
 
+    /**
+     * Combines multiple picked audio files into a single multi-track audiobook in app storage, preserving their natural
+     * filename order. Cleans up the directory if the audiobook is a duplicate or copying fails.
+     */
+    suspend fun addFiles(files: List<Pair<String, Uri>>, title: String): ImportOutcome = withContext(Dispatchers.IO) {
+        if (files.isEmpty()) throw AppError.UnsupportedFormat("audio")
+        val target = File(dir, UUID.randomUUID().toString()).apply { mkdirs() }
+        try {
+            val sorted = files.sortedWith { a, b -> NaturalOrder.compare(a.first, b.first) }
+            val budget = ImportBudget(ImportLimits(maxTotalBytes = MAX_ZIP_BYTES, maxEntryBytes = MAX_ZIP_BYTES))
+            sorted.forEachIndexed { idx, (rawName, uri) ->
+                val safeName = rawName.replace(Regex("""[\\/:*?"<>|]"""), "_").ifBlank { "track_${idx + 1}.mp3" }
+                val dest = File(target, "%03d_%s".format(idx + 1, safeName))
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { out -> input.copyToBudgeted(out, budget) }
+                } ?: throw IOException("Cannot read $rawName")
+            }
+            val cleanTitle = title.trim().ifBlank { sorted.first().first.substringBeforeLast('.') }
+            val outcome = addFolder(Uri.fromFile(target), cleanTitle, linked = false)
+            if (outcome !is ImportOutcome.Added) target.deleteRecursively()
+            outcome
+        } catch (e: Exception) {
+            target.deleteRecursively()
+            throw e
+        }
+    }
+
     // ---------------------------------------------------------------- links
 
     /**
@@ -244,9 +275,16 @@ class AudiobookStore(
     }
 
     /** "Listen online" of a catalog book: a feed or an audio file, named and pictured like the catalog title. */
-    suspend fun addStream(url: String, title: String, author: String?, coverUrl: String?, description: String?): ImportOutcome = withContext(Dispatchers.IO) {
+    suspend fun addStream(
+        url: String,
+        title: String,
+        author: String?,
+        coverUrl: String?,
+        description: String?,
+        headers: Map<String, String> = emptyMap(),
+    ): ImportOutcome = withContext(Dispatchers.IO) {
         val ref = YouTubeClient.parseUrl(url)
-        val m = ref?.let { youtube(it) } ?: resolve(url, title)
+        val m = ref?.let { youtube(it) } ?: resolve(url, title, headers = headers)
         add(
             m.copy(
                 title = title,
@@ -256,6 +294,7 @@ class AudiobookStore(
                 origin = if (ref != null) AudioOrigin.YOUTUBE else AudioOrigin.CATALOG,
                 sourceUrl = url,
             ),
+            coverHeaders = headers,
         )
     }
 
@@ -277,8 +316,10 @@ class AudiobookStore(
     }
 
     /** A direct audio file, a feed, or a page linking one of them. */
-    private fun resolve(url: String, title: String?, depth: Int = 0): AudiobookManifest {
-        val request = Request.Builder().url(url).build()
+    private fun resolve(url: String, title: String?, depth: Int = 0, headers: Map<String, String> = emptyMap()): AudiobookManifest {
+        val request = Request.Builder().url(url).apply {
+            headers.forEach { (k, v) -> header(k, v) }
+        }.build()
         client().newCall(request).execute().use { r ->
             if (!r.isSuccessful) throw AppError.Http(r.code)
             val type = r.body.contentType()?.toString().orEmpty().lowercase()
@@ -307,8 +348,11 @@ class AudiobookStore(
 
     // ---------------------------------------------------------------- helpers
 
-    private fun download(url: String): ByteArray? = runCatching {
-        client().newCall(Request.Builder().url(url).build()).execute().use {
+    private fun download(url: String, headers: Map<String, String> = emptyMap()): ByteArray? = runCatching {
+        val req = Request.Builder().url(url).apply {
+            headers.forEach { (k, v) -> header(k, v) }
+        }.build()
+        client().newCall(req).execute().use {
             if (it.isSuccessful) it.body.byteStream().use { stream -> stream.readBounded(MAX_COVER_BYTES) } else null
         }
     }.onFailure { Timber.d(it, "Cover download failed") }.getOrNull()

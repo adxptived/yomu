@@ -53,9 +53,9 @@
     <string name="library_import_subtitle">Add books, comics, audiobooks or sources</string>
     <string name="library_import_device">From this device</string>
     <string name="library_import_online">Catalog and online</string>
-    <string name="library_import_files">Files (EPUB, PDF, CBZ, CBR, FB2, MOBI, TXT…)</string>
+    <string name="library_import_files">Files (EPUB, FB2, PDF, M4B, MP3, CBZ…)</string>
     <string name="library_import_files_title">Files</string>
-    <string name="library_import_files_desc">EPUB, PDF, CBZ, CBR, FB2, MOBI, TXT…</string>
+    <string name="library_import_files_desc">EPUB, FB2, PDF, M4B, MP3, CBZ…</string>
     <string name="library_import_folder_book">Folder as one book (comic images or audiobook tracks)</string>
     <string name="library_import_folder_book_title">Folder as one book</string>
     <string name="library_import_folder_book_desc">Comic images or audiobook tracks</string>
@@ -65,12 +65,24 @@
     <string name="library_import_audio_link_desc">YouTube, podcast RSS or audio URL</string>
     <string name="library_find_online">Find books online</string>
     <string name="library_import_find_online_desc">Browse free and catalog titles</string>
-    <string name="library_add_source">Add a source</string>
-    <string name="library_import_add_source_desc">Extensions, OPDS or web catalogs</string>
+    <string name="library_add_source">Add a server, feed or repo</string>
+    <string name="library_import_add_source_desc">OPDS, RSS podcasts, extensions and catalogs</string>
     <string name="library_sources">Sources</string>
     <string name="details_subscription">Feed subscription</string>
     <string name="details_subscription_check">Check now</string>
     <string name="details_subscription_stop">Stop updating</string>
+    <string name="subscriptions_title">Podcast subscriptions</string>
+    <string name="subscriptions_subtitle">Checked automatically in the background; tap a feed to open its episodes.</string>
+    <string name="subscriptions_empty_title">No podcast subscriptions</string>
+    <string name="subscriptions_empty_text">Subscribe to any RSS or Atom podcast feed to receive new episodes automatically.</string>
+    <string name="subscriptions_add_feed">Add podcast feed</string>
+    <string name="subscriptions_refresh_all">Refresh all</string>
+    <string name="subscriptions_never_checked">Not checked yet</string>
+    <string name="subscriptions_remove_confirm">Stop checking “%1$s” for new episodes? Already added episodes stay in your library.</string>
+    <string name="subscriptions_updated">New episodes added</string>
+    <string name="subscriptions_up_to_date">All feeds are up to date</string>
+    <string name="subscriptions_refresh_failed">Could not refresh the feed</string>
+    <string name="subscriptions_removed">Subscription removed</string>
 
     <!-- Import report (N01) -->
     <string name="import_report_title">Import report</string>
@@ -94,7 +106,7 @@
     <string name="library_continue_page">Page %1$d</string>
     <string name="library_continue_chapter">Chapter %1$d</string>
     <string name="library_empty_title">Your library is empty</string>
-    <string name="library_empty_text">Import books and comics from the device or find free books in the catalog.</string>
+    <string name="library_empty_text">Add books or audiobooks from your device, connect an OPDS server or podcast feed, or browse sources in the catalog.</string>
     <string name="library_nothing_found">Nothing found</string>
     <string name="library_details">Details</string>
     <string name="library_read_book">Read</string>

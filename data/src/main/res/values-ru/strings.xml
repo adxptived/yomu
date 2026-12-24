@@ -17,6 +17,19 @@
         <item quantity="many">%1$d новых глав: %2$s</item>
         <item quantity="other">%1$d новых глав: %2$s</item>
     </plurals>
+    <string name="notif_podcast_episodes">Новые выпуски подкастов</string>
+    <plurals name="notif_podcast_episodes_text">
+        <item quantity="one">%1$d новый выпуск: %2$s</item>
+        <item quantity="few">%1$d новых выпуска: %2$s</item>
+        <item quantity="many">%1$d новых выпусков: %2$s</item>
+        <item quantity="other">%1$d новых выпуска: %2$s</item>
+    </plurals>
+    <plurals name="notif_podcast_episodes_only">
+        <item quantity="one">%d новый выпуск</item>
+        <item quantity="few">%d новых выпуска</item>
+        <item quantity="many">%d новых выпусков</item>
+        <item quantity="other">%d новых выпуска</item>
+    </plurals>
     <string name="notif_backup_done">Резервная копия создана</string>
     <string name="notif_backup_failed">Не удалось создать резервную копию</string>
     <string name="notif_sync_failed">Синхронизация не удалась</string>

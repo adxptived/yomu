@@ -259,6 +259,9 @@ class AppSettings(
     /** Kinds of notifications switched off (names of data.work.NotifyKind); they still appear in the in-app list. */
     val notifyDisabled = stringSet("notify_disabled")
 
+    /** Opt-in notifications for newly discovered RSS/podcast episodes (off by default). */
+    val notifyAudioEpisodes = bool("notify_audio_episodes", false)
+
     /** Quiet hours: notifications arrive without sound or vibration from [quietFrom] to [quietTo] (hours). */
     val quietHours = bool("quiet_hours", false)
     val quietFrom = int("quiet_from", 22)
@@ -317,6 +320,12 @@ class AppSettings(
 
     /** Bundled extensions the user uninstalled: they are not copied back on the next start. */
     val removedBundledExtensions = stringSet("removed_bundled_extensions")
+
+    /** Built-in sources (ids) removed by the user: excluded from catalog and search until restored. */
+    val removedBuiltInSources = stringSet("removed_builtin_sources")
+
+    /** Content types prioritized in the Discover hub before specific sources are pinned or used. */
+    val preferredContentTypes = stringSet("preferred_content_types")
 
     /** Sources (ids) the user hid from the catalog and the global search. */
     val hiddenSources = stringSet("hidden_sources")

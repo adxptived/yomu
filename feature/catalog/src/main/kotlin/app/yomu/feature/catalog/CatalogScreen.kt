@@ -800,7 +800,7 @@ private fun SourcesTab(
                         row()
                     }
                 }
-                if (s.kind == SourceInfo.Kind.OPDS) {
+                if (s.removable) {
                     SettingsGroup {
                         SheetAction(ActionIcons.Delete, stringResource(R.string.source_remove), destructive = true) { removeFor = s; menuFor = null }
                     }
@@ -809,9 +809,14 @@ private fun SourcesTab(
         }
     }
     removeFor?.let { s ->
+        val messageRes = if (s.kind == SourceInfo.Kind.BUILT_IN) {
+            R.string.source_remove_builtin_confirm
+        } else {
+            R.string.source_remove_confirm
+        }
         ConfirmDialog(
             title = stringResource(R.string.source_remove),
-            text = stringResource(R.string.source_remove_confirm, s.name),
+            text = stringResource(messageRes, s.name),
             confirmLabel = stringResource(CoreR.string.delete),
             onConfirm = { viewModel.removeOpds(s.id) },
             onDismiss = { removeFor = null },
@@ -1139,6 +1144,7 @@ internal fun SourceKindBadge(kind: SourceInfo.Kind) {
         SourceInfo.Kind.BUILT_IN -> stringResource(R.string.source_kind_builtin)
         SourceInfo.Kind.EXTENSION -> stringResource(R.string.source_kind_extension)
         SourceInfo.Kind.OPDS -> "OPDS"
+        SourceInfo.Kind.SERVER -> stringResource(R.string.source_kind_server)
         SourceInfo.Kind.LOCAL -> stringResource(R.string.source_kind_local)
     }
     SourceBadge(label, MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.colorScheme.onSurfaceVariant)

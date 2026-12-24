@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 
 /** A null callback leaves input and accessibility to the enclosing row. */
 @Composable
@@ -129,10 +131,10 @@ private fun ChoiceMark(
     )
     val colors = MaterialTheme.colorScheme
     val shape = if (multiple && tab == null) RoundedCornerShape(7.dp) else CircleShape
-    val activeInk = colors.primary
+    val activeInk = yomuAccentContainerColor()
     val inactiveFill = colors.onSurface.copy(alpha = 0.04f)
     val inactiveBorder = colors.onSurface.copy(alpha = 0.58f)
-    val glyphColor = colors.onPrimary
+    val glyphColor = yomuAccentContentColor()
     val strokeBorder = if (!multiple) (1.5f + 0.5f * fraction).dp else 1.5.dp
     val fullPath = remember { Path() }
     val segmentPath = remember { Path() }

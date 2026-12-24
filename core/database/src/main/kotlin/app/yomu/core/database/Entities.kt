@@ -295,6 +295,10 @@ data class SourceEntity(
     val enabled: Boolean,
     val configJson: String?,
     val lastUsedAt: Long,
+    /** Repository URL that installed this source (e.g., CATALOG_PACK); null for manual or built-in sources. Added in schema 23. */
+    val originRepoUrl: String? = null,
+    /** User-defined ordering override; 0 = default order. Added in schema 23. */
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
 )
 
 @Entity(tableName = "catalog_items", indices = [Index(value = ["sourceId", "url"], unique = true), Index("favorite"), Index("categoryId")])
@@ -491,5 +495,22 @@ data class HubFeedCacheEntity(
     val configFingerprint: String,
     val itemsJson: String,
     val fetchedAtMs: Long,
+)
+
+/**
+ * Links a library book/audiobook to an item on a personal remote server (e.g., Audiobookshelf) for
+ * two-way playback progress sync. Deleting the book removes its binding automatically. Added in schema 23.
+ */
+@Entity(
+    tableName = "remote_book_bindings",
+    indices = [Index(value = ["sourceId", "remoteItemId"], unique = true)],
+    foreignKeys = [ForeignKey(entity = BookEntity::class, parentColumns = ["id"], childColumns = ["bookId"], onDelete = ForeignKey.CASCADE)],
+)
+data class RemoteBookBindingEntity(
+    @PrimaryKey val bookId: Long,
+    val sourceId: Long,
+    val remoteItemId: String,
+    val lastSyncedPosMs: Long = 0,
+    val lastSyncedAt: Long = 0,
 )
 

@@ -514,7 +514,7 @@ class CatalogSmartFeedScreensTest {
         compose.onNodeWithTag("sources-more-button").performClick()
         awaitText("Repositories")
         compose.onNodeWithText("Installed").performClick()
-        compose.awaitNode(hasText("Manga Extensions", substring = true))
+        compose.awaitNode(hasText("Manga", substring = true))
         compose.mainClock.advanceTimeBy(600)
         compose.onNodeWithText("Repositories").assertDoesNotExist()
         dialogBack()

@@ -30,7 +30,7 @@ val catalogModule = module {
     viewModel { DiscoverViewModel(get(), get(), get(), get(), get()) }
     viewModel { (args: BrowseArgs) -> SourceBrowseViewModel(args.sourceId, args.query, args.navUrl, args.navTitle, args.tab, androidContext(), get(), get(), get()) }
     viewModel { (args: SearchArgs) -> GlobalSearchViewModel(args.query, args.migrateFrom, get(), get(), get(), get(), args.tags) }
-    viewModel { (entryId: Long) -> TitleViewModel(entryId, get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { (entryId: Long) -> TitleViewModel(entryId, get(), get(), get(), get(), get(), get(), get(), get(), get(), getOrNull()) }
     // C3: the public page of a tracker title; the route passes the service id and the tracker's own title id.
     viewModel { (service: Int, remoteId: Long) ->
         TrackerTitleViewModel(
@@ -40,7 +40,7 @@ val catalogModule = module {
         )
     }
     single { ExtensionUpdates(get(), get()) }
-    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get(), getOrNull(), get()) }
-    viewModel { SourceConnectionViewModel(androidContext(), get(), get(), get(), get(), get()) }
+    viewModel { ExtensionsViewModel(androidContext(), get(), get(), get(), getOrNull(), get(), getOrNull()) }
+    viewModel { SourceConnectionViewModel(androidContext(), get(), get(), get(), get(), get(), get()) }
     viewModel { UpcomingViewModel(androidContext(), get(), get()) }
 }

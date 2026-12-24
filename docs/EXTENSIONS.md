@@ -164,3 +164,77 @@ class ExampleSource : HttpSource() {
 
 - The built-in sources are a live example: `sources/opds/OpdsSource.kt` (books, navigation, OpenSearch), `sources/mangadex/MangaDexSource.kt` (manga, filters, languages).
 - Extension and repository loading errors go to logcat (Timber: "Extension … failed to load"). In a release build enable verbose logging in Settings → Advanced.
+
+---
+
+## Books and audiobooks repositories (APK, JS plugins, and Catalog Packs)
+
+Yomu supports three installable repository formats in the unified **Extensions → Repositories** screen so book and audiobook sources live outside the app binary:
+
+### 1. Yomu APK repository (`index.min.json`)
+
+Add an optional `"content"` field (`"BOOK"`, `"AUDIO"`, `"NOVEL"`, or `"MANGA"`) to each entry so Yomu categorises the extension under **Books & Audio**:
+
+```json
+[
+  {
+    "name": "Yomu: Open Books",
+    "pkg": "app.yomu.extension.books.open",
+    "apk": "open-books-v1.apk",
+    "lang": "ru",
+    "code": 1,
+    "version": "1.0.0",
+    "content": "BOOK",
+    "nsfw": 0
+  }
+]
+```
+
+### 2. JS plugin repository (`plugins.min.json` — LNReader + Yomu JS)
+
+Single-file `.js` plugins run inside the sandboxed QuickJS host with SHA-256 verification and atomic updates. Add `"content": "BOOK"` or `"content": "AUDIO"` to the plugin manifest entry. In `parseNovel(path)` return acquisition or audio links alongside metadata:
+
+```json
+{
+  "path": "/books/42",
+  "name": "Example Book",
+  "author": "Author Name",
+  "links": [
+    { "url": "https://example.org/files/42.epub", "mimeType": "application/epub+zip", "title": "EPUB" }
+  ],
+  "audioFeed": "https://example.org/audiobooks/42/feed.xml",
+  "audioStream": "https://example.org/audiobooks/42/stream.mp3"
+}
+```
+
+### 3. Catalog Pack (`catalog-pack.json` — `yomu-catalog-pack-v1`)
+
+Lightweight HTTPS JSON repository (up to 256 KiB) listing curated OPDS catalogs and RSS podcast feeds installed in one tap without credentials embedded in URLs:
+
+```json
+{
+  "schema": "yomu-catalog-pack-v1",
+  "name": "Open Legal Catalogs",
+  "website": "https://example.org",
+  "entries": [
+    {
+      "id": "gutenberg",
+      "name": "Project Gutenberg",
+      "lang": "all",
+      "content": "BOOK",
+      "protocol": "OPDS",
+      "url": "https://www.gutenberg.org/ebooks/search.opds/",
+      "description": "Free public-domain ebooks"
+    },
+    {
+      "id": "imwerden",
+      "name": "ImWerden",
+      "lang": "ru",
+      "content": "BOOK",
+      "protocol": "OPDS",
+      "url": "https://imwerden.de/opds/",
+      "description": "Russian literature archive (PDF)"
+    }
+  ]
+}
+```

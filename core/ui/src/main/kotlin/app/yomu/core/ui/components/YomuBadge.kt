@@ -21,6 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 
 /**
  * Smooth animated count/status badge that pulses gently when its value changes.
@@ -31,8 +33,8 @@ fun YomuBadge(
     text: String,
     modifier: Modifier = Modifier,
     visible: Boolean = text.isNotEmpty(),
-    containerColor: Color = MaterialTheme.colorScheme.primary,
-    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    containerColor: Color = yomuAccentContainerColor(),
+    contentColor: Color = yomuAccentContentColor(),
 ) {
     val reduce = LocalReduceMotion.current
     val alphaScale by animateFloatAsState(

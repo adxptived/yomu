@@ -33,8 +33,34 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
         username: String? = null,
         password: String? = null,
         supported: Set<ConnectionKind> = DEFAULT_SUPPORTED,
+        apiKey: String? = null,
+        apiKeyHeader: String = "X-API-Key",
+        discoverOpdsPath: Boolean = false,
     ): ProbeResult = withContext(Dispatchers.IO) {
-        ConnectionProbe.validateUrl(rawUrl)?.let { return@withContext it }
+        val primary = probeOnce(rawUrl, username, password, supported, apiKey, apiKeyHeader)
+        if (!discoverOpdsPath || ConnectionKind.OPDS !in supported) return@withContext primary
+        val shouldTryOpdsSubpath = primary is ProbeResult.HttpFailure && primary.status == 404 ||
+            primary is ProbeResult.Unsupported ||
+            (primary is ProbeResult.Recognised && primary.kind == ConnectionKind.WEB_PAGE)
+        if (!shouldTryOpdsSubpath) return@withContext primary
+        val candidate = opdsSubpathCandidate(rawUrl) ?: return@withContext primary
+        val discovered = probeOnce(candidate, username, password, setOf(ConnectionKind.OPDS), apiKey, apiKeyHeader)
+        when (discovered) {
+            is ProbeResult.Recognised -> discovered.copy(resolvedUrl = candidate)
+            ProbeResult.NeedsAuth -> ProbeResult.NeedsAuth
+            else -> primary
+        }
+    }
+
+    private suspend fun probeOnce(
+        rawUrl: String,
+        username: String?,
+        password: String?,
+        supported: Set<ConnectionKind>,
+        apiKey: String?,
+        apiKeyHeader: String,
+    ): ProbeResult {
+        ConnectionProbe.validateUrl(rawUrl)?.let { return it }
         // Redirects are followed here, not by OkHttp: the caller has to know that the address it typed served
         // something else, and a redirect to a web page is not a catalogue.
         val http = client().newBuilder()
@@ -44,12 +70,12 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
             .build()
         var url = rawUrl.trim()
         // Credentials belong to the server the user typed. A redirect to another scheme, host or port must not get them.
-        val original = url.toHttpUrlOrNull() ?: return@withContext ProbeResult.InvalidUrl("invalid address")
+        val original = url.toHttpUrlOrNull() ?: return ProbeResult.InvalidUrl("invalid address")
         var followedRedirects = false
         var hops = 0
         try {
             while (true) {
-                val target = url.toHttpUrlOrNull() ?: return@withContext ProbeResult.InvalidUrl("invalid address")
+                val target = url.toHttpUrlOrNull() ?: return ProbeResult.InvalidUrl("invalid address")
                 val sameOrigin = target.scheme == original.scheme && target.host == original.host && target.port == original.port
                 val request = Request.Builder()
                     .url(target)
@@ -57,16 +83,23 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
                     .apply {
                         if (!username.isNullOrBlank() && sameOrigin) {
                             header("Authorization", Credentials.basic(username, password.orEmpty()))
+                        } else if (!apiKey.isNullOrBlank() && sameOrigin) {
+                            val hdr = apiKeyHeader.ifBlank { "X-API-Key" }
+                            if (hdr.equals("Authorization", ignoreCase = true) && !apiKey.contains(' ')) {
+                                header("Authorization", "Bearer $apiKey")
+                            } else {
+                                header(hdr, apiKey)
+                            }
                         }
                     }
                     .build()
                 http.newCall(request).await().use { response ->
                     if (response.code in 300..399) {
                         val location = response.header("Location")
-                            ?: return@withContext ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
-                        if (hops++ >= ProbeLimits.MAX_REDIRECTS) return@withContext ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
+                            ?: return ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
+                        if (hops++ >= ProbeLimits.MAX_REDIRECTS) return ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
                         url = response.request.url.resolve(location)?.toString()
-                            ?: return@withContext ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
+                            ?: return ProbeResult.TransportFailure(ProbeResult.TransportIssue.REDIRECT)
                         followedRedirects = true
                         return@use
                     }
@@ -92,9 +125,9 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
                         followedRedirects = followedRedirects,
                         browserChallenge = browserChallenge,
                     )
-                    return@withContext if (result is ProbeResult.Recognised) {
+                    return if (result is ProbeResult.Recognised) {
                         if (result.kind == ConnectionKind.RSS && audio == null) {
-                            return@withContext ProbeResult.NoAudioEpisodes
+                            return ProbeResult.NoAudioEpisodes
                         }
                         result.copy(
                             title = result.title ?: leadingTitle(prefix),
@@ -106,9 +139,9 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
                     }
                 }
             }
-            @Suppress("UNREACHABLE_CODE") ProbeResult.NetworkError
+            @Suppress("UNREACHABLE_CODE") return ProbeResult.NetworkError
         } catch (e: IOException) {
-            when (e) {
+            return when (e) {
                 is InterruptedIOException -> ProbeResult.TransportFailure(ProbeResult.TransportIssue.TIMEOUT)
                 is UnknownHostException -> ProbeResult.TransportFailure(ProbeResult.TransportIssue.DNS)
                 is ConnectException -> ProbeResult.TransportFailure(ProbeResult.TransportIssue.CONNECTION)
@@ -116,8 +149,19 @@ class SourceConnectionProbe(private val client: () -> OkHttpClient) {
                 else -> ProbeResult.NetworkError
             }
         } catch (_: IllegalArgumentException) {
-            ProbeResult.InvalidUrl("malformed address")
+            return ProbeResult.InvalidUrl("malformed address")
         }
+    }
+
+    /** Appends `/opds` to a base server address when the user omitted the OPDS path (Calibre, Calibre-Web, Komga). */
+    internal fun opdsSubpathCandidate(rawUrl: String): String? {
+        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return null
+        if (parsed.encodedQuery != null) return null
+        val path = parsed.encodedPath.trimEnd('/')
+        if (path.endsWith("/opds", ignoreCase = true) || path.endsWith(".xml", ignoreCase = true) || path.endsWith(".json", ignoreCase = true)) {
+            return null
+        }
+        return parsed.newBuilder().encodedPath("$path/opds").fragment(null).build().toString()
     }
 
     /** The first `<title>` of a feed or catalogue, trimmed; null when the document has none. */

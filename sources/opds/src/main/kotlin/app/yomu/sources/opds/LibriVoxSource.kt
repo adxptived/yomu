@@ -1,5 +1,6 @@
 package app.yomu.sources.opds
 
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
@@ -29,6 +30,19 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
     override val content = SourceContent.AUDIO
     override val supportsLatest = true
 
+    override fun getFilterList(): FilterList = FilterList(
+        Filter.Select(
+            name = "Language",
+            values = LANGUAGE_LABELS,
+            keys = LANGUAGE_KEYS,
+        ),
+    )
+
+    private fun selectedLanguage(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
     private fun feed(params: String, page: Int) =
         "$api/api/feed/audiobooks/?format=json&coverart=1&limit=$PAGE&offset=${(page - 1).coerceAtLeast(0) * PAGE}&$params"
 
@@ -40,10 +54,14 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
     override suspend fun getPopular(page: Int) = list(feed("", page))
     override suspend fun getLatest(page: Int) = list(feed("sort_field=id&sort_order=desc", page))
 
-    /** The API matches title prefixes ("^") and exact author surnames; both are asked in parallel and merged. */
+    /** The API matches title prefixes ("^") and exact author surnames; supports optional language filter (incl. Russian). */
     override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage = coroutineScope {
         val q = query.trim()
-        if (q.isEmpty()) return@coroutineScope getPopular(page)
+        val langFilter = selectedLanguage(filters)
+        if (q.isEmpty()) {
+            if (langFilter != null) return@coroutineScope list(feed("language=${enc(langFilter)}", page))
+            return@coroutineScope getPopular(page)
+        }
         val failure = AtomicReference<Exception?>(null)
         suspend fun lookup(params: String): List<SItem> = try {
             parse(getJsonText(feed(params, page)))
@@ -58,8 +76,13 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
         val authorDef = async { lookup("author=${enc(surname)}") }
         val byTitle = titleDef.await()
         val byAuthor = authorDef.await()
-        val items = (byTitle + byAuthor).distinctBy { it.url }
-        if (items.isEmpty()) failure.get()?.let { throw it }
+        val merged = (byTitle + byAuthor).distinctBy { it.url }
+        val items = if (langFilter != null) {
+            merged.filter { it.language.equals(langFilter, ignoreCase = true) }
+        } else {
+            merged
+        }
+        if (merged.isEmpty()) failure.get()?.let { throw it }
         ItemsPage(items, byTitle.size >= PAGE || byAuthor.size >= PAGE)
     }
 
@@ -71,6 +94,8 @@ class LibriVoxSource(private val api: String = "https://librivox.org") : HttpSou
 
     companion object {
         private const val PAGE = 30
+        private val LANGUAGE_LABELS = listOf("All", "Russian", "English", "German", "French", "Spanish", "Italian")
+        private val LANGUAGE_KEYS = listOf("", "Russian", "English", "German", "French", "Spanish", "Italian")
         private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
         private val TAGS = Regex("<[^>]+>")
 

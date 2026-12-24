@@ -27,13 +27,15 @@ class OpdsSource(
     private var username: String? = null,
     private var password: String? = null,
     storedId: Long? = null,
+    private var apiKey: String? = null,
+    private var apiKeyHeader: String = DEFAULT_API_KEY_HEADER,
 ) : HttpSource(), ConfigurableSource {
     override var baseUrl: String = feedUrl.trimEnd('/')
         private set
     override val id: Long = storedId ?: SourceIds.generate("opds:${normalizeFeedUrl(feedUrl)}", lang)
     override val content = SourceContent.BOOK
     override val supportsLatest = true
-    override val configKeys = listOf("url", "username", "password")
+    override val configKeys = listOf("url", "username", "password", "apiKey", "apiKeyHeader")
 
     /** Bounded LRU page-number -> URL map for browsed feeds, since OPDS paginates with links. */
     private val pages: MutableMap<String, ConcurrentHashMap<Int, String>> = java.util.Collections.synchronizedMap(
@@ -55,6 +57,8 @@ class OpdsSource(
         searchTemplate = null
         username = values["username"]?.ifBlank { null }
         password = values["password"]?.ifBlank { null }
+        apiKey = values["apiKey"]?.ifBlank { null }
+        apiKeyHeader = values["apiKeyHeader"]?.ifBlank { null } ?: DEFAULT_API_KEY_HEADER
     }
 
     private fun headersFor(url: String): Headers = super.headersBuilder().apply {
@@ -63,12 +67,30 @@ class OpdsSource(
         val sameOrigin = root != null && target != null &&
             root.scheme == target.scheme && root.host == target.host && root.port == target.port
         val user = username
-        if (sameOrigin && user != null) add("Authorization", Credentials.basic(user, password.orEmpty()))
+        val key = apiKey
+        if (sameOrigin && !user.isNullOrBlank()) {
+            add("Authorization", Credentials.basic(user, password.orEmpty()))
+        } else if (sameOrigin && !key.isNullOrBlank()) {
+            val header = apiKeyHeader.ifBlank { DEFAULT_API_KEY_HEADER }
+            if (header.equals("Authorization", ignoreCase = true) && !key.contains(' ')) {
+                add("Authorization", "Bearer $key")
+            } else {
+                add(header, key)
+            }
+        }
         add("Accept", "application/atom+xml, application/opds+json, application/json;q=0.9, */*;q=0.8")
     }.build()
 
-    fun downloadHeaders(url: String): Map<String, String> =
-        headersFor(url)["Authorization"]?.let { mapOf("Authorization" to it) }.orEmpty()
+    fun downloadHeaders(url: String): Map<String, String> {
+        val h = headersFor(url)
+        val headerName = apiKeyHeader.ifBlank { DEFAULT_API_KEY_HEADER }
+        return buildMap {
+            h["Authorization"]?.let { put("Authorization", it) }
+            if (!headerName.equals("Authorization", ignoreCase = true)) {
+                h[headerName]?.let { put(headerName, it) }
+            }
+        }
+    }
 
     private suspend fun load(url: String): OpdsFeed = get(url, headersFor(url)).use { response ->
         OpdsParser.parse(response.body.string(), response.request.url.toString())
@@ -129,12 +151,12 @@ class OpdsSource(
     private data class AcquisitionMemo(val links: List<SBookLink>)
 
     companion object {
-        /** Well-known public catalogs offered as presets. */
+        const val DEFAULT_API_KEY_HEADER = "X-API-Key"
+
+        /** Verified public legal OPDS catalogs accessible without an account. */
         val presets = listOf(
-            "Project Gutenberg" to "https://www.gutenberg.org/ebooks.opds/",
-            "Standard Ebooks" to "https://standardebooks.org/feeds/opds",
-            "Feedbooks (public domain)" to "https://catalog.feedbooks.com/catalog/public_domain.atom",
-            "ManyBooks" to "https://manybooks.net/opds/index.php",
+            "Project Gutenberg" to "https://www.gutenberg.org/ebooks/search.opds/",
+            "ImWerden (RU)" to "https://imwerden.de/opds/",
         )
     }
 }

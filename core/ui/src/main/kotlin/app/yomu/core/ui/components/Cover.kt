@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
@@ -267,11 +269,11 @@ fun BookGridItem(
             }
             if (badge != null) {
                 Surface(
-                    color = MaterialTheme.colorScheme.primary,
+                    color = yomuAccentContainerColor(),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
                 ) {
-                    Text(badge, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                    Text(badge, style = MaterialTheme.typography.labelSmall, color = yomuAccentContentColor(), modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
                 }
             }
             if (selectionMode || finished) {

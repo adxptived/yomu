@@ -860,6 +860,8 @@
     <string name="set_notify_kinds">Notify about</string>
     <string name="set_notify_new_chapters">New chapters</string>
     <string name="set_notify_new_chapters_sum">Library titles that got new chapters after an update check</string>
+    <string name="set_notify_podcast_episodes">New podcast episodes</string>
+    <string name="set_notify_podcast_episodes_sum">Subscribed RSS and podcast feeds that got new episodes</string>
     <string name="set_notify_downloads">Downloads</string>
     <string name="set_notify_downloads_sum">Finished, failed or paused downloads (the progress while downloading always shows)</string>
     <string name="set_notify_sync">Sync problems</string>

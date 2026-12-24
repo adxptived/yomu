@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ internal fun SourceIcon(info: SourceInfo, modifier: Modifier = Modifier, size: D
         )
         info.kind == SourceInfo.Kind.LOCAL -> SymbolIcon(Icons.Filled.Folder, modifier, size)
         info.kind == SourceInfo.Kind.OPDS -> SymbolIcon(Icons.Filled.RssFeed, modifier, size)
+        info.kind == SourceInfo.Kind.SERVER -> SymbolIcon(Icons.Filled.Headphones, modifier, size)
         else -> Monogram(info.name, modifier, size)
     }
 }

@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FilterList
@@ -151,6 +152,7 @@ internal fun SourcesManagerContent(
     onOpenExtensions: () -> Unit,
     onOpenWebView: (String) -> Unit,
     onOpenSourceSettings: (Long) -> Unit,
+    onOpenGuide: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val query by viewModel.sourceQuery.collectAsStateWithLifecycle()
@@ -165,6 +167,7 @@ internal fun SourcesManagerContent(
     val refreshing by viewModel.refreshingSources.collectAsStateWithLifecycle()
     val sourcesLayout by viewModel.sourcesLayout.collectAsStateWithLifecycle()
     val installedAdultSourcesHidden by viewModel.installedAdultSourcesHidden.collectAsStateWithLifecycle()
+    val removedBuiltIns by viewModel.removedBuiltIns.collectAsStateWithLifecycle()
 
     var removeFor by remember { mutableStateOf<SourceInfo?>(null) }
     val listState = rememberLazyListState()
@@ -327,7 +330,7 @@ internal fun SourcesManagerContent(
                     ) { viewModel.setExtensionHidden(pkg, !s.extensionHidden) },
                 )
             }
-            if (s.kind == SourceInfo.Kind.OPDS) {
+            if (s.removable) {
                 add(
                     RadialAction(
                         ActionIcons.Delete,
@@ -388,6 +391,7 @@ internal fun SourcesManagerContent(
                                 snackbar = snackbar,
                                 onOpenExtensions = onOpenExtensions,
                                 onPickFolder = onPickFolder,
+                                onOpenGuide = onOpenGuide,
                             )
                         }
                     }
@@ -679,6 +683,65 @@ internal fun SourcesManagerContent(
                         }
                         groupEntries("more", disabledOrHidden)
                     }
+                    if (!editing && query.isBlank() && removedBuiltIns.isNotEmpty()) {
+                        item(key = "h-removed-builtins") {
+                            YomuSectionHeader(
+                                title = stringResource(R.string.source_removed_builtin_header),
+                                count = removedBuiltIns.size,
+                                actionLabel = if (removedBuiltIns.size > 1) stringResource(R.string.source_restore_all) else null,
+                                onAction = if (removedBuiltIns.size > 1) {
+                                    { viewModel.restoreAllBuiltInSources() }
+                                } else null,
+                                modifier = Modifier.padding(top = Dimens.s),
+                            )
+                        }
+                        itemsIndexed(removedBuiltIns, key = { _, item -> "removed-builtin-${item.id}" }) { index, item ->
+                            YomuCard(
+                                shape = sectionCardShape(index, removedBuiltIns.lastIndex),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = if (removedBuiltIns.size == 1) yomuCardBorder() else null,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.l),
+                            ) {
+                                Column {
+                                    if (index > 0) SheetRowDivider()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .padding(horizontal = Dimens.l, vertical = Dimens.s),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Dimens.m),
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val context = LocalContext.current
+                                            Text(
+                                                text = listOfNotNull(
+                                                    contentLabel(context, item.content),
+                                                    languageName(item.lang).takeIf { it.isNotBlank() },
+                                                ).joinToString(" · "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        YomuTextButton(
+                                            onClick = { viewModel.restoreBuiltInSource(item.id) },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Text(stringResource(R.string.source_restore_action))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -738,11 +801,16 @@ internal fun SourcesManagerContent(
         )
     }
     removeFor?.let { s ->
+        val messageRes = if (s.kind == SourceInfo.Kind.BUILT_IN) {
+            R.string.source_remove_builtin_confirm
+        } else {
+            R.string.source_remove_confirm
+        }
         ConfirmDialog(
             title = stringResource(R.string.source_remove),
-            text = stringResource(R.string.source_remove_confirm, s.name),
+            text = stringResource(messageRes, s.name),
             confirmLabel = stringResource(CoreR.string.delete),
-            onConfirm = { viewModel.removeOpds(s.id) },
+            onConfirm = { viewModel.removeSource(s.id) },
             onDismiss = { removeFor = null },
             destructive = true,
         )
@@ -770,13 +838,16 @@ private fun SourceActions(
     snackbar: SnackbarHostState,
     onOpenExtensions: () -> Unit,
     onPickFolder: () -> Unit,
+    onOpenGuide: () -> Unit = {},
 ) {
     var novelOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var packOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val context = LocalContext.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val detected = remember(link) { SourceConnectionFlow.detectRepoLink(link) }
     val repository = kind == "repo" || (kind == "auto" && detected != null)
-    val novel = novelOverride ?: (detected?.kind == RepoLinkKind.LNREADER)
+    val pack = packOverride ?: (detected?.kind == RepoLinkKind.CATALOG_PACK)
+    val novel = if (pack) false else (novelOverride ?: (detected?.kind == RepoLinkKind.LNREADER))
     val method = when (kind) {
         "opds" -> ConnectionMethod.OPDS
         "audio" -> ConnectionMethod.AUDIO_LINK
@@ -787,6 +858,7 @@ private fun SourceActions(
     fun edit(value: String) {
         setLink(value)
         novelOverride = null
+        packOverride = null
         showRepository = false
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s)) {
@@ -800,6 +872,7 @@ private fun SourceActions(
             method = method,
             repository = repository,
             onPickFolder = onPickFolder,
+            onOpenGuide = onOpenGuide,
             typeSelector = {
                 YomuSegmentedTabs(
                     tabs = listOf(
@@ -830,9 +903,14 @@ private fun SourceActions(
                 showRepository = false
                 model.dismissPreview()
                 model.dismissLnPreview()
+                model.dismissPackPreview()
             }
-            LaunchedEffect(address) {
-                if (novel) model.previewLnRepository(address) else model.previewStore(address)
+            LaunchedEffect(address, pack, novel) {
+                when {
+                    pack -> model.previewCatalogPack(address)
+                    novel -> model.previewLnRepository(address)
+                    else -> model.previewStore(address)
+                }
             }
             YomuSheet(onDismiss = ::dismiss) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = Dimens.l)) {
@@ -841,7 +919,15 @@ private fun SourceActions(
                         subtitle = android.net.Uri.parse(address).host,
                     )
                     Box(Modifier.padding(horizontal = Dimens.l)) {
-                        RepositoryEditor(model, novel, { novelOverride = it }, ::dismiss, address)
+                        RepositoryEditor(
+                            viewModel = model,
+                            novelRepo = novel,
+                            onNovelChange = { novelOverride = it },
+                            onClose = ::dismiss,
+                            sharedAddress = address,
+                            packRepo = pack,
+                            onPackChange = { packOverride = it },
+                        )
                     }
                 }
             }
@@ -860,6 +946,7 @@ internal fun SourcesMenu(
     onEdit: (() -> Unit)?,
     onLanguages: () -> Unit,
     onDisplay: () -> Unit,
+    onGuide: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     fun open(action: () -> Unit) {
@@ -873,6 +960,9 @@ internal fun SourcesMenu(
         YomuMenuItem(stringResource(R.string.ext_repos_tab), { open(onRepositories) }, icon = Icons.Filled.Language)
         YomuMenuItem(stringResource(R.string.ext_install_file), { open(onInstallFile) }, icon = Icons.Outlined.FileOpen)
         SheetRowDivider()
+        if (onGuide != null) {
+            YomuMenuItem(stringResource(R.string.sources_guide_menu), { open(onGuide) }, icon = Icons.AutoMirrored.Outlined.HelpOutline)
+        }
         YomuMenuItem(stringResource(R.string.source_filters_title), { open(onDisplay) }, icon = Icons.Filled.FilterList)
         YomuMenuItem(stringResource(R.string.sources_languages_chip), { open(onLanguages) }, icon = Icons.Filled.Translate)
         if (onEdit != null) {

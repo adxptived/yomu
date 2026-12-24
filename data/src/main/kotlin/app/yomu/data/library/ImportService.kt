@@ -90,6 +90,25 @@ class ImportService(
             val out = mutableListOf<ImportOutcome>()
             _progress.value = ImportProgress(0, uris.size, null)
             try {
+                // When the reader manually picks 2+ audio files at once, combine them into one multi-track audiobook
+                // instead of cluttering the library with separate single-track entries.
+                if (scanFolder == null && uris.size >= 2) {
+                    val named = uris.map { uri -> (Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file") to uri }
+                    if (named.all { (n, _) -> AudioFiles.isAudio(n) }) {
+                        val bookTitle = deriveMultiAudioTitle(named.map { it.first })
+                        _progress.value = ImportProgress(0, uris.size, bookTitle)
+                        val combined = try {
+                            audio.addFiles(named, bookTitle)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.w(e, "Combining audio files failed for $bookTitle")
+                            ImportOutcome.Failed(bookTitle, e)
+                        }
+                        out += combined
+                        return@withContext out
+                    }
+                }
                 uris.forEachIndexed { i, uri ->
                     currentCoroutineContext().ensureActive()
                     val name = Files.displayName(context, uri) ?: uri.lastPathSegment ?: "file"
@@ -437,6 +456,22 @@ class ImportService(
         val SUPPORTED_EXT = setOf("epub", "pdf", "cbz", "cbr", "cb7", "zip", "rar", "7z", "fb2", "fb2.zip", "txt", "html", "htm", "xhtml", "docx", "mobi", "azw3", "azw", "prc") +
             AudioFiles.EXTENSIONS + AudiobookManifest.EXTENSION
         const val RTL_SETTINGS = "{\"manga\":{\"direction\":\"RTL\"}}"
+
+        /** Derives an audiobook title from a set of picked audio filenames (common prefix or first filename). */
+        internal fun deriveMultiAudioTitle(names: List<String>): String {
+            val stems = names.map { it.substringBeforeLast('.').trim() }.filter { it.isNotEmpty() }
+            if (stems.isEmpty()) return "Audiobook"
+            val first = stems.first()
+            var prefixLen = first.length
+            for (s in stems.drop(1)) {
+                prefixLen = minOf(prefixLen, s.length)
+                var i = 0
+                while (i < prefixLen && first[i].equals(s[i], ignoreCase = true)) i++
+                prefixLen = i
+            }
+            val common = first.substring(0, prefixLen).trimEnd(' ', '-', '_', '.', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+            return if (common.length >= 3) common else first
+        }
     }
 }
 

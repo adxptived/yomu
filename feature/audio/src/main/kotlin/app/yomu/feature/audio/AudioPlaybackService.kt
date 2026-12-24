@@ -48,6 +48,9 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.network.NetworkClients
 import app.yomu.data.audio.AudiobookStore
 import app.yomu.data.audio.YouTubeClient
+import app.yomu.data.source.SourceManager
+import app.yomu.data.source.audiobookshelf.AbsSyncOutcome
+import app.yomu.data.source.audiobookshelf.AudiobookshelfSync
 import app.yomu.domain.audio.AudioGain
 import app.yomu.domain.model.AudioNavEntry
 import app.yomu.domain.model.AudioOrigin
@@ -106,6 +109,8 @@ class AudioPlaybackService : MediaSessionService() {
     private val network: NetworkClients by inject()
     private val appSettings: AppSettings by inject()
     private val sessionActivity: AudioSessionActivity by inject()
+    private val sourceManager: SourceManager by inject()
+    private val absSync: AudiobookshelfSync by inject()
 
     // Incognito keeps listening out of progress, status and statistics, like reading a text book. Kept current by a
     // collector and read explicitly on every load, where a suspend read is possible.
@@ -182,7 +187,9 @@ class AudioPlaybackService : MediaSessionService() {
         val upstream = androidx.media3.datasource.DefaultDataSource.Factory(this, http)
         val resolvingSource = ResolvingDataSource.Factory(upstream) { spec ->
             val host = spec.uri.host.orEmpty()
-            streamHeaders.entries.firstOrNull { host == it.key || host.endsWith(".${it.key}") }?.let { spec.withAdditionalHeaders(it.value) } ?: spec
+            val ytHeaders = streamHeaders.entries.firstOrNull { host == it.key || host.endsWith(".${it.key}") }?.value
+            val headers = ytHeaders ?: sourceManager.authHeadersForUrl(spec.uri.toString()).takeIf { it.isNotEmpty() }
+            headers?.let { spec.withAdditionalHeaders(it) } ?: spec
         }
         // Progressive playback must start immediately, while already-read ranges survive a short network drop.
         // The explicit offline action remains the durable, whole-track copy and is not evicted by this cache.
@@ -458,13 +465,14 @@ class AudioPlaybackService : MediaSessionService() {
                 val start = saved?.chapter?.coerceIn(0, list.lastIndex) ?: 0
                 // Coming back after a while: repeat the last seconds heard, like after a pause.
                 val pausedMs = b.lastReadAt?.let { System.currentTimeMillis() - it } ?: 0
-                val position = ((saved?.let(AudioPositions::positionMs) ?: 0L) -
+                val localPos = ((saved?.let(AudioPositions::positionMs) ?: 0L) -
                     rewindAfter(pausedMs, settings.rewindMode, settings.rewindSeconds)).coerceAtLeast(0)
+                val (startIndex, position) = resolveAbsStartPosition(b, list, start, localPos)
                 book = b
                 tracks = list
                 nav = AudioPositions.navigation(list)
                 val hasYouTube = origin == AudioOrigin.YOUTUBE && list.any { AudiobookManifest.youtubeId(it.uri) != null }
-                currentTrackIsYouTube.value = hasYouTube && isYouTube(start)
+                currentTrackIsYouTube.value = hasYouTube && isYouTube(startIndex)
                 firstFrameRendered.value = false
                 videoSize.value = 0 to 0
                 availableVideoHeights.value = emptyList()
@@ -480,16 +488,16 @@ class AudioPlaybackService : MediaSessionService() {
                 networkRetries = 0
                 var startError: Throwable? = null
                 val first = try {
-                    resolve(list[start], fresh = false)
+                    resolve(list[startIndex], fresh = false)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     startError = e
                     null
                 }
-                first?.let { accept(start, it) }
-                val items = list.mapIndexed { i, t -> item(b, i, t, if (i == start) first else null) }
-                player.setMediaItems(items, start, position)
+                first?.let { accept(startIndex, it) }
+                val items = list.mapIndexed { i, t -> item(b, i, t, if (i == startIndex) first else null) }
+                player.setMediaItems(items, startIndex, position)
                 session?.setMediaButtonPreferences(skipButtons())
                 player.setPlaybackParameters(PlaybackParameters(settings.speed))
                 skipSilence = settings.skipSilence
@@ -921,10 +929,17 @@ class AudioPlaybackService : MediaSessionService() {
                 val stamp = privacyGeneration
                 val locator = AudioPositions.locator(tracks.lastIndex.coerceAtLeast(0), 0, 0, 1f, tracks.lastOrNull()?.title)
                 val repo = books
+                val totalDurationMs = tracks.indices.sumOf { (durations[it] ?: tracks[it].durationMs).coerceAtLeast(0L) }
+                val sync = absSync
                 enqueuePosition(b.id) {
                     if (!canPersistAudio(stamp)) return@enqueuePosition
                     repo.saveProgress(b.id, locator)
                     if (canPersistAudio(stamp)) repo.setStatus(listOf(b.id), ReadingStatus.FINISHED)
+                    if (canPersistAudio(stamp)) {
+                        runCatching {
+                            sync.syncBook(b.id, totalDurationMs, totalDurationMs, System.currentTimeMillis(), isFinished = true)
+                        }
+                    }
                 }
             }
         }
@@ -975,9 +990,57 @@ class AudioPlaybackService : MediaSessionService() {
         val locator = AudioPositions.locator(index, position, duration, total, title)
         val stamp = privacyGeneration
         val booksRepo = books
+        val sync = absSync
+        val bookPositionMs = cumulativePositionMs(tracks, durations, index, position)
+        val bookDurationMs = tracks.indices.sumOf { (durations[it] ?: tracks[it].durationMs).coerceAtLeast(0L) }
         enqueuePosition(b.id) {
-            if (canPersistAudio(stamp)) booksRepo.saveProgress(b.id, locator)
+            if (canPersistAudio(stamp)) {
+                booksRepo.saveProgress(b.id, locator)
+                runCatching {
+                    sync.syncBook(b.id, bookPositionMs, bookDurationMs, System.currentTimeMillis(), isFinished = false)
+                }
+            }
         }
+    }
+
+    private suspend fun resolveAbsStartPosition(
+        book: Book,
+        list: List<AudioTrack>,
+        localTrack: Int,
+        localOffsetMs: Long,
+    ): Pair<Int, Long> {
+        if (incognito) return localTrack to localOffsetMs
+        val localTotalMs = (0 until localTrack).sumOf { list[it].durationMs.coerceAtLeast(0L) } + localOffsetMs
+        val totalDurMs = list.sumOf { it.durationMs.coerceAtLeast(0L) }
+        val outcome = runCatching {
+            absSync.syncBook(
+                bookId = book.id,
+                localPositionMs = localTotalMs,
+                localDurationMs = totalDurMs,
+                localUpdatedAtMs = book.lastReadAt ?: 0L,
+            )
+        }.getOrNull()
+        val pulled = outcome as? AbsSyncOutcome.Pulled ?: return localTrack to localOffsetMs
+        var remaining = pulled.positionMs.coerceAtLeast(0L)
+        list.forEachIndexed { i, track ->
+            val dur = track.durationMs
+            if (dur <= 0L || remaining < dur || i == list.lastIndex) return i to remaining
+            remaining -= dur
+        }
+        return localTrack to localOffsetMs
+    }
+
+    private fun cumulativePositionMs(
+        list: List<AudioTrack>,
+        knownDurations: Map<Int, Long>,
+        trackIndex: Int,
+        trackPositionMs: Long,
+    ): Long {
+        var acc = 0L
+        for (i in 0 until trackIndex.coerceIn(0, list.size)) {
+            acc += (knownDurations[i] ?: list[i].durationMs).coerceAtLeast(0L)
+        }
+        return acc + trackPositionMs.coerceAtLeast(0L)
     }
 
     /** Listening time counts in the reading statistics like reading time. */

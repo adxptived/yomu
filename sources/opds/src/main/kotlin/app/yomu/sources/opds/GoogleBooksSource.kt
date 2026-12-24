@@ -38,6 +38,7 @@ class GoogleBooksSource(private val api: String = "https://www.googleapis.com/bo
             append("&startIndex=").append(start)
             append("&maxResults=").append(PAGE)
             append("&printType=books")
+            append("&filter=free-ebooks")
             orderBy?.let { append("&orderBy=").append(enc(it)) }
         }
         val root = json.parseToJsonElement(getJsonText(api + params)).jsonObject

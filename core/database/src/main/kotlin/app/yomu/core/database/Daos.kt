@@ -615,6 +615,12 @@ interface SourceDao {
     @Query("DELETE FROM sources WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("SELECT * FROM sources WHERE originRepoUrl = :repoUrl")
+    suspend fun byOriginRepo(repoUrl: String): List<SourceEntity>
+
+    @Query("UPDATE sources SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
     @Query("SELECT * FROM extension_repos ORDER BY addedAt")
     fun observeRepos(): Flow<List<ExtensionRepoEntity>>
 
@@ -702,6 +708,9 @@ interface CatalogDao {
 
     @Query("SELECT * FROM catalog_items WHERE favorite = 1")
     suspend fun favorites(): List<CatalogItemEntity>
+
+    @Query("SELECT COUNT(*) FROM catalog_items WHERE sourceId = :sourceId AND favorite = 1")
+    suspend fun countFavoritesBySource(sourceId: Long): Int
 
     @Query(
         "SELECT i.*, (SELECT COUNT(*) FROM chapters c WHERE c.itemId = i.id) AS chapterCount " +
@@ -1119,6 +1128,33 @@ interface TrackDao {
 
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: Long)
+}
+
+@Dao
+interface RemoteBookBindingDao {
+    @Query("SELECT * FROM remote_book_bindings WHERE bookId = :bookId")
+    suspend fun get(bookId: Long): RemoteBookBindingEntity?
+
+    @Query("SELECT * FROM remote_book_bindings WHERE sourceId = :sourceId AND remoteItemId = :remoteItemId LIMIT 1")
+    suspend fun findByRemote(sourceId: Long, remoteItemId: String): RemoteBookBindingEntity?
+
+    @Query("SELECT * FROM remote_book_bindings WHERE sourceId = :sourceId")
+    suspend fun bySource(sourceId: Long): List<RemoteBookBindingEntity>
+
+    @Query("SELECT * FROM remote_book_bindings")
+    suspend fun all(): List<RemoteBookBindingEntity>
+
+    @Upsert
+    suspend fun upsert(binding: RemoteBookBindingEntity)
+
+    @Query("UPDATE remote_book_bindings SET lastSyncedPosMs = :posMs, lastSyncedAt = :at WHERE bookId = :bookId")
+    suspend fun recordSync(bookId: Long, posMs: Long, at: Long)
+
+    @Query("DELETE FROM remote_book_bindings WHERE bookId = :bookId")
+    suspend fun deleteForBook(bookId: Long)
+
+    @Query("DELETE FROM remote_book_bindings WHERE sourceId = :sourceId")
+    suspend fun deleteForSource(sourceId: Long)
 }
 
 @Dao

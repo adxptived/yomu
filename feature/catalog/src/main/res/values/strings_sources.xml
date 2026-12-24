@@ -19,7 +19,7 @@
     <string name="connection_connect">Connect</string>
     <string name="connection_quick_choices">Or choose a source type</string>
     <string name="connection_card_extensions_title">Extensions &amp; Novel Plugins</string>
-    <string name="connection_card_extensions_hint">Manga, comics &amp; light novel sources</string>
+    <string name="connection_card_extensions_hint">Books, audio, manga &amp; light novel sources</string>
     <string name="connection_card_opds_title">OPDS / Book Catalog</string>
     <string name="connection_card_opds_hint">URL and optional login for Calibre, Standard Ebooks &amp; servers</string>
     <string name="connection_card_audio_title">YouTube / Podcast / Audio</string>
@@ -41,8 +41,8 @@
 
     <!-- Extensions & Novel Plugins -->
     <string name="ext_scope_all">All</string>
-    <string name="ext_scope_manga">Manga Extensions</string>
-    <string name="ext_scope_novels">Novel Plugins</string>
+    <string name="ext_scope_manga">Manga</string>
+    <string name="ext_scope_novels">Novels</string>
     <string name="ext_ln_installed_header">Novel Plugins (LNReader JS)</string>
     <string name="ext_ln_discover_title">Light novel sources (LNReader JS)</string>
     <string name="ext_ln_discover_hint">Add an LNReader plugins.min.json repository in Repositories to install novel sources.</string>
@@ -52,4 +52,82 @@
     <string name="ext_repo_section_ln">Novel Plugin Repositories (LNReader JS)</string>
     <string name="ext_repos_jump_manga">Manga Repos</string>
     <string name="ext_repos_jump_novels">Novel Repos</string>
+
+    <!-- Removable built-in sources and library protection -->
+    <string name="source_remove_builtin_confirm">Remove “%1$s” from the catalog? Downloaded books stay in your library, and you can restore this source anytime from the Sources list.</string>
+    <plurals name="source_remove_blocked_titles">
+        <item quantity="one">Cannot remove: %d saved title in your library. Hide the source or remove the title first.</item>
+        <item quantity="other">Cannot remove: %d saved titles in your library. Hide the source or remove the titles first.</item>
+    </plurals>
+    <string name="source_removed_builtin_header">Removed built-in sources</string>
+    <string name="source_restore_action">Restore</string>
+    <string name="source_restore_all">Restore all</string>
+    <string name="source_removed">Source removed</string>
+    <string name="source_restored">Source restored</string>
+
+    <!-- OPDS v2 auth and templates -->
+    <string name="opds_api_key">API key (optional)</string>
+    <string name="opds_api_key_hint">X-API-Key for Komga or token servers</string>
+    <string name="opds_quick_templates">Examples &amp; public catalogs</string>
+
+    <!-- Unified Repositories & Catalog Packs -->
+    <string name="ext_scope_books_audio">Books</string>
+    <string name="ext_repo_tab_pack">OPDS / RSS</string>
+    <string name="ext_repo_section_packs">Catalog Packs (OPDS / RSS)</string>
+    <string name="ext_pack_available_header">Books &amp; Audio catalogs (Packs)</string>
+    <string name="ext_pack_added">Catalog pack “%1$s” added</string>
+    <string name="ext_pack_removed">Catalog pack removed</string>
+    <string name="ext_pack_remove_confirm">Remove catalog pack “%1$s”? Already added catalogs stay in your Sources list.</string>
+    <plurals name="ext_pack_entry_count">
+        <item quantity="one">%d catalog entry</item>
+        <item quantity="other">%d catalog entries</item>
+    </plurals>
+    <string name="ext_pack_requires_auth">Sign-in required</string>
+
+    <!-- Personal servers & Audiobookshelf -->
+    <string name="source_kind_server">Server</string>
+    <string name="connection_card_abs_title">Audiobookshelf</string>
+    <string name="connection_card_abs_hint">Self-hosted audiobooks, podcasts &amp; progress sync</string>
+    <string name="connection_kind_audiobookshelf">Audiobookshelf server</string>
+    <string name="connection_help_abs">Enter your Audiobookshelf server address and sign in with username &amp; password or an API token.</string>
+    <string name="connection_abs_placeholder">http://192.168.1.10:13378</string>
+    <string name="connection_abs_url">Server address (URL)</string>
+    <string name="connection_abs_token_label">API token (optional)</string>
+    <string name="connection_abs_token_hint">API token from Audiobookshelf settings</string>
+
+    <!-- In-app Sources Guide -->
+    <string name="sources_guide_chip">Guide</string>
+    <string name="sources_guide_menu">How to add sources</string>
+    <string name="sources_guide_title">How to add sources</string>
+    <string name="sources_guide_subtitle">Every source type supported by Yomu — pick what matches your books or server.</string>
+    <string name="sources_guide_auto_title">Fastest way: paste any link</string>
+    <string name="sources_guide_auto_body">In Sources, keep Auto selected and paste any URL. Yomu automatically detects OPDS catalogs, RSS podcasts, Audiobookshelf servers, Catalog Packs, manga repos and novel plugin repos.</string>
+    <string name="sources_guide_group_books_audio">Books &amp; Audio</string>
+    <string name="sources_guide_group_manga_novels">Manga &amp; Novels</string>
+    <string name="sources_guide_local_title">Local files, folders &amp; Share</string>
+    <string name="sources_guide_local_body">Tap the folder icon next to Source link (or Import in Library) to pick a folder or files. You can also send any book or audio file from another app via system Share → Yomu.</string>
+    <string name="sources_guide_local_example">EPUB · FB2 · PDF · DJVU · CBZ · MP3 · M4B · FLAC · WAV</string>
+    <string name="sources_guide_opds_title">OPDS book catalogs</string>
+    <string name="sources_guide_opds_body">Paste an OPDS 1.2 or 2.0 feed URL (public libraries, Calibre-Web, Komga, Kavita). If your server is private, enable Sign-in to add a username, password or X-API-Key.</string>
+    <string name="sources_guide_opds_example">https://openlibrary.org/opds/ · https://server/opds</string>
+    <string name="sources_guide_packs_title">Catalog Packs (OPDS / RSS bundles)</string>
+    <string name="sources_guide_packs_body">Add a JSON Catalog Pack URL in Source link or Repositories to load curated lists of book &amp; audio catalogs, then install any entry from Available → Books.</string>
+    <string name="sources_guide_packs_example">https://…/catalog-pack.json</string>
+    <string name="sources_guide_audio_title">Podcasts (RSS), YouTube &amp; audio links</string>
+    <string name="sources_guide_audio_body">Paste an RSS/Atom podcast feed, a YouTube video/playlist/channel URL, or a direct audio link. Manage podcast updates in Library and enable episode notifications in Settings → Notifications.</string>
+    <string name="sources_guide_audio_example">https://…/feed.xml · youtube.com/watch?v=…</string>
+    <string name="sources_guide_abs_title">Audiobookshelf server</string>
+    <string name="sources_guide_abs_body">Enter your self-hosted Audiobookshelf address and sign in with username &amp; password or an API token. Covers, streaming and two-way listening progress sync automatically.</string>
+    <string name="sources_guide_abs_example">http://192.168.1.10:13378</string>
+    <string name="sources_guide_manga_title">Manga extensions (APK / Tachiyomi)</string>
+    <string name="sources_guide_manga_body">Paste an index.min.json repository link in Source link or Repositories, then install extensions from Available → Manga. You can also install an .apk via ⋮ → Install from file.</string>
+    <string name="sources_guide_manga_example">https://…/index.min.json · .apk</string>
+    <string name="sources_guide_novels_title">Light novel plugins (LNReader JS)</string>
+    <string name="sources_guide_novels_body">Paste a plugins.min.json repository link in Source link or Repositories, then pick novel sources under Available → Novels.</string>
+    <string name="sources_guide_novels_example">https://…/plugins.min.json</string>
+    <string name="sources_guide_action_folder">Choose folder</string>
+    <string name="sources_guide_action_connect">Connect</string>
+    <string name="sources_guide_action_audio">Add audio</string>
+    <string name="sources_guide_action_repos">Open Repositories</string>
+    <string name="sources_guide_action_available">Open Available</string>
 </resources>

@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.Color
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import kotlin.math.roundToInt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -350,8 +352,10 @@ fun YomuSwitch(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptic = rememberHaptic()
+    val accentBg = yomuAccentContainerColor()
+    val accentFg = yomuAccentContentColor()
     val track = animateColorAsState(
-        if (checked) scheme.primary else scheme.onSurface.copy(alpha = 0.22f),
+        if (checked) accentBg else scheme.onSurface.copy(alpha = 0.22f),
         motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "switch-track",
     )
@@ -393,7 +397,7 @@ fun YomuSwitch(
                         if (t > 0f && t < 1f) drawCircle(
                             Color.White.copy(alpha = .42f * t * (1f - t)), radius = 12.dp.toPx(),
                         )
-                    }.background(if (checked) scheme.onPrimary else Color.White, CircleShape),
+                    }.background(if (checked) accentFg else Color.White, CircleShape),
             )
         }
     }

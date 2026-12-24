@@ -294,6 +294,7 @@ fun CatalogSmartFeedScreen(
     var sourcesShowFilters by remember { mutableStateOf(false) }
     var sourcesShowLanguages by remember { mutableStateOf(false) }
     var sourcesShowMenu by remember { mutableStateOf(false) }
+    var showSourcesGuide by rememberSaveable { mutableStateOf(false) }
     val sourceVisibleIds = remember(state.allGroups) { state.allGroups.mapTo(HashSet()) { it.active.id } }
     val sourcesSelectedVisible = remember(sourcesSelected, sourceVisibleIds) { sourcesSelected.intersect(sourceVisibleIds) }
     LaunchedEffect(sourceVisibleIds) {
@@ -895,6 +896,7 @@ fun CatalogSmartFeedScreen(
                                         onOpenExtensions = { tools = "available" },
                                         onOpenWebView = onOpenWebView,
                                         onOpenSourceSettings = onOpenSourceSettings,
+                                        onOpenGuide = { showSourcesGuide = true },
                                         onDismiss = viewModel::closeSheet,
                                     )
                                 },
@@ -1143,6 +1145,7 @@ fun CatalogSmartFeedScreen(
                                                     onEdit = if (state.allGroups.isEmpty()) null else ({ sourcesEditing = true }),
                                                     onLanguages = { sourcesShowLanguages = true },
                                                     onDisplay = { sourcesShowFilters = true },
+                                                    onGuide = { showSourcesGuide = true },
                                                     onRefresh = { viewModel.refreshSources() },
                                                     onDismiss = { sourcesShowMenu = false },
                                                 )
@@ -1383,6 +1386,18 @@ fun CatalogSmartFeedScreen(
             onMarkRead = viewModel::setChaptersRead,
             onDownload = viewModel::downloadChapters,
             onDismiss = viewModel::closeSheet,
+        )
+    }
+
+    if (showSourcesGuide) {
+        SourcesGuideSheet(
+            onDismiss = { showSourcesGuide = false },
+            onPickFolder = { pickFolder.launch(null) },
+            onOpenOpds = { onConnect(null, ConnectionMethod.OPDS) },
+            onOpenAudiobookshelf = { onConnect(null, ConnectionMethod.AUDIOBOOKSHELF) },
+            onOpenAudio = { onConnect(null, ConnectionMethod.AUDIO_LINK) },
+            onOpenRepositories = { tools = "repositories" },
+            onOpenAvailable = { tools = "available" },
         )
     }
 
@@ -2239,12 +2254,11 @@ private fun CatalogCompactTopBar(
                     )
                 }
                 if (query.isNotEmpty()) {
-                    GlassIconButton(onClick = onClearQuery, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Backspace, stringResource(CoreR.string.clear), Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    InlineFieldIconButton(
+                        onClick = onClearQuery,
+                        contentDescription = stringResource(CoreR.string.clear),
+                        icon = Icons.AutoMirrored.Filled.Backspace,
+                    )
                 }
             }
         }

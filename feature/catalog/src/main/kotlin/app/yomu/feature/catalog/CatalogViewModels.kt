@@ -415,7 +415,14 @@ class CatalogHomeViewModel(
             .onFailure { _events.send(CatalogEvent.Failure(it)) }
     }
 
-    fun removeOpds(id: Long) = viewModelScope.launch(ScreenErrors) { sources.removeOpds(id) }
+    fun removeOpds(id: Long) = viewModelScope.launch(ScreenErrors) {
+        when (val result = sources.removeSource(id)) {
+            app.yomu.data.source.RemoveSourceResult.Removed -> _events.send(CatalogEvent.Message(R.string.source_removed))
+            is app.yomu.data.source.RemoveSourceResult.BlockedByLibraryTitles ->
+                _events.send(CatalogEvent.Count(R.plurals.source_remove_blocked_titles, result.count))
+            app.yomu.data.source.RemoveSourceResult.NotRemovable -> Unit
+        }
+    }
 
     fun configureLocal(uri: Uri) = viewModelScope.launch(ScreenErrors) {
         runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -1355,6 +1362,7 @@ class TitleViewModel(
     private val scheduler: WorkScheduler,
     private val metadata: MetadataRepository,
     private val network: NetworkMonitor,
+    private val absSync: app.yomu.data.source.audiobookshelf.AudiobookshelfSync? = null,
 ) : ViewModel(), TrackingViewModel {
     internal val tagFavorites = TagFavorites(settings, viewModelScope)
     val entry: StateFlow<CatalogEntry?> = catalog.observeEntry(entryId).state(this, null)
@@ -2153,7 +2161,27 @@ class TitleViewModel(
         if (link.isAudioStream) {
             // Streams are listened to online: the book joins the library and opens in the player.
             _events.send(CatalogEvent.Message(R.string.title_audio_adding))
-            runCatchingApp { audiobooks.addStream(link.url, e.title, e.author, e.coverUrl, e.description) }
+            runCatchingApp {
+                val abs = sources.get(e.sourceId) as? app.yomu.data.source.audiobookshelf.AudiobookshelfSource
+                val absItemId = abs?.let {
+                    link.url.substringAfterLast("/item/", "").substringBefore('?').takeIf { id -> id.isNotBlank() }
+                        ?: e.url.substringAfterLast("/item/", "").substringBefore('?').takeIf { id -> id.isNotBlank() }
+                }
+                if (abs != null && absItemId != null) {
+                    val manifest = abs.buildStreamManifest(absItemId, e.title, e.author, e.coverUrl, e.description)
+                    val outcome = audiobooks.add(manifest, coverHeaders = abs.imageHeaders())
+                    val bookId = when (outcome) {
+                        is ImportOutcome.Added -> outcome.bookId
+                        is ImportOutcome.Duplicate -> outcome.bookId
+                        is ImportOutcome.Failed -> null
+                    }
+                    if (bookId != null) absSync?.bind(bookId, e.sourceId, absItemId)
+                    outcome
+                } else {
+                    val headers = runCatching { catalog.bookDownloadHeaders(e.sourceId, link.url) }.getOrDefault(emptyMap())
+                    audiobooks.addStream(link.url, e.title, e.author, e.coverUrl, e.description, headers = headers)
+                }
+            }
                 .onSuccess { outcome ->
                     when (outcome) {
                         is ImportOutcome.Added -> _events.send(CatalogEvent.OpenBook(outcome.bookId))

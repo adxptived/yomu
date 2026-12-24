@@ -227,6 +227,8 @@ import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import app.yomu.data.catalog.MetadataRepository
 import app.yomu.domain.catalog.ChapterDisplay
 import app.yomu.domain.catalog.ChapterSortMode
@@ -913,7 +915,7 @@ private fun TitleContent(
                         l.isEmpty() && loadError == null && !refreshing -> item(key = "links-empty") {
                             Text(stringResource(R.string.title_no_files), modifier = Modifier.padding(horizontal = Dimens.l), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        else -> items(l, key = { it.url }) { link -> LinkRow(link) { viewModel.downloadBook(link) } }
+                        else -> items(l, key = { "${it.mimeType}:${it.url}" }) { link -> LinkRow(link) { viewModel.downloadBook(link) } }
                     }
                 } else {
                     val rawList = chapters
@@ -2002,9 +2004,11 @@ private fun ChapterRow(
 @Composable
 private fun ChapterNumber(number: String?, selected: Boolean, fresh: Boolean, width: Dp) {
     val scheme = MaterialTheme.colorScheme
+    val accentBg = yomuAccentContainerColor()
+    val accentFg = yomuAccentContentColor()
     val background by animateColorAsState(
         when {
-            selected -> scheme.primary
+            selected -> accentBg
             fresh -> scheme.primaryContainer
             else -> scheme.surfaceVariant
         },
@@ -2012,7 +2016,7 @@ private fun ChapterNumber(number: String?, selected: Boolean, fresh: Boolean, wi
         label = "number-bg",
     )
     val content = when {
-        selected -> scheme.onPrimary
+        selected -> accentFg
         fresh -> scheme.onPrimaryContainer
         else -> scheme.onSurfaceVariant
     }

@@ -3,6 +3,7 @@ package app.yomu.data.source.lnreader
 import app.yomu.source.CatalogSource
 import app.yomu.source.FilterList
 import app.yomu.source.ItemsPage
+import app.yomu.source.SBookLink
 import app.yomu.source.SChapter
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
@@ -17,7 +18,7 @@ internal class LnCatalogSource(
     override val id: Long = ID_PREFIX or (SourceIds.generate(manifest.id, "ln-js") and ID_MASK)
     override val name: String = manifest.name
     override val lang: String = manifest.language.ifBlank { "multi" }
-    override val content: SourceContent = SourceContent.NOVEL
+    override val content: SourceContent = manifest.sourceContent()
     override val homeUrl: String? = manifest.site.takeIf { it.isNotBlank() }
     override val supportsLatest: Boolean = false
 
@@ -28,6 +29,8 @@ internal class LnCatalogSource(
     override suspend fun getChapters(item: SItem): List<SChapter> = runtime.details(item).second
     override suspend fun getDetailsAndChapters(item: SItem): Pair<SItem, List<SChapter>> = runtime.details(item)
     override suspend fun getContent(chapter: SChapter): String = runtime.content(chapter)
+    override suspend fun getDownloadLinks(book: SItem): List<SBookLink> =
+        book.links.ifEmpty { runtime.details(book).first.links }
 
     private companion object {
         const val ID_PREFIX = 0x4C4E000000000000L

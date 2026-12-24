@@ -744,8 +744,8 @@
     <string name="connection_feed_url">Адрес ленты (URL)</string>
     <string name="connection_feed_placeholder">https://example.org/feed.xml</string>
     <string name="connection_help_feed">Лента RSS или Atom с аудиовыпусками. После добавления она проверяется раз в сутки, новые выпуски появляются в аудиокниге, а место прослушивания не сдвигается.</string>
-    <string name="connection_help_opds">OPDS-адрес — это ссылка на каталог. Обычно это адрес сервера с /opds в конце: Calibre, Standard Ebooks, Flibusta, ваш собственный сервер.</string>
-    <string name="connection_help_audio">Файл, лента подкаста или ссылка на YouTube. Импортируется один раз как аудиокнига; подписка с автообновлением пока недоступна.</string>
+    <string name="connection_help_opds">OPDS-адрес — это ссылка на каталог. Обычно это адрес сервера с /opds в конце: Calibre, Calibre-Web, Kavita, ImWerden или ваш собственный сервер.</string>
+    <string name="connection_help_audio">Прямой аудиофайл, ссылка на YouTube или RSS/Atom-лента подкаста. Для подкаста создаётся подписка с проверкой новых выпусков.</string>
     <string name="connection_signin">Серверу нужен вход</string>
     <string name="connection_check">Проверить подключение</string>
     <string name="connection_checking">Проверяю адрес…</string>
@@ -782,7 +782,7 @@
     <string name="connection_imported_text">Добавлено: %1$d · уже в библиотеке: %2$d · с ошибкой: %3$d</string>
     <string name="connection_import_more">Импортировать ещё</string>
     <string name="connection_handoff_extension">Расширения устанавливаются на экране «Расширения»: добавьте репозиторий, затем установите нужные источники.</string>
-    <string name="connection_handoff_rss">Лента подкаста пока импортируется один раз как аудиокнига через «Добавить» в библиотеке; подписка с автообновлением ещё не готова.</string>
+    <string name="connection_handoff_rss">Вставьте адрес RSS или Atom-ленты подкаста, чтобы подписаться и автоматически получать новые выпуски.</string>
     <string name="connection_handoff_files">Файлы добавляются через «Добавить» в библиотеке; отчёт импорта перечислит каждый файл, включая неудачные.</string>
     <string name="connection_handoff_folder">Папка добавляется через «Добавить» в библиотеке: как одна книга с картинками или как папка для сканирования книг.</string>
     <string name="connection_handoff_generic">Этот способ выполняется в другом месте приложения.</string>
@@ -1064,7 +1064,7 @@
     <string name="source_reset">Сбросить этот экран</string>
     <string name="source_reset_all">Сбросить всё оформление</string>
     <string name="source_link">Ссылка на источник</string>
-    <string name="source_repo_hint">Проверить список пакетов манги или LNReader</string>
+    <string name="source_repo_hint">Репозитории APK, JS-плагинов и подборок OPDS/RSS</string>
     <string name="source_add_repo">Добавить репозиторий</string>
     <string name="webview_back">Назад по сайту</string>
     <string name="webview_dock">Сдвинуть страницу под панель</string>

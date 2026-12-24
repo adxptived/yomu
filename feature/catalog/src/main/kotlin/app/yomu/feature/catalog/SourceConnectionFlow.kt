@@ -16,6 +16,7 @@ enum class ConnectionContent { BOOKS, COMICS, AUDIO, FILES }
  */
 enum class ConnectionMethod(val implemented: Boolean) {
     OPDS(true),
+    AUDIOBOOKSHELF(true),
     AUDIO_LINK(true),
     RSS(true),
     EXTENSION(false),
@@ -23,8 +24,8 @@ enum class ConnectionMethod(val implemented: Boolean) {
     FOLDER(false),
 }
 
-/** Detected repository flavor when the user pastes an extension or novel plugin repository link. */
-enum class RepoLinkKind { TACHIYOMI, LNREADER }
+/** Detected repository flavor when the user pastes an extension, JS plugin, or catalog pack repository link. */
+enum class RepoLinkKind { TACHIYOMI, LNREADER, CATALOG_PACK }
 
 /** Normalized repository link detected by [SourceConnectionFlow.detectRepoLink]. */
 data class DetectedRepoLink(
@@ -42,6 +43,10 @@ internal object ExtensionRepoHandoff {
             kind = if (isNovelPlugins) RepoLinkKind.LNREADER else RepoLinkKind.TACHIYOMI,
             url = url,
         )
+    }
+
+    fun set(url: String, kind: RepoLinkKind) {
+        pending = DetectedRepoLink(kind = kind, url = url)
     }
 
     fun consume(): DetectedRepoLink? {
@@ -77,8 +82,12 @@ sealed interface ConnectionStep {
     /** The chosen method is a hand-off: the screen offers the existing flow instead of a form. */
     data class HandOff(val method: ConnectionMethod) : ConnectionStep
 
-    /** A pasted link points to a Tachiyomi extension store or an LNReader novel plugin repository. */
-    data class ExtensionRepo(val url: String, val isNovelPlugins: Boolean) : ConnectionStep
+    /** A pasted link points to a Tachiyomi extension store, LNReader novel plugin repo, or catalog pack repo. */
+    data class ExtensionRepo(
+        val url: String,
+        val isNovelPlugins: Boolean,
+        val kind: RepoLinkKind = if (isNovelPlugins) RepoLinkKind.LNREADER else RepoLinkKind.TACHIYOMI,
+    ) : ConnectionStep
 
     /** A local folder was connected as the browsable Local catalog source. */
     data class LocalConfigured(val folderName: String) : ConnectionStep
@@ -92,11 +101,16 @@ data class SourceConnectionState(
     val step: ConnectionStep = ConnectionStep.Content,
     val content: ConnectionContent? = null,
     val method: ConnectionMethod? = null,
+    /** The method chosen before probing; Back from preview/failure restores it so audio/auto flows stay open. */
+    val chosenMethod: ConnectionMethod? = null,
     val address: String = "",
     val preparing: Boolean = false,
     val loginAddress: String? = null,
     val username: String = "",
     val password: String = "",
+    val apiKey: String = "",
+    /** Transient JWT returned by Audiobookshelf login/authorize; never written to saved state. */
+    val absToken: String? = null,
     /** The address whose preview is shown; saving repeats exactly this one. */
     val checkedAddress: String = "",
     val checkedTitle: String? = null,
@@ -106,19 +120,32 @@ data class SourceConnectionState(
     val saveError: ConnectionFailure? = null,
 ) {
     val loginEnabled: Boolean
-        get() = method == ConnectionMethod.OPDS && loginAddress != null && loginAddress == address
+        get() = (method == ConnectionMethod.OPDS || method == ConnectionMethod.AUDIOBOOKSHELF) &&
+            (method == ConnectionMethod.AUDIOBOOKSHELF || (loginAddress != null && loginAddress == address))
 
     private fun allowsLogin(url: String): Boolean =
-        loginEnabled && username.isNotBlank() && url == (webAddress(address) ?: address.trim())
+        loginEnabled && (username.isNotBlank() || apiKey.isNotBlank()) &&
+            (method == ConnectionMethod.AUDIOBOOKSHELF || url == (webAddress(address) ?: address.trim()))
 
     fun loginFor(url: String) = takeIf { allowsLogin(url) }
 
     fun normalized(url: String): SourceConnectionState {
-        val form = if (allowsLogin(url)) copy(loginAddress = url) else withoutLogin()
+        val form = if (allowsLogin(url) || (loginEnabled && (username.isNotBlank() || apiKey.isNotBlank()) && sameOrigin(address, url))) {
+            copy(loginAddress = url)
+        } else {
+            withoutLogin()
+        }
         return form.copy(address = url, checkedAddress = url)
     }
 
-    fun withoutLogin() = copy(loginAddress = null, username = "", password = "")
+    private fun sameOrigin(a: String, b: String): Boolean {
+        val left = (webAddress(a) ?: a.trim())
+        val right = (webAddress(b) ?: b.trim())
+        return left.substringBefore("://").equals(right.substringBefore("://"), ignoreCase = true) &&
+            left.substringAfter("://").substringBefore('/').equals(right.substringAfter("://").substringBefore('/'), ignoreCase = true)
+    }
+
+    fun withoutLogin() = copy(loginAddress = null, username = "", password = "", apiKey = "", absToken = null)
 
     override fun toString() = "SourceConnectionState(method=$method)"
 }
@@ -133,16 +160,17 @@ object SourceConnectionFlow {
     val initial = SourceConnectionState()
 
     fun chooseContent(state: SourceConnectionState, content: ConnectionContent): SourceConnectionState =
-        state.withoutLogin().copy(step = ConnectionStep.Method, content = content, method = null)
+        state.withoutLogin().copy(step = ConnectionStep.Method, content = content, method = null, chosenMethod = null)
 
     fun chooseMethod(state: SourceConnectionState, method: ConnectionMethod): SourceConnectionState = state.withoutLogin().copy(
         step = if (method.implemented) ConnectionStep.Address(method) else ConnectionStep.HandOff(method),
         method = method,
+        chosenMethod = method,
         saveError = null,
     )
 
     fun setLogin(state: SourceConnectionState, enabled: Boolean): SourceConnectionState =
-        if (enabled && state.method == ConnectionMethod.OPDS) state.copy(loginAddress = state.address)
+        if (enabled && (state.method == ConnectionMethod.OPDS || state.method == ConnectionMethod.AUDIOBOOKSHELF)) state.copy(loginAddress = state.address)
         else state.withoutLogin()
 
     fun editAddress(
@@ -150,8 +178,20 @@ object SourceConnectionFlow {
         address: String = state.address,
         username: String = state.username,
         password: String = state.password,
-    ): SourceConnectionState = if (state.loginEnabled && state.address == address) {
-        state.copy(username = username, password = password, saveError = null)
+        apiKey: String = state.apiKey,
+    ): SourceConnectionState = if (state.method == ConnectionMethod.AUDIOBOOKSHELF) {
+        val changedUrl = state.address != address
+        state.copy(
+            address = address,
+            loginAddress = address,
+            username = username,
+            password = password,
+            apiKey = apiKey,
+            absToken = if (changedUrl) null else state.absToken,
+            saveError = null,
+        )
+    } else if (state.loginEnabled && state.address == address) {
+        state.copy(username = username, password = password, apiKey = apiKey, saveError = null)
     } else {
         state.withoutLogin().copy(address = address, saveError = null)
     }
@@ -178,6 +218,7 @@ object SourceConnectionFlow {
     fun startPastedLink(state: SourceConnectionState, address: String): SourceConnectionState = state.withoutLogin().copy(
         address = address.trim(),
         method = null,
+        chosenMethod = null,
         content = null,
         step = ConnectionStep.Probing(address.trim()),
         checkedAddress = address.trim(),
@@ -196,8 +237,13 @@ object SourceConnectionFlow {
      * step writes the right kind of connection.
      */
     fun detected(state: SourceConnectionState, result: ProbeResult): SourceConnectionState {
-        val next = if (state.method == null && result is ProbeResult.Recognised) {
-            state.copy(method = result.kind.method())
+        val next = if (result is ProbeResult.Recognised) {
+            val resolvedMethod = when {
+                state.method == null -> result.kind.method()
+                state.method == ConnectionMethod.AUDIO_LINK && result.kind == ConnectionKind.RSS -> ConnectionMethod.RSS
+                else -> state.method
+            }
+            state.copy(method = resolvedMethod)
         } else {
             state
         }
@@ -219,8 +265,9 @@ object SourceConnectionFlow {
         state: SourceConnectionState,
         url: String,
         isNovelPlugins: Boolean,
+        kind: RepoLinkKind = if (isNovelPlugins) RepoLinkKind.LNREADER else RepoLinkKind.TACHIYOMI,
     ): SourceConnectionState = state.copy(
-        step = ConnectionStep.ExtensionRepo(url = url, isNovelPlugins = isNovelPlugins),
+        step = ConnectionStep.ExtensionRepo(url = url, isNovelPlugins = isNovelPlugins, kind = kind),
         checkedAddress = url,
         saveError = null,
     )
@@ -273,19 +320,21 @@ object SourceConnectionFlow {
         // A link pasted on the first screen never chose a content type: Back returns to that screen instead of an
         // empty method list.
         is ConnectionStep.Address -> if (state.content == null) {
-            state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Content, method = null, chosenMethod = null)
         } else {
-            state.withoutLogin().copy(step = ConnectionStep.Method, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Method, method = null, chosenMethod = null)
         }
         is ConnectionStep.HandOff -> if (state.content == null) {
-            state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Content, method = null, chosenMethod = null)
         } else {
-            state.withoutLogin().copy(step = ConnectionStep.Method, method = null)
+            state.withoutLogin().copy(step = ConnectionStep.Method, method = null, chosenMethod = null)
         }
-        is ConnectionStep.ExtensionRepo -> state.withoutLogin().copy(step = ConnectionStep.Content, method = null)
+        is ConnectionStep.ExtensionRepo -> state.withoutLogin().copy(step = ConnectionStep.Content, method = null, chosenMethod = null)
         is ConnectionStep.LocalConfigured -> state.copy(step = ConnectionStep.HandOff(ConnectionMethod.FOLDER))
-        is ConnectionStep.Probing, is ConnectionStep.Preview, is ConnectionStep.Failed ->
-            state.copy(step = ConnectionStep.Address(state.method))
+        is ConnectionStep.Probing, is ConnectionStep.Preview, is ConnectionStep.Failed -> {
+            val addressMethod = state.chosenMethod ?: state.method.takeIf { state.content != null }
+            state.copy(step = ConnectionStep.Address(addressMethod), method = addressMethod)
+        }
         ConnectionStep.Saving -> state.checked?.let { state.copy(step = ConnectionStep.Preview(it)) } ?: state
         ConnectionStep.Importing, is ConnectionStep.Imported -> if (state.content == null && state.method == null) {
             state.copy(step = ConnectionStep.Content)
@@ -313,6 +362,7 @@ object SourceConnectionFlow {
     /** The content a saved connection serves, for the preview line. */
     fun kindLabel(method: ConnectionMethod?): ConnectionKind? = when (method) {
         ConnectionMethod.OPDS -> ConnectionKind.OPDS
+        ConnectionMethod.AUDIOBOOKSHELF -> ConnectionKind.AUDIOBOOKSHELF
         ConnectionMethod.AUDIO_LINK -> ConnectionKind.AUDIO
         ConnectionMethod.RSS -> ConnectionKind.RSS
         else -> null
@@ -332,6 +382,8 @@ object SourceConnectionFlow {
         val host = normalized.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
         if (!host.contains('.') && !host.equals("localhost", ignoreCase = true)) return null
         return when {
+            path.endsWith("/catalog-pack.json") || path.endsWith("/catalog-pack.min.json") || path.endsWith("/catalogs.json") ->
+                DetectedRepoLink(RepoLinkKind.CATALOG_PACK, normalized)
             path.endsWith("/plugins.min.json") || path.endsWith("/plugins.json") ->
                 DetectedRepoLink(RepoLinkKind.LNREADER, normalized)
             path.endsWith("/index.min.json") || path.endsWith("/index.json") || path.endsWith("/repo.json") ->
@@ -357,6 +409,7 @@ object SourceConnectionFlow {
 /** The wizard method a recognised document is saved with; a web page has no method until a candidate is checked. */
 internal fun ConnectionKind.method(): ConnectionMethod? = when (this) {
     ConnectionKind.OPDS -> ConnectionMethod.OPDS
+    ConnectionKind.AUDIOBOOKSHELF -> ConnectionMethod.AUDIOBOOKSHELF
     ConnectionKind.RSS -> ConnectionMethod.RSS
     ConnectionKind.AUDIO -> ConnectionMethod.AUDIO_LINK
     else -> null

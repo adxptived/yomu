@@ -74,6 +74,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.Collections
+import app.yomu.sources.local.LocalSource
 import app.yomu.sources.mangadex.MangaDexSource
 import app.yomu.sources.novels.RanobeLibSource
 
@@ -170,7 +171,10 @@ class CatalogRepository(
         username: String? = null,
         password: String? = null,
         supported: Set<ConnectionKind> = SourceConnectionProbe.DEFAULT_SUPPORTED,
-    ): ProbeResult = connectionProbe.probe(url, username, password, supported)
+        apiKey: String? = null,
+        apiKeyHeader: String = "X-API-Key",
+        discoverOpdsPath: Boolean = false,
+    ): ProbeResult = connectionProbe.probe(url, username, password, supported, apiKey, apiKeyHeader, discoverOpdsPath)
 
     /** Chapter list sort and filters of [entryId]: its own, or the app default. */
     fun observeChapterDisplay(entryId: Long): Flow<ChapterDisplay> =
@@ -197,6 +201,9 @@ class CatalogRepository(
      */
     suspend fun <T> sourceCall(sourceId: Long, timeoutMs: Long = SourceCalls.CALL_TIMEOUT_MS, attempts: Int = 2, block: suspend () -> T): T =
         withContext(Dispatchers.IO) {
+            if (sourceId == LocalSource.ID) {
+                return@withContext SourceCalls.withDeadline(timeoutMs) { block() }
+            }
             if (!isOnline()) throw AppError.NoNetwork(java.net.UnknownHostException("Offline"))
             val started = System.currentTimeMillis()
             try {

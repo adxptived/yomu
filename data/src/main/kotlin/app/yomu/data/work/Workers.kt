@@ -71,6 +71,7 @@ object Notifications {
     const val ID_APP_UPDATE = 1012
     const val ID_AUDIO_DOWNLOAD = 1013
     const val ID_AUDIO_DOWNLOAD_DONE = 1014
+    const val ID_AUDIO_SUBSCRIPTIONS = 1015
 
     /** Intent action of the notifications that open the download queue (handled by the app's main activity). */
     const val ACTION_OPEN_DOWNLOADS = "app.yomu.action.OPEN_DOWNLOADS"
@@ -110,6 +111,7 @@ object Notifications {
         settings.notifyDisabled.get().mapNotNull { n -> NotifyKind.entries.firstOrNull { it.name == n } }.toSet(),
         settings.quietHours.get(), settings.quietFrom.get(), settings.quietTo.get(),
         settings.notifyPrivacy.get(), settings.incognito.get(),
+        optInEnabled = if (settings.notifyAudioEpisodes.get()) setOf(NotifyKind.PODCAST_EPISODES) else emptySet(),
     )
 
     /**
@@ -128,13 +130,14 @@ object Notifications {
         scope.launch {
             kotlinx.coroutines.flow.combine(
                 settings.notifyDisabled.flow, settings.quietHours.flow, settings.quietFrom.flow, settings.quietTo.flow,
-                settings.notifyPrivacy.flow, settings.incognito.flow,
+                settings.notifyPrivacy.flow, settings.incognito.flow, settings.notifyAudioEpisodes.flow,
             ) { values ->
                 @Suppress("UNCHECKED_CAST")
                 val v = values as Array<Any?>
                 NotificationPrefs(
                     (v[0] as Set<String>).mapNotNull { n -> NotifyKind.entries.firstOrNull { it.name == n } }.toSet(),
                     v[1] as Boolean, v[2] as Int, v[3] as Int, v[4] as Boolean, v[5] as Boolean,
+                    optInEnabled = if (v[6] as Boolean) setOf(NotifyKind.PODCAST_EPISODES) else emptySet(),
                 )
             }.collect { prefs = it; prefsLoaded = true }
         }
@@ -337,7 +340,32 @@ class AudioSubscriptionWorker(context: Context, params: WorkerParameters) : Coro
 
     override suspend fun doWork(): Result {
         val results = runWorkerStep { subscriptions.refreshAll() }.onFailure { Timber.w(it, "Refreshing subscriptions failed") }
-        results.getOrNull()?.forEach { (id, result) -> Timber.i("Subscription $id: $result") }
+        val map = results.getOrNull().orEmpty()
+        map.forEach { (id, result) -> Timber.i("Subscription $id: $result") }
+        val updated = map.mapNotNull { (id, result) ->
+            val added = (result as? app.yomu.data.audio.RefreshResult.Updated)?.added ?: 0
+            if (added > 0) id to added else null
+        }
+        val totalAdded = updated.sumOf { it.second }
+        if (totalAdded > 0) {
+            val ctx = applicationContext
+            val names = updated.mapNotNull { (id, _) -> subscriptions.get(id)?.title }.distinct()
+            val summary = when {
+                names.isEmpty() -> ctx.resources.getQuantityString(R.plurals.notif_podcast_episodes_only, totalAdded, totalAdded)
+                names.size == 1 -> ctx.resources.getQuantityString(R.plurals.notif_podcast_episodes_text, totalAdded, totalAdded, names.first())
+                else -> ctx.resources.getQuantityString(R.plurals.notif_podcast_episodes_text, totalAdded, totalAdded, names.take(3).joinToString(", "))
+            }
+            Notifications.notify(
+                ctx,
+                Notifications.ID_AUDIO_SUBSCRIPTIONS,
+                Notifications.builder(ctx, Notifications.UPDATES)
+                    .setContentTitle(ctx.getString(R.string.notif_podcast_episodes))
+                    .setContentText(summary)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+                    .setAutoCancel(true),
+                kind = NotifyKind.PODCAST_EPISODES,
+            )
+        }
         return Result.success()
     }
 

@@ -1449,7 +1449,9 @@ private fun BelowFoldSections(
 
         YomuCard(Modifier.fillMaxWidth()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = Dimens.l, vertical = Dimens.s),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Dimens.l, vertical = if (bookmarks.isEmpty()) Dimens.m else Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -1468,14 +1470,7 @@ private fun BelowFoldSections(
                     )
                 }
             }
-            if (bookmarks.isEmpty()) {
-                Text(
-                    stringResource(R.string.audio_bookmarks_empty),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.l),
-                )
-            } else {
+            if (bookmarks.isNotEmpty()) {
                 bookmarks.take(3).forEachIndexed { index, mark ->
                     if (index > 0) SheetRowDivider()
                     BookmarkRow(

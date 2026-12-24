@@ -137,7 +137,10 @@ import app.yomu.core.ui.components.navBarBottomPadding
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
 import app.yomu.data.source.AvailableExtension
+import app.yomu.data.source.AvailablePackEntry
 import app.yomu.data.source.BrokenReason
+import app.yomu.data.source.CatalogPackProtocol
+import app.yomu.data.source.CatalogPackRepoState
 import app.yomu.data.source.ContentWarning
 import app.yomu.data.source.ExtensionStatus
 import app.yomu.data.source.ExtensionUpdate
@@ -146,12 +149,13 @@ import app.yomu.data.source.SourceInfo
 import app.yomu.data.source.StoreState
 import app.yomu.data.source.lnreader.LnPlugin
 import app.yomu.data.source.lnreader.LnPluginManifest
+import app.yomu.source.SourceContent
 import coil3.compose.AsyncImage
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 
-private enum class ExtensionScopeFilter { ALL, MANGA, NOVELS }
+private enum class ExtensionScopeFilter { ALL, BOOKS_AUDIO, MANGA, NOVELS }
 
 /** Mihon-style extension manager: installed (updates, trust, errors), available by language, LNReader novel plugins, and repositories. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -199,6 +203,9 @@ fun ExtensionsScreen(
     val lnInstalling by viewModel.lnInstalling.collectAsStateWithLifecycle()
     val lnConcurrency by viewModel.lnConcurrency.collectAsStateWithLifecycle()
     val lnDelayMs by viewModel.lnDelayMs.collectAsStateWithLifecycle()
+    val packRepos by viewModel.packRepos.collectAsStateWithLifecycle()
+    val packAvailable by viewModel.packAvailable.collectAsStateWithLifecycle()
+    val packInstalling by viewModel.packInstalling.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val preferences by viewModel.views.collectAsStateWithLifecycle(initialValue = null)
     val initialTab = when {
@@ -232,6 +239,8 @@ fun ExtensionsScreen(
     var networkOpen by remember { mutableStateOf(false) }
     var removePlugin by remember { mutableStateOf<String?>(null) }
     var removeNovel by remember { mutableStateOf<String?>(null) }
+    var removePack by remember { mutableStateOf<CatalogPackRepoState?>(null) }
+    var packRepo by rememberSaveable { mutableStateOf(false) }
     var addingRepo by rememberSaveable { mutableStateOf(adding) }
     val searchFocus = remember { FocusRequester() }
     BackHandler(enabled = searching) {
@@ -293,18 +302,22 @@ fun ExtensionsScreen(
         if (targetUrl != null) {
             handled = true
             selectedTab = 2
-            val isLn = handoff?.kind == RepoLinkKind.LNREADER ||
+            val isPack = handoff?.kind == RepoLinkKind.CATALOG_PACK ||
+                targetUrl.substringBefore('?').substringBefore('#').lowercase().let {
+                    it.endsWith("/catalog-pack.json") || it.endsWith("/catalog-pack.min.json") || it.endsWith("/catalogs.json")
+                }
+            val isLn = !isPack && (handoff?.kind == RepoLinkKind.LNREADER ||
                 targetUrl.substringBefore('?').substringBefore('#').lowercase().let {
                     it.endsWith("/plugins.min.json") || it.endsWith("/plugins.json")
-                }
+                })
             addingRepo = true
+            packRepo = isPack
             novelRepo = isLn
-            if (isLn) {
-                viewModel.repositoryDraft.value = targetUrl
-                viewModel.previewLnRepository(targetUrl)
-            } else {
-                viewModel.repositoryDraft.value = targetUrl
-                viewModel.previewStore(targetUrl)
+            viewModel.repositoryDraft.value = targetUrl
+            when {
+                isPack -> viewModel.previewCatalogPack(targetUrl)
+                isLn -> viewModel.previewLnRepository(targetUrl)
+                else -> viewModel.previewStore(targetUrl)
             }
         }
     }
@@ -318,6 +331,21 @@ fun ExtensionsScreen(
     val installed = if (ordered.descending) installations.asReversed() else installations
     val available = if (ordered.descending) groups.asReversed() else groups
     val availableMangaCount = remember(available) { available.sumOf { it.items.size } }
+    val filteredPacks = remember(packAvailable, query, provider) {
+        packAvailable.filter { item ->
+            (provider == null || item.repoUrl == provider) &&
+                (query.isBlank() || item.entry.name.contains(query, true) || item.entry.description.orEmpty().contains(query, true) || item.repoName.contains(query, true))
+        }
+    }
+    val installedBooksAudioCount = remember(installed, lnFilteredInstalled) {
+        installed.count { ext -> ext.sources.any { it.content == SourceContent.BOOK || it.content == SourceContent.AUDIO } } +
+            lnFilteredInstalled.count { it.manifest.sourceContent() == SourceContent.BOOK || it.manifest.sourceContent() == SourceContent.AUDIO }
+    }
+    val availableBooksAudioCount = remember(available, lnAvailable, filteredPacks) {
+        filteredPacks.size +
+            available.sumOf { g -> g.items.count { it.content == SourceContent.BOOK || it.content == SourceContent.AUDIO } } +
+            lnAvailable.count { it.sourceContent() == SourceContent.BOOK || it.sourceContent() == SourceContent.AUDIO }
+    }
 
     val visibleUpdates = remember(updates, installed) {
         val visible = installed.filter { it.status != ExtensionStatus.UNTRUSTED }.mapTo(hashSetOf()) { it.pkg }
@@ -430,6 +458,7 @@ fun ExtensionsScreen(
                         ) {
                             item(key = "installed-scope-filter") {
                                 val shown = when (scopeFilter) {
+                                    ExtensionScopeFilter.BOOKS_AUDIO -> installedBooksAudioCount
                                     ExtensionScopeFilter.MANGA -> installed.size
                                     ExtensionScopeFilter.NOVELS -> lnFilteredInstalled.size
                                     ExtensionScopeFilter.ALL -> installed.size + lnFilteredInstalled.size
@@ -443,21 +472,28 @@ fun ExtensionsScreen(
                                 }
                                 ExtensionScopeFilterBar(
                                     selected = scopeFilter,
+                                    booksAudioCount = installedBooksAudioCount,
                                     mangaCount = installed.size,
                                     novelCount = lnFilteredInstalled.size,
                                     onSelect = { scopeFilter = it },
                                 )
                             }
+                            val installedVisible = if (scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) {
+                                installed.filter { ext -> ext.sources.any { it.content == SourceContent.BOOK || it.content == SourceContent.AUDIO } }
+                            } else installed
+                            val lnInstalledVisible = if (scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) {
+                                lnFilteredInstalled.filter { it.manifest.sourceContent() == SourceContent.BOOK || it.manifest.sourceContent() == SourceContent.AUDIO }
+                            } else lnFilteredInstalled
                             if (scopeFilter != ExtensionScopeFilter.NOVELS) {
                                 installedTab(
-                                    installed = installed,
+                                    installed = installedVisible,
                                     updates = visibleUpdates,
                                     running = running,
                                     collapsed = collapsed,
                                     toggle = toggle,
                                     installing = installing,
                                     query = query,
-                                    showEmptyState = scopeFilter == ExtensionScopeFilter.MANGA || lnFilteredInstalled.isEmpty(),
+                                    showEmptyState = scopeFilter == ExtensionScopeFilter.MANGA || (lnInstalledVisible.isEmpty() && installedVisible.isEmpty()),
                                     onUpdate = viewModel::update,
                                     onUpdateAll = { selecting = true },
                                     onTrust = { trustFor = it },
@@ -473,7 +509,7 @@ fun ExtensionsScreen(
                             }
                             if (scopeFilter != ExtensionScopeFilter.MANGA) {
                                 lnInstalledTabSection(
-                                    plugins = if (ordered.descending) lnFilteredInstalled.asReversed() else lnFilteredInstalled,
+                                    plugins = if (ordered.descending) lnInstalledVisible.asReversed() else lnInstalledVisible,
                                     query = query,
                                     onlyNovels = scopeFilter == ExtensionScopeFilter.NOVELS,
                                     onOpenSettings = { lnSettingsFor = it },
@@ -491,6 +527,7 @@ fun ExtensionsScreen(
                             item(key = "available-scope-filter") {
                                 ExtensionScopeFilterBar(
                                     selected = scopeFilter,
+                                    booksAudioCount = availableBooksAudioCount,
                                     mangaCount = availableMangaCount,
                                     novelCount = lnAvailable.size,
                                     onSelect = { scopeFilter = it },
@@ -504,9 +541,19 @@ fun ExtensionsScreen(
                                     provider?.let { Text(" · " + android.net.Uri.parse(it).host.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                 }
                             }
+                            if ((scopeFilter == ExtensionScopeFilter.ALL || scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) && filteredPacks.isNotEmpty()) {
+                                packAvailableTabSection(
+                                    entries = if (ordered.descending) filteredPacks.asReversed() else filteredPacks,
+                                    installing = packInstalling,
+                                    onInstall = viewModel::installPackEntry,
+                                )
+                            }
+                            val lnAvailableVisible = if (scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) {
+                                lnAvailable.filter { it.sourceContent() == SourceContent.BOOK || it.sourceContent() == SourceContent.AUDIO }
+                            } else lnAvailable
                             if (scopeFilter != ExtensionScopeFilter.MANGA) {
                                 lnAvailableTabSection(
-                                    available = if (ordered.descending) lnAvailable.asReversed() else lnAvailable,
+                                    available = if (ordered.descending) lnAvailableVisible.asReversed() else lnAvailableVisible,
                                     installing = lnInstalling,
                                     query = query,
                                     onlyNovels = scopeFilter == ExtensionScopeFilter.NOVELS,
@@ -514,9 +561,15 @@ fun ExtensionsScreen(
                                     onManageRepos = openNovelRepos,
                                 )
                             }
+                            val availableVisible = if (scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) {
+                                available.mapNotNull { g ->
+                                    val filtered = g.items.filter { it.content == SourceContent.BOOK || it.content == SourceContent.AUDIO }
+                                    if (filtered.isEmpty()) null else g.copy(items = filtered)
+                                }
+                            } else available
                             if (scopeFilter != ExtensionScopeFilter.NOVELS) {
-                                if (stores.isEmpty()) {
-                                    if (scopeFilter == ExtensionScopeFilter.MANGA || lnAvailable.isEmpty()) {
+                                if (stores.isEmpty() && packRepos.isEmpty()) {
+                                    if (scopeFilter == ExtensionScopeFilter.MANGA || (lnAvailableVisible.isEmpty() && filteredPacks.isEmpty())) {
                                         item(key = "no-repos-empty") {
                                             EmptyState(
                                                 title = stringResource(R.string.ext_no_repos),
@@ -527,7 +580,7 @@ fun ExtensionsScreen(
                                             )
                                         }
                                     }
-                                } else if (available.isEmpty() && !refreshing) {
+                                } else if (availableVisible.isEmpty() && filteredPacks.isEmpty() && !refreshing) {
                                     item(key = "avail-empty") {
                                         EmptyState(
                                             title = stringResource(if (query.isBlank()) R.string.ext_nothing_available else R.string.ext_no_results),
@@ -536,7 +589,7 @@ fun ExtensionsScreen(
                                         )
                                     }
                                 }
-                                available.forEach { group ->
+                                availableVisible.forEach { group ->
                                     val key = "h-" + group.lang
                                     if (group.lang.isNotEmpty()) item(key = key) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -559,6 +612,8 @@ fun ExtensionsScreen(
                                 .sortedBy { it.name.lowercase() }.let { if (ordered.descending) it.asReversed() else it }
                             val novels = lnRepos.filter { it.substringBefore('?').contains(query, true) }
                                 .sorted().let { if (ordered.descending) it.asReversed() else it }
+                            val packs = packRepos.filter { it.name.contains(query, true) || it.url.substringBefore('?').contains(query, true) }
+                                .sortedBy { it.name.lowercase() }.let { if (ordered.descending) it.asReversed() else it }
                             LazyColumn(
                                 state = reposListState,
                                 modifier = Modifier.fillMaxSize(),
@@ -566,7 +621,14 @@ fun ExtensionsScreen(
                             ) {
                                 item(key = "add") {
                                     if (addingRepo) {
-                                        RepositoryEditor(viewModel, novelRepo, { novelRepo = it }, { addingRepo = false })
+                                        RepositoryEditor(
+                                            viewModel = viewModel,
+                                            novelRepo = novelRepo,
+                                            onNovelChange = { novelRepo = it },
+                                            onClose = { addingRepo = false },
+                                            packRepo = packRepo,
+                                            onPackChange = { packRepo = it },
+                                        )
                                     } else {
                                         GlassButton(onClick = { if (embedded) onAddSource() else addingRepo = true }, accent = true,
                                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -575,15 +637,37 @@ fun ExtensionsScreen(
                                     }
                                 }
                                 item(key = "repo-filter") {
-                                    ExtensionScopeFilterBar(scopeFilter, manga.size, novels.size) { scopeFilter = it }
+                                    ExtensionScopeFilterBar(scopeFilter, packs.size, manga.size, novels.size) { scopeFilter = it }
                                 }
-                                if (scopeFilter != ExtensionScopeFilter.NOVELS && manga.isNotEmpty()) {
+                                if ((scopeFilter == ExtensionScopeFilter.ALL || scopeFilter == ExtensionScopeFilter.BOOKS_AUDIO) && packs.isNotEmpty()) {
+                                    if (ordered.grouped) item(key = "packs-h") { SectionHeader(stringResource(R.string.ext_repo_section_packs)) }
+                                    items(packs, key = { "pack-${it.url}" }, contentType = { "pack-store" }) { pack ->
+                                        YomuListItem(
+                                            headlineContent = { Text(pack.name) },
+                                            supportingContent = {
+                                                val meta = buildList {
+                                                    add("OPDS / RSS")
+                                                    pack.entryCount?.let { add(pluralStringResource(R.plurals.ext_pack_entry_count, it, it)) }
+                                                    pack.error?.let { add(it) }
+                                                }.joinToString(" · ")
+                                                Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            },
+                                            modifier = Modifier.sourceRowSize().clickable { browse(pack.url) },
+                                            trailingContent = {
+                                                GlassIconButton(onClick = { removePack = pack }) {
+                                                    Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                if ((scopeFilter == ExtensionScopeFilter.ALL || scopeFilter == ExtensionScopeFilter.MANGA) && manga.isNotEmpty()) {
                                     if (ordered.grouped) item(key = "tachi-h") { SectionHeader(stringResource(R.string.ext_repo_section_tachi)) }
                                     items(manga, key = { "apk-" + it.url }, contentType = { "store" }) { store ->
                                         StoreRow(store, onDetails = { storeDetails = store.url to false }, onRemove = { removeStore = store })
                                     }
                                 }
-                                if (scopeFilter != ExtensionScopeFilter.MANGA && novels.isNotEmpty()) {
+                                if ((scopeFilter == ExtensionScopeFilter.ALL || scopeFilter == ExtensionScopeFilter.NOVELS) && novels.isNotEmpty()) {
                                     if (ordered.grouped) item(key = "ln-h") { SectionHeader(stringResource(R.string.ext_repo_section_ln)) }
                                     items(novels, key = { "js-$it" }, contentType = { "novel-store" }) { url ->
                                         YomuListItem(
@@ -614,7 +698,7 @@ fun ExtensionsScreen(
                                         }
                                     }
                                 }
-                                if (stores.isEmpty() && lnRepos.isEmpty()) {
+                                if (stores.isEmpty() && lnRepos.isEmpty() && packRepos.isEmpty()) {
                                     item(key = "repos-empty") {
                                         EmptyState(
                                             title = stringResource(R.string.ext_no_repos),
@@ -662,6 +746,19 @@ fun ExtensionsScreen(
         }
     }
 
+    removePack?.let { pack ->
+        ConfirmDialog(
+            title = stringResource(CoreR.string.delete),
+            text = stringResource(R.string.ext_pack_remove_confirm, pack.name),
+            confirmLabel = stringResource(CoreR.string.delete),
+            onConfirm = {
+                viewModel.removeCatalogPack(pack.url)
+                removePack = null
+            },
+            onDismiss = { removePack = null },
+            destructive = true,
+        )
+    }
     storeDetails?.let { (url, novel) ->
         val store = stores.firstOrNull { it.url == url && !novel }
         val paused = if (novel) url in pausedLn else store?.paused == true
@@ -859,14 +956,14 @@ fun ExtensionsScreen(
                     }) { Text(stringResource(R.string.filters_reset)) }
                 })
                 Column(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
-                    ExtensionScopeFilterBar(scopes[1].value, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
+                    ExtensionScopeFilterBar(scopes[1].value, availableBooksAudioCount, availableMangaCount, lnAvailable.size, inset = 0.dp) { scopes[1].value = it }
                     LanguageChips(languages, onClick = { pickLanguages = true })
                     ViewSwitch(R.string.ext_compatible, compatible) { viewModel.compatibleOnly.value = !compatible }
                     if (nsfw) ViewSwitch(R.string.ext_show_nsfw, !safe) { viewModel.safeOnly.value = !safe }
-                    if (stores.isNotEmpty() || lnRepos.isNotEmpty()) {
+                    if (stores.isNotEmpty() || lnRepos.isNotEmpty() || packRepos.isNotEmpty()) {
                         Text(stringResource(R.string.ext_repos_tab), style = MaterialTheme.typography.titleSmall)
                     }
-                    (stores.map { it.url } + lnRepos).distinct().forEach { url ->
+                    (stores.map { it.url } + lnRepos + packRepos.map { it.url }).distinct().forEach { url ->
                         Row(
                             Modifier.fillMaxWidth().heightIn(min = Dimens.touch).clickable(role = Role.Checkbox) {
                                 viewModel.provider.value = if (provider == url) null else url
@@ -1001,6 +1098,7 @@ internal fun ExtensionUpdateDialog(
 @Composable
 private fun ExtensionScopeFilterBar(
     selected: ExtensionScopeFilter,
+    booksAudioCount: Int,
     mangaCount: Int,
     novelCount: Int,
     inset: androidx.compose.ui.unit.Dp = Dimens.l,
@@ -1008,7 +1106,8 @@ private fun ExtensionScopeFilterBar(
 ) {
     YomuSegmentedTabs(
         tabs = listOf(
-            YomuSegmentedTab(ExtensionScopeFilter.ALL.name, stringResource(R.string.ext_scope_all), count = mangaCount + novelCount),
+            YomuSegmentedTab(ExtensionScopeFilter.ALL.name, stringResource(R.string.ext_scope_all), count = mangaCount + novelCount + booksAudioCount),
+            YomuSegmentedTab(ExtensionScopeFilter.BOOKS_AUDIO.name, stringResource(R.string.ext_scope_books_audio), count = booksAudioCount),
             YomuSegmentedTab(ExtensionScopeFilter.MANGA.name, stringResource(R.string.ext_scope_manga), count = mangaCount),
             YomuSegmentedTab(ExtensionScopeFilter.NOVELS.name, stringResource(R.string.ext_scope_novels), count = novelCount),
         ),
@@ -1016,6 +1115,38 @@ private fun ExtensionScopeFilterBar(
         onSelect = { onSelect(ExtensionScopeFilter.valueOf(it)) },
         contentPadding = PaddingValues(horizontal = inset, vertical = Dimens.xs),
     )
+}
+
+private fun LazyListScope.packAvailableTabSection(
+    entries: List<AvailablePackEntry>,
+    installing: Set<String>,
+    onInstall: (AvailablePackEntry) -> Unit,
+) {
+    item(key = "pack-available-h") {
+        SectionHeader(stringResource(R.string.ext_pack_available_header))
+    }
+    items(entries, key = { "pack-entry-${it.repoUrl}|${it.entry.url}" }, contentType = { "pack-entry" }) { item ->
+        val busy = item.entry.url in installing
+        val protocolLabel = if (item.entry.protocol == CatalogPackProtocol.RSS) "RSS" else "OPDS"
+        val authSuffix = if (item.entry.requiresAuth) " · " + stringResource(R.string.ext_pack_requires_auth) else ""
+        val subtitle = buildList {
+            add("$protocolLabel · ${item.entry.lang}$authSuffix")
+            item.entry.description?.let { add(it) }
+        }.joinToString(" — ")
+        YomuListItem(
+            headlineContent = { Text(item.entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(subtitle, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            trailingContent = {
+                if (busy) {
+                    ExpressiveLoadingIndicator(Modifier.size(24.dp))
+                } else {
+                    GlassIconButton(onClick = { onInstall(item) }) {
+                        Icon(ActionIcons.Download, stringResource(CoreR.string.add))
+                    }
+                }
+            },
+        )
+    }
 }
 
 private fun LazyListScope.lnInstalledTabSection(
@@ -1578,11 +1709,16 @@ internal fun RepositoryEditor(
     onNovelChange: (Boolean) -> Unit,
     onClose: () -> Unit,
     sharedAddress: String? = null,
+    packRepo: Boolean = false,
+    onPackChange: (Boolean) -> Unit = {},
 ) {
     val draft by viewModel.repositoryDraft.collectAsStateWithLifecycle()
     val lnRepoPreview by viewModel.lnRepoPreview.collectAsStateWithLifecycle()
+    val packPreview by viewModel.packPreview.collectAsStateWithLifecycle()
     val preview by viewModel.preview.collectAsStateWithLifecycle()
     val lnRepos by viewModel.lnRepos.collectAsStateWithLifecycle()
+    val packRepos by viewModel.packRepos.collectAsStateWithLifecycle()
+    val savedPackUrls = remember(packRepos) { packRepos.mapTo(HashSet()) { it.url } }
     AddStoreCard(
         text = sharedAddress ?: draft,
         sharedField = sharedAddress != null,
@@ -1590,22 +1726,40 @@ internal fun RepositoryEditor(
             viewModel.repositoryDraft.value = it
             viewModel.dismissPreview()
             viewModel.dismissLnPreview()
+            viewModel.dismissPackPreview()
         },
         preview = preview,
         novel = novelRepo,
+        pack = packRepo,
         lnPreview = lnRepoPreview,
+        packPreview = packPreview,
         saved = lnRepos,
-        onNovel = { onNovelChange(it); viewModel.dismissPreview(); viewModel.dismissLnPreview() },
-        onCheck = { address, novel ->
-            if (novel) viewModel.previewLnRepository(address)
-            else viewModel.previewStore(address)
+        savedPacks = savedPackUrls,
+        onMode = { isNovel, isPack ->
+            onNovelChange(isNovel)
+            onPackChange(isPack)
+            viewModel.dismissPreview()
+            viewModel.dismissLnPreview()
+            viewModel.dismissPackPreview()
+        },
+        onCheck = { address, isNovel, isPack ->
+            when {
+                isPack -> viewModel.previewCatalogPack(address)
+                isNovel -> viewModel.previewLnRepository(address)
+                else -> viewModel.previewStore(address)
+            }
         },
         onConfirm = { url ->
-            if (novelRepo) viewModel.saveLnRepository(url) else viewModel.confirmStore()
+            when {
+                packRepo -> viewModel.saveCatalogPack(url)
+                novelRepo -> viewModel.saveLnRepository(url)
+                else -> viewModel.confirmStore()
+            }
         },
         onDismiss = {
             viewModel.dismissPreview()
             viewModel.dismissLnPreview()
+            viewModel.dismissPackPreview()
             viewModel.repositoryDraft.value = ""
             onClose()
         },
@@ -1622,23 +1776,32 @@ private fun AddStoreCard(
     text: String,
     onEdit: (String) -> Unit,
     preview: StorePreview?,
-    onCheck: (String, Boolean) -> Unit,
+    onCheck: (String, Boolean, Boolean) -> Unit,
     novel: Boolean,
+    pack: Boolean,
     lnPreview: LnRepoPreview?,
+    packPreview: CatalogPackPreview?,
     saved: Set<String>,
-    onNovel: (Boolean) -> Unit,
+    savedPacks: Set<String>,
+    onMode: (Boolean, Boolean) -> Unit,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val ready = (preview as? StorePreview.Ready)?.takeIf { !novel && it.input == text.trim() }
-    val ln = lnPreview?.takeIf { novel && it.url == text.trim() }
-    val accepted = ready != null || (ln is LnRepoPreview.Ready && ln.plugins.isNotEmpty() && text.trim() !in saved)
-    val canCheck = text.trim().length >= 4 && preview !is StorePreview.Loading && ln !is LnRepoPreview.Loading && ln !is LnRepoPreview.Ready
+    val ready = (preview as? StorePreview.Ready)?.takeIf { !novel && !pack && it.input == text.trim() }
+    val ln = lnPreview?.takeIf { novel && !pack && it.url == text.trim() }
+    val packState = packPreview?.takeIf { pack && it.url == text.trim() }
+    val accepted = ready != null ||
+        (ln is LnRepoPreview.Ready && ln.plugins.isNotEmpty() && text.trim() !in saved) ||
+        (packState is CatalogPackPreview.Ready && packState.pack.entries.isNotEmpty() && packState.pack.url !in savedPacks)
+    val canCheck = text.trim().length >= 4 &&
+        preview !is StorePreview.Loading &&
+        ln !is LnRepoPreview.Loading && ln !is LnRepoPreview.Ready &&
+        packState !is CatalogPackPreview.Loading && packState !is CatalogPackPreview.Ready
     val submit = {
         when {
             accepted -> onConfirm(text.trim())
-            canCheck -> onCheck(text, novel)
+            canCheck -> onCheck(text, novel, pack)
         }
     }
     if (sharedField && text.isBlank()) return
@@ -1648,9 +1811,21 @@ private fun AddStoreCard(
             verticalArrangement = Arrangement.spacedBy(Dimens.s),
         ) {
             YomuSegmentedTabs(
-                tabs = listOf(YomuSegmentedTab("apk", "APK"), YomuSegmentedTab("novel", "LNReader")),
-                selectedKey = if (novel) "novel" else "apk",
-                onSelect = { if ((it == "novel") != novel) onNovel(it == "novel") },
+                tabs = listOf(
+                    YomuSegmentedTab("apk", "APK"),
+                    YomuSegmentedTab("novel", "LNReader"),
+                    YomuSegmentedTab("pack", stringResource(R.string.ext_repo_tab_pack)),
+                ),
+                selectedKey = when {
+                    pack -> "pack"
+                    novel -> "novel"
+                    else -> "apk"
+                },
+                onSelect = { key ->
+                    val nextNovel = key == "novel"
+                    val nextPack = key == "pack"
+                    if (nextNovel != novel || nextPack != pack) onMode(nextNovel, nextPack)
+                },
                 contentPadding = PaddingValues(0.dp),
             )
             if (novel) Text(
@@ -1664,37 +1839,54 @@ private fun AddStoreCard(
                 label = { Text(stringResource(R.string.ext_repo_url)) },
                 placeholder = { Text(stringResource(R.string.ext_repo_url_hint)) },
                 supportingText = { Text(stringResource(R.string.ext_repo_url_help)) },
-                isError = preview is StorePreview.Failed && preview.input == text.trim(),
+                isError = (preview is StorePreview.Failed && preview.input == text.trim()) ||
+                    packState is CatalogPackPreview.Failed,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onGo = { submit() }),
                 trailingIcon = {
                     if (text.isEmpty()) {
-                        GlassIconButton(onClick = {
-                            clipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { pasted ->
-                                val link = SourceConnectionFlow.detectRepoLink(pasted)
-                                if (link != null) onNovel(link.kind == RepoLinkKind.LNREADER)
-                                val address = link?.url ?: pasted
-                                onEdit(address)
-                                onCheck(address, link?.let { it.kind == RepoLinkKind.LNREADER } ?: novel)
-                            }
-                        }) {
-                            Icon(Icons.Filled.ContentPaste, stringResource(R.string.ext_repo_paste))
-                        }
+                        InlineFieldIconButton(
+                            onClick = {
+                                clipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { pasted ->
+                                    val link = SourceConnectionFlow.detectRepoLink(pasted)
+                                    val nextNovel = link?.let { it.kind == RepoLinkKind.LNREADER } ?: novel
+                                    val nextPack = link?.let { it.kind == RepoLinkKind.CATALOG_PACK } ?: pack
+                                    if (link != null) onMode(nextNovel, nextPack)
+                                    val address = link?.url ?: pasted
+                                    onEdit(address)
+                                    onCheck(address, nextNovel, nextPack)
+                                }
+                            },
+                            contentDescription = stringResource(R.string.ext_repo_paste),
+                            icon = Icons.Filled.ContentPaste,
+                        )
                     } else {
-                        GlassIconButton(onClick = { onEdit("") }) {
-                            Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
-                        }
+                        InlineFieldIconButton(
+                            onClick = { onEdit("") },
+                            contentDescription = stringResource(CoreR.string.clear),
+                            icon = ActionIcons.Close,
+                        )
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
             when {
+                packState is CatalogPackPreview.Ready -> {
+                    Text(
+                        "${packState.pack.name} · " + pluralStringResource(
+                            R.plurals.ext_pack_entry_count,
+                            packState.pack.entries.size,
+                            packState.pack.entries.size,
+                        ),
+                    )
+                }
+                packState is CatalogPackPreview.Failed -> Text(packState.message, color = MaterialTheme.colorScheme.error)
                 ln is LnRepoPreview.Ready -> {
                     Text(pluralStringResource(R.plurals.ln_repo_count, ln.plugins.size, ln.plugins.size))
                     if (ln.url in saved) Text(stringResource(R.string.ln_repo_saved_title))
                 }
                 ln is LnRepoPreview.Failed -> Text(ln.message, color = MaterialTheme.colorScheme.error)
-                ln is LnRepoPreview.Loading || (preview is StorePreview.Loading && preview.input == text.trim()) -> Row(
+                packState is CatalogPackPreview.Loading || ln is LnRepoPreview.Loading || (preview is StorePreview.Loading && preview.input == text.trim()) -> Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Dimens.m),
                 ) {

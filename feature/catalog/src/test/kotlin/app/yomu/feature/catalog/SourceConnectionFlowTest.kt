@@ -13,6 +13,7 @@ class SourceConnectionFlowTest {
     fun `auto distinguishes repository indexes from ordinary source links`() {
         assertEquals(RepoLinkKind.TACHIYOMI, SourceConnectionFlow.detectRepoLink("https://example.org/index.min.json?v=2")?.kind)
         assertEquals(RepoLinkKind.LNREADER, SourceConnectionFlow.detectRepoLink("https://example.org/plugins.json")?.kind)
+        assertEquals(RepoLinkKind.CATALOG_PACK, SourceConnectionFlow.detectRepoLink("https://example.org/catalog-pack.json")?.kind)
         assertNull(SourceConnectionFlow.detectRepoLink("https://example.org/opds"))
         assertNull(SourceConnectionFlow.detectRepoLink("https://example.org/podcast.mp3"))
     }
@@ -223,5 +224,37 @@ class SourceConnectionFlowTest {
     fun `a blank title from the document does not become a name`() {
         val state = SourceConnectionFlow.checked(SourceConnectionFlow.startCheck(atAddress()), ProbeResult.Recognised(ConnectionKind.OPDS, title = "   "))
         assertEquals("example.org", SourceConnectionFlow.suggestedName(state))
+    }
+
+    @Test
+    fun `audio link card detecting an RSS feed promotes method to RSS so saving subscribes`() {
+        val form = SourceConnectionFlow.editAddress(
+            SourceConnectionFlow.chooseMethod(SourceConnectionFlow.initial, ConnectionMethod.AUDIO_LINK),
+            address = "https://example.org/podcast.xml",
+        )
+        val probing = SourceConnectionFlow.startCheck(form)
+        val preview = SourceConnectionFlow.detected(probing, ProbeResult.Recognised(ConnectionKind.RSS, title = "Daily Tales"))
+        assertEquals(ConnectionMethod.RSS, preview.method)
+        assertEquals(ConnectionStep.Saving, SourceConnectionFlow.startSave(preview)?.step)
+
+        // Going back restores AUDIO_LINK so the reader can still paste a YouTube or direct audio URL next.
+        val backToAddress = SourceConnectionFlow.back(preview)
+        assertEquals(ConnectionStep.Address(ConnectionMethod.AUDIO_LINK), backToAddress.step)
+        assertEquals(ConnectionMethod.AUDIO_LINK, backToAddress.method)
+    }
+
+    @Test
+    fun `explicit RSS flow keeps RSS on back from preview`() {
+        val form = SourceConnectionFlow.editAddress(
+            SourceConnectionFlow.chooseMethod(
+                SourceConnectionFlow.chooseContent(SourceConnectionFlow.initial, ConnectionContent.AUDIO),
+                ConnectionMethod.RSS,
+            ),
+            address = "https://example.org/feed.xml",
+        )
+        val preview = SourceConnectionFlow.detected(SourceConnectionFlow.startCheck(form), ProbeResult.Recognised(ConnectionKind.RSS, title = "Feed"))
+        val back = SourceConnectionFlow.back(preview)
+        assertEquals(ConnectionStep.Address(ConnectionMethod.RSS), back.step)
+        assertEquals(ConnectionMethod.RSS, back.method)
     }
 }

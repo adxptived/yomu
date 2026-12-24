@@ -17,9 +17,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DownloadTaskEntity::class, ReadingSessionEntity::class, ExtensionRepoEntity::class, OcrCacheEntity::class, TrackEntity::class,
         FolderSyncBaseEntity::class, AudioSubscriptionEntity::class,
         GlossaryEntryEntity::class, IndexedTextEntity::class, IndexedTextFts::class,
-        HubFeedCacheEntity::class,
+        HubFeedCacheEntity::class, RemoteBookBindingEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 abstract class YomuDatabase : RoomDatabase() {
@@ -44,6 +44,7 @@ abstract class YomuDatabase : RoomDatabase() {
     abstract fun glossary(): GlossaryDao
     abstract fun indexedText(): IndexedTextDao
     abstract fun hubFeedCache(): HubFeedCacheDao
+    abstract fun remoteBookBindings(): RemoteBookBindingDao
 
     companion object {
         const val NAME = "yomu.db"
@@ -337,12 +338,34 @@ abstract class YomuDatabase : RoomDatabase() {
             }
         }
 
+        /** 22 → 23: source origin repo / sort order and remote server book bindings (Audiobookshelf sync). */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sources ADD COLUMN originRepoUrl TEXT")
+                db.execSQL("ALTER TABLE sources ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `remote_book_bindings` (" +
+                        "`bookId` INTEGER NOT NULL, " +
+                        "`sourceId` INTEGER NOT NULL, " +
+                        "`remoteItemId` TEXT NOT NULL, " +
+                        "`lastSyncedPosMs` INTEGER NOT NULL, " +
+                        "`lastSyncedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`bookId`), " +
+                        "FOREIGN KEY(`bookId`) REFERENCES `books`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_remote_book_bindings_sourceId_remoteItemId` " +
+                        "ON `remote_book_bindings` (`sourceId`, `remoteItemId`)",
+                )
+            }
+        }
+
         val MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22,
+                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
             )
     }
 }

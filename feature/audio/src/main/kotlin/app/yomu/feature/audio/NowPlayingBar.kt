@@ -18,13 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import app.yomu.core.ui.components.AudioWaveIcon
-import app.yomu.core.ui.components.GlassIconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -36,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -60,18 +60,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.ActionIcons
+import app.yomu.core.ui.components.AudioWaveIcon
 import app.yomu.core.ui.components.CoverImage
+import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.ExpressiveSlider
-import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
 import app.yomu.core.ui.components.LocalReduceMotion
+import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassFinish
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
+import dev.chrisbanes.haze.HazeState
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -92,6 +97,8 @@ fun NowPlayingBar(
     onSwipeUp: () -> Unit = onOpen,
     onSwipeDown: () -> Unit = onStop,
     modifier: Modifier = Modifier,
+    backdrop: HazeState? = null,
+    translucentFallback: Boolean = false,
 ) {
     val artwork = remember(state.artworkUri) {
         state.artworkUri?.let { Uri.parse(it).path }?.takeIf { it.isNotBlank() }?.let(::File)
@@ -154,7 +161,7 @@ fun NowPlayingBar(
         modifier
             .fillMaxWidth()
             .onSizeChanged { barHeightPx = it.height }
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp)
             .pointerInput(state.bookId) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
@@ -270,6 +277,11 @@ fun NowPlayingBar(
                 }
             },
     ) {
+        val glassBackdrop = backdrop?.let { GlassBackdrop.Capture(it) }
+            ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid
+        val accent = MaterialTheme.colorScheme.primary
+        val playInteraction = remember { MutableInteractionSource() }
+        val closeInteraction = remember { MutableInteractionSource() }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -290,59 +302,138 @@ fun NowPlayingBar(
                         scaleY = s
                     }
                 }
-                .glassFinish(GlassFinishRole.Dock, RoundedCornerShape(20.dp), GlassBackdrop.AlreadyBlurred)
-                .then(if (useCoverAccent) Modifier.background(tint.copy(alpha = 0.17f)) else Modifier)
+                .glassFinish(
+                    role = GlassFinishRole.Dock,
+                    shape = CircleShape,
+                    backdrop = glassBackdrop,
+                    tintOverlay = if (useCoverAccent) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
+                )
                 .drawBehind {
                     val width = size.width * fraction
-                    drawRect(ink.copy(alpha = 0.075f), Offset(if (rtl) size.width - width else 0f, 0f), Size(width, size.height))
+                    drawRect(ink.copy(alpha = 0.06f), Offset(if (rtl) size.width - width else 0f, 0f), Size(width, size.height))
                 },
         ) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 4.dp)
-                    .size(width = 28.dp, height = 3.dp)
-                    .clip(CircleShape)
-                    .background(ink.copy(alpha = 0.22f)),
-            )
             Row(
-                Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 10.dp, bottom = 8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 9.dp, end = 6.dp, top = 5.dp, bottom = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Row(
                     Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(CircleShape)
                         .clickable(
-                            enabled = !dismissing, role = Role.Button, onClickLabel = stringResource(R.string.audio_open_player), onClick = onOpen,
+                            enabled = !dismissing,
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.audio_open_player),
+                            onClick = onOpen,
                         )
-                        .padding(2.dp),
+                        .padding(end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverImage(artwork, state.bookTitle, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), aspect = 1f)
-                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CoverImage(
+                        artwork,
+                        state.bookTitle,
+                        Modifier.size(42.dp).clip(CircleShape),
+                        aspect = 1f,
+                    )
+                    Column(
+                        Modifier.weight(1f).padding(start = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             if (state.playWhenReady && !state.isBuffering) {
-                                AudioWaveIcon(active = true, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                AudioWaveIcon(active = true, modifier = Modifier.size(14.dp), tint = accent)
                             }
                             Text(
-                                state.bookTitle, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                state.bookTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Text(
-                            if (scrub == null) secondary else position, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            if (scrub == null) secondary else position,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                GlassIconButton(onClick = onStop, enabled = !dismissing) { Icon(ActionIcons.Close, stringResource(R.string.audio_stop), Modifier.size(21.dp)) }
-                PlaybackButton(state, compact = true, onClick = onToggle, enabled = !dismissing)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .alpha(if (!dismissing) 1f else 0.5f)
+                        .clickable(
+                            interactionSource = playInteraction,
+                            indication = glassIndication(),
+                            enabled = !dismissing,
+                            role = Role.Button,
+                            onClick = onToggle,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onPrimaryContainer) {
+                            if (state.isBuffering && state.playWhenReady) {
+                                val label = stringResource(R.string.audio_pause)
+                                ExpressiveLoadingIndicator(
+                                    Modifier.size(18.dp).semantics { contentDescription = label },
+                                )
+                            } else {
+                                PlayPauseMorphIcon(
+                                    playing = state.playWhenReady,
+                                    modifier = Modifier.size(20.dp),
+                                    contentDescription = stringResource(if (state.playWhenReady) R.string.audio_pause else R.string.audio_play),
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .alpha(if (!dismissing) 1f else 0.5f)
+                        .clickable(
+                            interactionSource = closeInteraction,
+                            indication = glassIndication(),
+                            enabled = !dismissing,
+                            role = Role.Button,
+                            onClick = onStop,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        ActionIcons.Close,
+                        contentDescription = stringResource(R.string.audio_stop),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             if (duration > 0) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
-                        .height(if (scrub != null) 4.dp else 2.dp).background(ink.copy(alpha = 0.18f), CircleShape)
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 2.dp)
+                        .height(if (scrub != null) 4.dp else 2.5.dp)
+                        .background(ink.copy(alpha = 0.14f), CircleShape)
                         .semantics {
                             contentDescription = seekLabel
                             stateDescription = position
@@ -350,7 +441,12 @@ fun NowPlayingBar(
                             setProgress { onSeek(span.positionAt(it)); true }
                         },
                 ) {
-                    Box(Modifier.fillMaxWidth(fraction).height(if (scrub != null) 4.dp else 2.dp).background(ink, CircleShape))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .height(if (scrub != null) 4.dp else 2.5.dp)
+                            .background(accent, CircleShape),
+                    )
                 }
             }
         }

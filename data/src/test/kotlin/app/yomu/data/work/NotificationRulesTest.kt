@@ -39,6 +39,14 @@ class NotificationRulesTest {
     }
 
     @Test
+    fun podcastEpisodeNotificationsAreOffByDefaultAndAllowOptIn() {
+        val defaults = NotificationPrefs()
+        assertFalse(defaults.allows(NotifyKind.PODCAST_EPISODES))
+        val optedIn = NotificationPrefs(optInEnabled = setOf(NotifyKind.PODCAST_EPISODES))
+        assertTrue(optedIn.allows(NotifyKind.PODCAST_EPISODES))
+    }
+
+    @Test
     fun privacyAndIncognitoAreSeparateSwitches() {
         val quiet = NotificationPrefs(quietHours = true, quietFrom = 22, quietTo = 8)
         assertFalse(quiet.privacy)

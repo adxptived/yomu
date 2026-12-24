@@ -102,6 +102,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material3.Badge
 import app.yomu.core.ui.components.AnimatedCountLabel
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
@@ -338,6 +339,9 @@ fun LibraryScreen(
     }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var showAudioLink by rememberSaveable { mutableStateOf(false) }
+    var showSubscriptions by rememberSaveable { mutableStateOf(false) }
+    val audioSubscriptions by viewModel.audioSubscriptions.collectAsStateWithLifecycle()
+    val refreshingSubscriptions by viewModel.refreshingSubscriptions.collectAsStateWithLifecycle()
     var showSaveShelf by rememberSaveable { mutableStateOf(false) }
     var showDisplay by rememberSaveable { mutableStateOf(false) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
@@ -1129,12 +1133,29 @@ fun LibraryScreen(
                     showImport = false
                     onAddSource()
                 }
+                SheetAction(Icons.Default.RssFeed, stringResource(R.string.subscriptions_title)) {
+                    showImport = false
+                    showSubscriptions = true
+                }
                 SheetAction(Icons.Default.TravelExplore, stringResource(R.string.library_find_online)) {
                     showImport = false
                     onFindBooksOnline()
                 }
             }
         }
+    }
+    if (showSubscriptions) {
+        PodcastSubscriptionsSheet(
+            subscriptions = audioSubscriptions,
+            refreshingIds = refreshingSubscriptions,
+            onOpenBook = { bookId -> viewModel.openBookById(bookId) },
+            onToggleEnabled = { id, enabled -> viewModel.toggleSubscription(id, enabled) },
+            onRefresh = { id -> viewModel.refreshSubscription(id) },
+            onRefreshAll = { viewModel.refreshAllSubscriptions() },
+            onRemove = { id -> viewModel.removeSubscription(id) },
+            onAddFeed = onAddSource,
+            onDismiss = { showSubscriptions = false },
+        )
     }
     if (showAudioLink) {
         TextInputDialog(

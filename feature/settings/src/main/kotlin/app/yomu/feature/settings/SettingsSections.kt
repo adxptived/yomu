@@ -116,6 +116,8 @@ import app.yomu.core.ui.components.pressPulse
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import app.yomu.core.ui.theme.ThemeMode
 import app.yomu.core.ui.theme.hueSaturation
 import app.yomu.core.ui.theme.isDarkScheme
@@ -564,9 +566,9 @@ private fun AppIconPicker(icons: List<LauncherIcon>, selected: String, onSelect:
                     LauncherIconImage(icon, Modifier.fillMaxSize())
                     if (isSelected) {
                         Box(
-                            Modifier.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                            Modifier.size(18.dp).clip(CircleShape).background(yomuAccentContainerColor()),
                             contentAlignment = Alignment.Center,
-                        ) { Icon(ActionIcons.Check, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimary) }
+                        ) { Icon(ActionIcons.Check, null, Modifier.size(12.dp), tint = yomuAccentContentColor()) }
                     }
                 }
                 Text(

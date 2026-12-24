@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.theme.Accent
 import app.yomu.core.ui.theme.LocalThemeConfig
+import app.yomu.core.ui.theme.darkAccentLens
 import app.yomu.core.ui.theme.hueSaturation
 import app.yomu.core.ui.theme.isDarkScheme
 import app.yomu.core.ui.theme.onWhite
@@ -402,18 +403,11 @@ private fun glassLens(destructive: Boolean = false): GlassLens {
                 onWhite(h, (saturation + 0.15f).coerceAtMost(0.85f), 0.62f, min = 3.7),
                 Color.White,
             )
-            lavender -> GlassLens(
-                onWhite(h, saturation, 0.66f, min = 3.4).copy(alpha = 0.80f),
-                Color.hsl(h, saturation, 0.94f),
-            )
             vivid -> GlassLens(
                 onWhite(h, saturation, 0.54f, min = if (!dark) 7.0 else 4.3),
                 Color.White,
             )
-            dark -> GlassLens(
-                onWhite(h, saturation, 0.52f, min = 4.8).copy(alpha = 0.80f),
-                Color.hsl(h, saturation, 0.94f),
-            )
+            dark -> darkAccentLens(h, s, lavender).let { (tint, ink) -> GlassLens(tint, ink) }
             else -> GlassLens(
                 Color.hsl(h, saturation, 0.76f).copy(alpha = 0.82f),
                 Color.hsl(h, saturation, 0.16f),
@@ -604,8 +598,6 @@ fun CountedIcon(count: Int, content: @Composable () -> Unit) {
             text = if (count > 99) "99+" else count.toString(),
             visible = count > 0,
             modifier = Modifier.align(Alignment.TopEnd),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
         )
     }
 }

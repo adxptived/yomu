@@ -121,6 +121,8 @@ import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.data.repository.TitleInfo
 import app.yomu.domain.repository.StatsRepository
@@ -479,8 +481,8 @@ private fun StatsContent(
                                     CoverImage(cover, info?.title ?: "?", Modifier.width(44.dp).clip(RoundedCornerShape(10.dp)))
                                     Surface(
                                         shape = CircleShape,
-                                        color = if (index == 0) colors.primary else colors.surfaceContainerHighest,
-                                        contentColor = if (index == 0) colors.onPrimary else colors.onSurface,
+                                        color = if (index == 0) yomuAccentContainerColor() else colors.surfaceContainerHighest,
+                                        contentColor = if (index == 0) yomuAccentContentColor() else colors.onSurface,
                                         modifier = Modifier.align(Alignment.TopStart).padding(2.dp),
                                     ) {
                                         Text(

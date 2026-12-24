@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
@@ -47,6 +48,7 @@ import app.yomu.data.work.NotifyKind
 
 private fun NotifyKind.title(): Int = when (this) {
     NotifyKind.NEW_CHAPTERS -> R.string.set_notify_new_chapters
+    NotifyKind.PODCAST_EPISODES -> R.string.set_notify_podcast_episodes
     NotifyKind.DOWNLOADS -> R.string.set_notify_downloads
     NotifyKind.SYNC -> R.string.set_notify_sync
     NotifyKind.BACKUP -> R.string.set_notify_backup
@@ -57,6 +59,7 @@ private fun NotifyKind.title(): Int = when (this) {
 
 private fun NotifyKind.summary(): Int = when (this) {
     NotifyKind.NEW_CHAPTERS -> R.string.set_notify_new_chapters_sum
+    NotifyKind.PODCAST_EPISODES -> R.string.set_notify_podcast_episodes_sum
     NotifyKind.DOWNLOADS -> R.string.set_notify_downloads_sum
     NotifyKind.SYNC -> R.string.set_notify_sync_sum
     NotifyKind.BACKUP -> R.string.set_notify_backup_sum
@@ -67,6 +70,7 @@ private fun NotifyKind.summary(): Int = when (this) {
 
 private fun NotifyKind.icon(): ImageVector = when (this) {
     NotifyKind.NEW_CHAPTERS -> Icons.Outlined.NewReleases
+    NotifyKind.PODCAST_EPISODES -> Icons.Outlined.Headphones
     NotifyKind.DOWNLOADS -> ActionIcons.Download
     NotifyKind.SYNC -> Icons.Outlined.CloudSync
     NotifyKind.BACKUP -> Icons.Outlined.Backup
@@ -81,6 +85,7 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     val s = vm.settings
     val context = LocalContext.current
     val disabled by s.notifyDisabled.state()
+    val audioEpisodes by s.notifyAudioEpisodes.state()
     val reminderEnabled by s.reminderEnabled.state()
     val quiet by s.quietHours.state()
     val timeFormat by s.timeFormat.state()
@@ -113,7 +118,12 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
     SettingsCard {
         NotifyKind.entries.forEach { k ->
             val isReminder = k == NotifyKind.REMINDERS
-            val checked = if (isReminder) reminderEnabled && k.name !in disabled else k.name !in disabled
+            val isAudioEpisodes = k == NotifyKind.PODCAST_EPISODES
+            val checked = when {
+                isAudioEpisodes -> audioEpisodes
+                isReminder -> reminderEnabled && k.name !in disabled
+                else -> k.name !in disabled
+            }
             val summary = if (isReminder && !reminderEnabled) {
                 stringResource(R.string.set_notify_reminders_off_sum)
             } else {
@@ -122,7 +132,13 @@ internal fun ColumnScope.NotificationsSection(vm: SettingsViewModel) {
             PreferenceSwitch(
                 stringResource(k.title()),
                 checked,
-                { on -> vm.set(s.notifyDisabled, if (on) disabled - k.name else disabled + k.name) },
+                { on ->
+                    if (isAudioEpisodes) {
+                        vm.set(s.notifyAudioEpisodes, on)
+                    } else {
+                        vm.set(s.notifyDisabled, if (on) disabled - k.name else disabled + k.name)
+                    }
+                },
                 summary,
                 icon = k.icon(),
                 enabled = !isReminder || reminderEnabled,

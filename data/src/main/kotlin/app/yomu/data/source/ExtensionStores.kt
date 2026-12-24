@@ -2,6 +2,7 @@ package app.yomu.data.source
 
 import app.yomu.compat.tachiyomi.TachiyomiCompat
 import app.yomu.data.importing.readBounded
+import app.yomu.source.SourceContent
 import app.yomu.source.await
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
@@ -46,6 +47,7 @@ data class AvailableExtension(
     val libVersion: Double?,
     val contentWarning: ContentWarning,
     val sources: List<AvailableSource>,
+    val content: SourceContent = SourceContent.MANGA,
 ) {
     /** Tachiyomi/Mihon extensions declare lib 1.x; Yomu's own extensions use the Yomu API instead. */
     val isSupported: Boolean get() = libVersion == null || TachiyomiCompat.isLibVersionSupported(libVersion)
@@ -164,6 +166,13 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
          * malicious repository cannot make an index fetch allocate until the process is killed.
          */
         const val MAX_STORE_BYTES: Long = 32L * 1024 * 1024
+
+        internal fun parseSourceContent(raw: String?): SourceContent = when (raw?.trim()?.uppercase()) {
+            "BOOK", "BOOKS" -> SourceContent.BOOK
+            "AUDIO", "AUDIOBOOK", "AUDIOBOOKS" -> SourceContent.AUDIO
+            "NOVEL", "NOVELS" -> SourceContent.NOVEL
+            else -> SourceContent.MANGA
+        }
     }
 
     // region network models (same wire format as Mihon's extension stores)
@@ -183,10 +192,13 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
         val code: Long = 0,
         val version: String = "",
         val nsfw: Int = 0,
+        val content: String? = null,
         val sources: List<LegacySource>? = null,
     ) {
         fun toAvailable(store: StoreInfo, base: String): AvailableExtension {
             val rawApkUrl = if (apk.startsWith("http://") || apk.startsWith("https://")) apk else "$base/apk/$apk"
+            val parsedContent = parseSourceContent(content)
+            val isYomuNative = pkg.startsWith("app.yomu.extension") || name.startsWith("Yomu: ") || !content.isNullOrBlank()
             return AvailableExtension(
                 storeUrl = store.url, storeName = store.name,
                 name = name.removePrefix("Tachiyomi: ").removePrefix("Yomu: "),
@@ -194,9 +206,10 @@ class ExtensionStores(private val client: () -> OkHttpClient) {
                 apkUrl = rawApkUrl,
                 iconUrl = "$base/icon/$pkg.png",
                 lang = lang, versionCode = code, versionName = version,
-                libVersion = version.substringBeforeLast('.').toDoubleOrNull(),
+                libVersion = if (isYomuNative) null else version.substringBeforeLast('.').toDoubleOrNull(),
                 contentWarning = if (nsfw == 1) ContentWarning.NSFW else ContentWarning.SAFE,
                 sources = sources.orEmpty().map { AvailableSource(it.id.toLongOrNull() ?: 0, it.name.ifBlank { name }, it.lang.ifBlank { lang }, it.baseUrl) },
+                content = parsedContent,
             )
         }
     }

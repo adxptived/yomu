@@ -16,6 +16,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -81,10 +83,14 @@ fun hueSaturation(argb: Long): Pair<Float, Float> {
 private fun hsl(h: Float, s: Float, l: Float): Color = Color.hsl(h.mod(360f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
 
 /** The colour at lightness [l] or darker, until white text on it (and it as text on light surfaces) reads well. */
-internal fun onWhite(h: Float, s: Float, l: Float, min: Double = 5.4): Color {
+internal fun onWhite(h: Float, s: Float, l: Float, min: Double = 5.4): Color =
+    onContrast(h, s, l, Color.White, min)
+
+/** The colour at lightness [l] or darker, until [foreground] keeps at least [min] contrast on it. */
+private fun onContrast(h: Float, s: Float, l: Float, foreground: Color, min: Double): Color {
     var x = l
     var c = hsl(h, s, x)
-    while (contrastRatio(c, Color.White) < min && x > 0.1f) {
+    while (contrastRatio(c, foreground) < min && x > 0.1f) {
         x -= 0.02f
         c = hsl(h, s, x)
     }
@@ -92,19 +98,48 @@ internal fun onWhite(h: Float, s: Float, l: Float, min: Double = 5.4): Color {
 }
 
 /**
- * Pastel accent on graphite, after the reference the palette was drawn from: a light, slightly muted accent with dark
- * text on it (buttons, the selected navigation item, highlighted cards), neutral near-black surfaces with a trace of
- * the accent hue, and a tertiary colour a quarter turn away for small highlights. Text pairs keep WCAG AA contrast.
+ * Shared dark-mode glass lens tint (at alpha 0.80) and ink.
+ * Both [accentScheme] (`primaryContainer`) and [app.yomu.core.ui.components.glassAccent] use this so
+ * Liquid Glass pills and solid Material badges/buttons render the exact same colour on screen.
  */
-fun accentScheme(hue: Float, saturation: Float, dark: Boolean, amoled: Boolean = false): ColorScheme {
+internal fun darkAccentLens(h: Float, s: Float, lavender: Boolean): Pair<Color, Color> {
+    val sat = (s * 1.15f).coerceAtMost(0.72f)
+    val tint = if (lavender) {
+        onWhite(h, sat, 0.66f, min = 3.4).copy(alpha = 0.80f)
+    } else {
+        onWhite(h, sat, 0.52f, min = 4.8).copy(alpha = 0.80f)
+    }
+    return tint to hsl(h, sat, 0.94f)
+}
+
+/**
+ * Pastel accent on graphite, after the reference the palette was drawn from: a light, slightly muted accent for
+ * text, icons and progress on near-black surfaces, paired with a deeper unified accent container (matching the
+ * Liquid Glass accent pills) with light ink for filled badges, chips and buttons. Text pairs keep WCAG AA contrast.
+ */
+fun accentScheme(
+    hue: Float,
+    saturation: Float,
+    dark: Boolean,
+    amoled: Boolean = false,
+    lavender: Boolean = false,
+): ColorScheme {
     val h = hue
     val s = saturation.coerceIn(0.18f, 0.72f)
     val t = h + 75f
     return if (dark) {
         val bg = if (amoled) Color.Black else hsl(h, 0.05f, 0.063f)
+        val surfaceHigh = hsl(h, 0.05f, if (amoled) 0.105f else 0.155f)
+        val neutral = if (amoled) {
+            Color.White.copy(alpha = 0.055f).compositeOver(surfaceHigh)
+        } else {
+            lerp(bg, surfaceHigh, 0.76f)
+        }
+        val (lensTint, onContainer) = darkAccentLens(h, s, lavender)
+        val container = lensTint.compositeOver(neutral).copy(alpha = 0.82f).compositeOver(bg)
         darkColorScheme(
             primary = hsl(h, s, 0.77f), onPrimary = hsl(h, 0.5f, 0.13f),
-            primaryContainer = hsl(h, s, 0.84f), onPrimaryContainer = hsl(h, 0.5f, 0.12f),
+            primaryContainer = container, onPrimaryContainer = onContainer,
             inversePrimary = hsl(h, s * 0.8f, 0.40f),
             secondary = hsl(h, 0.20f, 0.79f), onSecondary = hsl(h, 0.25f, 0.16f),
             secondaryContainer = hsl(h, 0.17f, 0.25f), onSecondaryContainer = hsl(h, 0.40f, 0.91f),
@@ -119,7 +154,7 @@ fun accentScheme(hue: Float, saturation: Float, dark: Boolean, amoled: Boolean =
             surfaceContainerLowest = if (amoled) Color.Black else hsl(h, 0.04f, 0.045f),
             surfaceContainerLow = hsl(h, 0.04f, if (amoled) 0.045f else 0.095f),
             surfaceContainer = hsl(h, 0.045f, if (amoled) 0.07f else 0.12f),
-            surfaceContainerHigh = hsl(h, 0.05f, if (amoled) 0.105f else 0.155f),
+            surfaceContainerHigh = surfaceHigh,
             surfaceContainerHighest = hsl(h, 0.055f, if (amoled) 0.14f else 0.19f),
             outline = hsl(h, 0.06f, 0.56f), outlineVariant = hsl(h, 0.06f, if (amoled) 0.20f else 0.26f),
         )
@@ -196,6 +231,7 @@ fun classicScheme(dark: Boolean, amoled: Boolean = false): ColorScheme = if (!da
 fun schemeFor(accent: Accent, dark: Boolean, amoled: Boolean = false, customColor: Long = DEFAULT_CUSTOM_COLOR): ColorScheme = when (accent) {
     Accent.CLASSIC -> classicScheme(dark, amoled)
     Accent.CUSTOM -> hueSaturation(customColor).let { (h, s) -> accentScheme(h, s, dark, amoled) }
+    Accent.YOMU -> accentScheme(accent.hue, accent.saturation, dark, amoled, lavender = true)
     else -> accentScheme(accent.hue, accent.saturation, dark, amoled)
 }
 
@@ -252,6 +288,20 @@ fun YomuTheme(
 /** True when the current scheme is dark (by its background). */
 @Composable
 fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.4f
+
+/**
+ * Unified filled accent colour for solid badges, switches, checkboxes and action circles.
+ * Matches the Liquid Glass accent pills in dark mode ([ColorScheme.primaryContainer]) while keeping
+ * strong contrast in light mode ([ColorScheme.primary]).
+ */
+@Composable
+fun yomuAccentContainerColor(): Color =
+    if (isDarkScheme()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.primary
+
+/** Ink paired with [yomuAccentContainerColor]. */
+@Composable
+fun yomuAccentContentColor(): Color =
+    if (isDarkScheme()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onPrimary
 
 /**
  * Clean sans-serif for the interface (titles in semibold, like the reference), a book serif for the large display

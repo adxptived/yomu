@@ -7,9 +7,13 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -21,12 +25,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
@@ -44,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.YomuAssistChip
 import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -55,11 +62,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -81,6 +90,7 @@ import app.yomu.core.ui.components.YomuDialog
 import app.yomu.core.ui.components.YomuSecondaryButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.errorMessage
+import app.yomu.core.ui.components.glassIndication
 import app.yomu.core.ui.components.glassTopBarColors
 import app.yomu.core.ui.components.topLevelContentInsets
 import app.yomu.core.ui.theme.Dimens
@@ -173,6 +183,7 @@ fun SourceConnectionScreen(
     }
 
     var viewOpen by remember { mutableStateOf(false) }
+    var guideOpen by rememberSaveable { mutableStateOf(false) }
     SourceViewHost(3, viewOpen, { viewOpen = false }) {
         val topBarBackdrop = rememberHazeState()
         Scaffold(
@@ -183,6 +194,12 @@ fun SourceConnectionScreen(
                         colors = glassTopBarColors(),
                         title = { TopBarTitle(stringResource(R.string.connection_title)) },
                         actions = {
+                            GlassIconButton(onClick = { guideOpen = true }) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.HelpOutline,
+                                    stringResource(R.string.sources_guide_title),
+                                )
+                            }
                             YomuTextButton(onClick = { viewOpen = true }) { Text(stringResource(R.string.source_view)) }
                         },
                         navigationIcon = {
@@ -216,6 +233,7 @@ fun SourceConnectionScreen(
                         onOpenExtensions = onOpenExtensions,
                         onAddRepository = onAddRepository,
                         onOpenOpds = { viewModel.chooseMethod(ConnectionMethod.OPDS) },
+                        onOpenAudiobookshelf = { viewModel.chooseMethod(ConnectionMethod.AUDIOBOOKSHELF) },
                         onOpenAudio = { viewModel.chooseMethod(ConnectionMethod.AUDIO_LINK) },
                         onOpenLocalFolder = { viewModel.chooseMethod(ConnectionMethod.FOLDER) },
                     )
@@ -235,7 +253,8 @@ fun SourceConnectionScreen(
                             viewModel.setLogin(!state.loginEnabled)
                         },
                         onTogglePassword = { showPassword = !showPassword },
-                        onAddress = viewModel::editAddress,
+                        onAddress = { a, u, p -> viewModel.editAddress(address = a, username = u, password = p) },
+                        onApiKey = { key -> viewModel.editAddress(apiKey = key) },
                         onPasteClipboard = {
                             readClipboardText(context)?.trim()?.takeIf { it.isNotEmpty() }?.let { clip ->
                                 viewModel.editAddress(address = clip)
@@ -256,9 +275,9 @@ fun SourceConnectionScreen(
 
                     is ConnectionStep.ExtensionRepo -> ExtensionRepoDetectedStep(
                         url = step.url,
-                        isNovelPlugins = step.isNovelPlugins,
+                        kind = step.kind,
                         onOpenExtensions = {
-                            ExtensionRepoHandoff.set(step.url, step.isNovelPlugins)
+                            ExtensionRepoHandoff.set(step.url, step.kind)
                             onOpenExtensionsRepo(step.url)
                         },
                         onBack = viewModel::back,
@@ -290,7 +309,7 @@ fun SourceConnectionScreen(
                     }
 
                     is ConnectionStep.Preview -> {
-                        val isCatalog = step.result.kind == ConnectionKind.OPDS
+                        val isCatalog = step.result.kind == ConnectionKind.OPDS || step.result.kind == ConnectionKind.AUDIOBOOKSHELF
                         val isFeed = step.result.kind == ConnectionKind.RSS
                         val isYouTube = step.result.kind == ConnectionKind.AUDIO &&
                             YouTubeClient.parseUrl(state.checkedAddress) != null
@@ -311,6 +330,7 @@ fun SourceConnectionScreen(
                                             when {
                                                 isYouTube -> stringResource(R.string.connection_kind_youtube)
                                                 step.result.kind == ConnectionKind.OPDS -> stringResource(R.string.connection_kind_opds)
+                                                step.result.kind == ConnectionKind.AUDIOBOOKSHELF -> stringResource(R.string.connection_kind_audiobookshelf)
                                                 step.result.kind == ConnectionKind.RSS -> stringResource(R.string.connection_kind_rss)
                                                 step.result.kind == ConnectionKind.AUDIO -> stringResource(R.string.connection_kind_audio)
                                                 else -> stringResource(R.string.connection_kind_page)
@@ -479,6 +499,46 @@ fun SourceConnectionScreen(
             }
         }
     }
+    if (guideOpen) {
+        SourcesGuideSheet(
+            onDismiss = { guideOpen = false },
+            onPickFolder = { viewModel.chooseMethod(ConnectionMethod.FOLDER) },
+            onOpenOpds = { viewModel.chooseMethod(ConnectionMethod.OPDS) },
+            onOpenAudiobookshelf = { viewModel.chooseMethod(ConnectionMethod.AUDIOBOOKSHELF) },
+            onOpenAudio = { viewModel.chooseMethod(ConnectionMethod.AUDIO_LINK) },
+            onOpenRepositories = onAddRepository,
+            onOpenAvailable = onOpenExtensions,
+        )
+    }
+}
+
+@Composable
+internal fun InlineFieldIconButton(
+    onClick: () -> Unit,
+    contentDescription: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = glassIndication(),
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
 }
 
 @Composable
@@ -491,55 +551,110 @@ internal fun SourceLinkField(
     typeSelector: (@Composable () -> Unit)? = null,
     repository: Boolean = false,
     onPickFolder: (() -> Unit)? = null,
+    onOpenGuide: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(Dimens.m),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.s)) {
-            GlassTextField(
-                value = link,
-                onValueChange = onLinkChange,
-                label = {
-                    Text(stringResource(when (method) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(when (method) {
                         ConnectionMethod.OPDS -> R.string.connection_method_opds
                         ConnectionMethod.AUDIO_LINK -> R.string.connection_method_audio
                         else -> if (repository) R.string.ext_repo_url else R.string.source_link
-                    }))
-                },
-                placeholder = { Text(stringResource(if (repository) R.string.ext_repo_url_hint else R.string.connection_hero_placeholder)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank()) onSubmitLink() }),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (link.isNotEmpty()) {
-                            GlassIconButton(onClick = { onLinkChange("") }) {
-                                Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
-                            }
-                        }
-                        if (link.isEmpty() || onPickFolder == null) GlassIconButton(onClick = onPasteClipboard) {
-                            Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
-                        }
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            if (onPickFolder != null) {
-                if (link.isNotBlank() || method != null) {
-                    GlassIconButton(onClick = onSubmitLink) {
+                    }),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                )
+                if (onOpenGuide != null) {
+                    val guideInteraction = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = guideInteraction,
+                                indication = glassIndication(),
+                                role = Role.Button,
+                                onClick = onOpenGuide,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            stringResource(when {
-                                repository -> R.string.ext_repo_check
-                                link.isBlank() -> R.string.title_continue
-                                else -> R.string.connection_connect
-                            }),
+                            Icons.AutoMirrored.Outlined.HelpOutline,
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.sources_guide_chip),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                } else {
-                    GlassIconButton(onClick = onPickFolder) {
-                        Icon(Icons.Default.FolderOpen, stringResource(R.string.connection_pick_folder))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+            ) {
+                GlassTextField(
+                    value = link,
+                    onValueChange = onLinkChange,
+                    placeholder = { Text(stringResource(if (repository) R.string.ext_repo_url_hint else R.string.connection_hero_placeholder)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
+                    keyboardActions = KeyboardActions(onDone = { if (link.isNotBlank()) onSubmitLink() }),
+                    trailingIcon = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            if (link.isNotEmpty()) {
+                                InlineFieldIconButton(
+                                    onClick = { onLinkChange("") },
+                                    contentDescription = stringResource(CoreR.string.clear),
+                                    icon = ActionIcons.Close,
+                                )
+                            }
+                            if (link.isEmpty() || onPickFolder == null) {
+                                InlineFieldIconButton(
+                                    onClick = onPasteClipboard,
+                                    contentDescription = stringResource(R.string.ext_repo_paste),
+                                    icon = Icons.Default.ContentPaste,
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                if (onPickFolder != null) {
+                    if (link.isNotBlank() || method != null) {
+                        GlassIconButton(onClick = onSubmitLink) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                stringResource(when {
+                                    repository -> R.string.ext_repo_check
+                                    link.isBlank() -> R.string.title_continue
+                                    else -> R.string.connection_connect
+                                }),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        GlassIconButton(onClick = onPickFolder) {
+                            Icon(Icons.Default.FolderOpen, stringResource(R.string.connection_pick_folder))
+                        }
                     }
                 }
             }
@@ -574,6 +689,7 @@ private fun LinkFirstLanding(
     onOpenExtensions: () -> Unit,
     onAddRepository: () -> Unit,
     onOpenOpds: () -> Unit,
+    onOpenAudiobookshelf: () -> Unit,
     onOpenAudio: () -> Unit,
     onOpenLocalFolder: () -> Unit,
 ) {
@@ -594,12 +710,18 @@ private fun LinkFirstLanding(
     LocalShortcutOrder.current.forEach { id ->
         ChoiceCard(stringResource(shortcutLabels[id]), stringResource(hints[id]), icons[id], actions[id])
     }
+    ChoiceCard(
+        title = stringResource(R.string.connection_card_abs_title),
+        hint = stringResource(R.string.connection_card_abs_hint),
+        icon = Icons.Default.Storage,
+        onClick = onOpenAudiobookshelf,
+    )
 }
 
 @Composable
 private fun ExtensionRepoDetectedStep(
     url: String,
-    isNovelPlugins: Boolean,
+    kind: RepoLinkKind,
     onOpenExtensions: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -610,7 +732,11 @@ private fun ExtensionRepoDetectedStep(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.m)) {
                 Icon(
-                    imageVector = if (isNovelPlugins) Icons.AutoMirrored.Filled.MenuBook else Icons.Default.Extension,
+                    imageVector = when (kind) {
+                        RepoLinkKind.LNREADER -> Icons.AutoMirrored.Filled.MenuBook
+                        RepoLinkKind.CATALOG_PACK -> Icons.Default.Storage
+                        RepoLinkKind.TACHIYOMI -> Icons.Default.Extension
+                    },
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp),
@@ -618,7 +744,11 @@ private fun ExtensionRepoDetectedStep(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.xxs)) {
                     Text(
                         text = stringResource(
-                            if (isNovelPlugins) R.string.connection_repo_detected_ln else R.string.connection_repo_detected_tachi,
+                            when (kind) {
+                                RepoLinkKind.LNREADER -> R.string.connection_repo_detected_ln
+                                RepoLinkKind.CATALOG_PACK -> R.string.ext_repo_section_packs
+                                RepoLinkKind.TACHIYOMI -> R.string.connection_repo_detected_tachi
+                            },
                         ),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -651,6 +781,7 @@ private fun ExtensionRepoDetectedStep(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddressStep(
     state: SourceConnectionState,
@@ -659,18 +790,21 @@ private fun AddressStep(
     onToggleSignIn: () -> Unit,
     onTogglePassword: () -> Unit,
     onAddress: (String?, String?, String?) -> Unit,
+    onApiKey: (String) -> Unit,
     onPasteClipboard: () -> Unit,
     onCheck: () -> Unit,
 ) {
     val method = state.method
     val auto = method == null
     val booking = method == ConnectionMethod.OPDS
+    val abs = method == ConnectionMethod.AUDIOBOOKSHELF
     val feed = method == ConnectionMethod.RSS
     Text(
         stringResource(
             when {
                 auto -> R.string.connection_paste_title
                 booking -> R.string.connection_address_title
+                abs -> R.string.connection_card_abs_title
                 feed -> R.string.connection_feed_title
                 else -> R.string.connection_audio_title
             },
@@ -682,6 +816,7 @@ private fun AddressStep(
             when {
                 auto -> R.string.connection_paste_hint
                 booking -> R.string.connection_help_opds
+                abs -> R.string.connection_help_abs
                 feed -> R.string.connection_help_feed
                 else -> R.string.connection_audio_guide
             },
@@ -697,6 +832,7 @@ private fun AddressStep(
                 stringResource(
                     when {
                         auto -> R.string.connection_paste_label
+                        abs -> R.string.connection_abs_url
                         booking -> R.string.opds_url
                         feed -> R.string.connection_feed_url
                         else -> R.string.connection_audio_url
@@ -708,6 +844,7 @@ private fun AddressStep(
             Text(
                 stringResource(
                     when {
+                        abs -> R.string.connection_abs_placeholder
                         auto || booking -> R.string.opds_url_placeholder
                         feed -> R.string.connection_feed_placeholder
                         else -> R.string.connection_audio_placeholder
@@ -716,24 +853,31 @@ private fun AddressStep(
             )
         },
         trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 if (state.address.isNotEmpty()) {
-                    GlassIconButton(onClick = { onAddress("", null, null) }) {
-                        Icon(ActionIcons.Close, stringResource(CoreR.string.clear))
-                    }
+                    InlineFieldIconButton(
+                        onClick = { onAddress("", null, null) },
+                        contentDescription = stringResource(CoreR.string.clear),
+                        icon = ActionIcons.Close,
+                    )
                 }
-                GlassIconButton(onClick = onPasteClipboard) {
-                    Icon(Icons.Default.ContentPaste, stringResource(R.string.ext_repo_paste))
-                }
+                InlineFieldIconButton(
+                    onClick = onPasteClipboard,
+                    contentDescription = stringResource(R.string.ext_repo_paste),
+                    icon = Icons.Default.ContentPaste,
+                )
             }
         },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
         modifier = Modifier.fillMaxWidth(),
     )
-    if (booking) {
-        YomuTextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
-        if (signedIn) {
+    if (booking || abs) {
+        if (booking) YomuTextButton(onClick = onToggleSignIn) { Text(stringResource(R.string.connection_signin)) }
+        if (signedIn || abs) {
             GlassTextField(
                 state.username,
                 { onAddress(null, it, null) },
@@ -749,15 +893,43 @@ private fun AddressStep(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
                 trailingIcon = {
-                    GlassIconButton(onClick = onTogglePassword) {
-                        Icon(
-                            if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            stringResource(if (showPassword) R.string.opds_hide_password else R.string.opds_show_password),
-                        )
-                    }
+                    InlineFieldIconButton(
+                        onClick = onTogglePassword,
+                        contentDescription = stringResource(if (showPassword) R.string.opds_hide_password else R.string.opds_show_password),
+                        icon = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            GlassTextField(
+                state.apiKey,
+                onApiKey,
+                label = { Text(stringResource(if (abs) R.string.connection_abs_token_label else R.string.opds_api_key)) },
+                placeholder = { Text(stringResource(if (abs) R.string.connection_abs_token_hint else R.string.opds_api_key_hint)) },
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (state.address.isNotBlank()) onCheck() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (booking) {
+            Text(
+                text = stringResource(R.string.opds_quick_templates),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Dimens.s),
+                verticalArrangement = Arrangement.spacedBy(Dimens.xs),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OPDS_QUICK_TEMPLATES.forEach { (label, url) ->
+                    YomuAssistChip(
+                        onClick = { onAddress(url, null, null) },
+                        label = { Text(label) },
+                    )
+                }
+            }
         }
     }
     GlassButton(
@@ -918,6 +1090,7 @@ private fun failureText(step: ConnectionStep.Failed, context: Context): String =
 
 private fun ConnectionMethod.icon(): ImageVector = when (this) {
     ConnectionMethod.OPDS -> Icons.Default.Link
+    ConnectionMethod.AUDIOBOOKSHELF -> Icons.Default.Storage
     ConnectionMethod.AUDIO_LINK -> Icons.Default.AudioFile
     ConnectionMethod.EXTENSION -> Icons.Default.Storage
     ConnectionMethod.RSS -> Icons.Default.RssFeed
@@ -929,6 +1102,7 @@ private fun ConnectionMethod.icon(): ImageVector = when (this) {
 private fun ConnectionMethod.title(): String = stringResource(
     when (this) {
         ConnectionMethod.OPDS -> R.string.connection_method_opds
+        ConnectionMethod.AUDIOBOOKSHELF -> R.string.connection_card_abs_title
         ConnectionMethod.AUDIO_LINK -> R.string.connection_method_audio
         ConnectionMethod.EXTENSION -> R.string.connection_method_extension
         ConnectionMethod.RSS -> R.string.connection_method_rss
@@ -941,6 +1115,7 @@ private fun ConnectionMethod.title(): String = stringResource(
 private fun ConnectionMethod.hint(): String = stringResource(
     when (this) {
         ConnectionMethod.OPDS -> R.string.connection_method_opds_hint
+        ConnectionMethod.AUDIOBOOKSHELF -> R.string.connection_card_abs_hint
         ConnectionMethod.AUDIO_LINK -> R.string.connection_method_audio_hint
         ConnectionMethod.EXTENSION -> R.string.connection_method_extension_hint
         ConnectionMethod.RSS -> R.string.connection_method_rss_hint
@@ -964,3 +1139,11 @@ internal fun readClipboardText(context: Context): String? = runCatching {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
 }.getOrNull()
+
+private val OPDS_QUICK_TEMPLATES = listOf(
+    "Open Library" to "https://openlibrary.org/opds/",
+    "ImWerden (RU)" to "https://imwerden.de/opds/",
+    "Calibre" to "http://192.168.1.10:8080/opds",
+    "Calibre-Web" to "http://192.168.1.10:8083/opds",
+    "Komga" to "http://192.168.1.10:25600/opds/v1.2/catalog",
+)

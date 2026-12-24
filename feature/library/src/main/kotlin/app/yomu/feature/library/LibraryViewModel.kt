@@ -12,8 +12,11 @@ import app.yomu.core.common.ScreenErrors
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.datastore.stateIn
 import app.yomu.core.ui.components.CoverCache
+import app.yomu.data.audio.AudioSubscriptionRepository
 import app.yomu.data.audio.AudiobookStore
+import app.yomu.data.audio.RefreshResult
 import app.yomu.data.audio.YouTubeResult
+import app.yomu.domain.audio.AudioSubscription
 import app.yomu.data.catalog.CatalogRepository
 import app.yomu.data.download.DownloadOverview
 import app.yomu.data.download.DownloadSummary
@@ -307,7 +310,64 @@ class LibraryViewModel(
     private val reports: app.yomu.data.library.ImportReportStore,
     private val sources: SourceManager,
     private val annotations: AnnotationRepositoryImpl,
+    private val subscriptions: AudioSubscriptionRepository? = null,
 ) : ViewModel() {
+    val audioSubscriptions: StateFlow<List<AudioSubscription>> =
+        (subscriptions?.observe() ?: flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _refreshingSubscriptions = MutableStateFlow<Set<Long>>(emptySet())
+    val refreshingSubscriptions: StateFlow<Set<Long>> = _refreshingSubscriptions
+
+    fun toggleSubscription(id: Long, enabled: Boolean) = viewModelScope.launch(ScreenErrors) {
+        subscriptions?.setEnabled(id, enabled)
+    }
+
+    fun refreshSubscription(id: Long) = viewModelScope.launch(ScreenErrors) {
+        val repo = subscriptions ?: return@launch
+        if (id in _refreshingSubscriptions.value) return@launch
+        _refreshingSubscriptions.update { it + id }
+        try {
+            when (val res = repo.refresh(id)) {
+                is RefreshResult.Updated -> _events.send(
+                    LibraryEvent.Message(
+                        if (res.added > 0) R.string.subscriptions_updated else R.string.subscriptions_up_to_date,
+                    ),
+                )
+                RefreshResult.NotModified -> _events.send(LibraryEvent.Message(R.string.subscriptions_up_to_date))
+                is RefreshResult.Failed -> _events.send(LibraryEvent.Message(R.string.subscriptions_refresh_failed))
+            }
+        } finally {
+            _refreshingSubscriptions.update { it - id }
+        }
+    }
+
+    fun refreshAllSubscriptions() = viewModelScope.launch(ScreenErrors) {
+        val repo = subscriptions ?: return@launch
+        val ids = audioSubscriptions.value.filter { it.enabled }.map { it.id }
+        if (ids.isEmpty()) return@launch
+        _refreshingSubscriptions.update { it + ids }
+        try {
+            val map = repo.refreshAll()
+            val added = map.values.sumOf { (it as? RefreshResult.Updated)?.added ?: 0 }
+            _events.send(
+                LibraryEvent.Message(
+                    if (added > 0) R.string.subscriptions_updated else R.string.subscriptions_up_to_date,
+                ),
+            )
+        } finally {
+            _refreshingSubscriptions.update { it - ids.toSet() }
+        }
+    }
+
+    fun removeSubscription(id: Long) = viewModelScope.launch(ScreenErrors) {
+        subscriptions?.remove(id, deleteBook = false)
+        _events.send(LibraryEvent.Message(R.string.subscriptions_removed))
+    }
+
+    fun openBookById(bookId: Long) = viewModelScope.launch(ScreenErrors) {
+        books.getBook(bookId)?.let { _events.send(LibraryEvent.OpenBook(it)) }
+    }
     private val search = MutableStateFlow("")
     private val filter = MutableStateFlow(LibraryFilter())
     private val types = MutableStateFlow<Set<FormatGroup>>(emptySet())

@@ -176,6 +176,12 @@ fun OnboardingScreen(settings: AppSettings, onDone: (openCatalog: Boolean) -> Un
         if (importing || restoring) return
         scope.launch(ScreenErrors) {
             settings.targetLang.set(language)
+            val preferred = when (goal) {
+                StartGoal.MANGA -> setOf("MANGA", "NOVEL")
+                StartGoal.AUDIO -> setOf("AUDIO", "BOOK")
+                StartGoal.READ, StartGoal.LANGUAGE -> setOf("BOOK", "AUDIO")
+            }
+            settings.preferredContentTypes.set(preferred)
             onDone(openCatalog)
         }
     }

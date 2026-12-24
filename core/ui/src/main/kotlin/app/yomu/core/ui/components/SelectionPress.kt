@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import app.yomu.core.ui.theme.yomuAccentContainerColor
+import app.yomu.core.ui.theme.yomuAccentContentColor
 
 /** Collection-card selection treatment: restrained compression, animated accent frame and a smooth check badge. */
 @Composable
@@ -70,14 +72,14 @@ fun SelectionPress(selected: Boolean, modifier: Modifier = Modifier, content: @C
                         scaleY = badge
                     }
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(yomuAccentContainerColor()),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     ActionIcons.Check,
                     contentDescription = "Selected",
                     modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = yomuAccentContentColor(),
                 )
             }
         }

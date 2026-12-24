@@ -10,8 +10,17 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/** What a notification is about; each kind can be switched off in Settings → Notifications. */
-enum class NotifyKind { NEW_CHAPTERS, DOWNLOADS, SYNC, BACKUP, TASKS, REMINDERS, APP_UPDATE }
+/** What a notification is about; each kind can be toggled in Settings → Notifications. */
+enum class NotifyKind(val defaultEnabled: Boolean = true) {
+    NEW_CHAPTERS,
+    PODCAST_EPISODES(defaultEnabled = false),
+    DOWNLOADS,
+    SYNC,
+    BACKUP,
+    TASKS,
+    REMINDERS,
+    APP_UPDATE,
+}
 
 /**
  * The user's notification settings. [quietFrom]..[quietTo] are hours (0–23); the range may cross midnight.
@@ -26,8 +35,10 @@ data class NotificationPrefs(
     val privacy: Boolean = false,
     /** Incognito: no title, chapter or book name in a notification, whatever the lock state. */
     val incognito: Boolean = false,
+    /** Opt-in notification kinds (with [NotifyKind.defaultEnabled] == false) explicitly enabled by the user. */
+    val optInEnabled: Set<NotifyKind> = emptySet(),
 ) {
-    fun allows(kind: NotifyKind): Boolean = kind !in disabled
+    fun allows(kind: NotifyKind): Boolean = if (kind.defaultEnabled) kind !in disabled else kind in optInEnabled
 
     fun isQuiet(hour: Int): Boolean = quietHours && quietFrom != quietTo && if (quietFrom < quietTo) hour in quietFrom until quietTo else hour >= quietFrom || hour < quietTo
 }

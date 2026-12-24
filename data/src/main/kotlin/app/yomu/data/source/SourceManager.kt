@@ -9,6 +9,7 @@ import app.yomu.core.database.YomuDatabase
 import app.yomu.core.datastore.AppSettings
 import app.yomu.data.audio.YouTubeClient
 import app.yomu.data.audio.YouTubeSource
+import app.yomu.data.source.audiobookshelf.AudiobookshelfSource
 import app.yomu.data.source.lnreader.LnCatalogSource
 import app.yomu.data.source.lnreader.LnJsHost
 import app.yomu.data.source.lnreader.LnPlugin
@@ -22,6 +23,7 @@ import app.yomu.source.HttpSource
 import app.yomu.source.Source
 import app.yomu.source.SourceCapabilities
 import app.yomu.source.SourceContent
+import app.yomu.source.SourceIds
 import app.yomu.sources.local.LocalSource
 import app.yomu.sources.mangadex.MangaDexFactory
 import app.yomu.sources.mangadex.MangaDexSource
@@ -42,14 +44,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import timber.log.Timber
 import java.io.IOException
 import java.util.Locale
@@ -83,13 +88,15 @@ data class SourceInfo(
     val extensionHidden: Boolean = false,
     val individuallyHidden: Boolean = false,
     val externalExtension: Boolean = false,
+    /** Whether the user can remove this source directly from the source list (OPDS or built-in). */
+    val removable: Boolean = false,
 ) {
     /** Kept as the shape the source list already reads; the value comes from [capabilities]. */
     val supportsLatest: Boolean get() = capabilities.latest
 
     /** Serves audiobooks (YouTube videos and LibriVox recordings): shown as "Audiobooks" in the source list. */
     val audio: Boolean get() = content == SourceContent.AUDIO
-    enum class Kind { BUILT_IN, OPDS, LOCAL, EXTENSION }
+    enum class Kind { BUILT_IN, OPDS, SERVER, LOCAL, EXTENSION }
 
     companion object {
         const val LOGO_MANGADEX = "mangadex"
@@ -100,6 +107,24 @@ data class SourceInfo(
     }
 }
 
+/** Result of attempting to remove a source from the catalog. */
+sealed interface RemoveSourceResult {
+    data object Removed : RemoveSourceResult
+
+    /** The source still owns [count] saved library titles; neither the titles nor the source were removed. */
+    data class BlockedByLibraryTitles(val count: Int) : RemoveSourceResult
+
+    data object NotRemovable : RemoveSourceResult
+}
+
+/** A built-in source previously removed by the user that can be restored in one tap. */
+data class RemovedBuiltInSource(
+    val id: Long,
+    val name: String,
+    val lang: String,
+    val content: SourceContent,
+)
+
 /** Registry of all catalog sources: built-in ones, user OPDS catalogs, the local source and loaded extensions. */
 class SourceManager(
     private val context: Context,
@@ -109,6 +134,8 @@ class SourceManager(
     youtube: YouTubeClient,
     private val lnPlugins: LnPluginManager? = null,
     private val lnHost: LnJsHost? = null,
+    private val httpClient: () -> okhttp3.OkHttpClient = { app.yomu.source.SourceNetwork.client },
+    private val absCipherOverride: SecretCipher? = null,
 ) {
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> Timber.e(e, "Source list update failed") })
@@ -116,6 +143,7 @@ class SourceManager(
     private val configSerializer = MapSerializer(String.serializer(), String.serializer())
 
     private val opdsCipher by lazy { SecretCipher("yomu.opds.credentials") }
+    private val absCipher by lazy { absCipherOverride ?: SecretCipher("yomu.abs.credentials") }
 
     /** Installed extension repository URLs and names, for backup export. */
     fun extensionStoreRepos(): List<Pair<String, String>> =
@@ -132,6 +160,7 @@ class SourceManager(
         add(NovelBinSource())
     }
     private val opds = MutableStateFlow<List<OpdsSource>>(emptyList())
+    private val absServers = MutableStateFlow<List<AudiobookshelfSource>>(emptyList())
     private val scanComplete = MutableStateFlow(false)
 
     private data class RegisteredSource(val source: CatalogSource, val extension: InstalledExtension? = null)
@@ -141,10 +170,11 @@ class SourceManager(
     // source (e.g. MangaDex) so that existing titles still resolve by ID. Local and personal catalogs keep their IDs.
     private val lnPluginsFlow = lnPlugins?.plugins ?: flowOf(emptyList())
 
-    private val registry = combine(opds, extensions.installed, scanComplete, lnPluginsFlow) { _, _, _, lnList ->
+    private val personalSources = combine(opds, absServers) { opdsList, absList -> opdsList + absList }
+
+    private val registry = combine(personalSources, extensions.installed, scanComplete, lnPluginsFlow, settings.removedBuiltInSources.flow) { personal, _, _, lnList, removedBuiltIn ->
         // Read after the startup flag so a ready registry includes both completed scans.
         val ready = scanComplete.value
-        val personal = opds.value
         val installed = extensions.installed.value
         val fromExtensions = buildMap {
             installed.filter { it.status == ExtensionStatus.LOADED }.forEach { ext ->
@@ -162,7 +192,7 @@ class SourceManager(
             }
         }
         val entries = buildMap {
-            builtIn.filter { it is LocalSource || it.id !in fromExtensions }
+            builtIn.filter { it is LocalSource || (it.id !in fromExtensions && it.id.toString() !in removedBuiltIn) }
                 .forEach { put(it.id, RegisteredSource(it)) }
             personal.forEach { putIfAbsent(it.id, RegisteredSource(it)) }
             fromExtensions.forEach { (id, entry) -> putIfAbsent(id, entry) }
@@ -172,9 +202,25 @@ class SourceManager(
         Registry(entries, ready)
     }.stateIn(scope, SharingStarted.Eagerly, Registry(builtIn.associate { it.id to RegisteredSource(it) }, false))
 
+    /** Built-in sources removed by the user (and not replaced by an installed extension), available to restore. */
+    val removedBuiltIns: StateFlow<List<RemovedBuiltInSource>> = combine(
+        settings.removedBuiltInSources.flow,
+        extensions.installed,
+    ) { removedIds, installed ->
+        if (removedIds.isEmpty()) return@combine emptyList()
+        val extIds = installed
+            .filter { it.status == ExtensionStatus.LOADED }
+            .flatMap { it.sources }
+            .mapTo(HashSet()) { it.id }
+        builtIn.mapNotNull { src ->
+            if (src is LocalSource || src.id in extIds || src.id.toString() !in removedIds) return@mapNotNull null
+            RemovedBuiltInSource(src.id, src.name, src.lang, src.content)
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
     private fun createLnSource(plugin: LnPlugin, manager: LnPluginManager, host: LnJsHost): LnCatalogSource {
         val pluginId = plugin.manifest.id
-        val runtime = LnPluginRuntime(baseUrl = plugin.manifest.site) { fn, args ->
+        val runtime = LnPluginRuntime(baseUrl = plugin.manifest.site, content = plugin.manifest.sourceContent()) { fn, args ->
             host.call(manager.code(pluginId), fn, args, manager.settings(pluginId))
         }
         return LnCatalogSource(plugin.manifest, runtime)
@@ -201,14 +247,16 @@ class SourceManager(
                 val extPkg = ext?.pkg ?: lnSource?.let { "ln:${it.pluginId}" }
                 val individuallyHidden = id.toString() in hiddenSources
                 val extensionHidden = extPkg != null && extPkg in hiddenExtensions
+                val kind = when {
+                    s is LocalSource -> SourceInfo.Kind.LOCAL
+                    s is OpdsSource -> SourceInfo.Kind.OPDS
+                    s is AudiobookshelfSource -> SourceInfo.Kind.SERVER
+                    ext != null || lnSource != null -> SourceInfo.Kind.EXTENSION
+                    else -> SourceInfo.Kind.BUILT_IN
+                }
                 SourceInfo(
                     id = id, name = s.name, lang = s.lang, content = s.content,
-                    kind = when {
-                        s is LocalSource -> SourceInfo.Kind.LOCAL
-                        s is OpdsSource -> SourceInfo.Kind.OPDS
-                        ext != null || lnSource != null -> SourceInfo.Kind.EXTENSION
-                        else -> SourceInfo.Kind.BUILT_IN
-                    },
+                    kind = kind,
                     pinned = row?.pinned ?: false,
                     enabled = row?.enabled ?: true,
                     capabilities = capabilitiesOf(s),
@@ -225,6 +273,7 @@ class SourceManager(
                     extensionHidden = extensionHidden,
                     individuallyHidden = individuallyHidden,
                     externalExtension = ext?.isBundled == false || lnSource != null,
+                    removable = kind == SourceInfo.Kind.OPDS || kind == SourceInfo.Kind.SERVER || kind == SourceInfo.Kind.BUILT_IN,
                 )
             }.onFailure { Timber.w(it, "Source info $id") }.getOrNull()
         }
@@ -242,6 +291,7 @@ class SourceManager(
     /** Whether [info] passes the language filter; local folders, own OPDS catalogs and multi-language sources always do. */
     fun isShown(info: SourceInfo, langs: Set<String> = languages.value): Boolean =
         ALL_LANGUAGES in langs || info.kind == SourceInfo.Kind.LOCAL || info.kind == SourceInfo.Kind.OPDS ||
+            info.kind == SourceInfo.Kind.SERVER ||
             info.lang.isBlank() || info.lang == "all" || info.lang == "multi" || info.lang in langs
 
     init {
@@ -249,6 +299,7 @@ class SourceManager(
             // Each step on its own: one broken OPDS row or extension must not leave the catalog "not ready" forever.
             try {
                 runCatching { reloadOpds() }.onFailure { Timber.e(it, "Loading OPDS catalogs failed") }
+                runCatching { reloadAudiobookshelf() }.onFailure { Timber.e(it, "Loading Audiobookshelf servers failed") }
                 runCatching { db.sources().get(LocalSource.ID)?.configJson?.let { local.configure(decode(it)) } }
                     .onFailure { Timber.e(it, "Configuring the local source failed") }
                 runCatching { extensions.reload() }.onFailure { Timber.e(it, "Loading extensions failed") }
@@ -276,6 +327,9 @@ class SourceManager(
             val url = cfg["url"] ?: return@mapNotNull null
             val raw = cfg["password"]
             val password = raw?.let(opdsCipher::decode)
+            val rawKey = cfg["apiKey"]
+            val apiKey = rawKey?.let(opdsCipher::decode)
+            val apiKeyHeader = cfg["apiKeyHeader"]?.ifBlank { null } ?: OpdsSource.DEFAULT_API_KEY_HEADER
             if (raw != null && !SecretCipher.isEncoded(raw)) {
                 val encrypted = opdsCipher.encode(raw)
                 if (encrypted != null) {
@@ -283,11 +337,84 @@ class SourceManager(
                     db.sources().replaceConfig(row.id, row.configJson, newConfig)
                 }
             }
-            OpdsSource(row.name, url, row.lang, cfg["username"], password, storedId = row.id)
+            OpdsSource(row.name, url, row.lang, cfg["username"], password, storedId = row.id, apiKey = apiKey, apiKeyHeader = apiKeyHeader)
         }
     }
 
-    fun get(id: Long): CatalogSource? = registry.value.entries[id]?.source
+    private suspend fun reloadAudiobookshelf() {
+        val rows = db.sources().all().filter { it.kind == KIND_AUDIOBOOKSHELF }
+        absServers.value = rows.mapNotNull { row ->
+            val cfg = row.configJson?.let(::decode) ?: return@mapNotNull null
+            val url = cfg["url"] ?: return@mapNotNull null
+            val token = cfg["token"]?.let(absCipher::decode) ?: return@mapNotNull null
+            AudiobookshelfSource(
+                name = row.name,
+                serverUrl = url,
+                token = token,
+                defaultLibraryId = cfg["libraryId"]?.ifBlank { null },
+                storedId = row.id,
+                client = httpClient,
+            )
+        }
+    }
+
+    suspend fun existingAudiobookshelf(url: String): Long? {
+        val id = SourceIds.generate("audiobookshelf:${AudiobookshelfSource.normalizeUrl(url)}", "all")
+        return db.sources().get(id)?.takeIf { it.kind == KIND_AUDIOBOOKSHELF }?.id
+    }
+
+    suspend fun addAudiobookshelf(
+        name: String,
+        url: String,
+        token: String,
+        libraryId: String? = null,
+    ): Long {
+        val address = AudiobookshelfSource.normalizeUrl(url)
+        val encryptedToken = absCipher.encode(token)
+            ?: throw IOException("Could not encrypt the Audiobookshelf token with Android Keystore")
+        val src = AudiobookshelfSource(name, address, token, libraryId, client = httpClient)
+        val cfg = buildMap {
+            put("url", address)
+            put("token", encryptedToken)
+            libraryId?.takeIf { it.isNotBlank() }?.let { put("libraryId", it) }
+        }
+        val config = json.encodeToString(configSerializer, cfg)
+        db.withTransaction {
+            val existing = db.sources().get(src.id)
+            db.sources().upsert(
+                existing?.copy(name = name, configJson = config)
+                    ?: SourceEntity(src.id, name, "all", KIND_AUDIOBOOKSHELF, pinned = true, enabled = true, configJson = config, lastUsedAt = 0),
+            )
+        }
+        reloadAudiobookshelf()
+        withTimeoutOrNull(2_000) { registry.first { src.id in it.entries } }
+        return src.id
+    }
+
+    fun get(id: Long): CatalogSource? =
+        registry.value.entries[id]?.source
+            ?: opds.value.firstOrNull { it.id == id }
+            ?: absServers.value.firstOrNull { it.id == id }
+
+    /**
+     * Same-origin authentication headers for a streaming/media URL belonging to a connected Audiobookshelf or OPDS
+     * server. Never sends credentials to a different host, scheme, or port.
+     */
+    fun authHeadersForUrl(url: String): Map<String, String> {
+        val target = url.toHttpUrlOrNull() ?: return emptyMap()
+        absServers.value.firstOrNull { server ->
+            val origin = server.baseUrl.toHttpUrlOrNull()
+            origin != null &&
+                origin.scheme.equals(target.scheme, ignoreCase = true) &&
+                origin.host.equals(target.host, ignoreCase = true) &&
+                origin.port == target.port
+        }?.let { return it.imageHeaders() }
+        opds.value.firstOrNull { catalog ->
+            val h = catalog.downloadHeaders(url)
+            h.isNotEmpty()
+        }?.let { return it.downloadHeaders(url) }
+        return emptyMap()
+    }
 
     /**
      * What [source] can do: what it reports, or what its old flags imply. One place decides, so a screen and a search
@@ -309,34 +436,111 @@ class SourceManager(
         return db.sources().get(id)?.takeIf { it.kind == KIND_OPDS }?.id
     }
 
-    suspend fun addOpds(name: String, url: String, username: String?, password: String?, preserveExisting: Boolean = false): Long {
+    suspend fun addOpds(
+        name: String,
+        url: String,
+        username: String?,
+        password: String?,
+        preserveExisting: Boolean = false,
+        apiKey: String? = null,
+        apiKeyHeader: String? = null,
+        originRepoUrl: String? = null,
+    ): Long {
         val address = url.trim()
         if (android.net.Uri.parse(address).encodedUserInfo != null) throw IOException("Enter OPDS credentials in the username and password fields")
-        val src = OpdsSource(name, address, "all", username, password)
+        val header = apiKeyHeader?.trim()?.ifBlank { null }
+        val src = OpdsSource(name, address, "all", username, password, apiKey = apiKey, apiKeyHeader = header ?: OpdsSource.DEFAULT_API_KEY_HEADER)
         val encrypted = password?.takeIf { it.isNotBlank() }?.let {
             opdsCipher.encode(it) ?: throw IOException("Could not encrypt the OPDS password with Android Keystore")
+        }
+        val encryptedKey = apiKey?.takeIf { it.isNotBlank() }?.let {
+            opdsCipher.encode(it) ?: throw IOException("Could not encrypt the OPDS API key with Android Keystore")
         }
         val cfg = buildMap {
             put("url", address)
             username?.takeIf { it.isNotBlank() }?.let { put("username", it) }
             encrypted?.let { put("password", it) }
+            encryptedKey?.let { put("apiKey", it) }
+            header?.let { put("apiKeyHeader", it) }
         }
         val config = json.encodeToString(configSerializer, cfg)
         db.withTransaction {
             val existing = db.sources().get(src.id)
             if (preserveExisting && existing != null) return@withTransaction
             db.sources().upsert(
-                existing?.copy(name = name, configJson = config)
-                    ?: SourceEntity(src.id, name, "all", KIND_OPDS, pinned = true, enabled = true, configJson = config, lastUsedAt = 0),
+                existing?.copy(name = name, configJson = config, originRepoUrl = originRepoUrl ?: existing.originRepoUrl)
+                    ?: SourceEntity(
+                        src.id,
+                        name,
+                        "all",
+                        KIND_OPDS,
+                        pinned = true,
+                        enabled = true,
+                        configJson = config,
+                        lastUsedAt = 0,
+                        originRepoUrl = originRepoUrl,
+                    ),
             )
         }
         reloadOpds()
+        withTimeoutOrNull(2_000) { registry.first { src.id in it.entries } }
         return src.id
     }
 
-    suspend fun removeOpds(id: Long) {
-        db.sources().delete(id)
-        reloadOpds()
+    suspend fun removeOpds(id: Long): RemoveSourceResult = removeSource(id)
+
+    /**
+     * Removes an OPDS or built-in source. Refuses removal if the source still has saved library titles (`favorite = 1`)
+     * so neither the titles nor their source are lost.
+     */
+    suspend fun removeSource(id: Long): RemoveSourceResult = withContext(Dispatchers.IO) {
+        if (id == LocalSource.ID) return@withContext RemoveSourceResult.NotRemovable
+        val savedTitles = db.catalog().countFavoritesBySource(id)
+        if (savedTitles > 0) return@withContext RemoveSourceResult.BlockedByLibraryTitles(savedTitles)
+        val entry = registry.value.entries[id]
+        val isOpds = entry?.source is OpdsSource || db.sources().get(id)?.kind == KIND_OPDS
+        if (isOpds) {
+            db.sources().delete(id)
+            settings.hiddenSources.update { it - id.toString() }
+            reloadOpds()
+            return@withContext RemoveSourceResult.Removed
+        }
+        val isAbs = entry?.source is AudiobookshelfSource || db.sources().get(id)?.kind == KIND_AUDIOBOOKSHELF
+        if (isAbs) {
+            db.sources().delete(id)
+            db.remoteBookBindings().deleteForSource(id)
+            settings.hiddenSources.update { it - id.toString() }
+            reloadAudiobookshelf()
+            return@withContext RemoveSourceResult.Removed
+        }
+        val isBuiltIn = entry?.extension == null &&
+            entry?.source !is LnCatalogSource &&
+            builtIn.any { it.id == id && it !is LocalSource }
+        if (isBuiltIn) {
+            settings.removedBuiltInSources.update { it + id.toString() }
+            settings.hiddenSources.update { it - id.toString() }
+            db.sources().delete(id)
+            return@withContext RemoveSourceResult.Removed
+        }
+        RemoveSourceResult.NotRemovable
+    }
+
+    /** Restores a previously removed built-in source and makes it visible and enabled again. */
+    suspend fun restoreBuiltInSource(id: Long) = withContext(Dispatchers.IO) {
+        settings.removedBuiltInSources.update { it - id.toString() }
+        settings.hiddenSources.update { it - id.toString() }
+        db.sources().get(id)?.let { db.sources().setEnabled(id, true) }
+    }
+
+    /** Restores every built-in source removed by the user. */
+    suspend fun restoreAllBuiltInSources() = withContext(Dispatchers.IO) {
+        val ids = settings.removedBuiltInSources.get()
+        if (ids.isEmpty()) return@withContext
+        settings.removedBuiltInSources.set(emptySet())
+        settings.hiddenSources.update { it - ids }
+        ids.mapNotNull { it.toLongOrNull() }.forEach { id ->
+            db.sources().get(id)?.let { db.sources().setEnabled(id, true) }
+        }
     }
 
     suspend fun configureLocal(folderUri: String) {
@@ -431,6 +635,7 @@ class SourceManager(
 
     companion object {
         const val KIND_OPDS = "opds"
+        const val KIND_AUDIOBOOKSHELF = "audiobookshelf"
         private const val TOUCH_INTERVAL_MS = 60_000L
 
         /** Stored in the language filter when the user picked "All languages". */

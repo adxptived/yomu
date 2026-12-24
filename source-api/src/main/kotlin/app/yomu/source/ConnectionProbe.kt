@@ -1,7 +1,7 @@
 package app.yomu.source
 
 /** What kind of document a connection address points at. */
-enum class ConnectionKind { OPDS, RSS, AUDIO, WEB_PAGE, MIHON_REPO, LN_REPO, YOMU_RULE_SOURCE, UNKNOWN }
+enum class ConnectionKind { OPDS, RSS, AUDIO, WEB_PAGE, MIHON_REPO, LN_REPO, CATALOG_PACK, AUDIOBOOKSHELF, YOMU_RULE_SOURCE, UNKNOWN }
 
 /**
  * The result of checking a connection address before it is saved.
@@ -24,6 +24,8 @@ sealed interface ProbeResult {
          * hunting for the address.
          */
         val candidates: List<LinkCandidate> = emptyList(),
+        /** Canonical address when auto-discovery resolved a subpath (e.g., `/opds` from a base server URL). */
+        val resolvedUrl: String? = null,
     ) : ProbeResult
 
     /** The address is valid but the document is not a type this build can read. */
@@ -84,6 +86,7 @@ object ConnectionProbe {
             // A declared generic XML/JSON document is told apart by its root element or JSON keys.
             type == "application/xml" || type == "text/xml" || type == "application/json" || looksXml || head.startsWith("[") || head.startsWith("{") -> when {
                 head.contains("\"yomu-source-v1\"", ignoreCase = true) -> ConnectionKind.YOMU_RULE_SOURCE
+                head.contains("\"yomu-catalog-pack-v1\"", ignoreCase = true) -> ConnectionKind.CATALOG_PACK
                 head.contains("\"pkg\"", ignoreCase = true) && head.contains("\"apk\"", ignoreCase = true) -> ConnectionKind.MIHON_REPO
                 head.contains("\"id\"", ignoreCase = true) && (head.contains("\"site\"", ignoreCase = true) || head.contains("\"plugins\"", ignoreCase = true)) -> ConnectionKind.LN_REPO
                 head.contains("<opds", ignoreCase = true) || head.contains("http://opds-spec.org", ignoreCase = true) ||

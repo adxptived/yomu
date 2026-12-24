@@ -38,6 +38,7 @@ object LnRepositoryParser {
                 site = resolveSafeUrl(rawSite, base),
                 sha256 = item.string("sha256")?.lowercase().orEmpty(),
                 repoUrl = normalizedRepo,
+                content = (item.string("content") ?: item.string("type") ?: "NOVEL").uppercase(),
             )
         }.distinctBy { it.id }
     }

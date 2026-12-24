@@ -1,11 +1,14 @@
 package app.yomu.sources.opds
 
+import app.yomu.source.Filter
 import app.yomu.source.FilterList
 import app.yomu.source.HttpSource
 import app.yomu.source.ItemsPage
 import app.yomu.source.SBookLink
 import app.yomu.source.SItem
 import app.yomu.source.SourceContent
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,13 +22,31 @@ import java.net.URLEncoder
 private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 private fun JsonObject.str(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
 
-/** Project Gutenberg through the public Gutendex JSON API (fast search, popular, newest). */
-class GutenbergSource(private val api: String = "https://gutendex.com") : HttpSource() {
+/** Project Gutenberg through Gutendex JSON API with language filter and automatic fallback to official OPDS. */
+class GutenbergSource(
+    private val api: String = "https://gutendex.com",
+    private val fallbackOpds: OpdsSource? = if (api == "https://gutendex.com") {
+        OpdsSource("Project Gutenberg", "https://www.gutenberg.org/ebooks/search.opds/")
+    } else null,
+) : HttpSource() {
     override val name = "Project Gutenberg"
     override val lang = "all"
     override val baseUrl = api
     override val content = SourceContent.BOOK
     override val supportsLatest = true
+
+    override fun getFilterList(): FilterList = FilterList(
+        Filter.Select(
+            name = "Language",
+            values = listOf("All", "Russian", "English", "German", "French", "Spanish"),
+            keys = listOf("", "ru", "en", "de", "fr", "es"),
+        ),
+    )
+
+    private fun selectedLanguage(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
 
     private fun parseLinks(o: JsonObject): List<SBookLink> {
         val formats = (o["formats"] as? JsonObject).orEmpty()
@@ -67,9 +88,39 @@ class GutenbergSource(private val api: String = "https://gutendex.com") : HttpSo
         return parseLinks(o)
     }
 
-    override suspend fun getPopular(page: Int) = list("$api/books/?sort=popular&page=$page")
-    override suspend fun getLatest(page: Int) = list("$api/books/?sort=descending&page=$page")
-    override suspend fun search(query: String, filters: FilterList, page: Int) = list("$api/books/?search=${enc(query)}&page=$page")
+    private suspend fun withFallback(primary: suspend () -> ItemsPage, fallback: suspend (OpdsSource) -> ItemsPage): ItemsPage =
+        try {
+            primary()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val opds = fallbackOpds ?: throw e
+            runCatching { fallback(opds) }.getOrElse { throw e }
+        }
+
+    override suspend fun getPopular(page: Int) = withFallback(
+        primary = { list("$api/books/?sort=popular&page=$page") },
+        fallback = { it.getPopular(page) },
+    )
+
+    override suspend fun getLatest(page: Int) = withFallback(
+        primary = { list("$api/books/?sort=descending&page=$page") },
+        fallback = { it.getLatest(page) },
+    )
+
+    override suspend fun search(query: String, filters: FilterList, page: Int): ItemsPage {
+        val langParam = selectedLanguage(filters)?.let { "&languages=${enc(it)}" }.orEmpty()
+        val q = query.trim()
+        val url = if (q.isEmpty()) {
+            "$api/books/?sort=popular$langParam&page=$page"
+        } else {
+            "$api/books/?search=${enc(q)}$langParam&page=$page"
+        }
+        return withFallback(
+            primary = { list(url) },
+            fallback = { if (q.isEmpty()) it.getPopular(page) else it.search(q, FilterList(), page) },
+        )
+    }
 }
 
 /** Internet Archive texts with EPUB/PDF files (advanced search + metadata API). */
@@ -134,9 +185,24 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
     override val supportsLatest = false
     private val archive = InternetArchiveSource()
 
-    private suspend fun list(q: String, page: Int): ItemsPage {
+    override fun getFilterList(): FilterList = FilterList(
+        Filter.Select(
+            name = "Language",
+            values = listOf("All", "Russian", "English", "German", "French", "Spanish"),
+            keys = listOf("", "rus", "eng", "ger", "fre", "spa"),
+        ),
+    )
+
+    private fun selectedLanguage(filters: FilterList): String? {
+        val select = filters.filterIsInstance<Filter.Select>().firstOrNull() ?: return null
+        return select.keys.getOrNull(select.state)?.takeIf { it.isNotBlank() }
+    }
+
+    private suspend fun list(q: String, page: Int, language: String? = null): ItemsPage {
+        val langParam = language?.let { "&language=${enc(it)}" }.orEmpty()
+        val effectiveQuery = q.trim().ifEmpty { "subject:classics" }
         val root = json.parseToJsonElement(
-            getText("$api/search.json?q=${enc(q)}&has_fulltext=true&ebook_access=public&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
+            getText("$api/search.json?q=${enc(effectiveQuery)}&has_fulltext=true&ebook_access=public$langParam&fields=key,title,author_name,cover_i,ia,language,first_publish_year,subject&limit=20&page=$page"),
         ) as? JsonObject ?: return ItemsPage(emptyList(), false)
         val docs = (root["docs"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         val total = root["numFound"]?.jsonPrimitive?.intOrNull ?: 0
@@ -157,16 +223,24 @@ class OpenLibrarySource(private val api: String = "https://openlibrary.org") : H
 
     override suspend fun getPopular(page: Int) = list("subject:classics", page)
     override suspend fun getLatest(page: Int) = getPopular(page)
-    override suspend fun search(query: String, filters: FilterList, page: Int) = list(query, page)
+    override suspend fun search(query: String, filters: FilterList, page: Int) = list(query, page, selectedLanguage(filters))
     override suspend fun getDownloadLinks(book: SItem) = archive.getDownloadLinks(book)
 }
 
 /** Wikisource texts exported to EPUB by the official WS Export tool. */
-class WikisourceSource(override val lang: String = "en") : HttpSource() {
+class WikisourceSource(override val lang: String = "en", private val apiBase: String = "https://$lang.wikisource.org") : HttpSource() {
     override val name = "Wikisource"
-    override val baseUrl = "https://$lang.wikisource.org"
+    override val baseUrl = apiBase
     override val content = SourceContent.BOOK
     override val supportsLatest = false
+    private val continueTokens = ConcurrentHashMap<Int, String>()
+
+    private fun featuredCategory(): String = when (lang.lowercase()) {
+        "ru" -> "Категория:Избранные тексты"
+        "de" -> "Kategorie:Text"
+        "fr" -> "Catégorie:Textes validés"
+        else -> "Category:Featured texts"
+    }
 
     private fun item(title: String, snippet: String?) = SItem(
         url = "$baseUrl/wiki/${enc(title.replace(' ', '_'))}",
@@ -189,11 +263,29 @@ class WikisourceSource(override val lang: String = "en") : HttpSource() {
     }
 
     override suspend fun getPopular(page: Int): ItemsPage {
-        val root = json.parseToJsonElement(getText("$baseUrl/w/api.php?action=query&list=random&rnnamespace=0&rnlimit=30&format=json")) as? JsonObject
-            ?: return ItemsPage(emptyList(), false)
-        val query = root["query"] as? JsonObject ?: return ItemsPage(emptyList(), false)
-        val list = (query["random"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("title")?.let { t -> item(t, null) } }
-        return ItemsPage(list, page < 5)
+        if (page <= 1) continueTokens.clear()
+        val token = if (page <= 1) null else continueTokens[page]
+        if (page > 1 && token == null) return ItemsPage(emptyList(), false)
+        val cmContinue = token?.let { "&cmcontinue=${enc(it)}" }.orEmpty()
+        val categoryUrl = "$baseUrl/w/api.php?action=query&list=categorymembers&cmtitle=${enc(featuredCategory())}&cmnamespace=0&cmlimit=30$cmContinue&format=json"
+        val root = json.parseToJsonElement(getText(categoryUrl)) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val query = root["query"] as? JsonObject
+        val members = (query?.get("categorymembers") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.str("title")?.let { t -> item(t, null) }
+        }
+        if (members.isNotEmpty()) {
+            val next = (root["continue"] as? JsonObject)?.str("cmcontinue")
+            if (next != null) continueTokens[page + 1] = next else continueTokens.remove(page + 1)
+            return ItemsPage(members, next != null)
+        }
+        // Fallback for wikis without the featured category: browse alphabetical namespace-0 works rather than random pages.
+        val allPages = json.parseToJsonElement(
+            getText("$baseUrl/w/api.php?action=query&list=allpages&apnamespace=0&apfilterredir=nonredirects&aplimit=30&format=json"),
+        ) as? JsonObject ?: return ItemsPage(emptyList(), false)
+        val pages = ((allPages["query"] as? JsonObject)?.get("allpages") as? JsonArray).orEmpty().mapNotNull {
+            (it as? JsonObject)?.str("title")?.let { t -> item(t, null) }
+        }
+        return ItemsPage(pages, false)
     }
 
     override suspend fun getLatest(page: Int) = getPopular(page)

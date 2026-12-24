@@ -29,9 +29,11 @@ import app.yomu.data.repository.BookRepositoryImpl
 import app.yomu.data.repository.ReadingHistoryRepository
 import app.yomu.data.repository.StatsRepositoryImpl
 import app.yomu.data.repository.WordRepositoryImpl
+import app.yomu.data.source.CatalogPackManager
 import app.yomu.data.source.ExtensionManager
 import app.yomu.data.source.SourceHealthTracker
 import app.yomu.data.source.SourceManager
+import app.yomu.data.source.audiobookshelf.AudiobookshelfSync
 import app.yomu.data.source.lnreader.LnDomBridge
 import app.yomu.data.source.lnreader.LnHttpBridge
 import app.yomu.data.source.lnreader.LnJsHost
@@ -123,7 +125,9 @@ val dataModule = module {
         LnJsHost(evaluate = { script, call, args, pluginSettings -> evaluator(script, call, args, pluginSettings) })
     }
     single { LnPluginManager(androidContext(), validator = { script -> get<LnJsHost>().validate(script) }, httpBridge = get()) }
-    single { SourceManager(androidContext(), get(), get(), get(), get(), getOrNull(), getOrNull()) }
+    single { SourceManager(androidContext(), get(), get(), get(), get(), getOrNull(), getOrNull(), get()) }
+    single { CatalogPackManager(get(), get(), get(), get()) }
+    single { AudiobookshelfSync(get(), get()) }
     single { SourceHealthTracker() }
     single { LibraryTabs(get()) }
     single { CatalogRepository(androidContext(), get(), get(), get(), get(), get(), get()) }

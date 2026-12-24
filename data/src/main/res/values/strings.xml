@@ -15,6 +15,15 @@
         <item quantity="one">%1$d new chapter in %2$s</item>
         <item quantity="other">%1$d new chapters in %2$s</item>
     </plurals>
+    <string name="notif_podcast_episodes">New podcast episodes</string>
+    <plurals name="notif_podcast_episodes_text">
+        <item quantity="one">%1$d new episode in %2$s</item>
+        <item quantity="other">%1$d new episodes in %2$s</item>
+    </plurals>
+    <plurals name="notif_podcast_episodes_only">
+        <item quantity="one">%d new episode</item>
+        <item quantity="other">%d new episodes</item>
+    </plurals>
     <string name="notif_backup_done">Backup created</string>
     <string name="notif_backup_failed">Backup failed</string>
     <string name="notif_sync_failed">Sync failed</string>
