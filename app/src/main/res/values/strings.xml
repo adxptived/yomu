@@ -52,6 +52,13 @@
     <string name="whats_new_title">What\'s new in Yomu</string>
     <string name="whats_new_ok">Got it</string>
     <string name="whats_new_all">All changes</string>
+    <string-array name="whats_new_3_0_5">
+        <item>Added flexible ratings, custom tier lists, and shared favorites across Library and Catalog.</item>
+        <item>Added Audiobookshelf sync, JSON Catalog Packs, OPDS authentication, podcast notifications, and an in-app Sources Guide.</item>
+        <item>Redesigned the Now Playing mini-player, Liquid Glass sheets, metadata matching, and reader panel gestures.</item>
+        <item>Faster startup and home tabs with lighter paging, preloaded local data, and battery-friendly off-screen animations.</item>
+    </string-array>
+
     <string-array name="whats_new_3_0_4">
         <item>Refined liquid glass across joined tabs, dock controls, Discover tabs, section icons, and menus with fluid pull gestures.</item>
         <item>Added a searchable picker for multi-language sources, Clear history and 18+ badges in search, and hourly update checks.</item>

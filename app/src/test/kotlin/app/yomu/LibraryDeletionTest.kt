@@ -56,8 +56,9 @@ class LibraryDeletionTest {
                 LibraryScreen(koinViewModel(), onOpenBook = {}, onOpenDetails = {}, onFindBooksOnline = {}, onOpenSettings = {})
             }
         }
-        val book = compose.onNodeWithText(title)
-        compose.awaitNode(hasText(title))
+        val bookMatcher = hasText(title) and hasText("EPUB")
+        val book = compose.onNode(bookMatcher)
+        compose.awaitNode(bookMatcher)
         book.performTouchInput { swipeLeft() }
         compose.onNodeWithText("Cancel").performClick()
         book.assertExists()

@@ -2,6 +2,28 @@
 
 All notable changes to Yomu are documented in this file. Each version lists what was added, changed and fixed.
 
+## 3.0.5
+
+### Added
+
+- Flexible ratings and custom tier lists, plus shared favorites across Library and Catalog.
+- Audiobookshelf support with two-way listening progress sync and authenticated cover and stream playback.
+- Unified content sources with JSON Catalog Packs, OPDS 1.2/2.0 authentication, an Open Library template, removable built-in sources, opt-in podcast episode notifications, and an in-app Sources Guide.
+- Liquid panel swipe gestures and independent control themes in the reader.
+
+### Changed
+
+- Faster startup and snappier home tabs with preloaded local tab data, lighter paging and sorting, improved hub caching, WOFF2 fonts, and an updated baseline profile.
+- Redesigned the Now Playing mini-player as a floating Liquid Glass pill with live backdrop blur, alongside Liquid Glass sheets, crossfade screen transitions, 4-way snackbar dismissal, and radial menu blur.
+- Redesigned metadata matching (keeping manual picks safe from delayed matches), chapter swipe gestures, source browsing with chapter counts, and single-sheet Sync Wizard and extension details.
+- Simplified tracking sign-in, refreshed Settings cards and dropdown pickers, added a collapsible WebView glass bar, and paused off-screen looping animations to save battery.
+
+### Fixed
+
+- Removed scroll ghost shadows in the reader, improved EPUB scrolling and DOCX layout, and fixed locale-aware number formatting.
+- Fixed duplicate metadata headers, duplicate Chinese script names, text encoding/ellipsis glitches, `<1m` reading durations, and library deduplication.
+- Fixed chapter editor state saving and toolbar behavior, offline scrolling, download timestamps, and source link field alignment.
+
 ## 3.0.4
 
 ### Added

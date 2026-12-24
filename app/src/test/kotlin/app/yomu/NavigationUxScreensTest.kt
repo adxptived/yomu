@@ -14,6 +14,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasImeAction
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -98,7 +100,8 @@ class NavigationUxScreensTest {
         val sources = hasContentDescription("Sources") and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).performClick()
-        val linkField = hasText("Source link") and hasSetTextAction()
+        awaitText("Source link")
+        val linkField = hasImeAction(ImeAction.Done) and hasSetTextAction()
         compose.awaitNode(linkField)
         val invalid = "ftp://example.test/episode.mp3"
         compose.onNode(linkField).performTextInput(invalid)
@@ -106,8 +109,8 @@ class NavigationUxScreensTest {
         awaitText("The source was not added")
         compose.onNode(hasText("Change the address") and hasClickAction()).performClick()
         awaitText(invalid)
-        compose.onNode(hasSetTextAction()).performTextReplacement("https://example.test/episode.mp3")
-        compose.onNode(hasSetTextAction()).performImeAction()
+        compose.onNode(linkField).performTextReplacement("https://example.test/episode.mp3")
+        compose.onNode(linkField).performImeAction()
         awaitText("What was found")
         awaitText("Audio")
     }
@@ -144,7 +147,8 @@ class NavigationUxScreensTest {
         val sources = hasContentDescription("Sources") and hasClickAction()
         compose.awaitNode(sources)
         compose.onNode(sources).assertIsDisplayed().performClick()
-        compose.awaitNode(hasText("Source link") and hasSetTextAction())
+        awaitText("Source link")
+        compose.awaitNode(hasSetTextAction())
         shot("ui_audit_${scenario}_catalog")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.awaitNode(sources)

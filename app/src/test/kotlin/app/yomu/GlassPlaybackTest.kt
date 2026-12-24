@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -70,7 +72,7 @@ class GlassPlaybackTest {
         val first = compose.onNodeWithText("First", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val second = compose.onNodeWithText("Second", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertEquals(first.left, second.left)
-        val title = compose.onNodeWithText(player.bookTitle, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val title = compose.onAllNodesWithText(player.bookTitle, useUnmergedTree = true).onLast().assertIsDisplayed().getUnclippedBoundsInRoot()
         val seek = compose.onNodeWithContentDescription("Seek in the track").assertIsDisplayed()
         val bounds = seek.getUnclippedBoundsInRoot()
         assertTrue(bounds.top >= title.bottom && bounds.right - bounds.left >= 48.dp)

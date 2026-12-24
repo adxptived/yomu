@@ -705,7 +705,7 @@ class DatabaseMigrationTest {
     }
 
     private companion object {
-        const val CURRENT_VERSION = 22
+        const val CURRENT_VERSION = 24
     }
 }
 

@@ -203,9 +203,9 @@ class Release200Test {
 
     @Test
     fun trackingSettings() {
-        settingsScreen(SettingsSection.TRACKING)
+        val vm = settingsScreen(SettingsSection.TRACKING)
         awaitText("Shikimori")
-        TrackService.entries.forEach { awaitText(it.displayName) }
+        TrackService.entries.filterNot { vm.trackers.tracker(it).passwordLogin }.forEach { awaitText(it.displayName) }
         shot("200_settings_tracking")
     }
 

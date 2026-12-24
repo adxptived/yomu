@@ -1,0 +1,4 @@
+- Added flexible ratings, custom tier lists, and shared favorites across Library and Catalog.
+- Added Audiobookshelf sync, JSON Catalog Packs, OPDS authentication, podcast notifications, and an in-app Sources Guide.
+- Redesigned the Now Playing mini-player, Liquid Glass sheets, metadata matching, and reader panel gestures.
+- Faster startup and home tabs, reader layout and scrolling fixes, and cleaner Settings and tracking sign-in.

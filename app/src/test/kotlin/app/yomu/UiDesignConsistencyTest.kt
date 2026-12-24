@@ -361,7 +361,7 @@ class UiDesignConsistencyTest {
         compose.onNodeWithText("Series").performClick()
         compose.waitForIdle()
         val langInputBounds = compose.onNodeWithText("en").getUnclippedBoundsInRoot()
-        assertTrue("Single-line input capsule should stay slim (<= 46dp), was ${langInputBounds.bottom - langInputBounds.top}", langInputBounds.bottom - langInputBounds.top <= 46.dp)
+        assertTrue("Single-line input with label should stay slim (<= 66dp), was ${langInputBounds.bottom - langInputBounds.top}", langInputBounds.bottom - langInputBounds.top <= 66.dp)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/fix_metadata_sheet.png")
         // Verify clear button works on Title
         compose.onNodeWithContentDescription("Clear").performClick()
