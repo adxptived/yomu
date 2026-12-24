@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.MotionContent
 import androidx.compose.animation.AnimatedContent
 import app.yomu.core.ui.components.yomuAnimateContentSize
@@ -88,7 +89,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -102,7 +102,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.ui.R as CoreR
-import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
@@ -110,7 +109,7 @@ import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTextField
 import app.yomu.core.ui.components.GlassTopBarBackground
-import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.SearchableBarTitle
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetRowDivider
 import app.yomu.core.ui.components.SheetTitle
@@ -242,7 +241,6 @@ fun ExtensionsScreen(
     var removePack by remember { mutableStateOf<CatalogPackRepoState?>(null) }
     var packRepo by rememberSaveable { mutableStateOf(false) }
     var addingRepo by rememberSaveable { mutableStateOf(adding) }
-    val searchFocus = remember { FocusRequester() }
     BackHandler(enabled = searching) {
         searching = false
         searchState.value = ""
@@ -395,44 +393,39 @@ fun ExtensionsScreen(
                                 else androidx.compose.material3.TopAppBarDefaults.windowInsets,
                             colors = glassTopBarColors(),
                             title = {
-                                SearchTransition(searching, searchFocus) { active ->
-                                    if (active) {
-                                        CancelableSearchField(
-                                            query,
-                                            { searchState.value = it },
-                                            stringResource(R.string.ext_search_hint),
-                                            focusRequester = searchFocus,
-                                            onCancel = { searching = false; searchState.value = "" },
-                                        )
-                                    } else {
+                                val hint = stringResource(R.string.ext_search_hint)
+                                SearchableBarTitle(
+                                    searching = searching,
+                                    onOpen = { searching = true },
+                                    onClose = { searching = false; searchState.value = "" },
+                                    query = query,
+                                    onQueryChange = { searchState.value = it },
+                                    placeholder = hint,
+                                    searchLabel = hint,
+                                    title = {
                                         TopBarTitle(stringResource(when (tab) {
                                             0 -> R.string.ext_installed_tab
                                             1 -> R.string.ext_available_tab
                                             else -> R.string.ext_repos_tab
                                         }))
+                                    },
+                                ) {
+                                    if (!embedded) GlassIconButton(onClick = {
+                                        if (tab == 2) {
+                                            addingRepo = true
+                                            uiScope.launch { reposListState.scrollToItem(0) }
+                                        } else onAddSource()
+                                    }) {
+                                        Icon(ActionIcons.Add, stringResource(if (tab == 2) R.string.ext_add_repo else R.string.connection_title))
+                                    }
+                                    GlassIconButton(onClick = { showMenu = true }) {
+                                        MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                                     }
                                 }
                             },
                             navigationIcon = {
                                 GlassIconButton(onClick = onBack) {
                                     Icon(if (embedded) ActionIcons.Close else ActionIcons.Back, stringResource(CoreR.string.back))
-                                }
-                            },
-                            actions = actions@{
-                                if (searching) return@actions
-                                GlassIconButton(onClick = { searching = true }) {
-                                    Icon(ActionIcons.Search, stringResource(R.string.ext_search_hint))
-                                }
-                                if (!embedded) GlassIconButton(onClick = {
-                                    if (tab == 2) {
-                                        addingRepo = true
-                                        uiScope.launch { reposListState.scrollToItem(0) }
-                                    } else onAddSource()
-                                }) {
-                                    Icon(ActionIcons.Add, stringResource(if (tab == 2) R.string.ext_add_repo else R.string.connection_title))
-                                }
-                                GlassIconButton(onClick = { showMenu = true }) {
-                                    Icon(ActionIcons.More, stringResource(CoreR.string.more))
                                 }
                             },
                         )
@@ -2241,7 +2234,7 @@ private fun ExtensionSourceRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                 Box {
-                    GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = { showMenu = true }) { MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                         if (info.hasSettings) {
                             YomuMenuItem(

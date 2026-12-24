@@ -1,6 +1,7 @@
 package app.yomu.core.common
 
 import android.content.Context
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,27 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class ErrorLogStageTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun startupDefersRetentionUntilTheBackgroundCrashCheck() {
+        val dir = java.io.File(context.filesDir, "logs").apply { mkdirs() }
+        try {
+            repeat(51) { index ->
+                dir.resolve("error-test-$index.txt").apply {
+                    writeText("old")
+                    setLastModified(1000L * (index + 1))
+                }
+            }
+            dir.resolve("crash-test.txt").writeText("Yomu test / crash")
+            ErrorLog.install(context, "test")
+            assertEquals(52, ErrorLog.entries().size)
+            assertEquals("Yomu test / crash", ErrorLog.lastCrash("test")?.text)
+            assertEquals(50, ErrorLog.entries().size)
+            assertFalse(dir.resolve("error-test-0.txt").exists())
+        } finally {
+            ErrorLog.clear()
+        }
+    }
 
     @Test
     fun aReportNamesItsStageAndMasksSecrets() {

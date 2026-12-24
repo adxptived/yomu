@@ -242,10 +242,7 @@ class ProfileViewModel(
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ActivityHubSummary())
 
-    init {
-        refreshStorage()
-    }
-
+    // The visible Activity cards request storage once. Preparing the tab must not walk download folders.
     fun refreshStorage(force: Boolean = false) = viewModelScope.launch(ScreenErrors) {
         runCatching { downloads.cachedStorageUsage(force = force) }
     }

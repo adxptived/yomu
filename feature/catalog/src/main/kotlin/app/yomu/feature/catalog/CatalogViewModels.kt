@@ -321,7 +321,7 @@ class CatalogHomeViewModel(
 
     /** Sort and filters of the library tab. */
     val libraryDisplay: StateFlow<LibraryDisplay> = settings.libraryDisplay.stateIn(viewModelScope)
-    private val allFavorites: StateFlow<List<CatalogEntry>> = catalog.observeFavorites().state(this, emptyList())
+    private val allFavorites: StateFlow<List<CatalogEntry>> = catalog.homeFavorites.state(this, emptyList())
 
     /** Library titles, sorted and filtered by [libraryDisplay]. */
     val favorites: StateFlow<List<CatalogEntry>> = combine(allFavorites, settings.libraryDisplay.flow) { list, d -> d.apply(list) }.state(this, emptyList())

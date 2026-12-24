@@ -514,3 +514,41 @@ data class RemoteBookBindingEntity(
     val lastSyncedAt: Long = 0,
 )
 
+/** Customizable tier row (e.g., S, A, B, C, D or user-defined) for the Activity Tier List. Added in schema 24. */
+@Entity(
+    tableName = "rating_tiers",
+    indices = [Index("position")],
+)
+data class RatingTierEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val colorArgb: Int,
+    val position: Int,
+    val createdAt: Long = 0,
+)
+
+/**
+ * Normalized 0..100 score and optional tier placement for a local book (`book:<id>`) or online
+ * library title (`title:<id>`). Added in schema 24.
+ */
+@Entity(
+    tableName = "work_ratings",
+    indices = [Index("bookId"), Index("catalogItemId"), Index("tierId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = RatingTierEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tierId"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+)
+data class WorkRatingEntity(
+    @PrimaryKey val workKey: String,
+    val bookId: Long? = null,
+    val catalogItemId: Long? = null,
+    val score100: Int = 0,
+    val tierId: Long? = null,
+    val tierPosition: Int = 0,
+    val updatedAt: Long = 0,
+)

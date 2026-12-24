@@ -1,5 +1,6 @@
 package app.yomu.feature.settings
 
+import app.yomu.core.ui.components.actionIconPress
 import app.yomu.core.ui.components.ResultIcon
 import androidx.compose.material.icons.outlined.Visibility
 import android.app.Activity
@@ -710,12 +711,15 @@ internal fun SettingsIcon(icon: ImageVector, active: Boolean = false) {
 
 @Composable
 private fun SettingsRow(icon: ImageVector, title: String, summary: String, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = Dimens.l, vertical = Dimens.s),
+        Modifier.fillMaxWidth().heightIn(min = 64.dp)
+            .clickable(interaction, androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClick = onClick)
+            .padding(horizontal = Dimens.l, vertical = Dimens.s),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Dimens.l),
     ) {
-        SettingsIcon(icon)
+        Box(Modifier.actionIconPress(interaction)) { SettingsIcon(icon) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

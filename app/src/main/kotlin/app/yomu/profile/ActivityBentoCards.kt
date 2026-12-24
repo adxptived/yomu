@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.SendToMobile
 import androidx.compose.material.icons.automirrored.outlined.ShortText
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.DeleteOutline
@@ -165,6 +166,8 @@ internal fun ActivityOverviewPane(
     showShare: Boolean,
     onEdit: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenRatings: () -> Unit = {},
+    primaryRatingScale: app.yomu.domain.model.RatingScale = app.yomu.domain.model.RatingScale.STARS_5,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenUpdates: () -> Unit,
@@ -333,9 +336,11 @@ internal fun ActivityOverviewPane(
         item(key = "activity-sections") {
             ActivitySectionsCard(
                 state = state,
+                primaryRatingScale = primaryRatingScale,
                 onOpenHistory = onOpenHistory,
                 onOpenUpdates = onOpenUpdates,
                 onOpenStats = onOpenStats,
+                onOpenRatings = onOpenRatings,
             )
         }
         item(key = "downloads-notes-bento") {
@@ -424,12 +429,15 @@ internal fun ActivityGlassIcon(
 @Composable
 private fun ActivitySectionsCard(
     state: ProfileUi?,
+    primaryRatingScale: app.yomu.domain.model.RatingScale,
     onOpenHistory: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenRatings: () -> Unit,
 ) {
     val context = LocalContext.current
     val statsTrailing = state?.takeIf { it.totalMs > 0L }?.let { duration(context, it.totalMs) }
+    val ratingsScaleLabel = scaleLabel(primaryRatingScale)
     YomuCard(Modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalSettingsStyle provides true) {
             Column(Modifier.fillMaxWidth().padding(bottom = Dimens.xs)) {
@@ -437,6 +445,7 @@ private fun ActivitySectionsCard(
                 val history = rememberActionMotion()
                 val updates = rememberActionMotion()
                 val stats = rememberActionMotion()
+                val ratings = rememberActionMotion()
                 PreferenceItem(
                     title = stringResource(R.string.profile_tab_history),
                     icon = Icons.Outlined.History,
@@ -489,6 +498,35 @@ private fun ActivitySectionsCard(
                         }
                     },
                     onClick = { stats.play(); onOpenStats() },
+                )
+                SheetRowDivider()
+                PreferenceItem(
+                    title = stringResource(R.string.activity_tab_ratings),
+                    icon = Icons.Outlined.AutoAwesome,
+                    iconModifier = Modifier.graphicsLayer {
+                        scaleX = 1f + 0.14f * ratings.progress
+                        scaleY = scaleX
+                        rotationZ = 18f * ratings.progress
+                    },
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+                        ) {
+                            TonalInfoPill(
+                                text = ratingsScaleLabel,
+                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                contentColor = MaterialTheme.colorScheme.primary,
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    onClick = { ratings.play(); onOpenRatings() },
                 )
             }
         }

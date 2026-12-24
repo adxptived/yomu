@@ -57,16 +57,16 @@ sealed interface LibraryProjectionItem {
     val progress: Float
 
     data class Local(val book: Book) : LibraryProjectionItem {
-        override val identity: LibraryProjectionKey get() = LibraryProjectionKey.Book(book.id)
+        override val identity: LibraryProjectionKey = LibraryProjectionKey.Book(book.id)
         override val title: String get() = book.title
-        override val authors: String get() = book.authorsText
+        override val authors: String get() = book.authors.singleOrNull() ?: book.authorsText
         override val addedAt: Long get() = book.addedAt
         override val openedAt: Long get() = book.lastReadAt ?: 0
         override val progress: Float get() = book.progress
     }
 
     data class Online(val entry: CatalogEntry) : LibraryProjectionItem {
-        override val identity: LibraryProjectionKey get() = LibraryProjectionKey.Online(entry.id)
+        override val identity: LibraryProjectionKey = LibraryProjectionKey.Online(entry.id)
         override val title: String get() = entry.title
         override val authors: String get() = entry.author.orEmpty()
         override val addedAt: Long get() = entry.addedAt
@@ -89,9 +89,9 @@ object LibraryProjection {
         val primary: Comparator<LibraryProjectionItem> = when (sort) {
             LibrarySort.TITLE -> compareBy(NaturalOrder) { it.title }
             LibrarySort.AUTHOR -> compareBy(NaturalOrder) { it.authors }
-            LibrarySort.ADDED -> compareBy { it.addedAt }
-            LibrarySort.LAST_READ -> compareBy { it.openedAt }
-            LibrarySort.PROGRESS -> compareBy { it.progress }
+            LibrarySort.ADDED -> Comparator { a, b -> a.addedAt.compareTo(b.addedAt) }
+            LibrarySort.LAST_READ -> Comparator { a, b -> a.openedAt.compareTo(b.openedAt) }
+            LibrarySort.PROGRESS -> Comparator { a, b -> a.progress.compareTo(b.progress) }
             LibrarySort.GENRE -> compareBy(NaturalOrder) {
                 when (it) {
                     is LibraryProjectionItem.Local -> it.book.tags.minOrNull().orEmpty()
@@ -113,7 +113,10 @@ object LibraryProjection {
         }
         val directed = if (ascending) primary else primary.reversed()
         // Ties always resolve ascending by namespace, then id: whichever direction the main key takes.
-        return directed.thenBy { it.identity.rank }.thenBy { it.identity.id }
+        return directed.thenComparator { a, b ->
+            val rank = a.identity.rank.compareTo(b.identity.rank)
+            if (rank != 0) rank else a.identity.id.compareTo(b.identity.id)
+        }
     }
 
     /** Both lists sorted by the same contract. */
@@ -123,18 +126,19 @@ object LibraryProjection {
         sort: LibrarySort,
         ascending: Boolean,
     ): List<LibraryProjectionItem> {
-        val comparator = comparator(sort, ascending)
-        return (local.map { LibraryProjectionItem.Local(it) } + online.map { LibraryProjectionItem.Online(it) })
-            .sortedWith(comparator)
+        val rows = ArrayList<LibraryProjectionItem>(local.size + online.size)
+        local.mapTo(rows) { LibraryProjectionItem.Local(it) }
+        online.mapTo(rows) { LibraryProjectionItem.Online(it) }
+        rows.sortWith(comparator(sort, ascending))
+        return rows
     }
 
     /** [entries] in the library's order, for a screen that keeps the online titles in their own section. */
     fun orderOnline(entries: List<CatalogEntry>, sort: LibrarySort, ascending: Boolean): List<CatalogEntry> {
-        val comparator = comparator(sort, ascending)
-        return entries
-            .map { LibraryProjectionItem.Online(it) }
-            .sortedWith(comparator)
-            .map { (it as LibraryProjectionItem.Online).entry }
+        if (entries.size < 2) return entries
+        val rows = entries.mapTo(ArrayList(entries.size)) { LibraryProjectionItem.Online(it) }
+        rows.sortWith(comparator(sort, ascending))
+        return rows.map { it.entry }
     }
 
     /**

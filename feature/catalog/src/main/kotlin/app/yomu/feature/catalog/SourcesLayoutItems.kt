@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.material3.LocalContentColor
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.motionSpec
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -426,7 +427,6 @@ internal fun GroupedSourceRow(
                                     val isSelected = variant.id == s.id
                                     YomuMenuItem(
                                         text = langLabel(variant.lang, single = true),
-                                        icon = Icons.Filled.Translate,
                                         selected = isSelected,
                                         onClick = {
                                             langMenuOpen = false
@@ -446,7 +446,7 @@ internal fun GroupedSourceRow(
                     }
                     Box {
                         GlassIconButton(onClick = { rowMenuOpen = true }) {
-                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                            MoreActionIcon(expanded = rowMenuOpen, contentDescription = stringResource(CoreR.string.more))
                         }
                         SourceGroupActionsMenu(
                             expanded = rowMenuOpen,
@@ -592,8 +592,8 @@ internal fun GroupedSourceCompactRow(
                 }
                 Box {
                     GlassIconButton(onClick = { rowMenuOpen = true }) {
-                        Icon(
-                            ActionIcons.More,
+                        MoreActionIcon(
+                            rowMenuOpen,
                             stringResource(CoreR.string.more),
                             modifier = Modifier.size(18.dp),
                         )
@@ -758,8 +758,8 @@ internal fun GroupedSourceCard(
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        ActionIcons.More,
+                                    MoreActionIcon(
+                                        rowMenuOpen,
                                         stringResource(CoreR.string.more),
                                         modifier = Modifier.size(17.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -842,7 +842,6 @@ internal fun GroupedSourceCard(
                                     val isSelected = variant.id == s.id
                                     YomuMenuItem(
                                         text = langLabel(variant.lang, single = true),
-                                        icon = Icons.Filled.Translate,
                                         selected = isSelected,
                                         onClick = {
                                             langMenuOpen = false

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -50,6 +55,7 @@ import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ChipItem
@@ -65,6 +71,7 @@ import app.yomu.core.ui.components.HeaderMotion
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.NavItem
 import app.yomu.core.ui.components.NavResumeAction
+import app.yomu.core.ui.components.SearchableBarTitle
 import app.yomu.core.ui.components.SearchField
 import app.yomu.core.ui.components.SearchTransition
 import app.yomu.core.ui.components.YomuDropdownMenu
@@ -156,6 +163,105 @@ class TitleGlassScreensTest {
             assertEquals(start - distance.coerceAtMost(64).dp, top)
             assertEquals(height, header.getUnclippedBoundsInRoot().bottom)
             compose.onNodeWithText("Winter").assertExists()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w320dp-h640dp-xhdpi")
+    fun searchHintTravelsWithTheCapsuleInBothDirections() {
+        val open = mutableStateOf(true)
+        val focus = FocusRequester()
+        lateinit var hint: LayoutCoordinates
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.LIGHT)) {
+                SearchTransition(open.value, focus) { active ->
+                    if (active) {
+                        SearchField(
+                            "", {}, "Поиск в библиотеке", focusRequester = focus,
+                            placeholderModifier = Modifier.onGloballyPositioned { hint = it },
+                        )
+                    } else {
+                        Text("Библиотека", Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        fun hintStart() = compose.runOnIdle { hint.positionInRoot().x }
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        val expanded = hintStart()
+        compose.mainClock.autoAdvance = false
+        fun frames(count: Int) = repeat(count) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        compose.runOnIdle { open.value = false }
+        frames(8)
+        val closing = hintStart()
+        assertTrue("Hint stayed at $expanded while closing", closing > expanded)
+        compose.runOnIdle { open.value = true }
+        frames(8)
+        assertTrue("Hint did not return towards $expanded", hintStart() < closing)
+        compose.mainClock.autoAdvance = true
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        assertEquals(expanded, hintStart(), 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "ru-w320dp-h640dp-xhdpi")
+    fun reducedSearchReplacesActionsAndKeepsCloseReachableAtDoubleFont() {
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.LIGHT)) {
+                CompositionLocalProvider(
+                    LocalReduceMotion provides true,
+                    LocalDensity provides Density(LocalDensity.current.density, 2f),
+                ) {
+                    var searching by remember { mutableStateOf(false) }
+                    var query by remember { mutableStateOf("") }
+                    SearchableBarTitle(
+                        searching, { searching = true }, { searching = false }, query, { query = it },
+                        placeholder = "Поиск в истории чтения", title = { Text("История") },
+                    ) {
+                        GlassIconButton(onClick = {}) { Icon(Icons.Default.MoreVert, "Меню") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithContentDescription("Поиск").performClick()
+        compose.onNodeWithContentDescription("Меню").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).assertIsFocused().performTextReplacement("Длинный запрос для поиска")
+        shot("search_reduced_ru_320_font_200")
+        compose.onNodeWithContentDescription("Очистить").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Закрыть").assertTouchWidthIsEqualTo(48.dp).performClick()
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Меню").assertIsDisplayed()
+    }
+
+    @Test
+    fun twoTrailingActionsDoNotShiftTheOpenFieldOverBack() {
+        compose.setContent {
+            YomuTheme(theme) {
+                var searching by remember { mutableStateOf(false) }
+                Row(Modifier.fillMaxWidth()) {
+                    GlassIconButton(onClick = {}) { Icon(Icons.Default.Book, "Back") }
+                    SearchableBarTitle(
+                        searching, { searching = true }, { searching = false }, "", {},
+                        placeholder = "Find annotations", title = { Text("Annotations") },
+                    ) {
+                        GlassIconButton(onClick = {}) { Icon(Icons.Default.Book, "Sort") }
+                        GlassIconButton(onClick = {}) { Icon(Icons.Default.MoreVert, "Menu") }
+                    }
+                }
+            }
+        }
+        val right = compose.onNodeWithContentDescription("Menu").getUnclippedBoundsInRoot().right
+        repeat(3) {
+            compose.onNodeWithContentDescription("Search").performClick()
+            val field = compose.onNode(hasSetTextAction()).assertIsFocused()
+            val close = compose.onNodeWithContentDescription("Close")
+            assertEquals(right, close.getUnclippedBoundsInRoot().right)
+            assertTrue(field.getUnclippedBoundsInRoot().left >=
+                compose.onNodeWithContentDescription("Back").getUnclippedBoundsInRoot().right)
+            close.performClick()
         }
     }
 

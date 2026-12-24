@@ -269,7 +269,12 @@ class CatalogSmartFeedViewModel(
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val hubFeedCache: HubFeedCache? = null,
     private val startInSourceScope: Boolean = false,
+    prepareFromDisk: Boolean = false,
 ) : ViewModel() {
+    private val firstHubVisit = CompletableDeferred<Unit>().apply {
+        if (!prepareFromDisk) complete(Unit)
+    }
+
 
     private val _events = Channel<CatalogEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -380,7 +385,7 @@ class CatalogSmartFeedViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val history: StateFlow<List<HistoryEntry>> = catalog.observeHistory()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
-    private val favorites: StateFlow<List<CatalogEntry>> = catalog.observeFavorites()
+    private val favorites: StateFlow<List<CatalogEntry>> = catalog.homeFavorites
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     private val knownEntriesById: StateFlow<Map<Long, CatalogEntry>> = combine(
         favorites,
@@ -803,7 +808,7 @@ class CatalogSmartFeedViewModel(
 
     val sourceHubSections: StateFlow<List<SourceFeedSection>> = combine(
         hubTargetGroups,
-        hubSectionCacheVersion.debounce { if (it == 0) 0L else HUB_SECTION_DEBOUNCE_MS },
+        hubSectionCacheVersion.debounce { if (it <= 1) 0L else HUB_SECTION_DEBOUNCE_MS },
     ) { targets, _ ->
         targets.flatMap { group ->
             group.shelfKeys().map { key ->
@@ -1075,6 +1080,7 @@ class CatalogSmartFeedViewModel(
             }
         }
         viewModelScope.launch {
+            firstHubVisit.await()
             var wasOffline = !network.online.value
             network.online.collect { connected ->
                 if (connected && wasOffline) {
@@ -1115,6 +1121,7 @@ class CatalogSmartFeedViewModel(
                 if (hydratedAny) hubSectionCacheVersion.update { it + 1 }
             }
             viewModelScope.launch {
+                firstHubVisit.await()
                 combine(
                     sources.infos,
                     prefsSnapshot,
@@ -1139,6 +1146,7 @@ class CatalogSmartFeedViewModel(
                 }
             }
             viewModelScope.launch {
+                firstHubVisit.await()
                 sources.ready.first { it }
                 combine(
                     hubTargetGroups.map { list ->
@@ -1167,6 +1175,7 @@ class CatalogSmartFeedViewModel(
             }
         }
         viewModelScope.launch {
+            firstHubVisit.await()
             heroSlidesBase.collect { slides ->
                 if (slides.isEmpty()) return@collect
                 val incog = runCatching { settings.incognito.get() }.getOrDefault(false)
@@ -1179,6 +1188,7 @@ class CatalogSmartFeedViewModel(
             }
         }
         viewModelScope.launch {
+            firstHubVisit.await()
             combine(
                 heroSlidesBase,
                 prefsSnapshot.map { it.isIncognito }.distinctUntilChanged(),
@@ -1449,6 +1459,7 @@ class CatalogSmartFeedViewModel(
     }
 
     fun onHubVisible() {
+        firstHubVisit.complete(Unit)
         val now = clockMs()
         val bucket = now / HERO_ROTATION_WINDOW_MS
         if (bucket != lastRotationBucket) {

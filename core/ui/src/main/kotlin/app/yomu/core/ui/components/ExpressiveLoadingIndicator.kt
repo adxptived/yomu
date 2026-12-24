@@ -22,31 +22,25 @@ import kotlin.math.sin
 /** Sleek variable-sweep velvet ring spinner that stays calm and static when motion is reduced. */
 @Composable
 fun ExpressiveLoadingIndicator(modifier: Modifier = Modifier) {
-    val reduce = LocalReduceMotion.current
-    val rotation = if (reduce) null else {
-        val transition = rememberInfiniteTransition(label = "expressive-loading")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1050, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "loading-rotation",
-        )
-    }
-    val breath = if (reduce) null else {
-        val transition = rememberInfiniteTransition(label = "expressive-loading-sweep")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(1600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "loading-sweep",
-        )
-    }
+    val transition = if (repeatingMotionEnabled()) rememberInfiniteTransition(label = "expressive-loading") else null
+    val rotation = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "loading-rotation",
+    )
+    val breath = transition?.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "loading-sweep",
+    )
     val color = MaterialTheme.colorScheme.primary
     val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     Canvas(modifier.size(28.dp)) {

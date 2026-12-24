@@ -153,4 +153,9 @@
     <string name="history_filter_books">Книги</string>
     <string name="history_filter_manga">Манга</string>
     <string name="history_filter_audio">Аудио</string>
+    <string name="rating_tier_place">Тир %1$s · #%2$d</string>
+    <string name="rating_tier_open">В тирлист</string>
+    <string name="rating_rate_10">Оценить (1–10)</string>
+    <string name="rating_rate_100">Оценить (1–100)</string>
+    <string name="rating_open_tierlist">Открыть тирлист</string>
 </resources>

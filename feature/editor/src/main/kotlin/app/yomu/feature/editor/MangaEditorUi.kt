@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.VerticalSplit
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.YomuDialog
 import androidx.compose.material3.BottomAppBar
@@ -224,7 +225,7 @@ internal fun MangaEditor(viewModel: EditorViewModel, status: EditorStatus, snack
                         GlassIconButton(onClick = { dialog = MangaDialog.Delete }, enabled = enabled && selection.size < pages.size) {
                             Icon(ActionIcons.Delete, stringResource(CoreR.string.delete))
                         }
-                        GlassIconButton(onClick = { dialog = MangaDialog.More }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                        GlassIconButton(onClick = { dialog = MangaDialog.More }) { MoreActionIcon(expanded = dialog == MangaDialog.More, contentDescription = stringResource(CoreR.string.more)) }
                     },
                 )
             }

@@ -33,15 +33,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
-/** Push enter transition for standard drill-down destinations (smooth crossfade matching top-level tabs). */
+/** Push enter transition for standard drill-down destinations (crisp fade with gentle depth scale). */
 fun yomuPushEnter(rtl: Boolean, reduceMotion: Boolean): EnterTransition =
     if (reduceMotion) {
         EnterTransition.None
     } else {
-        fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) +
+            scaleIn(tween(YomuMotion.SCREEN_ENTER_MS, easing = YomuMotion.ScreenEase), initialScale = 0.985f)
     }
 
-/** Push exit transition for standard drill-down destinations (smooth crossfade matching top-level tabs). */
+/** Push exit transition for standard drill-down destinations. */
 fun yomuPushExit(rtl: Boolean, reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
@@ -62,7 +63,8 @@ fun yomuPopExit(rtl: Boolean, reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
     } else {
-        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase)) +
+            scaleOut(tween(YomuMotion.SCREEN_POP_MS, easing = YomuMotion.ScreenEase), targetScale = 0.985f)
     }
 
 /** Enter transition for cover-centric detail routes so shared-element cover flights stay clear. */
@@ -138,7 +140,8 @@ fun yomuModalEnter(reduceMotion: Boolean): EnterTransition =
     if (reduceMotion) {
         EnterTransition.None
     } else {
-        fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeIn(tween(YomuMotion.MODAL_ENTER_MS, easing = YomuMotion.ScreenEase)) +
+            scaleIn(tween(YomuMotion.MODAL_ENTER_MS, easing = YomuMotion.ScreenEase), initialScale = 0.965f)
     }
 
 /** Exit transition behind full-screen modal forms. */
@@ -146,7 +149,7 @@ fun yomuModalExit(reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
     } else {
-        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeOut(tween(YomuMotion.MODAL_EXIT_MS, easing = YomuMotion.ScreenEase))
     }
 
 /** Pop enter transition when returning from full-screen modal forms. */
@@ -154,7 +157,7 @@ fun yomuModalPopEnter(reduceMotion: Boolean): EnterTransition =
     if (reduceMotion) {
         EnterTransition.None
     } else {
-        fadeIn(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeIn(tween(YomuMotion.MODAL_EXIT_MS, easing = YomuMotion.ScreenEase))
     }
 
 /** Pop exit transition when closing full-screen modal forms. */
@@ -162,7 +165,8 @@ fun yomuModalPopExit(reduceMotion: Boolean): ExitTransition =
     if (reduceMotion) {
         ExitTransition.None
     } else {
-        fadeOut(tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+        fadeOut(tween(YomuMotion.MODAL_EXIT_MS, easing = YomuMotion.ScreenEase)) +
+            scaleOut(tween(YomuMotion.MODAL_EXIT_MS, easing = YomuMotion.ScreenEase), targetScale = 0.965f)
     }
 
 @Immutable

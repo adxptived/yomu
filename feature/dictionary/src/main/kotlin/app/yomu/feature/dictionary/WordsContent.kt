@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material3.Icon
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -219,7 +220,7 @@ fun WordsContent(
                     GlassIconButton(onClick = viewModel::selectAll) { Icon(Icons.Default.SelectAll, stringResource(UiR.string.select_all)) }
                     GlassIconButton(onClick = { viewModel.delete(selection) }) { Icon(ActionIcons.Delete, stringResource(UiR.string.delete)) }
                     Box {
-                        GlassIconButton(onClick = { selectionMenu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { selectionMenu = true }) { MoreActionIcon(expanded = selectionMenu, contentDescription = stringResource(UiR.string.more)) }
                         ExpressiveMenu(
                             expanded = selectionMenu,
                             onDismissRequest = { selectionMenu = false },
@@ -291,7 +292,7 @@ fun WordsContent(
                         }
                     }
                     Box {
-                        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
+                        GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(UiR.string.more)) }
                         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             if (!incognito) {
                                 listOf(

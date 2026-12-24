@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.SortDirectionIcon
 import app.yomu.core.ui.components.yomuAnimateContentSize
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -32,8 +33,6 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
@@ -497,11 +496,8 @@ private fun SortCard(f: Filter.Sort, ticks: FilterTicks, onChanged: () -> Unit) 
                     selected = selected,
                     onClick = { f.state = Filter.Sort.Selection(i, if (selected) !ascending else false); ticks.bump(f); onChanged() },
                     label = { Text(v) },
-                    leadingIcon = if (selected) {
-                        { Icon(if (ascending) Icons.Outlined.ArrowUpward else Icons.Outlined.ArrowDownward, null, Modifier.size(FilterChipDefaults.IconSize)) }
-                    } else {
-                        null
-                    },
+                    leadingIcon = { SortDirectionIcon(ascending, Modifier.size(FilterChipDefaults.IconSize)) },
+                    showLeadingIconOnlyWhenSelected = true,
                 )
             }
         }
@@ -522,11 +518,8 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
                         selected = f.state == i,
                         onClick = { if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
                         label = { Text(v) },
-                        leadingIcon = if (f.state == i) {
-                            { Icon(ActionIcons.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
-                        } else {
-                            null
-                        },
+                        leadingIcon = { Icon(ActionIcons.Check, null, Modifier.size(FilterChipDefaults.IconSize)) },
+                        showLeadingIconOnlyWhenSelected = true,
                     )
                 }
             }
@@ -547,7 +540,7 @@ private fun SelectFilter(f: Filter.Select, ticks: FilterTicks, onChanged: () -> 
                         YomuMenuItem(
                             text = v,
                             onClick = { open = false; if (f.state != i) { f.state = i; ticks.bump(f); onChanged() } },
-                            icon = filterIcon(f.name), selected = i == f.state,
+                            selected = i == f.state,
                         )
                     }
                 }

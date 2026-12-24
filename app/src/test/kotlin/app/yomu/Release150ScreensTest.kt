@@ -173,6 +173,15 @@ class Release150ScreensTest {
         awaitText("Status")
         org.junit.Assert.assertEquals(initialTop, sort.fetchSemanticsNode().boundsInRoot.top, 1f)
         shotScreen("52_library_filters")
+        compose.onNode(hasText("View")).performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        awaitText("Grid columns")
+        compose.onAllNodesWithText("Genre or tag").assertCountEquals(0)
+        sort.performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        awaitText("Genre or tag")
+        compose.onAllNodesWithText("Grid columns").assertCountEquals(0)
+        org.junit.Assert.assertEquals(initialTop, sort.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test

@@ -117,6 +117,16 @@ class Release190Test {
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/190_error_in_list.png")
     }
 
+    @Test
+    fun preparationSkipsHiddenAndOpenedTabsAndPrioritisesReading() {
+        val shown = listOf(TopLevel.SETTINGS, TopLevel.HISTORY, TopLevel.CATALOG, TopLevel.LIBRARY)
+        assertEquals(
+            listOf(TopLevel.LIBRARY, TopLevel.CATALOG, TopLevel.HISTORY),
+            app.yomu.navigation.preparationOrder(shown, listOf(TopLevel.SETTINGS)),
+        )
+        assertEquals(emptyList<TopLevel>(), app.yomu.navigation.preparationOrder(shown, shown))
+    }
+
     private class Probe : ViewModel()
 
     /** Tabs stay composed, keep their own ViewModels, stop at STARTED off screen and return to the start one on Back. */

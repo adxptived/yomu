@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
@@ -87,7 +86,7 @@ import app.yomu.feature.downloads.DownloadsActions
 import app.yomu.feature.downloads.DownloadsContent
 import app.yomu.feature.downloads.DownloadsEventsEffect
 import app.yomu.feature.downloads.DownloadsViewModel
-import app.yomu.feature.library.HistoryActions
+import app.yomu.feature.library.HistoryHeader
 import app.yomu.feature.library.HistoryPane
 import app.yomu.feature.library.HistoryViewModel
 import app.yomu.feature.reader.ReadingStatsActions
@@ -112,6 +111,7 @@ private enum class ActivitySection(@StringRes val title: Int) {
     UPDATES(app.yomu.feature.catalog.R.string.catalog_tab_updates),
     DOWNLOADS(R.string.profile_tab_downloads),
     STATS(R.string.profile_tab_stats),
+    RATINGS(R.string.activity_tab_ratings),
     TRACKING(R.string.profile_tab_tracking),
 }
 
@@ -138,6 +138,7 @@ fun ProfileScreen(
     onOpenLibrary: (() -> Unit)? = null,
     onOpenCatalog: (() -> Unit)? = null,
     onOpenTrackerPage: ((app.yomu.domain.tracking.TrackService, Long) -> Unit)? = null,
+    tierNavRequest: app.yomu.navigation.TierListNavRequest = app.yomu.navigation.TierListNavRequest(),
 ) {
     var page by rememberSaveable { mutableStateOf(ActivitySection.OVERVIEW) }
     var statsReturn by rememberSaveable { mutableStateOf(ActivitySection.OVERVIEW) }
@@ -145,6 +146,9 @@ fun ProfileScreen(
     val downloadsViewModel: DownloadsViewModel? = if (downloadsOpened || page == ActivitySection.DOWNLOADS) koinViewModel() else null
     var trackingOpened by rememberSaveable { mutableStateOf(false) }
     val trackingViewModel: ProfileTrackingViewModel? = if (trackingOpened || page == ActivitySection.TRACKING) koinViewModel() else null
+    var ratingsOpened by rememberSaveable { mutableStateOf(false) }
+    val ratingsViewModel: RatingsViewModel? = if (ratingsOpened || page == ActivitySection.RATINGS) koinViewModel() else null
+    var addTierTrigger by rememberSaveable { mutableStateOf(0) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -174,7 +178,14 @@ fun ProfileScreen(
         if (target == ActivitySection.STATS && page != ActivitySection.STATS) statsReturn = page
         if (target == ActivitySection.DOWNLOADS) downloadsOpened = true
         if (target == ActivitySection.TRACKING) trackingOpened = true
+        if (target == ActivitySection.RATINGS) ratingsOpened = true
         page = target
+    }
+
+    LaunchedEffect(tierNavRequest.nonce) {
+        if (tierNavRequest.nonce > 0) {
+            open(ActivitySection.RATINGS)
+        }
     }
 
     fun back() {
@@ -197,6 +208,9 @@ fun ProfileScreen(
     val showTop by settings.profileShowTop.flow.collectAsStateWithLifecycle(initialValue = true)
     val showRecent by settings.profileShowRecent.flow.collectAsStateWithLifecycle(initialValue = true)
     val showShare by settings.profileShowShare.flow.collectAsStateWithLifecycle(initialValue = true)
+    val primaryRatingScale by settings.primaryRatingScale.flow.collectAsStateWithLifecycle(
+        initialValue = app.yomu.domain.model.RatingScale.STARS_5,
+    )
 
     Box(Modifier.fillMaxSize()) {
         val snackbarBackdrop = rememberHazeState()
@@ -256,21 +270,24 @@ fun ProfileScreen(
                                     }
                                 }
                             },
-                            title = { TopBarTitle(stringResource(activePage.title)) },
+                            title = {
+                                if (activePage == ActivitySection.HISTORY) {
+                                    HistoryHeader(
+                                        historyViewModel, searching, { searching = it },
+                                        onOpenStats = { open(ActivitySection.STATS) },
+                                        statsLabel = stringResource(R.string.profile_tab_stats),
+                                    )
+                                } else TopBarTitle(stringResource(activePage.title))
+                            },
                             actions = {
                                 if (activePage == ActivitySection.OVERVIEW) UpdateTopBarBadge()
                                 when (activePage) {
-                                    ActivitySection.OVERVIEW, ActivitySection.UPDATES -> Unit
-                                    ActivitySection.HISTORY -> {
-                                        if (!searching) {
-                                            GlassIconButton(onClick = { open(ActivitySection.STATS) }) {
-                                                Icon(Icons.Outlined.BarChart, stringResource(R.string.profile_tab_stats))
-                                            }
-                                        }
-                                        HistoryActions(historyViewModel, searching, onSearching = { searching = it })
-                                    }
+                                    ActivitySection.OVERVIEW, ActivitySection.UPDATES, ActivitySection.HISTORY -> Unit
                                     ActivitySection.DOWNLOADS -> downloadsViewModel?.let { DownloadsActions(it) }
                                     ActivitySection.STATS -> ReadingStatsActions(statsViewModel)
+                                    ActivitySection.RATINGS -> ratingsViewModel?.let { vm ->
+                                        RatingsActions(vm, snackbar, onAddTier = { addTierTrigger++ })
+                                    }
                                     ActivitySection.TRACKING -> trackingViewModel?.let { vm ->
                                         TrackingActions(vm, onOpenSettings = { onOpenSettings(SettingsSection.TRACKING) })
                                     }
@@ -297,6 +314,8 @@ fun ProfileScreen(
                                 showShare = showShare,
                                 onEdit = { editing = true },
                                 onOpenStats = { open(ActivitySection.STATS) },
+                                onOpenRatings = { open(ActivitySection.RATINGS) },
+                                primaryRatingScale = primaryRatingScale,
                                 onOpenHistory = { open(ActivitySection.HISTORY) },
                                 onOpenDownloads = { open(ActivitySection.DOWNLOADS) },
                                 onOpenUpdates = { open(ActivitySection.UPDATES) },
@@ -313,8 +332,6 @@ fun ProfileScreen(
                             )
                             ActivitySection.HISTORY -> HistoryPane(
                                 viewModel = historyViewModel,
-                                searching = searching,
-                                onSearching = { searching = it },
                                 snackbar = snackbar,
                                 onOpenBook = onOpenBook,
                                 onBookDetails = onBookDetails,
@@ -344,6 +361,16 @@ fun ProfileScreen(
                                         null
                                     },
                                     topInset = topInset,
+                                )
+                            }
+                            ActivitySection.RATINGS -> ratingsViewModel?.let { vm ->
+                                RatingsPane(
+                                    viewModel = vm,
+                                    onBookDetails = onBookDetails,
+                                    onOpenTitle = onOpenTitle,
+                                    topInset = topInset,
+                                    addTierTrigger = addTierTrigger,
+                                    tierNavRequest = tierNavRequest,
                                 )
                             }
                             ActivitySection.TRACKING -> trackingViewModel?.let { vm ->

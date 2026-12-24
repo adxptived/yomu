@@ -23,6 +23,15 @@ class LibraryDisplayTest {
     }
 
     @Test
+    fun `numeric runs keep leading zero ties and compare long numbers without parsing them`() {
+        val names = listOf("Vol 2a", "Vol 0002b", "Vol 2", "Vol 002", "Vol 0", "Vol 00", "Vol 1" + "0".repeat(70))
+        assertEquals(
+            listOf("Vol 0", "Vol 00", "Vol 002", "Vol 2", "Vol 2a", "Vol 0002b", names.last()),
+            names.sortedWith(NaturalOrder),
+        )
+    }
+
+    @Test
     fun `sorts by key with title as tie breaker`() {
         assertEquals(listOf("vol 2", "Vol 10", "Alpha"), LibraryDisplay(LibrarySortMode.LAST_UPDATE).apply(entries).map { it.title })
         assertEquals(listOf("vol 2", "Vol 10", "Alpha"), LibraryDisplay(LibrarySortMode.UNREAD).apply(entries).map { it.title })

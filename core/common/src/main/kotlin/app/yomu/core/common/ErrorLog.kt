@@ -43,14 +43,14 @@ enum class DiagStage(val code: String) {
  * sandbox. Nothing is sent anywhere unless the user explicitly shares a report.
  */
 object ErrorLog {
-    private lateinit var dir: File
+    private val dir: File? get() = appContext?.let { File(it.filesDir, "logs") }
 
     @Volatile
     private var appContext: Context? = null
 
     @Volatile
     private var currentVersion: String? = null
-    private val fmt = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US)
+    private val fmt by lazy { SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US) }
 
     /** The screen on display and the last steps before it (1.9.0): a stack trace alone rarely tells where it was. */
     @Volatile
@@ -65,7 +65,6 @@ object ErrorLog {
         appContext = context.applicationContext
         currentVersion = versionName
         TimeFormat.install(context)
-        dir = File(context.filesDir, "logs").apply { mkdirs() }
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { write("crash", buildReport(versionName, thread.name, error, stage = stage)) }
@@ -78,7 +77,6 @@ object ErrorLog {
                 }
             }
         })
-        trim()
     }
 
     private fun buildReport(version: String, where: String, t: Throwable?, message: String? = null, stage: DiagStage? = null) = buildString {
@@ -131,7 +129,10 @@ object ErrorLog {
 
     /** The newest crash report of [version] (the running one), or null. */
     fun lastCrash(version: String): CrashReport? {
-        val file = entries().firstOrNull { it.name.startsWith("crash-") } ?: return null
+        // The startup crash check already runs on IO. Reuse its directory listing for retention.
+        val files = entries()
+        trim(files)
+        val file = files.asSequence().take(MAX_FILES).firstOrNull { it.name.startsWith("crash-") } ?: return null
         val text = runCatching { file.readText() }.getOrNull() ?: return null
         // Reports of an older version were written before the update: whatever crashed then may be fixed.
         if (!text.startsWith("Yomu $version ")) return null
@@ -145,14 +146,15 @@ object ErrorLog {
 
     @Synchronized
     private fun write(kind: String, text: String) {
-        if (!::dir.isInitialized) return
+        val folder = dir ?: return
+        folder.mkdirs()
         sequence++
-        File(dir, "$kind-${fmt.format(Date())}-${sequence.toString().padStart(4, '0')}.txt").writeText(text.take(MAX_CHARS))
+        File(folder, "$kind-${fmt.format(Date())}-${sequence.toString().padStart(4, '0')}.txt").writeText(text.take(MAX_CHARS))
         // An error repeating in a loop must not fill the storage: only the newest reports are kept.
         if (++written % TRIM_EVERY == 0) trim()
     }
 
-    fun entries(): List<File> = if (::dir.isInitialized) dir.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty() else emptyList()
+    fun entries(): List<File> = dir?.listFiles()?.sortedByDescending { it.lastModified() }.orEmpty()
 
     fun clear() = entries().forEach { it.delete() }
 
@@ -171,7 +173,7 @@ object ErrorLog {
         handled(t)
     }
 
-    private fun trim() = entries().drop(MAX_FILES).forEach { it.delete() }
+    private fun trim(files: List<File> = entries()) = files.drop(MAX_FILES).forEach { it.delete() }
 
     private const val MAX_TRAIL = 6
     private const val MAX_FILES = 50

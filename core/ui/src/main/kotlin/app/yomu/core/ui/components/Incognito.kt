@@ -79,6 +79,10 @@ fun IncognitoIndicator(
     val palette = incognitoPalette()
     val interaction = remember { MutableInteractionSource() }
     val haptic = rememberHaptic()
+    val glassBackdrop = backdrop?.let { GlassBackdrop.Capture(it) }
+        ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid
+    val group = if (supportsGlassMaterial()) LocalGlassSurfaces.current else null
+    val material = rememberGlassMaterial(group, glassBackdrop, palette.indicatorTint)
     Box(
         modifier.fillMaxWidth().padding(horizontal = Dimens.l).padding(bottom = Dimens.xs),
         contentAlignment = Alignment.Center,
@@ -88,6 +92,7 @@ fun IncognitoIndicator(
             contentAlignment = Alignment.CenterEnd,
         ) {
             Surface(
+                modifier = Modifier.dockActionPull(interaction, material),
                 shape = CircleShape,
                 color = Color.Transparent,
                 contentColor = palette.indicatorInk,
@@ -95,16 +100,9 @@ fun IncognitoIndicator(
                 Box(
                     Modifier
                         .size(Dimens.touch)
-                        .glassFinishedPress(
-                            interaction, GlassFinishRole.Dock,
-                            backdrop?.let { GlassBackdrop.Capture(it) }
-                                ?: if (translucentFallback) GlassBackdrop.AlreadyBlurred else GlassBackdrop.Solid,
-                            tintOverlay = palette.indicatorTint,
-                            rimTint = palette.rim,
-                        )
                         .clickable(
                             interactionSource = interaction,
-                            indication = glassIndication(),
+                            indication = if (LocalReduceMotion.current) LocalIndication.current else null,
                             role = Role.Button,
                             onClick = {
                                 haptic.perform()
@@ -117,6 +115,18 @@ fun IncognitoIndicator(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
+                    androidx.compose.foundation.layout.Spacer(
+                        Modifier
+                            .matchParentSize()
+                            .unjoinedGlass(material)
+                            .glassFinish(
+                                GlassFinishRole.Dock,
+                                CircleShape,
+                                glassBackdrop,
+                                tintOverlay = palette.indicatorTint,
+                                rimTint = palette.rim,
+                            ),
+                    )
                     PrivacyEye(palette)
                 }
             }

@@ -82,8 +82,6 @@ class HistoryScreensTest {
                 if (inHistory) {
                     HistoryPane(
                         viewModel = koinViewModel<HistoryViewModel>().also { model = it },
-                        searching = false,
-                        onSearching = {},
                         snackbar = remember { SnackbarHostState() },
                         onOpenBook = { openedLocally = it },
                         onBookDetails = {},

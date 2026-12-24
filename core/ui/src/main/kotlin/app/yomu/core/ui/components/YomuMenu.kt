@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -86,7 +87,10 @@ internal class MenuScrubEntry(
     var onClick: () -> Unit,
 )
 
-internal class MenuScrubState(val textFirst: Boolean = false) {
+internal class MenuScrubState(
+    val compactText: Boolean = false,
+    val reveal: () -> Float = { 1f },
+) {
     var containerCoords: LayoutCoordinates? = null
     private val entries = LinkedHashMap<Any, MenuScrubEntry>()
     var hoveredId by mutableStateOf<Any?>(null)
@@ -313,7 +317,7 @@ fun YomuDropdownMenu(
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
             ) {
-                val scrub = remember { MenuScrubState(textFirst = true) }
+                val scrub = remember { MenuScrubState(compactText = true, reveal = { scale }) }
                 val scrollState = rememberScrollState()
                 val haptic = rememberHaptic()
                 val finish = Modifier.glassDropdownFinish(DropdownShape)
@@ -429,8 +433,8 @@ fun YomuMenuItem(
         animationSpec = motionSpec(tween(YomuMotion.SELECTION_COLOR_MS, easing = GlassEase)),
         label = "menu-item-bg",
     )
-    val scale by animateFloatAsState(
-        targetValue = if (hovered && !reduce) 0.985f else 1f,
+    val emphasis by animateFloatAsState(
+        targetValue = if (hovered && !reduce) 1f else 0f,
         animationSpec = motionSpec(tween(110, easing = GlassEase)),
         label = "menu-item-scale",
     )
@@ -453,10 +457,10 @@ fun YomuMenuItem(
         selected -> ({ Icon(ActionIcons.Check, null, Modifier.size(20.dp), tint = iconColor) })
         else -> null
     }
-    // Plain dropdown actions use a single text column. Keep status colours,
-    // destructive cues, selection marks and explicitly supplied trailing actions.
-    val textFirst = scrub?.textFirst == true
-    val baseStyle = textStyle ?: if (textFirst) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    // Dropdown items show their leading icon whenever provided; homogeneous value pickers
+    // omit `icon` to stay clean with only the selection checkmark on the right.
+    val compactText = scrub?.compactText == true
+    val baseStyle = textStyle ?: if (compactText) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
     val itemStyle = if (selected) baseStyle.copy(fontWeight = FontWeight.Medium) else baseStyle
 
     Row(
@@ -467,8 +471,8 @@ fun YomuMenuItem(
                 if (c.isAttached) scrub?.register(scrubKey, c, enabled) { latestOnClick() }
             }
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = 1f - .015f * emphasis
+                scaleY = scaleX
             }
             .clip(itemShape)
             .drawBehind { drawRect(bg) }
@@ -485,8 +489,16 @@ fun YomuMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icon != null && (!textFirst || iconTint != null || destructive || text.isBlank())) {
-            Icon(icon, null, Modifier.size(20.dp), tint = iconColor)
+        if (icon != null) {
+            // Reuse the popup timeline. Sliding between items only animates the hovered glyph.
+            val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1f else -1f
+            val glyph = if (reduce) Modifier else Modifier.graphicsLayer {
+                val remaining = 1f - (scrub?.reveal?.invoke() ?: 1f)
+                translationX = direction * (1.5.dp.toPx() * emphasis - 5.dp.toPx() * remaining)
+                scaleX = 1f - .28f * remaining + .12f * emphasis
+                scaleY = scaleX
+            }
+            Icon(icon, null, Modifier.size(20.dp).then(glyph), tint = iconColor)
         }
         Text(
             text = text,

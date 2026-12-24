@@ -91,7 +91,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -103,6 +102,7 @@ import app.yomu.core.ui.theme.Dimens
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 
+@Immutable
 class NavResumeAction(val title: String, val onResume: () -> Unit, val onDetails: () -> Unit, val progress: Float? = null)
 
 /** One destination of the navigation bar or rail; [badge] puts a small dot on its icon (an update in Settings). */
@@ -170,7 +170,9 @@ fun FloatingNavBar(
         label = "incognito-dock",
     )
     val palette = incognitoPalette()
-    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val imeOpen by remember(density, ime) { androidx.compose.runtime.derivedStateOf { ime.getBottom(density) > 0 } }
     BoxWithConstraints(
         modifier
             .then(if (imeOpen) Modifier.clearAndSetSemantics {} else Modifier)
@@ -436,14 +438,19 @@ private fun NavBarItems(
                     }
                 }
                 if (!iconsOnly) {
+                    val emphasis = animateMotionFloat(if (chosen) 1f else 0f, "dock-label")
                     Text(
                         item.label,
                         style = labelStyle,
-                        color = if (chosen) selectedInk else muted,
+                        color = selectedInk,
                         maxLines = if (showLabels) 2 else 1,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clearAndSetSemantics {},
+                        modifier = Modifier.clearAndSetSemantics {}.graphicsLayer {
+                            val t = emphasis.value
+                            alpha = .63f + .37f * t
+                            translationY = -1.5.dp.toPx() * 4f * t * (1f - t)
+                        },
                     )
                 }
             }

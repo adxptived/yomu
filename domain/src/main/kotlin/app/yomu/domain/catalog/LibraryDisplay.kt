@@ -28,10 +28,11 @@ data class LibraryDisplay(
     val isFiltered: Boolean get() = unreadOnly || downloadedOnly || completedOnly
 
     fun apply(entries: List<CatalogEntry>): List<CatalogEntry> {
-        var list = entries
-        if (unreadOnly) list = list.filter { it.unread > 0 }
-        if (downloadedOnly) list = list.filter { it.downloaded > 0 }
-        if (completedOnly) list = list.filter { it.status == STATUS_COMPLETED }
+        val list = if (!isFiltered) entries else entries.filter {
+            (!unreadOnly || it.unread > 0) &&
+                (!downloadedOnly || it.downloaded > 0) &&
+                (!completedOnly || it.status == STATUS_COMPLETED)
+        }
         val byTitle = compareBy(NaturalOrder) { e: CatalogEntry -> e.title }
         val primary: Comparator<CatalogEntry> = when (sort) {
             LibrarySortMode.TITLE -> byTitle
@@ -42,7 +43,8 @@ data class LibraryDisplay(
             LibrarySortMode.CHAPTERS -> compareBy { it.chapterCount }
         }
         // Ties are always A→Z, whatever the direction of the main key.
-        return list.sortedWith((if (descending) primary.reversed() else primary).then(byTitle))
+        val directed = if (descending) primary.reversed() else primary
+        return list.sortedWith(if (sort == LibrarySortMode.TITLE) directed else directed.then(byTitle))
     }
 
     companion object {
@@ -60,15 +62,19 @@ object NaturalOrder : Comparator<String> {
             val ca = a[i]
             val cb = b[j]
             if (ca.isDigit() && cb.isDigit()) {
+                // Compare digit runs in place. Keep the original spelling as the final tie-breaker.
+                while (i < a.length && a[i] == '0') i++
+                while (j < b.length && b[j] == '0') j++
                 val si = i
                 val sj = j
                 while (i < a.length && a[i].isDigit()) i++
                 while (j < b.length && b[j].isDigit()) j++
-                val na = a.substring(si, i).trimStart('0')
-                val nb = b.substring(sj, j).trimStart('0')
-                if (na.length != nb.length) return na.length - nb.length
-                val c = na.compareTo(nb)
-                if (c != 0) return c
+                val digits = i - si
+                if (digits != j - sj) return digits - (j - sj)
+                for (k in 0 until digits) {
+                    val diff = a[si + k].compareTo(b[sj + k])
+                    if (diff != 0) return diff
+                }
             } else {
                 val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
                 if (c != 0) return c

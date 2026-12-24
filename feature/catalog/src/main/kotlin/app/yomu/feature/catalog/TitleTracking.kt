@@ -486,7 +486,7 @@ private fun TrackCard(
                         for (n in 10 downTo 0) {
                             YomuMenuItem(
                                 text = if (n == 0) stringResource(R.string.track_no_score) else n.toString(),
-                                icon = YomuStar, selected = track.score == n.toFloat(),
+                                selected = track.score == n.toFloat(),
                                 onClick = {
                                     scoreMenu = false
                                     viewModel.updateTrack(track) { e -> e.copy(score = n.toFloat()) }

@@ -9,6 +9,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
@@ -16,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +48,72 @@ private fun Modifier.a11y(description: String?): Modifier =
     if (description == null) this else semantics { contentDescription = description }
 
 private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+/** Use the parent control's interaction so the artwork never owns a second click target. */
+@Composable
+fun Modifier.actionIconPress(source: InteractionSource): Modifier {
+    if (LocalReduceMotion.current) return this
+    val pressed by source.collectIsPressedAsState()
+    val zoom = animateFloatAsState(
+        if (pressed) .87f else 1f,
+        animationSpec = if (pressed) tween(YomuMotion.PRESS_DOWN_MS, easing = GlassEase) else YomuMotion.pressReturnSpring(),
+        label = "action-icon-press",
+    )
+    return drawWithContent {
+        if (zoom.value == 1f) drawContent()
+        else scale(zoom.value) { this@drawWithContent.drawContent() }
+    }
+}
+
+/** A change of selection lifts the glyph without moving the text or measuring the row again. */
+@Composable
+internal fun Modifier.selectionLift(selected: Boolean): Modifier {
+    if (LocalReduceMotion.current) return this
+    val phase = animateMotionFloat(if (selected) 1f else 0f, "selection-lift")
+    return drawWithContent {
+        val t = phase.value
+        val lift = 4f * t * (1f - t)
+        if (lift == 0f) {
+            drawContent()
+        } else {
+            translate(top = -1.6.dp.toPx() * lift) {
+                scale(1f + .09f * lift) { this@drawWithContent.drawContent() }
+            }
+        }
+    }
+}
+
+/** The three dots unfold in order. The same phase runs backwards when the menu closes. */
+@Composable
+fun MoreActionIcon(
+    expanded: Boolean,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalContentColor.current,
+) {
+    val target = if (expanded) 1f else 0f
+    val phase = if (LocalReduceMotion.current) null else animateFloatAsState(
+        targetValue = target,
+        animationSpec = tween(if (expanded) YomuMotion.MENU_OPEN_MS else YomuMotion.MENU_CLOSE_MS, easing = GlassEase),
+        label = "more-menu",
+    )
+    Canvas(modifier.size(24.dp).a11y(contentDescription)) {
+        val unit = size.minDimension / GRID
+        val progress = phase?.value ?: target
+        for (row in 0..2) {
+            val t = ((progress - row * .12f) / .76f).coerceIn(0f, 1f)
+            val y = center.y + (row - 1) * lerpF(6.5f, 5.5f, t) * unit
+            val radius = lerpF(1.8f, 1.05f, t) * unit
+            val halfWidth = radius + 6.5f * t * unit
+            drawRoundRect(
+                color = tint,
+                topLeft = Offset(center.x - halfWidth, y - radius),
+                size = Size(2f * halfWidth, 2f * radius),
+                cornerRadius = CornerRadius(radius),
+            )
+        }
+    }
+}
 
 /** Smooth bookmark ribbon that dips and fills from the bottom up on toggle (`580 ms`). */
 @Composable
@@ -108,13 +177,12 @@ fun DownloadStateIcon(
     contentDescription: String? = null,
     tint: Color = LocalContentColor.current,
 ) {
-    val reduce = LocalReduceMotion.current
     val checkProgress by animateFloatAsState(
         targetValue = if (state == DownloadIconState.Done) 1f else 0f,
         animationSpec = motionSpec(tween(YomuMotion.ICON_MORPH_MS, easing = YomuMotion.IconEase)),
         label = "download-check",
     )
-    val spin = if (state == DownloadIconState.Downloading && progress == null && !reduce) {
+    val spin = if (state == DownloadIconState.Downloading && progress == null && repeatingMotionEnabled()) {
         rememberInfiniteTransition(label = "download-spin").animateFloat(
             0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "download-angle",
         )
@@ -178,7 +246,7 @@ fun RefreshSpinIcon(
     tint: Color = LocalContentColor.current,
 ) {
     val reduce = LocalReduceMotion.current
-    val continuous = if (spinning && !reduce) {
+    val continuous = if (spinning && repeatingMotionEnabled()) {
         rememberInfiniteTransition(label = "refresh-spin").animateFloat(
             0f, 360f, infiniteRepeatable(tween(820, easing = LinearEasing)), label = "refresh-angle",
         )
@@ -253,20 +321,19 @@ fun AudioWaveIcon(
     contentDescription: String? = null,
     tint: Color = LocalContentColor.current,
 ) {
-    val reduce = LocalReduceMotion.current
-    val wave = if (active && !reduce) {
+    val wave = if (active && repeatingMotionEnabled()) {
         rememberInfiniteTransition(label = "audio-wave").animateFloat(
             0f, (2.0 * PI).toFloat(),
             infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
             label = "wave-phase",
         )
     } else null
+    val offsets = remember { floatArrayOf(0f, 1.3f, 2.5f, 3.7f) }
+    val rest = remember { floatArrayOf(0.35f, 0.72f, 0.52f, 0.30f) }
     Canvas(modifier.size(24.dp).a11y(contentDescription)) {
         val u = size.minDimension / GRID
         val base = wave?.value ?: 0f
         val barW = 2.6f * u
-        val offsets = floatArrayOf(0f, 1.3f, 2.5f, 3.7f)
-        val rest = floatArrayOf(0.35f, 0.72f, 0.52f, 0.30f)
         for (i in 0..3) {
             val hFrac = if (active && wave != null) {
                 0.24f + 0.62f * (0.5f + 0.5f * sin(base + offsets[i]))

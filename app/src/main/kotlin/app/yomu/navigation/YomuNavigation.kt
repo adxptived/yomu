@@ -154,6 +154,7 @@ import app.yomu.feature.reader.ReaderScreen
 import app.yomu.feature.reader.ReadingStatsScreen
 import app.yomu.core.ui.components.AppUpdateBadgeState
 import app.yomu.core.ui.components.LocalAppUpdateBadge
+import app.yomu.core.ui.components.LocalRatingController
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.feature.settings.CatalogUpdateBanner
 import app.yomu.feature.settings.SettingsLinks
@@ -276,24 +277,43 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     }
     val currentTab = tabsState.selected.tab
     val hostUpdateDialog = !onHome || (currentTab != NavTab.SETTINGS && currentTab != NavTab.CATALOG)
-    val items = shown.map { top -> top.tab.item().let { if (top.tab == NavTab.SETTINGS && update != null) it.copy(badge = true) else it } }
+    val tabLabels = shown.map { androidx.compose.ui.res.stringResource(it.tab.label) }
+    val hasUpdate = update != null
+    val items = remember(shown, tabLabels, hasUpdate) {
+        shown.mapIndexed { idx, top ->
+            app.yomu.core.ui.components.NavItem(
+                label = tabLabels[idx],
+                icon = top.tab.icon,
+                selectedIcon = top.tab.selectedIcon,
+                badge = top.tab == NavTab.SETTINGS && hasUpdate,
+                tab = top.tab,
+            )
+        }
+    }
     // A top-level screen can hide the bar for a while (the library's own bar for selected books takes its place).
     val barHidden = remember { mutableStateOf(false) }
     // The floating bar is drawn over the top-level screens; they leave this much room at the bottom of their lists.
     val navBarsBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barInset = if (adaptive == NavigationSuiteType.NavigationBar) FloatingNavBarDefaults.height(navLabels) + navBarsBottom else 0.dp
     val incognito by main.incognito.collectAsStateWithLifecycle()
-    val resume = latest?.takeUnless { incognito }?.let { item ->
-        NavResumeAction(
-            title = item.title,
-            onResume = { main.continueLatest(item) },
-            onDetails = { main.continueLatest(item, details = true) },
-            progress = if (item.finished) 1f else item.progress,
-        )
+    val resume = remember(latest, incognito, main) {
+        latest?.takeUnless { incognito }?.let { item ->
+            NavResumeAction(
+                title = item.title,
+                onResume = { main.continueLatest(item) },
+                onDetails = { main.continueLatest(item, details = true) },
+                progress = if (item.finished) 1f else item.progress,
+            )
+        }
     }
     // On the tabs themselves, the library's own bar for selected books can replace the dock for a while.
     val barVisible = !immersive && (!onHome || !barHidden.value)
-    val showIncognito = incognito && barVisible && WindowInsets.ime.getBottom(LocalDensity.current) == 0
+    val imeDensity = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeOpen by remember(imeDensity, imeInsets) {
+        androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(imeDensity) > 0 }
+    }
+    val showIncognito = incognito && barVisible && !imeOpen
     val navBackdrop = rememberHazeState()
     // Replaying a live WebView into the dock's blur layer
     // can leave the actual page blank on alternating frames.
@@ -306,7 +326,20 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
     // recomposes while the numbers move.
     val nowPlaying by audio.nowPlaying.collectAsStateWithLifecycle(null)
     val playing = nowPlaying?.takeIf { !onMetadataMatch && entry?.destination?.hasRoute(ReaderRoute::class) != true }
-    androidx.compose.runtime.CompositionLocalProvider(LocalAppUpdateBadge provides updateBadgeState) {
+    var tierNavRequest by remember { mutableStateOf(TierListNavRequest()) }
+    val ratingController = rememberAppRatingController(
+        db = koinInject(),
+        settings = main.settings,
+        onOpenTierList = { workKey ->
+            tierNavRequest = TierListNavRequest(nonce = tierNavRequest.nonce + 1, focusWorkKey = workKey)
+            nav.returnHome()
+            tabsState.select(TopLevel.HISTORY)
+        },
+    )
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalAppUpdateBadge provides updateBadgeState,
+        LocalRatingController provides ratingController,
+    ) {
     Box(Modifier.fillMaxSize()) {
         // The mini player floats above the navigation bar; the screens leave room for it in their lists.
         val density = LocalDensity.current
@@ -324,7 +357,7 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
         val playerRoom = if (miniVisible) miniHeight else 0.dp
         var indicatorHeight by remember(density) { mutableStateOf(52.dp) }
         val indicatorRoom = if (showIncognito) indicatorHeight else 0.dp
-        Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, tabSlide, resume, navBackdrop, captureBackdrop)
+        Shell(adaptive, onHome, barVisible, barHidden, items, shown, navLabels, tabsState, barInset + playerRoom + indicatorRoom, nav, reduceMotion, main, tabSlide, resume, navBackdrop, captureBackdrop, tierNavRequest)
         androidx.compose.animation.AnimatedVisibility(
             visible = miniVisible,
             modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 520.dp).padding(
@@ -335,12 +368,16 @@ fun YomuNavigation(main: MainViewModel, reduceMotion: Boolean, navLabels: Boolea
             enter = if (reduceMotion) {
                 EnterTransition.None
             } else {
-                slideInVertically(tween(240, easing = GlassEase)) { it / 2 } + fadeIn(tween(220, easing = GlassEase))
+                slideInVertically(YomuMotion.spatialSpring()) { it / 2 } +
+                    scaleIn(YomuMotion.spatialSpring(), initialScale = 0.94f) +
+                    fadeIn(tween(200, easing = GlassEase))
             },
             exit = if (reduceMotion || miniSwipedAway) {
                 ExitTransition.None
             } else {
-                slideOutVertically(tween(200, easing = GlassEase)) { it / 2 } + fadeOut(tween(180, easing = GlassEase))
+                slideOutVertically(YomuMotion.fastSpatialSpring()) { it / 2 } +
+                    scaleOut(YomuMotion.fastSpatialSpring(), targetScale = 0.94f) +
+                    fadeOut(tween(160, easing = GlassEase))
             },
         ) {
             lastPlaying?.let { np ->
@@ -433,6 +470,7 @@ private fun Shell(
     resume: NavResumeAction?,
     backdrop: HazeState,
     captureContent: Boolean,
+    tierNavRequest: TierListNavRequest,
 ) {
     NavShell(
         captureContent = captureContent,
@@ -461,13 +499,13 @@ private fun Shell(
             // Every screen draws under the floating bar and leaves room for it in its lists, FABs and snackbars.
             LocalNavBarInset provides if (barVisible) barInset else 0.dp,
         ) {
-            YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide)
+            YomuNavHost(nav, reduceMotion, tabsState, main, shown, tabSlide, tierNavRequest)
         }
     }
 }
 
 @Composable
-private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tabSlide: Boolean) {
+private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: TabsState, main: MainViewModel, shown: List<TopLevel>, tabSlide: Boolean, tierNavRequest: TierListNavRequest) {
     val back: () -> Unit = { nav.popBackStack() }
     val openUpdates by main.openUpdates.collectAsStateWithLifecycle()
     val reduceState = rememberUpdatedState(reduceMotion)
@@ -505,6 +543,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
             onOpenYouTubeLogin = { nav.openBrowser(YouTubeAuth.SIGN_IN_URL) },
         )
         screen<HomeRoute>(reduceState) {
+            PrepareHomeTabs(tabs, shown)
             val wide = windowWidthDp() >= TWO_PANE_MIN_WIDTH_DP.dp
             var settingsPane by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE.name) }
             TabsHost(tabs, reduceMotion, slideTransition = tabSlide, tabOrder = shown) { tab ->
@@ -533,6 +572,7 @@ private fun YomuNavHost(nav: NavHostController, reduceMotion: Boolean, tabs: Tab
                             onOpenNotes = { nav.navigate(AnnotationsRoute(bookId = -1)) },
                             onOpenLibrary = { tabs.select(TopLevel.LIBRARY) },
                             onOpenCatalog = { tabs.select(TopLevel.CATALOG) },
+                            tierNavRequest = tierNavRequest,
                         )
                         TopLevel.CATALOG -> {
                             CatalogSmartFeedScreen(
@@ -1036,11 +1076,13 @@ private inline fun <reified T : Any> NavGraphBuilder.screen(
 /** The library with the titles added with the heart in the catalog: the "Online" tab, a shelf in "All" and the user's tabs. */
 @Composable
 private fun LibraryTab(nav: NavHostController, tabs: TabsState) {
-    val catalogVm: CatalogHomeViewModel = koinViewModel()
     val openTitle: (Long) -> Unit = { nav.navigate(TitleRoute(it)) }
-    val online = remember(catalogVm) {
+    val online = remember(nav, tabs) {
         OnlineLibrary { snackbar, query, inset, grid ->
-            OnlineLibraryPane(catalogVm, snackbar, query, inset, grid, onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) })
+            // The combined library already has its own online feed. Build this model only for the online-only pane.
+            val catalogVm: CatalogHomeViewModel = koinViewModel()
+            OnlineLibraryPane(catalogVm, snackbar, query, inset, grid,
+                onOpenTitle = openTitle, onBrowse = { tabs.select(TopLevel.CATALOG) })
         }
     }
     // Wide windows keep the grid and show the details of the tapped book in a pane beside it.

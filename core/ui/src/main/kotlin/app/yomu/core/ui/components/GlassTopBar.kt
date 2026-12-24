@@ -32,19 +32,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.yomu.core.ui.R
 import app.yomu.core.ui.theme.Dimens
@@ -63,6 +69,48 @@ fun Modifier.topBarRow(): Modifier = windowInsetsPadding(TopAppBarDefaults.windo
 @Composable
 fun Modifier.topBarCorner(): Modifier = windowInsetsPadding(TopAppBarDefaults.windowInsets)
     .padding(horizontal = Dimens.xs, vertical = (TopBarHeight - Dimens.touch) / 2)
+
+/** Put both states in the same title slot so actions cannot squeeze the field during dismissal. */
+@Composable
+fun SearchableBarTitle(
+    searching: Boolean,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    title: @Composable () -> Unit,
+    searchLabel: String = stringResource(R.string.search),
+    beforeSearch: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val trailingWidth = remember { mutableIntStateOf(0) }
+    SearchTransition(searching, focus) { active ->
+        if (active) {
+            val reveal = LocalSearchReveal.current
+            val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+            CancelableSearchField(
+                query, onQueryChange, placeholder, focus, onCancel = onClose,
+                // Keep the final layout fixed, including IME focus and the Back hit target.
+                // Only the drawing layer tracks the extra actions beside the original lens.
+                modifier = Modifier.graphicsLayer {
+                    val extra = trailingWidth.intValue - Dimens.touch.toPx()
+                    translationX = direction * extra * (1f - (reveal?.value ?: 1f))
+                },
+            )
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { title() }
+                beforeSearch()
+                GlassIconButton(onClick = onOpen) { Icon(ActionIcons.Search, searchLabel) }
+                Row(Modifier.onSizeChanged { trailingWidth.intValue = it.width }, verticalAlignment = Alignment.CenterVertically) {
+                    actions()
+                }
+            }
+        }
+    }
+}
 
 /** Inherit the bar typography and keep long localized titles clear of the actions. */
 @Composable

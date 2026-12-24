@@ -23,15 +23,16 @@ import java.util.UUID
  */
 class ImportReportStore(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val dir: File get() = File(context.filesDir, "import-reports").also { it.mkdirs() }
+    private val dir: File get() = File(context.filesDir, "import-reports")
     private val file: File get() = File(dir, "latest.json")
 
-    private val _latest = MutableStateFlow(load())
-    val latest: StateFlow<ImportReport?> = _latest.asStateFlow()
+    private val _latest by lazy { MutableStateFlow(load()) }
+    val latest: StateFlow<ImportReport?> by lazy { _latest.asStateFlow() }
 
     fun save(report: ImportReport) {
         _latest.value = report
         runCatching {
+            dir.mkdirs()
             val tmp = File(dir, "latest.json.tmp")
             tmp.writeText(json.encodeToString(ImportReport.serializer(), report))
             java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)

@@ -33,6 +33,7 @@ import app.yomu.domain.model.LibrarySort
 import app.yomu.domain.model.MangaDirection
 import app.yomu.domain.model.MangaSettings
 import app.yomu.domain.model.MetadataProvider
+import app.yomu.domain.model.RatingScale
 import app.yomu.domain.model.PdfSettings
 import app.yomu.domain.model.ReaderBarActionConfig
 import app.yomu.domain.model.ReaderBarActions
@@ -218,6 +219,8 @@ class AppSettings(
     val profileShowTop = bool("profile_show_top", true)
     val profileShowRecent = bool("profile_show_recent", true)
     val profileShowShare = bool("profile_show_share", true)
+    /** User's chosen primary rating system (Tier list, 1–5 stars, 1–10, 1–100). */
+    val primaryRatingScale = enum("primary_rating_scale", RatingScale.STARS_5)
     val readerHintsShown = bool("reader_hints", false)
 
     // Translation

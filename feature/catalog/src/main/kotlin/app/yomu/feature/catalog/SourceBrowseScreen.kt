@@ -408,7 +408,7 @@ private fun BrowseList(
     // this list are there on the next visit. "Hide covers" means no pictures are fetched at all.
     val hideCovers = LocalHideCovers.current
     LaunchedEffect(items.itemCount, hideCovers) {
-        if (!hideCovers) CoverCache.warm(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
+        if (!hideCovers) CoverCache.warm(context, items.itemSnapshotList.items.asSequence().map { it.thumbnailUrl }.asIterable())
     }
     // The refresh indicator only spins for refreshes that start while titles are shown (pull to refresh). The first
     // page can arrive a frame before its "loaded" state: without this the indicator would flash in and out.
@@ -828,7 +828,7 @@ private fun LanguageSwitch(variants: List<SourceVariant>, current: Long, onPick:
                         open = false
                         if (!selected) onPick(v)
                     },
-                    icon = Icons.Filled.Translate, selected = selected,
+                    selected = selected,
                 )
             }
         }

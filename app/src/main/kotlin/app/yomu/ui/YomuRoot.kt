@@ -10,7 +10,11 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -131,6 +135,14 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
         ) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 var showReveal by rememberSaveable { mutableStateOf(true) }
+                val launchProgress = remember { Animatable(if (showReveal && !reduceMotion) 0f else 1f) }
+                LaunchedEffect(showReveal, reduceMotion) {
+                    if (!showReveal || reduceMotion) {
+                        launchProgress.snapTo(1f)
+                    } else if (launchProgress.value < 1f) {
+                        launchProgress.animateTo(1f, spring(dampingRatio = 0.86f, stiffness = 360f))
+                    }
+                }
                 val themeTrigger = Triple(s.theme.mode, s.theme.amoled, s.theme.accent to s.theme.customColor)
                 ThemeReveal(
                     triggerKey = themeTrigger,
@@ -141,7 +153,15 @@ fun YomuRoot(viewModel: MainViewModel, lock: AppLockController, hints: HintStore
                     Box(Modifier.fillMaxSize()) {
                         AnimatedContent(
                             targetState = s.onboardingDone,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                val p = launchProgress.value
+                                if (p < 1f) {
+                                    val sc = 0.965f + 0.035f * p
+                                    scaleX = sc
+                                    scaleY = sc
+                                    alpha = 0.72f + 0.28f * p
+                                }
+                            },
                             transitionSpec = {
                                 if (reduceMotion) {
                                     EnterTransition.None togetherWith ExitTransition.None

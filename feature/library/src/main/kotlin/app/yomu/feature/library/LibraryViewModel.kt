@@ -66,6 +66,8 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -266,6 +268,11 @@ internal fun List<CatalogEntry>.forLibrary(
     // Titles of the sources carry no language: a language filter is about the books.
     if (filter.language != null) return emptyList()
     val q = query.raw.trim()
+    if (types.isEmpty() && filter.collectionId == null && !query.parsed.usesAdvanced &&
+        q.isEmpty() && filter.statuses.isEmpty() && filter.tag == null
+    ) {
+        return LibraryProjection.orderOnline(this, query.sort, query.ascending)
+    }
     val shown = filter { e ->
         (types.isEmpty() || onlineOnly || e.type.formatGroup() in contentTypes) &&
             (filter.collectionId == null || tabsOf[e.id]?.contains(filter.collectionId) == true) &&
@@ -528,7 +535,7 @@ class LibraryViewModel(
     private val query: Flow<LibraryQuery> =
         combine(repositorySearch, settings.librarySort.flow, settings.libraryAscending.flow, filter) { s, so, asc, f ->
             LibraryQuery(s, so, asc, f)
-        }
+        }.distinctUntilChanged() // Advanced edits refilter the cached pages without restarting the SQL pager.
 
     val paged: Flow<PagingData<Book>> = query
         .flatMapLatest { q -> books.pagedBooks(q) }
@@ -565,9 +572,10 @@ class LibraryViewModel(
     }.stateIn(viewModelScope, SharingStarted.Lazily, 0)
 
     // ---- online titles (added with the heart in the catalog) ----
-    private val onlineAll: StateFlow<List<CatalogEntry>?> = catalog.observeFavorites()
+    private val onlineAll: StateFlow<List<CatalogEntry>?> = catalog.homeFavorites
         .combine(settings.personalMarks.flow) { entries, marks ->
-            entries.map { entry -> marks[entry.personalKey]?.let { entry.copy(personal = it) } ?: entry }
+            if (marks.isEmpty()) entries
+            else entries.map { entry -> marks[entry.personalKey]?.let { entry.copy(personal = it) } ?: entry }
         }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
@@ -749,7 +757,9 @@ class LibraryViewModel(
 
     // ---- import ----
     /** The last batch: its per-file result, kept after a restart, and the retry of the files that can succeed. */
-    val importReport = reports.latest
+    val importReport = flow { emitAll(reports.latest) }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     fun import(uris: List<Uri>, link: Boolean? = null) = viewModelScope.launch(ScreenErrors) {
         if (uris.isEmpty()) return@launch

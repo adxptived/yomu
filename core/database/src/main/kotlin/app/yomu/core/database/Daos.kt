@@ -68,6 +68,9 @@ interface BookDao {
     @Query("SELECT * FROM books ORDER BY id")
     suspend fun all(): List<BookEntity>
 
+    @Query("SELECT id, title, authorsText, coverPath, rating, addedAt, metaUpdatedAt FROM books ORDER BY title COLLATE NOCASE")
+    fun observeRatingRows(): Flow<List<BookRatingRow>>
+
     @Query("SELECT COUNT(*) FROM books")
     fun observeCount(): Flow<Int>
 
@@ -540,6 +543,8 @@ interface HubFeedCacheDao {
     suspend fun deleteAll()
 }
 
+data class FavoriteCover(val sourceId: Long, val coverUrl: String)
+
 data class CatalogItemWithCount(@Embedded val item: CatalogItemEntity, val chapterCount: Int)
 
 data class CatalogItemWithUnread(
@@ -700,6 +705,13 @@ interface CatalogDao {
     )
     fun observeFavorites(): Flow<List<CatalogItemWithUnread>>
 
+    // Registering image headers needs neither chapter aggregates nor the full item metadata.
+    @Query(
+        "SELECT sourceId, coverUrl FROM catalog_items WHERE favorite = 1 AND coverUrl IS NOT NULL " +
+            "AND coverUrl LIKE 'http%' ORDER BY lastUpdateAt DESC, title",
+    )
+    suspend fun favoriteCovers(): List<FavoriteCover>
+
     @Query("UPDATE catalog_items SET chapterFlags = :json WHERE id = :id")
     suspend fun setChapterFlags(id: Long, json: String?)
 
@@ -708,6 +720,13 @@ interface CatalogDao {
 
     @Query("SELECT * FROM catalog_items WHERE favorite = 1")
     suspend fun favorites(): List<CatalogItemEntity>
+
+    @Query(
+        "SELECT * FROM catalog_items WHERE favorite = 1 " +
+            "OR id IN (SELECT catalogItemId FROM work_ratings WHERE catalogItemId IS NOT NULL) " +
+            "ORDER BY lastUpdateAt DESC, title",
+    )
+    fun observeFavoriteOrRated(): Flow<List<CatalogItemEntity>>
 
     @Query("SELECT COUNT(*) FROM catalog_items WHERE sourceId = :sourceId AND favorite = 1")
     suspend fun countFavoritesBySource(sourceId: Long): Int
@@ -1278,4 +1297,59 @@ interface IndexedTextDao {
 
     @Query("SELECT COUNT(*) FROM indexed_text")
     fun observeCount(): Flow<Int>
+}
+
+data class BookRatingRow(
+    val id: Long,
+    val title: String,
+    val authorsText: String,
+    val coverPath: String?,
+    val rating: Int,
+    val addedAt: Long,
+    val metaUpdatedAt: Long,
+)
+
+@Dao
+interface RatingDao {
+    @Query("SELECT * FROM rating_tiers ORDER BY position ASC, id ASC")
+    fun observeTiers(): Flow<List<RatingTierEntity>>
+
+    @Query("SELECT * FROM rating_tiers ORDER BY position ASC, id ASC")
+    suspend fun tiers(): List<RatingTierEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTier(tier: RatingTierEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertTiers(tiers: List<RatingTierEntity>)
+
+    @Update
+    suspend fun updateTier(tier: RatingTierEntity)
+
+    @Query("UPDATE rating_tiers SET position = :position WHERE id = :id")
+    suspend fun setTierPosition(id: Long, position: Int)
+
+    @Query("DELETE FROM rating_tiers WHERE id = :id")
+    suspend fun deleteTier(id: Long)
+
+    @Query("DELETE FROM rating_tiers")
+    suspend fun clearTiers()
+
+    @Query("SELECT * FROM work_ratings")
+    fun observeRatings(): Flow<List<WorkRatingEntity>>
+
+    @Query("SELECT * FROM work_ratings WHERE workKey = :workKey")
+    suspend fun getRating(workKey: String): WorkRatingEntity?
+
+    @Upsert
+    suspend fun upsertRating(rating: WorkRatingEntity)
+
+    @Query("DELETE FROM work_ratings WHERE workKey = :workKey")
+    suspend fun deleteRating(workKey: String)
+
+    @Query("UPDATE work_ratings SET tierId = NULL, tierPosition = 0, updatedAt = :at WHERE tierId = :tierId")
+    suspend fun unassignTier(tierId: Long, at: Long)
+
+    @Query("SELECT COALESCE(MAX(tierPosition), -1) + 1 FROM work_ratings WHERE tierId = :tierId")
+    suspend fun nextPositionInTier(tierId: Long): Int
 }

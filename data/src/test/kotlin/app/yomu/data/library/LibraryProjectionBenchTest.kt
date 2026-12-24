@@ -1,6 +1,8 @@
 package app.yomu.data.library
 
 import android.content.Context
+import androidx.paging.PagingDataEvent
+import androidx.paging.PagingDataPresenter
 import androidx.room.Room
 import app.yomu.core.database.BookEntity
 import app.yomu.core.database.CatalogItemEntity
@@ -11,7 +13,13 @@ import app.yomu.domain.model.BookFormat
 import app.yomu.domain.model.CatalogEntry
 import app.yomu.domain.model.LibraryQuery
 import app.yomu.domain.model.LibrarySort
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +48,38 @@ class LibraryProjectionBenchTest {
     }
 
     @Test
+    fun libraryLoadsOnePageThenAppendsWithoutGaps() = runBlocking {
+        val database = Room.inMemoryDatabaseBuilder(context, YomuDatabase::class.java).allowMainThreadQueries().build()
+        db = database
+        val repository = BookRepositoryImpl(context, database, CoverStore(context))
+        val ids = (1L..125L).toList()
+        database.books().insertAll(ids.map { bookEntity(it, "Book $it", 1_700_000_000_000L - it) })
+        val updates = Channel<Unit>(Channel.CONFLATED)
+        val presenter = object : PagingDataPresenter<Book>(coroutineContext.minusKey(Job)) {
+            override suspend fun presentPagingDataEvent(event: PagingDataEvent<Book>) {
+                updates.trySend(Unit)
+            }
+        }
+        val collector = launch {
+            repository.pagedBooks(LibraryQuery(sort = LibrarySort.TITLE)).collectLatest { presenter.collectFrom(it) }
+        }
+        try {
+            withTimeout(15_000) {
+                while (presenter.size == 0) updates.receive()
+                org.junit.Assert.assertEquals(60, presenter.size)
+                while (presenter.size < ids.size) {
+                    val previous = presenter.size
+                    presenter[previous - 1]
+                    while (presenter.size == previous) updates.receive()
+                }
+                org.junit.Assert.assertEquals(ids, presenter.snapshot().items.map { it.id }.sorted())
+            }
+        } finally {
+            collector.cancelAndJoin()
+        }
+    }
+
+    @Test
     fun thousandBooksTenThousandTitles() = runBlocking {
         db = Room.inMemoryDatabaseBuilder(context, YomuDatabase::class.java).allowMainThreadQueries().build()
         val database = db!!
@@ -55,6 +95,17 @@ class LibraryProjectionBenchTest {
             )
         }
         database.catalog().insertAll(items)
+        // Startup needs only the remotely loadable covers, in the same order as the favorites.
+        database.catalog().insertAll(listOf(
+            items[0].copy(id = 10_001L, url = "/cover1", coverUrl = "https://covers.test/1", lastUpdateAt = 10),
+            items[0].copy(id = 10_002L, url = "/cover2", coverUrl = "https://covers.test/2", lastUpdateAt = 20),
+            items[0].copy(id = 10_003L, url = "/local", coverUrl = "file:///cover"),
+            items[0].copy(id = 10_004L, url = "/other", coverUrl = "https://covers.test/other", favorite = false),
+        ))
+        org.junit.Assert.assertEquals(
+            listOf("https://covers.test/2", "https://covers.test/1"),
+            database.catalog().favoriteCovers().map { it.coverUrl },
+        )
 
         val sql = repository.buildQuery(LibraryQuery(sort = LibrarySort.LAST_READ))
         val page = measure(repeat = 5) {

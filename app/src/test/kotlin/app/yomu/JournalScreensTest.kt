@@ -12,6 +12,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
@@ -263,6 +265,14 @@ class JournalScreensTest {
         assertTrue(compose.onAllNodes(hasText("All annotations")).fetchSemanticsNodes().isEmpty())
         awaitText("Blue Lock")
         shot("243_journal_history")
+        val entry = compose.onNode(hasText("Blue Lock"))
+        val top = entry.fetchSemanticsNode().boundsInRoot.top
+        compose.onNode(hasContentDescription("Search")).performClick()
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        assertEquals(top, entry.fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNode(hasSetTextAction()).assertDoesNotExist()
+        assertEquals(top, entry.fetchSemanticsNode().boundsInRoot.top, 1f)
         // Statistics opened from the history come back to the history on back navigation, not to the overview.
         compose.onNode(hasContentDescription("Statistics")).performClick()
         awaitText("Time read")

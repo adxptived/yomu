@@ -18,10 +18,12 @@ import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
@@ -91,35 +93,35 @@ import kotlin.math.abs
 
 /** Expressive motion tokens shared by menus, dialogs, tabs, routes and overlays. */
 object YomuMotion {
-    const val SEARCH_OPEN_MS = 400
-    const val SEARCH_CLOSE_MS = 300
-    const val SEARCH_TEXT_REVEAL_FRACTION = 0.58f
-    const val SEARCH_FOCUS_THRESHOLD = 0.90f
-    const val PRESS_DOWN_MS = 90
-    const val GLASS_FOLLOW_STIFFNESS = 900f
-    const val GLASS_RETURN_STIFFNESS = 265f
-    const val GLASS_RETURN_DAMPING = 0.38f
-    const val PRESS_UP_MS = 180
-    const val SELECTION_MARK_MS = 240
-    const val SELECTION_COLOR_MS = 250
-    const val SELECTION_MOVE_MS = 280
-    const val MENU_OPEN_MS = 300
-    const val MENU_CLOSE_MS = 180
-    const val PAGER_SETTLE_MS = 360
-    const val BACK_SETTLE_MS = 180
-    const val NAV_BAR_ENTER_MS = 380
-    const val NAV_BAR_EXIT_MS = 200
-    const val TAB_FADE_MS = 240
-    const val TAB_SWITCH_MS = 280
-    const val SCREEN_ENTER_MS = 340
-    const val SCREEN_EXIT_MS = 300
-    const val SCREEN_POP_MS = 320
-    const val MODAL_ENTER_MS = 340
-    const val MODAL_EXIT_MS = 260
-    const val CONTENT_ENTER_MS = 240
-    const val CONTENT_EXIT_MS = 170
-    const val EXPAND_MS = 280
-    const val COLLAPSE_MS = 220
+    const val SEARCH_OPEN_MS = 380
+    const val SEARCH_CLOSE_MS = 320
+    const val SEARCH_TEXT_REVEAL_FRACTION = 0.45f
+    const val SEARCH_FOCUS_THRESHOLD = 0.94f
+    const val PRESS_DOWN_MS = 85
+    const val GLASS_FOLLOW_STIFFNESS = 920f
+    const val GLASS_RETURN_STIFFNESS = 285f
+    const val GLASS_RETURN_DAMPING = 0.42f
+    const val PRESS_UP_MS = 165
+    const val SELECTION_MARK_MS = 210
+    const val SELECTION_COLOR_MS = 220
+    const val SELECTION_MOVE_MS = 250
+    const val MENU_OPEN_MS = 250
+    const val MENU_CLOSE_MS = 155
+    const val PAGER_SETTLE_MS = 320
+    const val BACK_SETTLE_MS = 165
+    const val NAV_BAR_ENTER_MS = 300
+    const val NAV_BAR_EXIT_MS = 180
+    const val TAB_FADE_MS = 210
+    const val TAB_SWITCH_MS = 250
+    const val SCREEN_ENTER_MS = 300
+    const val SCREEN_EXIT_MS = 250
+    const val SCREEN_POP_MS = 280
+    const val MODAL_ENTER_MS = 290
+    const val MODAL_EXIT_MS = 220
+    const val CONTENT_ENTER_MS = 210
+    const val CONTENT_EXIT_MS = 150
+    const val EXPAND_MS = 260
+    const val COLLAPSE_MS = 200
 
     // Velvet icon tokens (smooth, unhurried, unified with DockIcon)
     const val ICON_MORPH_MS = 460
@@ -178,6 +180,13 @@ fun Modifier.yomuAnimateContentSize(durationMs: Int = YomuMotion.ICON_MORPH_MS):
 /** The "Reduce motion" setting: decorative animations are skipped when it is on (provided by the app root). */
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
+/** Retained tabs can be composed without being drawn. Keep outgoing tabs alive until the fade ends. */
+val LocalTabVisible = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>?> { null }
+
+@Composable
+internal fun repeatingMotionEnabled(): Boolean =
+    !LocalReduceMotion.current && LocalTabVisible.current?.value != false
+
 /** The "Hide covers" setting: covers show only their generated placeholder (provided by the app root). */
 val LocalHideCovers = androidx.compose.runtime.compositionLocalOf { false }
 
@@ -198,6 +207,26 @@ fun <T> motionSpec(spec: FiniteAnimationSpec<T> = spring()): FiniteAnimationSpec
 fun animateMotionFloat(target: Float, label: String = "motion"): State<Float> =
     animateFloatAsState(target, motionSpec(tween(durationMillis = YomuMotion.SELECTION_MOVE_MS, easing = GlassEase)), label = label)
 
+/** Reveal an inline action and its space together, keeping the rest of the row interactive. */
+@Composable
+fun InlineActionVisibility(
+    visible: Boolean,
+    anchor: Alignment.Horizontal = Alignment.Start,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    val reduce = LocalReduceMotion.current
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reduce) EnterTransition.None else
+            expandHorizontally(tween(YomuMotion.SELECTION_MOVE_MS, easing = GlassEase), expandFrom = anchor) +
+                fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)),
+        exit = if (reduce) ExitTransition.None else
+            shrinkHorizontally(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = anchor) +
+                fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase)),
+        content = content,
+    )
+}
+
 /** Shows [content] with an expand-and-fade (sections, filter groups); without animation when motion is reduced. */
 @Composable
 fun ExpandVisibility(visible: Boolean, modifier: Modifier = Modifier, content: @Composable AnimatedVisibilityScope.() -> Unit) {
@@ -208,13 +237,13 @@ fun ExpandVisibility(visible: Boolean, modifier: Modifier = Modifier, content: @
         enter = if (reduce) {
             EnterTransition.None
         } else {
-            expandVertically(tween(YomuMotion.EXPAND_MS, easing = GlassEase), expandFrom = Alignment.Top) +
+            expandVertically(YomuMotion.spatialSpring(), expandFrom = Alignment.Top) +
                 fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase))
         },
         exit = if (reduce) {
             ExitTransition.None
         } else {
-            shrinkVertically(tween(YomuMotion.COLLAPSE_MS, easing = GlassEase), shrinkTowards = Alignment.Top) +
+            shrinkVertically(YomuMotion.fastSpatialSpring(), shrinkTowards = Alignment.Top) +
                 fadeOut(tween(YomuMotion.CONTENT_EXIT_MS, easing = GlassEase))
         },
         content = content,
@@ -237,8 +266,8 @@ fun <S> MotionContent(
             if (reduce) {
                 (EnterTransition.None togetherWith ExitTransition.None).using(null)
             } else {
-                (fadeIn(tween(220, easing = GlassEase)) + scaleIn(tween(240, easing = GlassEase), initialScale = 0.90f)) togetherWith
-                    fadeOut(tween(140, easing = GlassEase))
+                (fadeIn(tween(190, easing = GlassEase)) + scaleIn(YomuMotion.fastSpatialSpring(), initialScale = 0.91f)) togetherWith
+                    fadeOut(tween(125, easing = GlassEase))
             }
         },
         contentAlignment = Alignment.Center,
@@ -485,6 +514,7 @@ internal fun Modifier.glassMaterialPress(
     glassSize: State<IntSize>? = null,
     border: BorderStroke? = null,
     enabled: Boolean = true,
+    joinedOnly: Boolean = false,
 ): Modifier {
     val row = LocalGlassSurfaces.current
     val overlay = if (accent) glassAccentOverlay() else Color.Transparent
@@ -503,7 +533,7 @@ internal fun Modifier.glassMaterialPress(
     val pressed = source?.collectIsPressedAsState()?.value ?: false
     val kind = if (source == null) GlassTarget.Field else GlassTarget.Button
     val surface = liquidPull(source ?: Unit, pressed, kind, glassSize, highlight.compositeOver(tint), material)
-        .drawGlassMaterial(material, tint, highlight)
+        .drawGlassMaterial(material, tint, highlight, joinedOnly = joinedOnly)
     if (glassSize != null) return surface
     val clipped = surface.clip(CircleShape)
     if (border == null) return clipped

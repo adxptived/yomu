@@ -76,6 +76,7 @@ fun YomuFilterChip(
     colors: SelectableChipColors? = null,
     selectedFill: Color? = null,
     destructive: Boolean = false,
+    showLeadingIconOnlyWhenSelected: Boolean = false,
 ) {
     YomuGlassSelectableChip(
         selected = selected,
@@ -84,6 +85,7 @@ fun YomuFilterChip(
         modifier = modifier,
         enabled = enabled,
         leadingIcon = leadingIcon,
+        showLeadingIconOnlyWhenSelected = showLeadingIconOnlyWhenSelected,
         trailingIcon = trailingIcon,
         shape = shape,
         destructive = destructive || (colors != null && selectedFill == MaterialTheme.colorScheme.errorContainer),
@@ -131,6 +133,7 @@ private fun YomuGlassSelectableChip(
     shape: Shape,
     destructive: Boolean,
     selectedFill: Color?,
+    showLeadingIconOnlyWhenSelected: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = isDarkScheme()
@@ -175,7 +178,12 @@ private fun YomuGlassSelectableChip(
                 else Modifier.glassFinish(GlassFinishRole.Search, shape),
             )
     }
-    val startPad = if (leadingIcon != null) 11.dp else 15.dp
+    // Reserve the row 6 dp gap even while the selected icon is hidden.
+    val startPad = when {
+        leadingIcon == null -> 15.dp
+        showLeadingIconOnlyWhenSelected -> 9.dp
+        else -> 11.dp
+    }
     val endPad = if (trailingIcon != null) 11.dp else 15.dp
     Row(
         modifier = modifier
@@ -200,7 +208,17 @@ private fun YomuGlassSelectableChip(
     ) {
         if (leadingIcon != null) {
             CompositionLocalProvider(LocalContentColor provides labelColor) {
-                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { leadingIcon() }
+                if (showLeadingIconOnlyWhenSelected) {
+                    Box {
+                        InlineActionVisibility(selected) {
+                            Box(Modifier.padding(start = 2.dp).size(18.dp), contentAlignment = Alignment.Center) {
+                                leadingIcon()
+                            }
+                        }
+                    }
+                } else {
+                    Box(Modifier.size(18.dp).selectionLift(selected), contentAlignment = Alignment.Center) { leadingIcon() }
+                }
             }
         }
         CompositionLocalProvider(LocalContentColor provides labelColor) {
@@ -253,7 +271,7 @@ fun YomuAssistChip(
     ) {
         if (leadingIcon != null) {
             CompositionLocalProvider(LocalContentColor provides scheme.primary) {
-                Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { leadingIcon() }
+                Box(Modifier.size(18.dp).actionIconPress(interaction), contentAlignment = Alignment.Center) { leadingIcon() }
             }
         }
         CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {

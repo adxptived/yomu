@@ -12,6 +12,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.CountedIcon
 import android.app.Activity
@@ -22,8 +23,14 @@ import android.os.Build
 import android.view.TextureView
 import android.view.Window
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -116,7 +123,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -196,10 +207,12 @@ import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassPress
 import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.radialHost
+import app.yomu.core.ui.components.rememberCoverAmbientColors
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import app.yomu.core.ui.components.rememberRadialWheelController
 import app.yomu.core.ui.theme.Dimens
+import app.yomu.core.ui.theme.isDarkScheme
 import app.yomu.data.audio.AudioDownloadProgress
 import app.yomu.data.audio.AudioDownloadState
 import app.yomu.data.audio.AudioOfflineEstimate
@@ -333,7 +346,9 @@ fun AudioPlayerScreen(
     }
 
     val cover = book?.coverPath?.let(::File)
-    val tint = rememberCoverColor(cover) ?: book?.title?.let(::coverPlaceholderColor)
+    val coverFallback = book?.title?.let(::coverPlaceholderColor)
+    val (ambientPrimaryRaw, ambientSecondaryRaw) = rememberCoverAmbientColors(cover, fallback = coverFallback)
+    val tint = ambientPrimaryRaw ?: coverFallback
     CoverTheme(tint) {
         val dismissOffset = remember { Animatable(0f) }
         val dismissScope = rememberCoroutineScope()
@@ -343,21 +358,114 @@ fun AudioPlayerScreen(
         val latestOnBack by rememberUpdatedState(onBack)
 
         val useCoverAccent = LocalCoverAccentEnabled.current
-        val backdropAccent = if (useCoverAccent) (tint ?: MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.primary
-        val backdropWeight = if (useCoverAccent) 0.44f else 0.22f
+        val hideCovers = LocalHideCovers.current
+        val dark = isDarkScheme()
+        val bgColor = MaterialTheme.colorScheme.background
+        val amoled = dark && bgColor == Color.Black
+        val targetAmbientPrimary = if (hideCovers) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            ambientPrimaryRaw ?: MaterialTheme.colorScheme.primary
+        }
+        val targetAmbientSecondary = if (hideCovers) {
+            MaterialTheme.colorScheme.tertiary
+        } else {
+            ambientSecondaryRaw ?: targetAmbientPrimary
+        }
+        val ambientPrimary by animateColorAsState(
+            targetValue = targetAmbientPrimary,
+            animationSpec = motionSpec(tween(520, easing = GlassEase)),
+            label = "player-ambient-primary",
+        )
+        val ambientSecondary by animateColorAsState(
+            targetValue = targetAmbientSecondary,
+            animationSpec = motionSpec(tween(640, easing = GlassEase)),
+            label = "player-ambient-secondary",
+        )
+        val playbackGlow by animateFloatAsState(
+            targetValue = if (playing) 1f else 0.72f,
+            animationSpec = motionSpec(tween(420, easing = GlassEase)),
+            label = "player-ambient-playback",
+        )
+        val ambientPhase = if (!reduce && playing) {
+            val infinite = rememberInfiniteTransition(label = "player-ambient-breathe")
+            infinite.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(7600, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "player-ambient-phase",
+            )
+        } else {
+            remember { mutableStateOf(0.5f) }
+        }
+        val backdropAccent = if (useCoverAccent) ambientPrimary else MaterialTheme.colorScheme.primary
+        val backdropWeight = when {
+            amoled -> if (useCoverAccent) 0.22f else 0.14f
+            useCoverAccent -> 0.34f
+            else -> 0.18f
+        }
+
+        // Keep the three shaders across playback ticks. Only a resize or palette change rebuilds them.
+        val ambientBackground = remember(
+            bgColor, backdropAccent, backdropWeight, ambientPrimary, ambientSecondary, dark, amoled, ambientPhase,
+        ) {
+            Modifier.drawWithCache {
+                val wash = Brush.verticalGradient(
+                    0f to lerp(bgColor, backdropAccent, backdropWeight),
+                    0.55f to bgColor.copy(alpha = 0f),
+                    1f to bgColor.copy(alpha = 0f),
+                )
+                // Store peak opacity in the stops so drawRect's alpha always stays within 0..1.
+                val primaryAlpha = when {
+                    !dark -> 0.20f
+                    amoled -> 0.24f
+                    else -> 0.30f
+                } * 1.06f
+                val primary = Brush.radialGradient(
+                    0f to ambientPrimary.copy(alpha = primaryAlpha),
+                    0.48f to ambientPrimary.copy(alpha = primaryAlpha * 0.42f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width * 0.46f, size.height * 0.31f),
+                    radius = (size.minDimension * 0.88f).coerceAtLeast(1f),
+                )
+                val secondaryAlpha = when {
+                    !dark -> 0.13f
+                    amoled -> 0.16f
+                    else -> 0.20f
+                } * 1.06f
+                val secondary = Brush.radialGradient(
+                    0f to ambientSecondary.copy(alpha = secondaryAlpha),
+                    0.55f to ambientSecondary.copy(alpha = secondaryAlpha * 0.32f),
+                    1f to Color.Transparent,
+                    center = Offset(size.width * 0.68f, size.height * 0.42f),
+                    radius = (size.minDimension * 0.72f).coerceAtLeast(1f),
+                )
+                onDrawBehind {
+                    val phase = ambientPhase.value
+                    val intensity = playbackGlow * (0.92f + 0.14f * phase) / 1.06f
+                    drawRect(wash)
+                    // Translate the shader and compensate the bounds, keeping every edge covered.
+                    val first = Offset(size.width * 0.08f, -size.height * 0.025f) * phase
+                    translate(first.x, first.y) {
+                        drawRect(primary, topLeft = -first, size = size, alpha = intensity)
+                    }
+                    val second = Offset(-size.width * 0.10f, size.height * 0.03f) * phase
+                    translate(second.x, second.y) {
+                        drawRect(secondary, topLeft = -second, size = size, alpha = intensity)
+                    }
+                }
+            }
+        }
 
         Scaffold(
             modifier = Modifier
                 .radialHost(wheel)
                 .graphicsLayer { translationY = dismissOffset.value }
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            lerp(MaterialTheme.colorScheme.background, backdropAccent, backdropWeight),
-                            MaterialTheme.colorScheme.background,
-                        ),
-                    ),
-                ),
+                .background(bgColor)
+                .then(ambientBackground),
             containerColor = Color.Transparent,
             topBar = {
                 Row(
@@ -422,7 +530,7 @@ fun AudioPlayerScreen(
                     }
                     Box {
                         GlassIconButton(onClick = { more = true }, enabled = player != null) {
-                            Icon(ActionIcons.More, stringResource(R.string.audio_more))
+                            MoreActionIcon(expanded = more, contentDescription = stringResource(R.string.audio_more))
                         }
                         YomuDropdownMenu(expanded = more, onDismissRequest = { more = false }) {
                             YomuMenuItem(
@@ -511,6 +619,7 @@ fun AudioPlayerScreen(
                         output = output,
                         linkedEdition = linkedEdition,
                         onOpenLinked = onOpenLinked,
+                        speedSheetOpen = sheet == "speed",
                         onSheet = { sheet = it },
                         onYouTubeSignIn = onYouTubeSignIn,
                     )
@@ -544,6 +653,7 @@ fun AudioPlayerScreen(
                             model = cover,
                             title = book?.title.orEmpty(),
                             playing = playing,
+                            ambientColor = ambientPrimary,
                             modifier = modifier,
                             onOpen = { coverViewer = true },
                             onLongPress = {
@@ -1022,19 +1132,42 @@ private fun PlayerCover(
     model: File?,
     title: String,
     playing: Boolean,
+    ambientColor: Color,
     modifier: Modifier,
     onOpen: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     val pulse by animateFloatAsState(
         if (playing) 1f else 0.96f,
-        motionSpec(tween(260, easing = GlassEase)),
+        motionSpec(YomuMotion.spatialSpring()),
         label = "cover-playback",
     )
+    val haloAlpha by animateFloatAsState(
+        if (playing) 1f else 0.45f,
+        motionSpec(tween(380, easing = GlassEase)),
+        label = "cover-ambient-halo",
+    )
     val hideCovers = LocalHideCovers.current
+    val dark = isDarkScheme()
     val artworkShape = RoundedCornerShape(20.dp)
     Box(
         modifier
+            .drawBehind {
+                // Soft localized ambient light halo escaping past the rounded artwork edges
+                val glowRadius = (size.maxDimension * 0.78f).coerceAtLeast(1f)
+                val peak = (if (dark) 0.40f else 0.24f) * haloAlpha
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        0f to ambientColor.copy(alpha = peak),
+                        0.55f to ambientColor.copy(alpha = peak * 0.45f),
+                        1f to Color.Transparent,
+                        center = Offset(size.width / 2f, size.height * 0.54f),
+                        radius = glowRadius,
+                    ),
+                    radius = glowRadius,
+                    center = Offset(size.width / 2f, size.height * 0.54f),
+                )
+            }
             .graphicsLayer {
                 scaleX = pulse
                 scaleY = pulse
@@ -1110,6 +1243,7 @@ private fun PlayerControls(
     output: AudioOutputState,
     linkedEdition: Long?,
     onOpenLinked: (Long) -> Unit,
+    speedSheetOpen: Boolean,
     onSheet: (String) -> Unit,
     onYouTubeSignIn: (() -> Unit)?,
 ) {
@@ -1198,6 +1332,7 @@ private fun PlayerControls(
         )
         val arcInk = MaterialTheme.colorScheme.primary
         SpeedControls(
+            moreOpen = speedSheetOpen,
             current = s?.speed ?: 1f,
             onSet = { viewModel.setSpeed(it) },
             onMore = { onSheet("speed") },
@@ -1280,6 +1415,7 @@ private fun PlayerControls(
 
 @Composable
 private fun SpeedControls(
+    moreOpen: Boolean,
     current: Float,
     onSet: (Float) -> Unit,
     onMore: () -> Unit,
@@ -1342,7 +1478,7 @@ private fun SpeedControls(
                             }
                         }
                         GlassIconButton(onClick = { if (expanded) { expanded = false; onMore() } }) {
-                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                            MoreActionIcon(expanded = moreOpen, contentDescription = stringResource(CoreR.string.more))
                         }
                     }
                 }

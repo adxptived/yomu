@@ -10,6 +10,9 @@ data class BrowseArgs(val sourceId: Long, val query: String? = null, val navUrl:
 /** Parameters of [GlobalSearchViewModel]; [migrateFrom] switches it to migration mode. */
 data class SearchArgs(val query: String? = null, val migrateFrom: Long? = null, val tags: List<String> = emptyList())
 
+/** Resolve the home tab model without contacting sources until the tab is opened. */
+object PrepareCatalogFromDisk
+
 val catalogModule = module {
     viewModel { CatalogHomeViewModel(androidContext(), get(), get(), get(), get(), get()) }
     viewModel { UpdatesViewModel(androidContext(), get(), get()) }
@@ -25,6 +28,7 @@ val catalogModule = module {
             get(),
             hubFeedCache = getOrNull(),
             startInSourceScope = params.getOrNull<Boolean>() ?: false,
+            prepareFromDisk = params.getOrNull<PrepareCatalogFromDisk>() != null,
         )
     }
     viewModel { DiscoverViewModel(get(), get(), get(), get(), get()) }

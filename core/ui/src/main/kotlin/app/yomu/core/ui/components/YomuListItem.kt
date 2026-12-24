@@ -54,7 +54,8 @@ fun YomuListItem(
         ) {
             if (leadingContent != null) {
                 CompositionLocalProvider(LocalContentColor provides colors.onSurfaceVariant) {
-                    Box(contentAlignment = Alignment.Center) { leadingContent() }
+                    val motion = if (enabled && onClick != null) Modifier.actionIconPress(interaction) else Modifier
+                    Box(motion, contentAlignment = Alignment.Center) { leadingContent() }
                 }
             }
             Column(

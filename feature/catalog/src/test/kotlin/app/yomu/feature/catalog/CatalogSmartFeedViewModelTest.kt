@@ -111,7 +111,7 @@ class CatalogSmartFeedViewModelTest {
         every { catalog.health } returns MutableStateFlow<Map<Long, SourceHealth>>(emptyMap())
         every { catalog.observeHistory() } returns historyFlow
         every { catalog.observeUpdates() } returns updatesFlow
-        every { catalog.observeFavorites() } returns favoritesFlow
+        every { catalog.homeFavorites } returns favoritesFlow
         every { catalog.observeNewCount() } returns newCountFlow
         every { extensions.updates } returns MutableStateFlow(emptyList())
         every { network.online } returns onlineFlow
@@ -175,7 +175,7 @@ class CatalogSmartFeedViewModelTest {
         isNsfw = isNsfw,
     )
 
-    private fun createVm() = CatalogSmartFeedViewModel(
+    private fun createVm(prepareFromDisk: Boolean = false) = CatalogSmartFeedViewModel(
         context = context,
         sources = sources,
         catalog = catalog,
@@ -185,7 +185,29 @@ class CatalogSmartFeedViewModelTest {
         extensions = extensions,
         network = network,
         clockMs = { nowMs },
+        prepareFromDisk = prepareFromDisk,
     )
+
+    @Test
+    fun localPreparationWaitsForFirstVisitBeforeRequestingSources() = runTest(dispatcher) {
+        infosFlow.value = listOf(sourceInfo(63L, "Cached", pinned = true))
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { catalog.browsePreview(63L, any()) } answers {
+            requests.incrementAndGet()
+            ItemsPage(listOf(SItem(url = "/1", title = "Title")), false)
+        }
+        val vm = createVm(prepareFromDisk = true)
+        try {
+            vm.uiState.first { it.ready }
+            vm.sourceHubSections.first { it.isNotEmpty() }
+            assertEquals(0, requests.get())
+            vm.onHubVisible()
+            vm.sourceHubSections.first { sections -> sections.any { it.items.isNotEmpty() } }
+            assertTrue(requests.get() > 0)
+        } finally {
+            vm.clearAndAwaitForTest()
+        }
+    }
 
     @Test
     fun `starts in Discover mode, falls back when no pinned sources, and hides nsfw in feed`() = runTest(dispatcher) {

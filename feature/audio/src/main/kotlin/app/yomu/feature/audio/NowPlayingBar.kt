@@ -2,6 +2,8 @@ package app.yomu.feature.audio
 
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,6 +67,7 @@ import app.yomu.core.ui.components.CoverImage
 import app.yomu.core.ui.components.ExpressiveLoadingIndicator
 import app.yomu.core.ui.components.ExpressiveSlider
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.core.ui.components.GlassDockCapsule
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.GlassFinishRole
 import app.yomu.core.ui.components.LocalCoverAccentEnabled
@@ -74,6 +77,7 @@ import app.yomu.core.ui.components.YomuMotion
 import app.yomu.core.ui.components.coverPlaceholderColor
 import app.yomu.core.ui.components.glassFinish
 import app.yomu.core.ui.components.glassIndication
+import app.yomu.core.ui.components.motionSpec
 import app.yomu.core.ui.components.rememberCoverColor
 import app.yomu.core.ui.components.rememberHaptic
 import dev.chrisbanes.haze.HazeState
@@ -118,11 +122,23 @@ fun NowPlayingBar(
     } ?: if (duration > 0) position else stringResource(R.string.audio_open_player)
 
     val settleY = remember { Animatable(0f) }
+    var held by remember(state.bookId) { mutableStateOf(false) }
     var isDraggingY by remember { mutableStateOf(false) }
     var draggingOffsetY by remember { mutableFloatStateOf(0f) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var dismissing by remember(state.bookId) { mutableStateOf(false) }
     var barHeightPx by remember { mutableIntStateOf(0) }
+    val glassPressure by animateFloatAsState(
+        targetValue = if (held && !dismissing) 1f else 0f,
+        animationSpec = motionSpec(
+            spring(
+                dampingRatio = if (held) 0.81f else YomuMotion.GLASS_RETURN_DAMPING,
+                stiffness = if (held) YomuMotion.GLASS_FOLLOW_STIFFNESS else YomuMotion.GLASS_RETURN_STIFFNESS,
+                visibilityThreshold = 0.001f,
+            ),
+        ),
+        label = "mini-player-glass-pressure",
+    )
     val scope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val reduce = LocalReduceMotion.current
@@ -140,6 +156,7 @@ fun NowPlayingBar(
 
     LaunchedEffect(state.bookId) {
         dismissing = false
+        held = false
         isDraggingY = false
         settleJob?.cancel()
         settleY.snapTo(0f)
@@ -167,6 +184,7 @@ fun NowPlayingBar(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (dismissing) return@awaitEachGesture
+                    held = true
                     var axis = 0
                     var dragStartOffset = 0f
                     var dragAnchorY = 0f
@@ -269,6 +287,7 @@ fun NowPlayingBar(
                             }
                         }
                     } finally {
+                        held = false
                         if (!completed) {
                             scrub = null
                             if (isDraggingY && !dismissing) springBack(draggingOffsetY)
@@ -282,37 +301,88 @@ fun NowPlayingBar(
         val accent = MaterialTheme.colorScheme.primary
         val playInteraction = remember { MutableInteractionSource() }
         val closeInteraction = remember { MutableInteractionSource() }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val y = if (isDraggingY) draggingOffsetY else settleY.value
-                    translationY = y
-                    if (y > 0f) {
-                        val dismissDist = dismissDistancePx()
-                        val f = (y / dismissDist).coerceIn(0f, 1f)
-                        alpha = (1f - f).coerceIn(0f, 1f)
-                        val s = 1f - f * 0.06f
-                        scaleX = s
-                        scaleY = s
-                    } else if (y < 0f) {
-                        val f = (-y / (maxUpPx * 0.65f)).coerceIn(0f, 1f)
-                        val s = 1f + f * 0.025f
-                        scaleX = s
-                        scaleY = s
-                    }
+        val tintOverlay = if (useCoverAccent) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent
+        val currentY = { if (isDraggingY) draggingOffsetY else settleY.value }
+        val moving = isDraggingY || held || glassPressure > 0.001f || abs(settleY.value) > 0.5f
+        GlassDockCapsule(
+            backdrop = glassBackdrop,
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            tintOverlay = tintOverlay,
+            moving = moving,
+            pressure = {
+                val y = currentY()
+                if (dismissing) {
+                    0f
+                } else if (y > downThresholdPx) {
+                    val dismissDist = dismissDistancePx()
+                    val detach = ((y - downThresholdPx) / (dismissDist - downThresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    glassPressure * (1f - detach)
+                } else {
+                    glassPressure
                 }
-                .glassFinish(
-                    role = GlassFinishRole.Dock,
-                    shape = CircleShape,
-                    backdrop = glassBackdrop,
-                    tintOverlay = if (useCoverAccent) tint.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.Transparent,
-                )
-                .drawBehind {
-                    val width = size.width * fraction
-                    drawRect(ink.copy(alpha = 0.06f), Offset(if (rtl) size.width - width else 0f, 0f), Size(width, size.height))
-                },
+            },
+            translationY = currentY,
+            scaleX = {
+                val y = currentY()
+                val p = glassPressure
+                when {
+                    y > downThresholdPx -> {
+                        val dismissDist = dismissDistancePx()
+                        val f = ((y - downThresholdPx) / (dismissDist - downThresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        1f - 0.03f * p - f * 0.05f
+                    }
+                    y > 0f -> {
+                        val f = (y / downThresholdPx).coerceIn(0f, 1f)
+                        1f - 0.025f * p - f * 0.025f
+                    }
+                    y < 0f -> {
+                        val f = (-y / (maxUpPx * 0.65f)).coerceIn(0f, 1f)
+                        1f + f * 0.025f - 0.015f * p
+                    }
+                    else -> 1f - 0.02f * p
+                }
+            },
+            scaleY = {
+                val y = currentY()
+                val p = glassPressure
+                when {
+                    y > downThresholdPx -> {
+                        val dismissDist = dismissDistancePx()
+                        val f = ((y - downThresholdPx) / (dismissDist - downThresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        1f + 0.045f * (1f - f) - f * 0.06f
+                    }
+                    y > 0f -> {
+                        val f = (y / downThresholdPx).coerceIn(0f, 1f)
+                        1f - 0.03f * p + f * 0.065f
+                    }
+                    y < 0f -> {
+                        val f = (-y / (maxUpPx * 0.65f)).coerceIn(0f, 1f)
+                        1f + f * 0.035f
+                    }
+                    else -> 1f - 0.03f * p
+                }
+            },
+            alpha = {
+                val y = currentY()
+                if (y > downThresholdPx) {
+                    val dismissDist = dismissDistancePx()
+                    val f = ((y - downThresholdPx) / (dismissDist - downThresholdPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    (1f - f).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+            },
         ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .drawBehind {
+                        val width = size.width * fraction
+                        drawRect(ink.copy(alpha = 0.06f), Offset(if (rtl) size.width - width else 0f, 0f), Size(width, size.height))
+                    },
+            ) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -448,6 +518,7 @@ fun NowPlayingBar(
                             .background(accent, CircleShape),
                     )
                 }
+            }
             }
         }
     }

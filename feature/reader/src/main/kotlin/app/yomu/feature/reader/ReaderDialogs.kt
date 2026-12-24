@@ -30,15 +30,14 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.RecordVoiceOver
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
+import app.yomu.core.ui.components.VisibilitySlashIcon
+import app.yomu.core.ui.components.PlayPauseMorphIcon
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -320,10 +319,10 @@ internal fun TtsSheet(vm: ReaderViewModel, common: CommonReaderSettings, onDismi
                 onClick = { when { !active -> vm.startTts(); playing -> vm.pauseTts(); else -> vm.resumeTts() } },
                 modifier = Modifier.size(72.dp),
             ) {
-                Icon(
-                    if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    stringResource(if (isPlaying) R.string.tts_pause else R.string.tts_play),
-                    Modifier.size(36.dp),
+                PlayPauseMorphIcon(
+                    playing = isPlaying,
+                    contentDescription = stringResource(if (isPlaying) R.string.tts_pause else R.string.tts_play),
+                    modifier = Modifier.size(36.dp),
                 )
             }
             GlassIconButton(onClick = vm::stopTts, enabled = active, modifier = Modifier.size(56.dp)) {
@@ -569,9 +568,9 @@ internal fun PasswordDialog(onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
                     keyboardActions = KeyboardActions(onDone = { if (value.isNotEmpty()) onSubmit(value) }),
                     trailingIcon = {
                         GlassIconButton(onClick = { visible = !visible }) {
-                            Icon(
-                                if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                stringResource(if (visible) R.string.reader_password_hide else R.string.reader_password_show),
+                            VisibilitySlashIcon(
+                                hidden = visible,
+                                contentDescription = stringResource(if (visible) R.string.reader_password_hide else R.string.reader_password_show),
                             )
                         }
                     },

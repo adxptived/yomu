@@ -42,7 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import app.yomu.core.ui.components.FloatingNavBar
+import app.yomu.core.ui.components.FloatingNavBarDefaults
 import app.yomu.core.ui.components.GlassBackdrop
+import app.yomu.feature.audio.NowPlayingBar
+import app.yomu.feature.audio.PlayerSnapshot
 import app.yomu.core.ui.components.LiquidActionDock
 import app.yomu.core.ui.components.GlassOverlayHost
 import app.yomu.core.ui.components.GlassPill
@@ -380,5 +383,74 @@ class GlassJoinDeviceTest {
         // A flat join has no response. An open gap shows the full background.
         assertTrue("Red backdrop: $red, blue backdrop: $blue", red.red - blue.red in 0.08f..0.5f &&
             blue.blue - red.blue in 0.08f..0.5f)
+    }
+
+    @Test fun miniPlayerMeetsFloatingNavBar() {
+        compose.setContent {
+            YomuTheme(ThemeConfig(mode = ThemeMode.DARK)) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    GlassOverlayHost {
+                        val haze = rememberHazeState()
+                        val dockHeight = FloatingNavBarDefaults.height(true)
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().hazeSource(haze).background(Color.Red))
+                            FloatingNavBar(
+                                NavTab.entries.map { it.item() }, 0, true, {},
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                                windowInsets = WindowInsets(0), backdrop = haze,
+                                resume = NavResumeAction("Atlas", {}, {}, 0.45f),
+                            )
+                            NowPlayingBar(
+                                state = PlayerSnapshot(
+                                    bookId = 1L,
+                                    bookTitle = "Dune",
+                                    trackTitle = "Chapter 1",
+                                    artworkUri = null,
+                                    isPlaying = true,
+                                    isBuffering = false,
+                                    playWhenReady = true,
+                                    track = 0,
+                                    trackCount = 1,
+                                    positionMs = 10_000L,
+                                    durationMs = 60_000L,
+                                    speed = 1f,
+                                    sleepAt = 0L,
+                                    sleepEndOfChapter = false,
+                                    skipSilence = false,
+                                    error = null,
+                                ),
+                                onOpen = {},
+                                onToggle = {},
+                                onStop = {},
+                                onSeek = {},
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockHeight),
+                                backdrop = haze,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        val navTab = compose.onNodeWithText("Activity")
+        val mini = compose.onNodeWithText("Dune")
+        val navBounds = navTab.fetchSemanticsNode().boundsInRoot
+        val miniBounds = mini.fetchSemanticsNode().boundsInRoot
+        val gapX = navBounds.center.x.toInt()
+        val gapY = ((navBounds.top + miniBounds.bottom) / 2f).toInt()
+        fun sample(name: String): Color {
+            val image = compose.onRoot().captureToImage()
+            saveFrame("mini-nav-$name", image)
+            return image.toPixelMap()[gapX, gapY]
+        }
+        assertTrue("The resting gap between mini player and nav bar should show red", sample("rest").red > 0.85f)
+        navTab.performTouchInput {
+            down(center)
+            moveTo(center - Offset(0f, navBounds.height * 3.5f))
+        }
+        val joined = sample("joined")
+        navTab.performTouchInput { up() }
+        val released = sample("released")
+        assertTrue("Nav bar should join with mini player on upward pull: $joined", joined.red < 0.72f)
+        assertTrue("Gap should reopen after release: $released", released.red > 0.85f)
     }
 }

@@ -671,7 +671,9 @@ class GlassInteractionsTest {
             }
         }
         compose.waitForIdle()
-        val bounds = compose.onNode(hasText("Delayed Unmount Audiobook"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // The cover fallback also renders the title, sometimes with zero area. Swipe the open-player action.
+        val bounds = compose.onNode(hasText("Delayed Unmount Audiobook") and hasClickAction())
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         compose.onRoot().performTouchInput {
             down(bounds.center)
             moveTo(Offset(bounds.center.x, bounds.center.y + 260f))

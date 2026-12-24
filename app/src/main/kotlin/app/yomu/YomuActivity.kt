@@ -1,12 +1,19 @@
 package app.yomu
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -47,6 +54,44 @@ class YomuActivity : AppCompatActivity() {
         splashScreen.setKeepOnScreenCondition {
             val ready = viewModel.state.value != null && lock.locked.value != null
             !ready && (SystemClock.elapsedRealtime() - splashStartMs) < SPLASH_TIMEOUT_MS
+        }
+        splashScreen.setOnExitAnimationListener { provider ->
+            val scale = runCatching {
+                Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+            if (scale == 0f || viewModel.state.value?.reduceMotion == true) {
+                provider.remove()
+                return@setOnExitAnimationListener
+            }
+            val interp = PathInterpolator(0.22f, 0.62f, 0.24f, 1f)
+            val anims = mutableListOf<Animator>(
+                ObjectAnimator.ofFloat(provider.view, View.ALPHA, 1f, 0f).apply {
+                    duration = 260L
+                    interpolator = interp
+                },
+            )
+            runCatching { provider.iconView }.getOrNull()?.let { icon ->
+                anims += ObjectAnimator.ofFloat(icon, View.SCALE_X, 1f, 1.15f).apply {
+                    duration = 240L
+                    interpolator = interp
+                }
+                anims += ObjectAnimator.ofFloat(icon, View.SCALE_Y, 1f, 1.15f).apply {
+                    duration = 240L
+                    interpolator = interp
+                }
+                anims += ObjectAnimator.ofFloat(icon, View.ALPHA, 1f, 0f).apply {
+                    duration = 200L
+                    interpolator = interp
+                }
+            }
+            AnimatorSet().apply {
+                playTogether(anims)
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) = provider.remove()
+                    override fun onAnimationCancel(animation: Animator) = provider.remove()
+                })
+                start()
+            }
         }
         WebViewLocaleFix.applicationLocalesProvider = { AppCompatDelegate.getApplicationLocales() }
         WebViewLocaleFix.captureInitial(this)

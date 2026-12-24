@@ -1,5 +1,6 @@
 package app.yomu.feature.library
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.LocalSettingsStyle
 import app.yomu.core.ui.components.PreferenceItem
@@ -321,7 +322,7 @@ private fun BookDetailsContent(
                         }
                         GlassIconButton(onClick = { editing = true }) { Icon(ActionIcons.Edit, stringResource(R.string.details_edit_metadata)) }
                         Box {
-                            GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more)) }
+                            GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(app.yomu.core.ui.R.string.more)) }
                             ExpressiveMenu(
                                 expanded = menu,
                                 onDismissRequest = { menu = false },
@@ -656,13 +657,15 @@ private fun BookDetailsContent(
                             maxLines = if (descriptionExpanded) Int.MAX_VALUE else DESCRIPTION_COLLAPSED_LINES,
                             overflow = TextOverflow.Ellipsis,
                             onTextLayout = { overflows = it.hasVisualOverflow || descriptionExpanded },
-                            modifier = Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS),
                         )
                     }
-                    if (descriptionExpanded) {
-                        androidx.compose.foundation.text.selection.SelectionContainer { descBody() }
-                    } else {
-                        descBody()
+                    // Keep the size animation alive when the selection container enters or leaves.
+                    Box(Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)) {
+                        if (descriptionExpanded) {
+                            androidx.compose.foundation.text.selection.SelectionContainer { descBody() }
+                        } else {
+                            descBody()
+                        }
                     }
                     if (overflows || descriptionExpanded) {
                         YomuTextButton(onClick = { descriptionExpanded = !descriptionExpanded }) {
@@ -707,38 +710,16 @@ private fun BookDetailsContent(
                 }
                 YomuCard(Modifier.fillMaxWidth()) {
                     CompositionLocalProvider(LocalSettingsStyle provides true) {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { showRating = true }
-                                .padding(horizontal = Dimens.m, vertical = Dimens.s),
-                            verticalArrangement = Arrangement.spacedBy(Dimens.xs),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    stringResource(R.string.library_action_rate),
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                if (current.rating > 0) {
-                                    Text(
-                                        "${current.rating}/5",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                            app.yomu.core.ui.components.RatingStars(
-                                current = current.rating,
-                                onRate = { score ->
-                                    haptic.confirm()
-                                    viewModel.setRating(if (score == current.rating) 0 else score)
-                                },
-                            )
-                        }
+                        app.yomu.core.ui.components.AdaptiveWorkRatingRow(
+                            label = stringResource(R.string.library_action_rate),
+                            workKey = "book:${current.id}",
+                            bookId = current.id,
+                            catalogItemId = null,
+                            title = current.title,
+                            fallbackStars5 = current.rating,
+                            onFallbackStars5 = viewModel::setRating,
+                            onOpenStarDialog = { showRating = true },
+                        )
                         SheetRowDivider()
                         PreferenceItem(
                             title = stringResource(R.string.details_organize),
@@ -766,7 +747,14 @@ private fun BookDetailsContent(
     }
 
     if (showRating && current != null) {
-        RatingDialog(title = current.title, current = current.rating, onRate = viewModel::setRating, onDismiss = { showRating = false })
+        app.yomu.core.ui.components.RatingDialog(
+            title = current.title,
+            current = current.rating,
+            onRate = viewModel::setRating,
+            onDismiss = { showRating = false },
+            workKey = "book:${current.id}",
+            bookId = current.id,
+        )
     }
     if (showOrganization && current != null) {
         YomuSheet(onDismiss = { showOrganization = false }) {

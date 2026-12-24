@@ -1,5 +1,7 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.ExpandChevronIcon
+import app.yomu.core.ui.components.yomuAnimateContentSize
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuSectionHeader
 import app.yomu.core.ui.components.ActionIcons
@@ -342,6 +344,7 @@ internal fun ExpandableDescription(description: String, modifier: Modifier = Mod
     Column(modifier.fillMaxWidth()) {
         Text(
             text = description,
+            modifier = Modifier.yomuAnimateContentSize(),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = if (expanded) Int.MAX_VALUE else 5,
@@ -354,6 +357,7 @@ internal fun ExpandableDescription(description: String, modifier: Modifier = Mod
                 contentPadding = PaddingValues(horizontal = Dimens.xs, vertical = 0.dp),
             ) {
                 Text(stringResource(if (expanded) R.string.tracker_page_show_less else R.string.tracker_page_show_more))
+                ExpandChevronIcon(expanded, modifier = Modifier.padding(start = Dimens.xxs).size(18.dp))
             }
         }
     }

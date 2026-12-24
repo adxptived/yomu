@@ -554,6 +554,48 @@
     <string name="activity_action_csv">CSV истории</string>
     <string name="activity_action_send_backup">Отправить</string>
     <string name="activity_action_profile">Профиль</string>
+    <!-- Оценки и Тирлист -->
+    <string name="activity_tab_ratings">Оценки и тирлист</string>
+    <string name="ratings_scale_tier">Тирлист</string>
+    <string name="ratings_scale_10">1–10</string>
+    <string name="ratings_scale_100">1–100</string>
+    <string name="ratings_scale_stars">Звёзды</string>
+    <string name="ratings_primary_badge">Основная</string>
+    <string name="ratings_set_primary">Сделать основной</string>
+    <string name="ratings_primary_hint">Используется в Yomu как ваша главная шкала</string>
+    <string name="ratings_add_tier">Добавить тир</string>
+    <string name="ratings_edit_tier">Редактировать тир</string>
+    <string name="ratings_tier_name">Название тира</string>
+    <string name="ratings_tier_color">Цвет</string>
+    <string name="ratings_tier_move_up">Поднять выше</string>
+    <string name="ratings_tier_move_down">Опустить ниже</string>
+    <string name="ratings_tier_delete">Удалить тир</string>
+    <string name="ratings_tier_reset">Сбросить тиры по умолчанию</string>
+    <string name="ratings_tier_empty_row">Нажмите +, чтобы добавить</string>
+    <string name="ratings_unranked">Без тира</string>
+    <string name="ratings_filter_rated">Оценённые</string>
+    <string name="ratings_filter_all">Все произведения</string>
+    <string name="ratings_stat_rated">Оценено</string>
+    <string name="ratings_stat_average">Средняя</string>
+    <string name="ratings_stat_ranked">В тирах</string>
+    <string name="ratings_no_works">В библиотеке пока нет книг и тайтлов</string>
+    <string name="ratings_no_rated">Оценённых произведений пока нет. Откройте «Все произведения», чтобы выставить оценки.</string>
+    <string name="ratings_clear_score">Сбросить оценку</string>
+    <string name="ratings_remove_tier">Убрать из тира</string>
+    <string name="ratings_open_details">Открыть карточку</string>
+    <string name="ratings_pick_work_for_tier">Добавить в тир %1$s</string>
+    <string name="ratings_share_tierlist">Поделиться тирлистом (PNG)</string>
+    <string name="ratings_share_title">Мой тирлист</string>
+    <string name="ratings_share_subtitle">В тирах: %1$d · тиров: %2$d</string>
+    <string name="ratings_not_rated">Без оценки</string>
+    <string name="ratings_tier_section">Тир</string>
+    <string name="ratings_score_section">Оценка</string>
+    <plurals name="ratings_count_summary">
+        <item quantity="one">%1$d оценка</item>
+        <item quantity="few">%1$d оценки</item>
+        <item quantity="many">%1$d оценок</item>
+        <item quantity="other">%1$d оценки</item>
+    </plurals>
 </resources>
 
 

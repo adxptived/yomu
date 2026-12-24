@@ -163,11 +163,8 @@ internal fun BatchMetadataDialog(books: List<Book>, onDismiss: () -> Unit, onApp
                                         textDecoration = if (removed) TextDecoration.LineThrough else null,
                                     )
                                 },
-                                leadingIcon = if (removed) {
-                                    { Icon(ActionIcons.Close, null) }
-                                } else {
-                                    null
-                                },
+                                leadingIcon = { Icon(ActionIcons.Close, null) },
+                                showLeadingIconOnlyWhenSelected = true,
                             )
                         }
                     }

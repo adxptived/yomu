@@ -52,6 +52,7 @@ import app.yomu.core.common.ErrorLog
 import app.yomu.core.ui.components.GlassEase
 import app.yomu.core.ui.components.LocalSharedElementsEnabled
 import app.yomu.core.ui.components.LocalTabReselect
+import app.yomu.core.ui.components.LocalTabVisible
 import app.yomu.core.ui.components.YomuMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -229,6 +230,12 @@ fun TabsHost(
             for (tab in state.composed) {
                 key(tab) {
                     val active = tab == selected
+                    // Read by looping effects only. Keep both surfaces moving through fades and predictive back.
+                    val visible = remember(state, tab) {
+                        androidx.compose.runtime.derivedStateOf {
+                            tab == state.selected || tab == onTop || tab == blend?.below || tab == peek
+                        }
+                    }
                     TabSlot(
                         tab = tab,
                         active = active,
@@ -267,7 +274,10 @@ fun TabsHost(
                             }
                         }
                         saveable.SaveableStateProvider(tab.name) {
-                            CompositionLocalProvider(LocalTabReselect provides state.reselectVersion(tab)) { content(tab) }
+                            CompositionLocalProvider(
+                                LocalTabReselect provides state.reselectVersion(tab),
+                                LocalTabVisible provides visible,
+                            ) { content(tab) }
                         }
                     }
                 }
@@ -386,7 +396,7 @@ internal class TabLifecycle(private val parent: LifecycleOwner) : LifecycleOwner
     }
 }
 
-private class TabStoreOwner(override val viewModelStore: ViewModelStore) : ViewModelStoreOwner
+internal class TabStoreOwner(override val viewModelStore: ViewModelStore) : ViewModelStoreOwner
 
 private class InertBackOwner(owner: LifecycleOwner) : OnBackPressedDispatcherOwner {
     override val lifecycle: Lifecycle = owner.lifecycle

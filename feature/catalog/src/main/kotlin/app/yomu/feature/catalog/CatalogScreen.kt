@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.turnOnChange
 import app.yomu.core.ui.components.FilterSheetBody
 import app.yomu.core.ui.components.ActionIcons
@@ -258,7 +259,7 @@ fun CatalogScreen(
                             Icon(ActionIcons.Search, stringResource(R.string.global_search))
                         }
                         Box {
-                            GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                            GlassIconButton(onClick = { showMenu = true }) { MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more)) }
                             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                 YomuMenuItem(
                                     text = stringResource(CoreR.string.incognito_mode),
@@ -638,6 +639,7 @@ private fun SourcesTab(
                     editing = editing,
                     selected = s.id in selectedVisible,
                     onOpen = { if (editing) toggle(s.id) else onOpenSource(s) },
+                    menuExpanded = menuFor?.id == s.id,
                     onMenu = { menuFor = s },
                     onPin = { viewModel.setPinned(s.id, !s.pinned) },
                     modifier = motionItem(),
@@ -908,6 +910,7 @@ private fun SourceRow(
     editing: Boolean,
     selected: Boolean,
     onOpen: () -> Unit,
+    menuExpanded: Boolean,
     onMenu: () -> Unit,
     onPin: () -> Unit,
     modifier: Modifier = Modifier,
@@ -980,7 +983,7 @@ private fun SourceRow(
                             tint = if (s.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    GlassIconButton(onClick = onMenu) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = onMenu) { MoreActionIcon(expanded = menuExpanded, contentDescription = stringResource(CoreR.string.more)) }
                 }
             }
         },

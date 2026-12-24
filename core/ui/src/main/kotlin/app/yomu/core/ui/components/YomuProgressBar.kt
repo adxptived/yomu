@@ -66,8 +66,7 @@ fun YomuProgressBar(
     trackColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f),
     height: Dp = 4.dp,
 ) {
-    val reduce = LocalReduceMotion.current
-    val shift = if (reduce) null else {
+    val shift = if (!repeatingMotionEnabled()) null else {
         rememberInfiniteTransition(label = "yomu-progress-indeterminate").animateFloat(
             initialValue = -0.35f,
             targetValue = 1.0f,

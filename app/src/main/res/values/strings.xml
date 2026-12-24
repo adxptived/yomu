@@ -522,6 +522,46 @@
     <string name="activity_action_csv">History CSV</string>
     <string name="activity_action_send_backup">Send backup</string>
     <string name="activity_action_profile">Profile</string>
+    <!-- Ratings & Tier List -->
+    <string name="activity_tab_ratings">Ratings &amp; Tier List</string>
+    <string name="ratings_scale_tier">Tier List</string>
+    <string name="ratings_scale_10">1–10</string>
+    <string name="ratings_scale_100">1–100</string>
+    <string name="ratings_scale_stars">Stars</string>
+    <string name="ratings_primary_badge">Primary</string>
+    <string name="ratings_set_primary">Set as primary</string>
+    <string name="ratings_primary_hint">Used across Yomu as your main rating scale</string>
+    <string name="ratings_add_tier">Add tier</string>
+    <string name="ratings_edit_tier">Edit tier</string>
+    <string name="ratings_tier_name">Tier name</string>
+    <string name="ratings_tier_color">Color</string>
+    <string name="ratings_tier_move_up">Move up</string>
+    <string name="ratings_tier_move_down">Move down</string>
+    <string name="ratings_tier_delete">Delete tier</string>
+    <string name="ratings_tier_reset">Reset default tiers</string>
+    <string name="ratings_tier_empty_row">Tap + to add titles</string>
+    <string name="ratings_unranked">Unranked</string>
+    <string name="ratings_filter_rated">Rated</string>
+    <string name="ratings_filter_all">All titles</string>
+    <string name="ratings_stat_rated">Rated</string>
+    <string name="ratings_stat_average">Average</string>
+    <string name="ratings_stat_ranked">In tiers</string>
+    <string name="ratings_no_works">No books or titles in your library yet</string>
+    <string name="ratings_no_rated">No rated titles yet. Switch to All titles to score your library.</string>
+    <string name="ratings_clear_score">Clear rating</string>
+    <string name="ratings_remove_tier">Remove from tier</string>
+    <string name="ratings_open_details">Open details</string>
+    <string name="ratings_pick_work_for_tier">Add to tier %1$s</string>
+    <string name="ratings_share_tierlist">Share tier list PNG</string>
+    <string name="ratings_share_title">My Tier List</string>
+    <string name="ratings_share_subtitle">%1$d ranked · %2$d tiers</string>
+    <string name="ratings_not_rated">Not rated</string>
+    <string name="ratings_tier_section">Tier</string>
+    <string name="ratings_score_section">Score</string>
+    <plurals name="ratings_count_summary">
+        <item quantity="one">%1$d rated</item>
+        <item quantity="other">%1$d rated</item>
+    </plurals>
 </resources>
 
 

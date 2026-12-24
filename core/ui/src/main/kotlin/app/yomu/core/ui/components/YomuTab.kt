@@ -84,7 +84,7 @@ fun YomuTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         ) {
             CompositionLocalProvider(LocalContentColor provides fg) {
-                icon?.invoke()
+                if (icon != null) Box(Modifier.selectionLift(selected)) { icon() }
                 ProvideTextStyle(
                     MaterialTheme.typography.labelLarge.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,

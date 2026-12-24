@@ -17,6 +17,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import app.yomu.core.ui.components.SearchCloseMorphIcon
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.YomuTextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -161,7 +163,7 @@ internal fun SourceEditorScreen(
     }
 
     val close = { if (dirty) confirmClose = true else onClose() }
-    BackHandler { close() }
+    BackHandler { if (findOpen) findOpen = false else close() }
     Scaffold(
         topBar = {
             Column {
@@ -170,7 +172,12 @@ internal fun SourceEditorScreen(
                     title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = { GlassIconButton(onClick = close) { Icon(ActionIcons.Back, stringResource(CoreR.string.back)) } },
                     actions = {
-                        GlassIconButton(onClick = { findOpen = !findOpen }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = { findOpen = !findOpen }) {
+                            SearchCloseMorphIcon(
+                                isClose = findOpen,
+                                contentDescription = stringResource(if (findOpen) CoreR.string.close else CoreR.string.search),
+                            )
+                        }
                         YomuTextButton(enabled = dirty, onClick = {
                             scope.launch(ScreenErrors) {
                                 val error = if (lang == CodeLang.MARKUP) checkXml(value.text) else null
@@ -179,7 +186,7 @@ internal fun SourceEditorScreen(
                         }) { Text(stringResource(CoreR.string.save)) }
                     },
                 )
-                if (findOpen) {
+                ExpandVisibility(visible = findOpen) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                         GlassTextField(
                             value = query,

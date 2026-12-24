@@ -31,6 +31,7 @@ import app.yomu.feature.audio.AudioSessionActivity
 import app.yomu.feature.settings.AppUpdates
 import app.yomu.profile.ProfileTrackingViewModel
 import app.yomu.profile.ProfileViewModel
+import app.yomu.profile.RatingsViewModel
 import app.yomu.ui.WhatsNew
 import app.yomu.ui.whatsNewSince
 import app.yomu.widget.ContinueWidgets
@@ -89,6 +90,10 @@ val appModule = module {
     }
     viewModel { ProfileViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { ProfileTrackingViewModel(get(), get(), get()) }
+    viewModel {
+        val db: app.yomu.core.database.YomuDatabase = get()
+        RatingsViewModel(db.ratings(), db.books(), db.catalog(), get())
+    }
 }
 
 /** One-time hints ("tap a word", "tap zones") remembered in the settings. */

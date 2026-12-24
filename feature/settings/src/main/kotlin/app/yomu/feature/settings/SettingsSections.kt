@@ -459,9 +459,8 @@ private fun DiscoverCarouselsControls(
                         val next = if (id in disabled) disabled - id else disabled + id
                         vm.set(s.discoverDisabledCarousels, next)
                     },
-                    leadingIcon = if (enabled) {
-                        { Icon(ActionIcons.Check, null, Modifier.size(16.dp)) }
-                    } else null,
+                    leadingIcon = { Icon(ActionIcons.Check, null, Modifier.size(16.dp)) },
+                    showLeadingIconOnlyWhenSelected = true,
                     shape = RoundedCornerShape(Dimens.m),
                     label = { Text(stringResource(labelRes)) },
                 )

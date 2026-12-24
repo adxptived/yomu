@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -176,7 +177,7 @@ fun GlossaryContent(
                         }
                         Box {
                             GlassIconButton(onClick = { moreMenu = true }) {
-                                Icon(ActionIcons.More, stringResource(app.yomu.core.ui.R.string.more))
+                                MoreActionIcon(expanded = moreMenu, contentDescription = stringResource(app.yomu.core.ui.R.string.more))
                             }
                             YomuDropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                                 if (!incognito) {

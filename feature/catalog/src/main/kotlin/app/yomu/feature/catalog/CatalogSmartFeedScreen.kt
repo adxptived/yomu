@@ -8,6 +8,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.ui.graphics.graphicsLayer
+import app.yomu.core.ui.components.ExpandChevronIcon
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.motionSpec
 import kotlinx.coroutines.flow.first
 import androidx.compose.material.icons.filled.Stop
@@ -82,8 +84,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
@@ -545,8 +545,11 @@ fun CatalogSmartFeedScreen(
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val managingSources = state.activeSheet == CatalogSheet.SourcesManager
-    val imeBottom = WindowInsets.ime.getBottom(density)
-    val sourcesSearching = managingSources && (imeBottom > 0 || sourceQuery.isNotBlank())
+    val imeInsets = WindowInsets.ime
+    val imeOpen by remember(density, imeInsets) {
+        androidx.compose.runtime.derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
+    val sourcesSearching = managingSources && (imeOpen || sourceQuery.isNotBlank())
     val compactAllowed = density.fontScale < 1.5f && configuration.screenWidthDp >= 340
     val header = rememberCatalogHeader(if (managingSources) "sources" else state.mode)
     val headerCompact = compactAllowed && header.compact && !hasActiveSearch && !sourcesEditing && !sourcesSearching &&
@@ -1134,6 +1137,7 @@ fun CatalogSmartFeedScreen(
                                             showMenu = showMenu,
                                             onToggleMenu = { showMenu = it },
                                             sourcesEditing = sourcesEditing,
+                                            sourcesMenuExpanded = sourcesShowMenu,
                                             onToggleSourcesMenu = { sourcesShowMenu = it },
                                             sourcesMenu = {
                                                 SourcesMenu(
@@ -1894,8 +1898,8 @@ private fun DiscoverOmnisearchBody(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.weight(1f),
                                             )
-                                            Icon(
-                                                imageVector = if (showOtherSources) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                            ExpandChevronIcon(
+                                                expanded = showOtherSources,
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -2160,6 +2164,7 @@ private fun CatalogCompactTopBar(
     showMenu: Boolean,
     onToggleMenu: (Boolean) -> Unit,
     sourcesEditing: Boolean,
+    sourcesMenuExpanded: Boolean,
     onToggleSourcesMenu: (Boolean) -> Unit,
     sourcesMenu: @Composable () -> Unit,
     onSetSourcesEditing: (Boolean) -> Unit,
@@ -2325,10 +2330,10 @@ private fun CatalogCompactTopBar(
                             onClick = { onToggleSourcesMenu(true) },
                             modifier = Modifier.testTag("sources-more-button"),
                         ) {
-                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                            MoreActionIcon(expanded = sourcesMenuExpanded, contentDescription = stringResource(CoreR.string.more))
                         }
                         else -> GlassIconButton(onClick = { onToggleMenu(true) }) {
-                            Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                            MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                         }
                     }
                 }

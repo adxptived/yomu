@@ -1,5 +1,6 @@
 package app.yomu.feature.reader
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.rememberActionMotion
 import app.yomu.core.ui.components.BookmarkAnimatedIcon
 import app.yomu.core.ui.components.MotionContent
@@ -1375,8 +1376,11 @@ fun ReaderScreen(
                                     .glassFinishedPress(zoomInteraction, GlassFinishRole.Tool, backdrop?.let { GlassBackdrop.Capture(it) } ?: GlassBackdrop.AlreadyBlurred),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(zoomIcon, zoomLabel, Modifier.size(22.dp),
-                                        tint = if (zoomLocked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    ResultIcon(
+                                        zoomLocked, Icons.Filled.Lock, Icons.Filled.LockOpen, zoomLabel, Modifier.size(22.dp),
+                                        onTint = MaterialTheme.colorScheme.primary,
+                                        offTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -1459,6 +1463,7 @@ fun ReaderScreen(
                                 bookmarked = bookmarkedHere,
                                 autoScroll = autoScroll,
                                 actions = barActions,
+                                moreExpanded = sheet == ReaderSheet.MORE,
                                 onMore = { sheet = ReaderSheet.MORE },
                                 onBarAction = { action ->
                                     when (action) {
@@ -1851,6 +1856,7 @@ private fun ReaderBottomBar(
     bookmarked: Boolean,
     autoScroll: Boolean,
     actions: List<ReaderBarAction>,
+    moreExpanded: Boolean,
     onMore: () -> Unit,
     onBarAction: (ReaderBarAction) -> Unit,
 ) {
@@ -1878,7 +1884,7 @@ private fun ReaderBottomBar(
                 diameter = diameter,
                 backdrop = material,
                 onAction = onMore,
-                action = { Icon(ActionIcons.More, stringResource(CoreR.string.more)) },
+                action = { MoreActionIcon(expanded = moreExpanded, contentDescription = stringResource(CoreR.string.more)) },
                 underlay = Modifier.paperPanel(preview, CircleShape, paper),
                 panelShape = MaterialTheme.shapes.extraLarge,
                 panelSpacing = Dimens.s,

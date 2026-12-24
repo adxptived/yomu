@@ -1,6 +1,8 @@
 package app.yomu.feature.editor
 
 import androidx.compose.animation.animateColorAsState
+import app.yomu.core.ui.components.SearchCloseMorphIcon
+import app.yomu.core.ui.components.ExpandVisibility
 import app.yomu.core.ui.components.motionSpec
 import androidx.compose.animation.core.tween
 import app.yomu.core.ui.components.turnOnChange
@@ -33,6 +35,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.automirrored.filled.FormatAlignRight
 import androidx.compose.material.icons.automirrored.filled.FormatIndentDecrease
@@ -204,12 +207,21 @@ internal fun VisualEditorScreen(
                     actions = {
                         HistoryAction(Icons.AutoMirrored.Filled.Undo, stringResource(CoreR.string.undo), true, -12f) { command("undo") }
                         HistoryAction(Icons.AutoMirrored.Filled.Redo, stringResource(R.string.editor_redo), true, 12f) { command("redo") }
-                        GlassIconButton(onClick = { finding = !finding; if (!finding) webView?.clearMatches() }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
+                        GlassIconButton(onClick = {
+                            finding = !finding
+                            if (!finding) webView?.clearMatches()
+                            else if (query.isNotEmpty()) webView?.findAllAsync(query)
+                        }) {
+                            SearchCloseMorphIcon(
+                                isClose = finding,
+                                contentDescription = stringResource(if (finding) CoreR.string.close else CoreR.string.search),
+                            )
+                        }
                         GlassIconButton(onClick = { if (changed) save(openSource = true) else onSource() }) { Icon(Icons.Default.Code, stringResource(R.string.editor_edit_source)) }
                         GlassIconButton(enabled = changed, onClick = { save(openSource = false) }) { Icon(ActionIcons.Check, stringResource(CoreR.string.save)) }
                     },
                 )
-                if (finding) {
+                ExpandVisibility(visible = finding) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         GlassTextField(
                             value = query,
@@ -225,7 +237,11 @@ internal fun VisualEditorScreen(
                         Text(if (query.isEmpty()) "" else "${found.first}/${found.second}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp))
                         GlassIconButton(onClick = { webView?.findNext(false) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.editor_find_prev)) }
                         GlassIconButton(onClick = { webView?.findNext(true) }, enabled = found.second > 0) { Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.editor_find_next)) }
-                        GlassIconButton(onClick = { finding = false; query = ""; webView?.clearMatches() }) { Icon(ActionIcons.Close, stringResource(CoreR.string.close)) }
+                        if (query.isNotEmpty()) {
+                            GlassIconButton(onClick = { query = ""; found = 0 to 0; webView?.clearMatches() }) {
+                                Icon(Icons.AutoMirrored.Filled.Backspace, stringResource(CoreR.string.clear))
+                            }
+                        }
                     }
                 }
                 Surface(color = androidx.compose.ui.graphics.Color.Transparent) {

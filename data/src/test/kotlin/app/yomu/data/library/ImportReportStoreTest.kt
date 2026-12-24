@@ -80,6 +80,21 @@ class ImportReportStoreTest {
     }
 
     @Test
+    fun constructionDoesNotReadFilesBeforeLibrarySubscribes() = runBlocking {
+        var reads = 0
+        val tracked = object : android.content.ContextWrapper(context) {
+            override fun getFilesDir(): File {
+                reads++
+                return super.getFilesDir()
+            }
+        }
+        val store = ImportReportStore(tracked)
+        assertEquals(0, reads)
+        store.latest.first()
+        assertTrue(reads > 0)
+    }
+
+    @Test
     fun `the report survives a new store instance`() = runBlocking {
         val store = ImportReportStore(context)
         store.save(report())

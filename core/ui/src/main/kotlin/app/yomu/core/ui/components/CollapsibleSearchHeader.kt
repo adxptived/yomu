@@ -109,7 +109,7 @@ fun CollapsibleSearchHeaderRows(
     val reduceMotion = LocalReduceMotion.current
     val progress = animateFloatAsState(
         targetValue = if (compact) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(CollapsibleSearchMs, easing = LinearEasing),
+        animationSpec = if (reduceMotion) snap() else YomuMotion.spatialSpring(),
         label = "collapsible-search-header",
     )
     val collapsed by remember(progress) { derivedStateOf { progress.value >= 0.7f } }

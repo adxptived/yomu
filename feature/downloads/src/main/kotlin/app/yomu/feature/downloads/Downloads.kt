@@ -1,5 +1,7 @@
 package app.yomu.feature.downloads
 
+import app.yomu.core.ui.components.PlayPauseMorphIcon
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ExpandVisibility
 import android.content.Context
 import android.net.Uri
@@ -304,7 +306,7 @@ fun DownloadsActions(viewModel: DownloadsViewModel) {
     val hasFinished = s?.finished?.isNotEmpty() == true
     if (hasPending || hasFinished) {
         Box {
-            GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+            GlassIconButton(onClick = { showMenu = true }) { MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more)) }
             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                 if (hasFinished) {
                     YomuMenuItem(
@@ -502,7 +504,7 @@ private fun GroupHeader(title: String, items: List<DownloadItem>, vm: DownloadsV
         }
         GlassIconButton(onClick = { vm.moveToTop(items) }) { Icon(Icons.Filled.VerticalAlignTop, stringResource(R.string.downloads_move_to_top)) }
         Box {
-            GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+            GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }
             YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
                 if (items.any { it.status == DownloadStatus.QUEUED }) {
                     YomuMenuItem(text = stringResource(R.string.downloads_pause), icon = Icons.Filled.Pause, onClick = {
@@ -653,12 +655,17 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 },
                 primaryAction = {
                     when (item.status) {
-                        DownloadStatus.RUNNING, DownloadStatus.QUEUED ->
-                            GlassIconButton(onClick = { vm.pause(listOf(item)) }) { Icon(Icons.Filled.Pause, stringResource(R.string.downloads_pause)) }
-                        DownloadStatus.PAUSED ->
-                            GlassIconButton(onClick = { vm.resume(listOf(item)) }) {
-                                Icon(Icons.Filled.PlayArrow, stringResource(R.string.downloads_resume))
+                        DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED -> {
+                            val paused = item.status == DownloadStatus.PAUSED
+                            GlassIconButton(onClick = {
+                                if (paused) vm.resume(listOf(item)) else vm.pause(listOf(item))
+                            }) {
+                                PlayPauseMorphIcon(
+                                    playing = !paused,
+                                    contentDescription = stringResource(if (paused) R.string.downloads_resume else R.string.downloads_pause),
+                                )
                             }
+                        }
                         DownloadStatus.FAILED ->
                             GlassIconButton(onClick = { vm.resume(listOf(item)) }) { Icon(ActionIcons.Refresh, stringResource(CoreR.string.retry)) }
                         else -> Unit
@@ -667,7 +674,7 @@ private fun DownloadRow(item: DownloadItem, vm: DownloadsViewModel, label: Strin
                 secondaryAction = { compact ->
                     if (compact || item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.PAUSED) {
                         Box {
-                            GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                            GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }
                             YomuDropdownMenu(menu, onDismissRequest = { menu = false }) {
                                 if (item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.PAUSED) {
                                     YomuMenuItem(

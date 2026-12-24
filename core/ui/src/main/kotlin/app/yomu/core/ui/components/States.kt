@@ -503,14 +503,14 @@ private fun shimmerPhase(): State<Float> = rememberInfiniteTransition(label = "s
 /** All placeholders in a screen share a clock, including items entering a lazy viewport. */
 @Composable
 fun SkeletonGroup(content: @Composable () -> Unit) {
-    val phase = if (LocalReduceMotion.current) null else LocalShimmer.current ?: shimmerPhase()
+    val phase = if (!repeatingMotionEnabled()) null else LocalShimmer.current ?: shimmerPhase()
     CompositionLocalProvider(LocalShimmer provides phase, content = content)
 }
 
 @Composable
 fun SkeletonBox(modifier: Modifier, base: Color = MaterialTheme.colorScheme.surfaceVariant) {
     val clipped = modifier.clip(MaterialTheme.shapes.small)
-    if (LocalReduceMotion.current) {
+    if (!repeatingMotionEnabled()) {
         Box(clipped.background(base.copy(alpha = base.alpha * 0.72f)))
         return
     }

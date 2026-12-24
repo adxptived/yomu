@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSyncBaseEntity::class, AudioSubscriptionEntity::class,
         GlossaryEntryEntity::class, IndexedTextEntity::class, IndexedTextFts::class,
         HubFeedCacheEntity::class, RemoteBookBindingEntity::class,
+        RatingTierEntity::class, WorkRatingEntity::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 abstract class YomuDatabase : RoomDatabase() {
@@ -45,6 +46,7 @@ abstract class YomuDatabase : RoomDatabase() {
     abstract fun indexedText(): IndexedTextDao
     abstract fun hubFeedCache(): HubFeedCacheDao
     abstract fun remoteBookBindings(): RemoteBookBindingDao
+    abstract fun ratings(): RatingDao
 
     companion object {
         const val NAME = "yomu.db"
@@ -360,12 +362,54 @@ abstract class YomuDatabase : RoomDatabase() {
             }
         }
 
+        /** 23 → 24: customizable rating tiers and normalized 0..100 work ratings. */
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `rating_tiers` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`colorArgb` INTEGER NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_rating_tiers_position` ON `rating_tiers` (`position`)")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `work_ratings` (" +
+                        "`workKey` TEXT NOT NULL, " +
+                        "`bookId` INTEGER, " +
+                        "`catalogItemId` INTEGER, " +
+                        "`score100` INTEGER NOT NULL, " +
+                        "`tierId` INTEGER, " +
+                        "`tierPosition` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`workKey`), " +
+                        "FOREIGN KEY(`tierId`) REFERENCES `rating_tiers`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_ratings_bookId` ON `work_ratings` (`bookId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_ratings_catalogItemId` ON `work_ratings` (`catalogItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_work_ratings_tierId` ON `work_ratings` (`tierId`)")
+                val now = System.currentTimeMillis()
+                db.execSQL("INSERT INTO `rating_tiers` (`name`, `colorArgb`, `position`, `createdAt`) VALUES ('S', ${0xFFFF6B6B.toInt()}, 0, $now)")
+                db.execSQL("INSERT INTO `rating_tiers` (`name`, `colorArgb`, `position`, `createdAt`) VALUES ('A', ${0xFFFF9F43.toInt()}, 1, $now)")
+                db.execSQL("INSERT INTO `rating_tiers` (`name`, `colorArgb`, `position`, `createdAt`) VALUES ('B', ${0xFFFECA57.toInt()}, 2, $now)")
+                db.execSQL("INSERT INTO `rating_tiers` (`name`, `colorArgb`, `position`, `createdAt`) VALUES ('C', ${0xFF54A0FF.toInt()}, 3, $now)")
+                db.execSQL("INSERT INTO `rating_tiers` (`name`, `colorArgb`, `position`, `createdAt`) VALUES ('D', ${0xFFA29BFE.toInt()}, 4, $now)")
+                // Backfill existing 1..5 star ratings from books into normalized 0..100 work_ratings.
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `work_ratings` (`workKey`, `bookId`, `catalogItemId`, `score100`, `tierId`, `tierPosition`, `updatedAt`) " +
+                        "SELECT 'book:' || id, id, NULL, MIN(100, MAX(0, rating * 20)), NULL, 0, CASE WHEN metaUpdatedAt > 0 THEN metaUpdatedAt ELSE $now END " +
+                        "FROM books WHERE rating > 0",
+                )
+            }
+        }
+
         val MIGRATIONS: Array<Migration> =
             arrayOf(
                 MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
                 MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
                 MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
-                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23,
+                MIGRATION_19_20, MIGRATION_20_21, MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
             )
     }
 }

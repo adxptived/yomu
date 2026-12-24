@@ -22,8 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import app.yomu.core.ui.components.VisibilitySlashIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.TopBarTitle
 import app.yomu.core.ui.components.YomuDialog
@@ -149,7 +148,7 @@ internal fun TypesetScreen(viewModel: EditorViewModel, s: MangaState, index: Int
                             Icon(Icons.Default.Crop, stringResource(R.string.editor_typeset_area), tint = if (drawing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         GlassIconButton(onClick = { showResult = !showResult; drawing = false }, enabled = blocks.isNotEmpty()) {
-                            Icon(if (showResult) Icons.Default.VisibilityOff else Icons.Default.Visibility, stringResource(R.string.editor_typeset_preview))
+                            VisibilitySlashIcon(hidden = showResult, contentDescription = stringResource(R.string.editor_typeset_preview))
                         }
                         GlassIconButton(onClick = { viewModel.applyTypeset(index, blocks); onClose() }, enabled = blocks.any { it.text.isNotBlank() } && !busy) {
                             Icon(ActionIcons.Check, stringResource(R.string.editor_typeset_apply))

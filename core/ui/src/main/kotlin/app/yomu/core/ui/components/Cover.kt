@@ -11,7 +11,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -47,6 +46,7 @@ import app.yomu.core.ui.theme.yomuAccentContentColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -124,7 +124,7 @@ fun CoverImage(
     }
     var loaded by remember(model, revision) { mutableStateOf(false) }
     val currentOnAspectMeasured by rememberUpdatedState(onAspectMeasured)
-    BoxWithConstraints(
+    Box(
         modifier
             .aspectRatio(effectiveAspect.coerceAtLeast(0.1f))
             .clip(MaterialTheme.shapes.small),
@@ -135,31 +135,10 @@ fun CoverImage(
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer))
         } else {
             BookCoverFallback(title)
-            if (maxWidth < 80.dp) {
-                Text(
-                    text = coverInitials(title),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            } else {
-                val breakableTitle = remember(title) {
-                    title.take(60).replace("-", "-\u200B").replace("_", "_\u200B")
-                }
-                Text(
-                    text = breakableTitle,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge.copy(hyphens = Hyphens.None),
-                    textAlign = TextAlign.Center,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(Dimens.s),
-                )
-            }
+            CoverFallbackLabel(title)
         }
         if (showImage && !blocked) {
-            key(model, revision) {
+            key(revision) {
                 AsyncImage(
                     model = model,
                     contentDescription = null,
@@ -186,6 +165,47 @@ fun CoverImage(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+        }
+    }
+}
+
+/**
+ * Picks initials vs full title at layout time without SubcomposeLayout (`BoxWithConstraints`),
+ * keeping cover scrolling in grids and carousels free of measure-time subcompositions.
+ */
+@Composable
+private fun CoverFallbackLabel(title: String) {
+    val initials = remember(title) { coverInitials(title) }
+    val breakableTitle = remember(title) {
+        title.take(60).replace("-", "-\u200B").replace("_", "_\u200B")
+    }
+    Layout(
+        content = {
+            Text(
+                text = initials,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+            Text(
+                text = breakableTitle,
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(hyphens = Hyphens.None),
+                textAlign = TextAlign.Center,
+                maxLines = 4,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(Dimens.s),
+            )
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+        val narrow = constraints.maxWidth < 80.dp.roundToPx()
+        val chosen = measurables[if (narrow) 0 else 1].measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        layout(w, h) {
+            chosen.placeRelative((w - chosen.width) / 2, (h - chosen.height) / 2)
         }
     }
 }

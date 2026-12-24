@@ -64,6 +64,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.startKoin
@@ -223,14 +224,17 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             settings.dnsProvider.flow.collect { value -> clients.dnsProvider = app.yomu.core.network.DohProvider.of(value) }
         }
-        // Register favorite cover hosts/clients once extension and plugin scanning finishes so cold restarts resolve covers.
-        appScope.launch {
+        // Share one lightweight URL query between header registration and the delayed disk warm-up.
+        val favoriteCovers = appScope.async(Dispatchers.IO) {
             runCatching {
                 val catalog = get<CatalogRepository>()
                 val sourceManager = get<SourceManager>()
                 sourceManager.ready.first { it }
-                catalog.observeFavorites().first().forEach { catalog.rememberCoverHeaders(it.sourceId, it.coverUrl) }
-            }.onFailure { Timber.w(it, "Registering favorite cover headers failed") }
+                catalog.registerFavoriteCovers()
+            }.getOrElse {
+                Timber.w(it, "Registering favorite cover headers failed")
+                emptyList()
+            }
         }
         // Invalidate persisted Discover hub shelves whenever a source is uninstalled or removed after startup.
         appScope.launch(Dispatchers.IO) {
@@ -256,8 +260,9 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
         appScope.launch {
             delay(COVER_WARMUP_DELAY_MS)
             runCatching {
+                val covers = favoriteCovers.await()
                 if (settings.hideCovers.flow.first()) return@runCatching
-                CoverCache.warm(this@YomuApp, get<CatalogRepository>().observeFavorites().first().map { it.coverUrl })
+                CoverCache.warm(this@YomuApp, covers)
             }.onFailure { Timber.w(it, "Warming covers failed") }
         }
     }

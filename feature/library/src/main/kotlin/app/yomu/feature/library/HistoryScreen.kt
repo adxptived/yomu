@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.asFastScrollTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -53,7 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -71,7 +71,6 @@ import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.BookListItem
-import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ConfirmDialog
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.GlassFinishRole
@@ -79,7 +78,7 @@ import app.yomu.core.ui.components.GlassIconButton
 import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.RadialAction
 import app.yomu.core.ui.components.RadialMenu
-import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.SearchableBarTitle
 import app.yomu.core.ui.components.SkeletonList
 import app.yomu.core.ui.components.SwipeAction
 import app.yomu.core.ui.components.SwipeActionsBox
@@ -187,10 +186,8 @@ fun HistoryScreen(
             GlassTopBarBackground(topBarBackdrop) { TopAppBar(
                 colors = glassTopBarColors(),
                 scrollBehavior = scroll,
-                title = { TopBarTitle(stringResource(R.string.history_title)) },
-                actions = {
-                    GlassIconButton(onClick = onOpenStats) { Icon(Icons.Outlined.BarChart, stringResource(R.string.history_stats)) }
-                    HistoryActions(viewModel, searching, onSearching = { searching = it })
+                title = {
+                    HistoryHeader(viewModel, searching, { searching = it }, onOpenStats)
                 },
             ) }
         },
@@ -198,8 +195,6 @@ fun HistoryScreen(
         TopLevelBody(padding, Modifier.fillMaxSize().hazeSource(topBarBackdrop), drawBehindTopBar = true) {
             HistoryPane(
                 viewModel = viewModel,
-                searching = searching,
-                onSearching = { searching = it },
                 snackbar = snackbar,
                 onOpenBook = onOpenBook,
                 onBookDetails = onBookDetails,
@@ -213,16 +208,45 @@ fun HistoryScreen(
     }
 }
 
-/** Search and "Clear history" for the top bar of the history (its own screen or the History tab of the profile). */
+/** Keep the filter strip and the visible session anchored while the title turns into the editor. */
 @Composable
-fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching: (Boolean) -> Unit) {
-    if (searching) return
+fun HistoryHeader(
+    viewModel: HistoryViewModel,
+    searching: Boolean,
+    onSearching: (Boolean) -> Unit,
+    onOpenStats: () -> Unit,
+    statsLabel: String = stringResource(R.string.history_stats),
+) {
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val close = {
+        viewModel.query.value = ""
+        onSearching(false)
+    }
+    BackHandler(enabled = searching, onBack = close)
+    SearchableBarTitle(
+        searching = searching,
+        onOpen = { onSearching(true) },
+        onClose = close,
+        query = query,
+        onQueryChange = { viewModel.query.value = it },
+        placeholder = stringResource(R.string.history_search),
+        title = { TopBarTitle(stringResource(R.string.history_title)) },
+        beforeSearch = {
+            GlassIconButton(onClick = onOpenStats) {
+                Icon(Icons.Outlined.BarChart, statsLabel)
+            }
+        },
+        actions = { HistoryMenu(viewModel) },
+    )
+}
+
+@Composable
+private fun HistoryMenu(viewModel: HistoryViewModel) {
     val days by viewModel.days.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
-    GlassIconButton(onClick = { onSearching(true) }) { Icon(ActionIcons.Search, stringResource(CoreR.string.search)) }
     Box {
-        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.history_clear_all),
@@ -246,15 +270,13 @@ fun HistoryActions(viewModel: HistoryViewModel, searching: Boolean, onSearching:
 }
 
 /**
- * The history list without a top bar: the search field while [searching], today's goal ([showToday]) and the days.
+ * The history list without a top bar: today's goal ([showToday]) and the days.
  * Lists leave room for the floating navigation bar when it is drawn over them.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HistoryPane(
     viewModel: HistoryViewModel,
-    searching: Boolean,
-    onSearching: (Boolean) -> Unit,
     snackbar: SnackbarHostState,
     onOpenBook: (Long) -> Unit,
     onBookDetails: (Long) -> Unit,
@@ -332,25 +354,8 @@ fun HistoryPane(
         )
     }
 
-    val searchFocus = remember { FocusRequester() }
-    val closeSearch = {
-        viewModel.query.value = ""
-        onSearching(false)
-    }
-    BackHandler(enabled = searching, onBack = closeSearch)
-
     Column(modifier.fillMaxSize().radialHost(wheel)) {
         var typeFilter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
-        SearchTransition(searching, searchFocus) { active ->
-            if (active) CancelableSearchField(
-                query = query,
-                onQueryChange = { viewModel.query.value = it },
-                placeholder = stringResource(R.string.history_search),
-                focusRequester = searchFocus,
-                onCancel = closeSearch,
-                modifier = Modifier.padding(start = Dimens.l, end = Dimens.l, top = topInset + Dimens.s, bottom = Dimens.s),
-            )
-        }
         val rawList = days
         val list = remember(rawList, typeFilter) {
             when (typeFilter) {
@@ -360,14 +365,13 @@ fun HistoryPane(
                 else -> rawList
             }
         }
-        val contentTop = if (searching) 0.dp else topInset
         if (!rawList.isNullOrEmpty()) {
             Row(
                 Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState(), overscrollEffect = null)
                     .padding(horizontal = Dimens.l, vertical = Dimens.xs)
-                    .padding(top = if (searching) 0.dp else contentTop),
+                    .padding(top = topInset),
                 horizontalArrangement = Arrangement.spacedBy(Dimens.s),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -386,7 +390,7 @@ fun HistoryPane(
                 }
             }
         }
-        val listContentTop = if (rawList.isNullOrEmpty()) contentTop else 0.dp
+        val listContentTop = if (rawList.isNullOrEmpty()) topInset else 0.dp
         when {
             list == null -> SkeletonList(Modifier.padding(top = listContentTop))
             list.isEmpty() && query.isBlank() && typeFilter == "all" -> EmptyState(
@@ -566,7 +570,7 @@ private fun HistoryRow(
         modifier = modifier,
         trailing = {
             Box {
-                GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }
                 YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     YomuMenuItem(
                         text = stringResource(if (item.bookId != null) R.string.history_book_details else R.string.history_open_title),

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Icon
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.YomuProgressBar
 import app.yomu.core.ui.components.YomuListItem
 import androidx.compose.material3.MaterialTheme
@@ -188,7 +189,7 @@ fun DictionariesScreen(viewModel: DictionariesViewModel, onBack: () -> Unit) {
                             trailingContent = {
                                 Box {
                                     GlassIconButton(onClick = { rowMenu = true }) {
-                                        Icon(ActionIcons.More, stringResource(UiR.string.more))
+                                        MoreActionIcon(expanded = rowMenu, contentDescription = stringResource(UiR.string.more))
                                     }
                                     ExpressiveMenu(
                                         expanded = rowMenu,

@@ -8,8 +8,10 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.rememberActionMotion
 import app.yomu.core.ui.components.yomuAnimateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.draw.clipToBounds
 import app.yomu.core.ui.components.motionSpec
@@ -76,7 +78,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteForever
@@ -128,6 +136,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -138,6 +147,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -268,6 +279,14 @@ private fun rememberCoverFile(path: String?): Any? = remember(path) { path?.let(
  */
 class OnlineLibrary(val pane: @Composable (SnackbarHostState, String, Dp, LazyGridState) -> Unit)
 
+/** Prime the same cached Paging stream when another destination is the startup tab. */
+@Composable
+fun PrepareLibraryData(viewModel: LibraryViewModel) {
+    viewModel.paged.collectAsLazyPagingItems()
+    viewModel.onlineResults.collectAsStateWithLifecycle()
+    viewModel.continueItems.collectAsStateWithLifecycle()
+}
+
 private const val TAB_ALL = "all"
 private const val TAB_ONLINE = "online"
 
@@ -340,8 +359,6 @@ fun LibraryScreen(
     var showImport by rememberSaveable { mutableStateOf(false) }
     var showAudioLink by rememberSaveable { mutableStateOf(false) }
     var showSubscriptions by rememberSaveable { mutableStateOf(false) }
-    val audioSubscriptions by viewModel.audioSubscriptions.collectAsStateWithLifecycle()
-    val refreshingSubscriptions by viewModel.refreshingSubscriptions.collectAsStateWithLifecycle()
     var showSaveShelf by rememberSaveable { mutableStateOf(false) }
     var showDisplay by rememberSaveable { mutableStateOf(false) }
     var showMenu by rememberSaveable { mutableStateOf(false) }
@@ -650,7 +667,7 @@ fun LibraryScreen(
                                                 viewModel.setSearch("")
                                             },
                                         )
-                                        if (search.isBlank() && recentLibrarySearches.isNotEmpty()) {
+                                        ExpandVisibility(searching && search.isBlank() && recentLibrarySearches.isNotEmpty()) {
                                             androidx.compose.foundation.layout.FlowRow(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -679,7 +696,7 @@ fun LibraryScreen(
                                     onDownloads = onOpenDownloads,
                                 ) {
                                     Box {
-                                        GlassIconButton(onClick = { showMenu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                                        GlassIconButton(onClick = { showMenu = true }) { MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more)) }
                                         YomuDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                                             YomuMenuItem(
                                                 text = stringResource(R.string.library_import),
@@ -760,7 +777,9 @@ fun LibraryScreen(
                     { key -> key.toLongOrNull()?.let { id -> tabActions = collections.firstOrNull { it.id == id } } }
                 }
                 val onAddTab: () -> Unit = remember { { newTab = true } }
-                val pillTabModifier = remember { Modifier.padding(bottom = Dimens.xs).libraryTabEdges() }
+                val pillTabModifier = remember(searching) {
+                    Modifier.padding(bottom = if (searching) 0.dp else Dimens.xs).libraryTabEdges()
+                }
                 PillTabRow(
                     tabs = tabs,
                     selected = selectedKey,
@@ -772,19 +791,16 @@ fun LibraryScreen(
                 )
                 ExpandVisibility(searching && !selecting) {
                     LibrarySearchTools(
+                        viewModel = viewModel,
+                        filter = filter,
+                        types = types,
+                        activeFilters = activeFilters,
                         query = search,
                         resultCount = resultCount,
-                        onInsertToken = { token ->
-                            val next = when {
-                                search.isBlank() -> token
-                                search.endsWith(" ") || search.endsWith("(") -> search + token
-                                else -> "$search $token"
-                            }
-                            viewModel.setSearch(next)
-                        },
+                        onOpenDisplay = if (inOnline) null else ({ showDisplay = true }),
                     )
                 }
-                ExpandVisibility(!inOnline && !selecting && activeFilters > 0) {
+                ExpandVisibility(!inOnline && !selecting && !searching && activeFilters > 0) {
                     ActiveFilters(filter, types, viewModel)
                 }
                 if (!inOnline && !selecting && !searching) {
@@ -871,12 +887,16 @@ fun LibraryScreen(
                                 .padding(horizontal = Dimens.s, vertical = Dimens.xs),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BulkActionLabeled(Icons.Default.Bookmarks, stringResource(R.string.library_to_collection), Modifier.weight(1f)) {
+                            BulkActionLabeled({ Icon(Icons.Default.Bookmarks, null, it) }, stringResource(R.string.library_to_collection), Modifier.weight(1f)) {
                                 viewModel.pickTabsForBooks(selection)
                             }
-                            BulkActionLabeled(Icons.Default.DoneAll, stringResource(R.string.library_status), Modifier.weight(1f)) { bulkStatus = true }
+                            BulkActionLabeled({ Icon(Icons.Default.DoneAll, null, it) }, stringResource(R.string.library_status), Modifier.weight(1f)) { bulkStatus = true }
                             Box(Modifier.weight(1f)) {
-                                BulkActionLabeled(ActionIcons.More, stringResource(CoreR.string.more), Modifier.fillMaxWidth()) { bulkMenu = true }
+                                BulkActionLabeled(
+                                    icon = { MoreActionIcon(bulkMenu, null, it) },
+                                    label = stringResource(CoreR.string.more),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { bulkMenu = true }
                                 YomuDropdownMenu(expanded = bulkMenu, onDismissRequest = { bulkMenu = false }) {
                                     YomuMenuItem(
                                         text = stringResource(R.string.library_add_favorite),
@@ -1145,6 +1165,8 @@ fun LibraryScreen(
         }
     }
     if (showSubscriptions) {
+        val audioSubscriptions by viewModel.audioSubscriptions.collectAsStateWithLifecycle()
+        val refreshingSubscriptions by viewModel.refreshingSubscriptions.collectAsStateWithLifecycle()
         PodcastSubscriptionsSheet(
             subscriptions = audioSubscriptions,
             refreshingIds = refreshingSubscriptions,
@@ -1241,11 +1263,14 @@ fun LibraryScreen(
         RadialMenu(state = w, dragSelect = wheel.dragSelect, onDismiss = wheel::dismiss)
     }
     ratingRequest?.let { ids ->
-        RatingDialog(
+        val singleId = ids.singleOrNull()
+        app.yomu.core.ui.components.RatingDialog(
             title = ratingTitle.ifBlank { pluralStringResource(R.plurals.library_selected, ids.size, ids.size) },
             current = ratingCurrent,
-            onRate = { viewModel.setRating(ids, it); ratingRequest = null },
+            onRate = { viewModel.setRating(ids, it) },
             onDismiss = { ratingRequest = null },
+            workKey = singleId?.let { "book:$it" },
+            bookId = singleId,
         )
     }
     statusBook?.let { book ->
@@ -1337,49 +1362,168 @@ fun LibraryScreen(
 
 @Composable
 private fun LibrarySearchTools(
+    viewModel: LibraryViewModel,
+    filter: LibraryFilter,
+    types: Set<FormatGroup>,
+    activeFilters: Int,
     query: String,
     resultCount: Int?,
-    onInsertToken: (String) -> Unit,
+    onOpenDisplay: (() -> Unit)?,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = Dimens.l, vertical = Dimens.xs),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (resultCount != null) {
-                Text(stringResource(R.string.library_matches, resultCount), style = MaterialTheme.typography.labelMedium)
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val haptic = rememberHaptic()
+    var typeMenu by remember { mutableStateOf(false) }
+    var statusMenu by remember { mutableStateOf(false) }
+    var tagMenu by remember { mutableStateOf(false) }
+
+    val hideFinishedActive = filter.statuses == unfinishedStatuses
+    val explicitStatuses = if (hideFinishedActive) emptySet() else filter.statuses
+    val typeLabel = when {
+        types.isEmpty() -> stringResource(R.string.library_type)
+        types.size == 1 -> stringResource(types.first().label())
+        else -> "${stringResource(R.string.library_type)} (${types.size})"
+    }
+    val statusLabel = when {
+        explicitStatuses.isEmpty() -> stringResource(R.string.library_status)
+        explicitStatuses.size == 1 -> stringResource(explicitStatuses.first().label())
+        else -> "${stringResource(R.string.library_status)} (${explicitStatuses.size})"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val tuck = 8.dp.roundToPx()
+                layout(placeable.width, (placeable.height - tuck).coerceAtLeast(0)) {
+                    placeable.placeRelative(0, -tuck)
+                }
             }
-            SEARCH_QUICK_TOKENS.forEach { token ->
-                GlassPill(onClick = { onInsertToken(token) }) {
+            .horizontalScroll(rememberScrollState())
+            .padding(start = Dimens.l, end = Dimens.l, bottom = Dimens.xxs),
+        horizontalArrangement = Arrangement.spacedBy(Dimens.xs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (resultCount != null && (query.isNotBlank() || activeFilters > 0)) {
+            AnimatedCountLabel(
+                count = resultCount,
+                formatted = stringResource(R.string.library_matches, resultCount),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = Dimens.xs),
+            )
+        }
+        if (onOpenDisplay != null) {
+            YomuFilterChip(
+                selected = activeFilters > 0,
+                onClick = { haptic.tick(); onOpenDisplay() },
+                leadingIcon = { Icon(ActionIcons.Adjust, null, Modifier.size(16.dp)) },
+                label = {
                     Text(
-                        text = token,
-                        style = MaterialTheme.typography.labelMedium,
+                        if (activeFilters > 0) "${stringResource(R.string.library_filter)} ($activeFilters)"
+                        else stringResource(R.string.library_filter),
                         maxLines = 1,
-                        modifier = Modifier.padding(horizontal = Dimens.m, vertical = Dimens.xs),
+                    )
+                },
+            )
+        }
+        Box {
+            YomuFilterChip(
+                selected = types.isNotEmpty(),
+                onClick = { haptic.tick(); typeMenu = true },
+                leadingIcon = { Icon(Icons.Outlined.Category, null, Modifier.size(16.dp)) },
+                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
+                label = { Text(typeLabel, maxLines = 1) },
+            )
+            YomuDropdownMenu(expanded = typeMenu, onDismissRequest = { typeMenu = false }) {
+                FormatGroup.entries.forEach { group ->
+                    val chosen = group in types
+                    YomuMenuItem(
+                        text = stringResource(group.label()),
+                        icon = group.formatIcon(),
+                        selected = chosen,
+                        onClick = {
+                            haptic.tick()
+                            viewModel.toggleGroup(group)
+                            typeMenu = false
+                        },
                     )
                 }
             }
         }
-        if (query.isNotBlank()) LibrarySearchHint()
+        Box {
+            YomuFilterChip(
+                selected = explicitStatuses.isNotEmpty(),
+                onClick = { haptic.tick(); statusMenu = true },
+                leadingIcon = { Icon(Icons.Outlined.Flag, null, Modifier.size(16.dp)) },
+                trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
+                label = { Text(statusLabel, maxLines = 1) },
+            )
+            YomuDropdownMenu(expanded = statusMenu, onDismissRequest = { statusMenu = false }) {
+                ReadingStatus.entries.forEach { st ->
+                    val chosen = st in explicitStatuses
+                    YomuMenuItem(
+                        text = stringResource(st.label()),
+                        icon = st.statusIcon(),
+                        selected = chosen,
+                        onClick = {
+                            haptic.tick()
+                            viewModel.toggleStatus(st)
+                            statusMenu = false
+                        },
+                    )
+                }
+            }
+        }
+        if (tags.isNotEmpty()) {
+            Box {
+                YomuFilterChip(
+                    selected = filter.tag != null,
+                    onClick = { haptic.tick(); tagMenu = true },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Label, null, Modifier.size(16.dp)) },
+                    trailingIcon = { Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(16.dp)) },
+                    label = { Text(filter.tag?.let { "#$it" } ?: stringResource(R.string.library_tags), maxLines = 1) },
+                )
+                YomuDropdownMenu(expanded = tagMenu, onDismissRequest = { tagMenu = false }) {
+                    if (filter.tag != null) {
+                        YomuMenuItem(
+                            text = stringResource(R.string.library_clear_filters),
+                            icon = ActionIcons.Close,
+                            onClick = { viewModel.setTag(null); tagMenu = false },
+                        )
+                    }
+                    tags.forEach { tag ->
+                        val chosen = filter.tag == tag
+                        YomuMenuItem(
+                            text = "#$tag",
+                            selected = chosen,
+                            onClick = {
+                                haptic.tick()
+                                viewModel.setTag(if (chosen) null else tag)
+                                tagMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        if (activeFilters > 0) {
+            YomuFilterChip(
+                selected = false,
+                onClick = { haptic.tick(); viewModel.clearFilters() },
+                leadingIcon = { Icon(ActionIcons.Close, null, Modifier.size(16.dp)) },
+                label = { Text(stringResource(CoreR.string.clear), maxLines = 1) },
+            )
+        }
     }
 }
 
-private val SEARCH_QUICK_TOKENS = listOf("genre:", "author:", "source:", "unread>0", "-tag")
-
-@Composable
-private fun LibrarySearchHint() {
-    Text(
-        stringResource(R.string.library_search_syntax_hint),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.xs),
-    )
+private fun FormatGroup.formatIcon(): ImageVector = when (this) {
+    FormatGroup.BOOKS -> Icons.Outlined.AutoStories
+    FormatGroup.PDF -> Icons.Outlined.PictureAsPdf
+    FormatGroup.COMICS -> Icons.Outlined.PhotoLibrary
+    FormatGroup.AUDIO -> Icons.Filled.Headphones
+    FormatGroup.ONLINE -> Icons.Outlined.Public
 }
 
 // The fade fits inside the row's end padding, so only tabs crossing the viewport edge fade.
@@ -1498,6 +1642,8 @@ private fun DisplaySheet(
     onDismiss: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(0) }
+    val visited = remember { mutableStateListOf(page) }
+    val reduce = LocalReduceMotion.current
     val unified by viewModel.unified.collectAsStateWithLifecycle()
     val shelfHidden by viewModel.shelfHidden.collectAsStateWithLifecycle()
     val showContinue by viewModel.showContinue.collectAsStateWithLifecycle()
@@ -1514,82 +1660,105 @@ private fun DisplaySheet(
                 if (activeFilters > 0) "$filters · $activeFilters" else filters,
             ),
             selectedIndex = page,
-            onSelect = { page = it },
+            onSelect = {
+                if (it !in visited) visited.add(it)
+                page = it
+            },
             modifier = Modifier.padding(horizontal = Dimens.l, vertical = Dimens.s),
         )
-        // Keep the tab strip at the same height for short and long pages. The sheet
-        // constrains this viewport to the available space in landscape and split screen.
-        androidx.compose.runtime.key(page) {
-            Column(
-                Modifier.fillMaxWidth().height(560.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Dimens.s),
-            ) {
-                when (page) {
-                    0 -> {
-                        FilterSection(stringResource(R.string.library_format_view)) {
-                            Choice(stringResource(R.string.library_grid_mode), grid) { viewModel.setGrid(true) }
-                            Choice(stringResource(R.string.library_list_mode), !grid) { viewModel.setGrid(false) }
+        // Keep only visited pages for the lifetime of this sheet. Returning to a page reuses its
+        // controls and scroll position. Fully hidden pages are not placed and cannot receive taps.
+        Box(Modifier.fillMaxWidth().height(560.dp)) {
+            visited.forEachIndexed { index, pane ->
+                val active = page == pane
+                val opacity = remember { Animatable(if (index == 0 || reduce) 1f else 0f) }
+                LaunchedEffect(active, reduce) {
+                    val target = if (active) 1f else 0f
+                    if (reduce) opacity.snapTo(target)
+                    else opacity.animateTo(target, tween(YomuMotion.TAB_FADE_MS, easing = YomuMotion.ScreenEase))
+                }
+                Column(
+                    Modifier.fillMaxSize()
+                        .zIndex(if (active) 1f else 0f)
+                        .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
+                        .layout { measurable, constraints ->
+                            val child = measurable.measure(constraints)
+                            layout(child.width, child.height) {
+                                if (active || (!reduce && opacity.value > 0f)) {
+                                    child.placeWithLayer(0, 0) { alpha = if (reduce) 1f else opacity.value }
+                                }
+                            }
                         }
-                        if (grid) {
-                            SheetSectionHeader(stringResource(R.string.library_columns))
-                            val columnChoices = listOf(0, 2, 3, 4, 5, 6)
-                            YomuOptions(
-                                labels = columnChoices.map { count ->
-                                    if (count == 0) stringResource(R.string.library_columns_auto) else count.toString()
-                                },
-                                selectedIndex = columnChoices.indexOf(columns).coerceAtLeast(0),
-                                onSelect = { viewModel.setColumns(columnChoices[it]) },
-                                modifier = Modifier.padding(horizontal = Dimens.l),
-                            )
-                        }
-                        SheetSectionHeader(stringResource(R.string.library_grouping))
-                        SettingsGroup {
-                            val modes = listOf(R.string.library_sections, R.string.library_unified, R.string.library_carousel)
-                            val current = if (unified) 1 else if (shelfHidden) 0 else 2
-                            modes.forEachIndexed { index, label ->
-                                if (index > 0) SheetRowDivider()
-                                PreferenceItem(
-                                    title = stringResource(label),
-                                    onClick = {
-                                        viewModel.setUnified(index == 1)
-                                        if (index != 1) viewModel.setShelfHidden(index == 0)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(Dimens.s),
+                ) {
+                    when (pane) {
+                        0 -> {
+                            FilterSection(stringResource(R.string.library_format_view)) {
+                                Choice(stringResource(R.string.library_grid_mode), grid) { viewModel.setGrid(true) }
+                                Choice(stringResource(R.string.library_list_mode), !grid) { viewModel.setGrid(false) }
+                            }
+                            if (grid) {
+                                SheetSectionHeader(stringResource(R.string.library_columns))
+                                val columnChoices = listOf(0, 2, 3, 4, 5, 6)
+                                YomuOptions(
+                                    labels = columnChoices.map { count ->
+                                        if (count == 0) stringResource(R.string.library_columns_auto) else count.toString()
                                     },
-                                    trailing = { YomuRadioButton(current == index, onClick = null) },
+                                    selectedIndex = columnChoices.indexOf(columns).coerceAtLeast(0),
+                                    onSelect = { viewModel.setColumns(columnChoices[it]) },
+                                    modifier = Modifier.padding(horizontal = Dimens.l),
                                 )
                             }
-                        }
-                        SettingsGroup {
-                            PreferenceSwitch(stringResource(R.string.library_continue), showContinue, { viewModel.setContinue(it) })
-                            SheetRowDivider()
-                            PreferenceSwitch(stringResource(R.string.library_hide_finished), filter.statuses == unfinishedStatuses, { viewModel.toggleHideFinished() })
-                        }
-                    }
-                    1 -> {
-                        FilterSection(stringResource(R.string.library_sort_by)) {
-                            LibrarySort.entries.forEach { option ->
-                                Choice(stringResource(option.label()), option == sort) { viewModel.chooseSort(option) }
+                            SheetSectionHeader(stringResource(R.string.library_grouping))
+                            SettingsGroup {
+                                val modes = listOf(R.string.library_sections, R.string.library_unified, R.string.library_carousel)
+                                val current = if (unified) 1 else if (shelfHidden) 0 else 2
+                                modes.forEachIndexed { index, label ->
+                                    if (index > 0) SheetRowDivider()
+                                    PreferenceItem(
+                                        title = stringResource(label),
+                                        onClick = {
+                                            viewModel.setUnified(index == 1)
+                                            if (index != 1) viewModel.setShelfHidden(index == 0)
+                                        },
+                                        trailing = { YomuRadioButton(current == index, onClick = null) },
+                                    )
+                                }
+                            }
+                            SettingsGroup {
+                                PreferenceSwitch(stringResource(R.string.library_continue), showContinue, { viewModel.setContinue(it) })
+                                SheetRowDivider()
+                                PreferenceSwitch(stringResource(R.string.library_hide_finished), filter.statuses == unfinishedStatuses, { viewModel.toggleHideFinished() })
                             }
                         }
-                        SheetSectionHeader(stringResource(R.string.library_sort_direction))
-                        SettingsGroup {
-                            listOf(true, false).forEach { up ->
-                                if (!up) SheetRowDivider()
-                                PreferenceItem(
-                                    title = stringResource(if (up) R.string.library_sort_ascending else R.string.library_sort_descending),
-                                    icon = if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
-                                    onClick = { viewModel.setAscending(up) },
-                                    trailing = { YomuRadioButton(ascending == up, onClick = null) },
-                                )
+                        1 -> {
+                            FilterSection(stringResource(R.string.library_sort_by)) {
+                                LibrarySort.entries.forEach { option ->
+                                    Choice(stringResource(option.label()), option == sort) { viewModel.chooseSort(option) }
+                                }
+                            }
+                            SheetSectionHeader(stringResource(R.string.library_sort_direction))
+                            SettingsGroup {
+                                listOf(true, false).forEach { up ->
+                                    if (!up) SheetRowDivider()
+                                    PreferenceItem(
+                                        title = stringResource(if (up) R.string.library_sort_ascending else R.string.library_sort_descending),
+                                        icon = if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward,
+                                        onClick = { viewModel.setAscending(up) },
+                                        trailing = { YomuRadioButton(ascending == up, onClick = null) },
+                                    )
+                                }
                             }
                         }
-                    }
-                    else -> {
-                        if (activeFilters > 0) {
-                            YomuTextButton(onClick = viewModel::clearFilters, modifier = Modifier.align(Alignment.End).padding(end = Dimens.l)) {
-                                Text(stringResource(R.string.library_reset_all))
+                        else -> {
+                            if (activeFilters > 0) {
+                                YomuTextButton(onClick = viewModel::clearFilters, modifier = Modifier.align(Alignment.End).padding(end = Dimens.l)) {
+                                    Text(stringResource(R.string.library_reset_all))
+                                }
                             }
+                            LibraryFilterChoices(viewModel)
                         }
-                        LibraryFilterChoices(viewModel)
                     }
                 }
             }
@@ -1797,7 +1966,7 @@ private fun OnlineShelf(
             trailing = {
                 Box {
                     GlassIconButton(onClick = { menu = true }) {
-                        Icon(ActionIcons.More, stringResource(CoreR.string.more), Modifier.size(20.dp))
+                        MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more), modifier = Modifier.size(20.dp))
                     }
                     YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         YomuMenuItem(
@@ -1868,7 +2037,7 @@ private fun NoBooksCard(onImport: () -> Unit) {
 }
 
 @Composable
-private fun BulkActionLabeled(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun BulkActionLabeled(icon: @Composable (Modifier) -> Unit, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val haptic = rememberHaptic()
     Column(
         modifier.heightIn(min = Dimens.touch).clip(CircleShape).clickable { haptic.confirm(); onClick() }
@@ -1877,7 +2046,7 @@ private fun BulkActionLabeled(icon: ImageVector, label: String, modifier: Modifi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, null, Modifier.size(22.dp))
+        icon(Modifier.size(22.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -2273,11 +2442,8 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        leadingIcon = if (selected) {
-            { Icon(ActionIcons.Check, null, Modifier.size(18.dp)) }
-        } else {
-            null
-        },
+        leadingIcon = { Icon(ActionIcons.Check, null, Modifier.size(18.dp)) },
+        showLeadingIconOnlyWhenSelected = true,
         shape = MaterialTheme.shapes.small,
     )
 }

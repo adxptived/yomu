@@ -1,5 +1,6 @@
 package app.yomu.feature.annotations
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.asFastScrollTarget
 import app.yomu.core.ui.components.TopBarTitle
@@ -63,7 +64,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -83,7 +83,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.yomu.core.common.ScreenErrors
 import app.yomu.core.common.Share
 import app.yomu.core.common.UiState
-import app.yomu.core.ui.components.CancelableSearchField
 import app.yomu.core.ui.components.ChipItem
 import app.yomu.core.ui.components.EmptyState
 import app.yomu.core.ui.components.ErrorState
@@ -94,7 +93,7 @@ import app.yomu.core.ui.components.GlassTopBarBackground
 import app.yomu.core.ui.components.LocalIncognito
 import app.yomu.core.ui.components.LocalReduceMotion
 import app.yomu.core.ui.components.OneTimeHint
-import app.yomu.core.ui.components.SearchTransition
+import app.yomu.core.ui.components.SearchableBarTitle
 import app.yomu.core.ui.components.SettingsGroup
 import app.yomu.core.ui.components.SheetAction
 import app.yomu.core.ui.components.SheetRowDivider
@@ -160,7 +159,6 @@ fun AnnotationsScreen(
     val bookTitle by viewModel.title.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var searching by rememberSaveable { mutableStateOf(false) }
-    val searchFocus = remember { FocusRequester() }
     BackHandler(enabled = searching) {
         searching = false
         viewModel.setQuery("")
@@ -205,51 +203,47 @@ fun AnnotationsScreen(
                 colors = glassTopBarColors(),
                 navigationIcon = { GlassIconButton(onClick = onBack) { Icon(ActionIcons.Back, stringResource(UiR.string.back)) } },
                 title = {
-                    SearchTransition(searching, searchFocus) { active ->
-                        if (active) {
-                            CancelableSearchField(
-                                filter.query, viewModel::setQuery, stringResource(R.string.annotations_search), searchFocus,
-                                onCancel = { searching = false; viewModel.setQuery("") },
-                            )
-                        } else {
+                    SearchableBarTitle(
+                        searching = searching,
+                        onOpen = { searching = true },
+                        onClose = { searching = false; viewModel.setQuery("") },
+                        query = filter.query,
+                        onQueryChange = viewModel::setQuery,
+                        placeholder = stringResource(R.string.annotations_search),
+                        title = {
                             Column {
                                 TopBarTitle(stringResource(if (viewModel.allBooks) R.string.annotations_all_title else R.string.annotations_title))
                                 bookTitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                             }
+                        },
+                    ) {
+                        GlassIconButton(onClick = viewModel::toggleSort) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, stringResource(if (filter.sort == AnnotationSort.POSITION) R.string.annotations_sort_date else R.string.annotations_sort_position))
                         }
-                    }
-                },
-                actions = actions@{
-                    if (searching) return@actions
-                    GlassIconButton(onClick = { searching = true }) {
-                        Icon(ActionIcons.Search, stringResource(UiR.string.search))
-                    }
-                    GlassIconButton(onClick = viewModel::toggleSort) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, stringResource(if (filter.sort == AnnotationSort.POSITION) R.string.annotations_sort_date else R.string.annotations_sort_position))
-                    }
-                    Box {
-                        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(UiR.string.more)) }
-                        YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            YomuMenuItem(
-                                text = stringResource(R.string.annotations_export),
-                                icon = Icons.Default.FileDownload,
-                                onClick = { menu = false; exportMenu = true },
-                            )
-                            if (viewModel.allBooks) {
+                        Box {
+                            GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(UiR.string.more)) }
+                            YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 YomuMenuItem(
-                                    text = stringResource(R.string.annotations_import_readwise),
-                                    icon = Icons.Default.FileUpload,
-                                    onClick = { menu = false; importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
+                                    text = stringResource(R.string.annotations_export),
+                                    icon = Icons.Default.FileDownload,
+                                    onClick = { menu = false; exportMenu = true },
                                 )
+                                if (viewModel.allBooks) {
+                                    YomuMenuItem(
+                                        text = stringResource(R.string.annotations_import_readwise),
+                                        icon = Icons.Default.FileUpload,
+                                        onClick = { menu = false; importer.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
+                                    )
+                                }
                             }
-                        }
-                        YomuDropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
-                            AnnotationFormat.entries.forEach { f ->
-                                YomuMenuItem(text = stringResource(f.label()), icon = Icons.Default.FileDownload, onClick = {
-                                    exportMenu = false
-                                    val base = (bookTitle ?: "yomu-annotations").replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
-                                    exporters.getValue(f).launch("$base.${f.extension}")
-                                })
+                            YomuDropdownMenu(expanded = exportMenu, onDismissRequest = { exportMenu = false }) {
+                                AnnotationFormat.entries.forEach { f ->
+                                    YomuMenuItem(text = stringResource(f.label()), icon = Icons.Default.FileDownload, onClick = {
+                                        exportMenu = false
+                                        val base = (bookTitle ?: "yomu-annotations").replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
+                                        exporters.getValue(f).launch("$base.${f.extension}")
+                                    })
+                                }
                             }
                         }
                     }

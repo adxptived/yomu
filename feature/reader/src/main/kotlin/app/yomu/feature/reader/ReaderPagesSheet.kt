@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import app.yomu.core.ui.components.InlineActionVisibility
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.GlassButton
 import app.yomu.core.ui.components.YomuFilterChip
@@ -110,7 +111,7 @@ internal fun PagesSheet(
         SheetTitle(stringResource(R.string.reader_pages))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             YomuSecondaryButton(
@@ -121,10 +122,11 @@ internal fun PagesSheet(
                     selectedPages = intArrayOf()
                 },
             ) { Text(stringResource(if (selecting) R.string.reader_page_select_cancel else R.string.reader_page_select)) }
-            if (selecting) {
+            InlineActionVisibility(selecting, anchor = Alignment.End) {
                 GlassButton(
+                    modifier = Modifier.padding(start = 8.dp),
                     accent = true,
-                    enabled = selectedPages.isNotEmpty() && !export.running,
+                    enabled = selecting && selectedPages.isNotEmpty() && !export.running,
                     onClick = { onExport(selectedPages) },
                 ) { Text(stringResource(R.string.reader_page_save_selected, selectedPages.size)) }
             }

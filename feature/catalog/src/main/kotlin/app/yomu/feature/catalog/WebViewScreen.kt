@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.turnOnChange
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
@@ -445,7 +446,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         }
                         Box {
                             GlassIconButton(onClick = { showMenu = true }) {
-                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                                MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                             }
                             ExpressiveMenu(
                                 expanded = showMenu,

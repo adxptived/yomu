@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -121,14 +122,15 @@ fun YomuSegmentedTabs(
     val indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     val indicatorPos = remember(tabs.size) { Animatable(selectedIndex.coerceAtLeast(0).toFloat()) }
     var draggingPos by remember(tabs.size) { mutableStateOf<Float?>(null) }
+    val dragging by remember(tabs.size) { derivedStateOf { draggingPos != null } }
     val tabLefts = remember(tabs.size) { IntArray(tabs.size) }
     val tabWidths = remember(tabs.size) { IntArray(tabs.size) }
     val currentTabs by rememberUpdatedState(tabs)
     val currentSelected by rememberUpdatedState(selectedIndex)
     val currentOnSelect by rememberUpdatedState(onSelect)
 
-    LaunchedEffect(selectedIndex, draggingPos, reduce, tabs.size) {
-        if (draggingPos != null || selectedIndex < 0) return@LaunchedEffect
+    LaunchedEffect(selectedIndex, dragging, reduce, tabs.size) {
+        if (dragging || selectedIndex < 0) return@LaunchedEffect
         val target = selectedIndex.toFloat()
         if (reduce) indicatorPos.snapTo(target) else indicatorPos.animateTo(target, YomuMotion.segmentedSpring())
     }
@@ -137,7 +139,7 @@ fun YomuSegmentedTabs(
     val scrubModifier = if (!scrubEnabled) {
         Modifier
     } else {
-        Modifier.pointerInput(tabs.size, rtl, scrubEnabled) {
+        Modifier.pointerInput(tabs.size, rtl, scrubEnabled, reduce) {
             var lastIndex = currentSelected
             fun resolve(pointerX: Float, totalW: Int): Pair<Int, Float> {
                 val n = currentTabs.size
@@ -243,7 +245,7 @@ fun YomuSegmentedTabs(
                 tabs = tabs,
                 selectedIndex = selectedIndex,
                 indicatorPosition = { draggingPos ?: indicatorPos.value },
-                indicatorColor = if (selectedIndex < 0 && draggingPos == null) Color.Transparent else indicatorColor,
+                indicatorColor = if (selectedIndex < 0 && !dragging) Color.Transparent else indicatorColor,
                 tabLefts = tabLefts,
                 tabWidths = tabWidths,
                 modifier = scrubModifier,
@@ -312,31 +314,29 @@ private fun SegmentedTabsLayout(
         val totalHeight = tabPlaceables.maxOfOrNull { it.height }?.coerceAtLeast(minHeightPx) ?: minHeightPx
         val totalWidth = tabPlaceables.sumOf { it.width } + gapPx * (tabPlaceables.size - 1).coerceAtLeast(0)
 
-        val lefts = IntArray(tabPlaceables.size)
         var x = 0
         tabPlaceables.forEachIndexed { i, p ->
-            lefts[i] = x
-            if (i < tabLefts.size) tabLefts[i] = x
-            if (i < tabWidths.size) tabWidths[i] = p.width
+            tabLefts[i] = x
+            tabWidths[i] = p.width
             x += p.width + gapPx
         }
 
-        val pos = indicatorPosition().coerceIn(0f, (tabPlaceables.size - 1).coerceAtLeast(0).toFloat())
-        val low = pos.toInt().coerceIn(0, (tabPlaceables.size - 1).coerceAtLeast(0))
-        val high = (low + 1).coerceAtMost((tabPlaceables.size - 1).coerceAtLeast(0))
-        val frac = pos - low
-        val stretch = if (reduceMotion) 0 else
-            (minOf(tabPlaceables[low].width, tabPlaceables[high].width) * frac * (1f - frac)).roundToInt()
-        val indX = (lefts[low] + (lefts[high] - lefts[low]) * frac).roundToInt() - stretch / 2
-        val indW = (tabPlaceables[low].width + (tabPlaceables[high].width - tabPlaceables[low].width) * frac + stretch)
-            .roundToInt()
-            .coerceAtLeast(0)
-        val indicatorPlaceable = indicatorMeasurables.firstOrNull()?.measure(Constraints.fixed(indW, (totalHeight - 2 * inset).coerceAtLeast(0)))
-
+        val indicator = indicatorMeasurables.single()
+        val indicatorHeight = (totalHeight - 2 * inset).coerceAtLeast(0)
         layout(totalWidth.coerceAtLeast(constraints.minWidth), totalHeight) {
-            indicatorPlaceable?.placeRelative(indX, inset)
+            // Read the spring or finger position only during placement. Moving the capsule must
+            // not trigger another intrinsic-width pass and sort of all labels on every frame.
+            val pos = indicatorPosition().coerceIn(0f, tabWidths.lastIndex.toFloat())
+            val low = pos.toInt()
+            val high = (low + 1).coerceAtMost(tabWidths.lastIndex)
+            val frac = pos - low
+            val stretch = if (reduceMotion) 0 else
+                (minOf(tabWidths[low], tabWidths[high]) * frac * (1f - frac)).roundToInt()
+            val indX = (tabLefts[low] + (tabLefts[high] - tabLefts[low]) * frac).roundToInt() - stretch / 2
+            val indW = (tabWidths[low] + (tabWidths[high] - tabWidths[low]) * frac + stretch).roundToInt()
+            indicator.measure(Constraints.fixed(indW, indicatorHeight)).placeRelative(indX, inset)
             tabPlaceables.forEachIndexed { i, p ->
-                p.placeRelative(lefts[i], (totalHeight - p.height) / 2)
+                p.placeRelative(tabLefts[i], (totalHeight - p.height) / 2)
             }
         }
     }
@@ -387,7 +387,7 @@ private fun SegmentedTabCell(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
         ) {
-            tab.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp), tint = fg) }
+            tab.icon?.let { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp).selectionLift(selected), tint = fg) }
             Text(
                 text = tab.label,
                 style = MaterialTheme.typography.labelLarge,
@@ -408,10 +408,9 @@ private fun SegmentedTabCell(
                 } else {
                     yomuAccentContentColor()
                 }
-                Text(
-                    text = count.toString(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                    fontWeight = FontWeight.SemiBold,
+                AnimatedCounter(
+                    count = count,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
                     color = badgeFg,
                     modifier = Modifier
                         .clip(CircleShape)

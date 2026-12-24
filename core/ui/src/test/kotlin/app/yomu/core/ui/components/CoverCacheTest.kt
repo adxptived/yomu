@@ -8,6 +8,21 @@ import java.io.File
 /** Only covers from the internet take part in the cache refresh; local files are already on the device. */
 class CoverCacheTest {
     @Test
+    fun warmingStopsAfterFirstEightyDistinctRemoteCovers() {
+        var visited = 0
+        val input = sequence<Any?> {
+            yield(null)
+            yield("file:///local")
+            for (i in 0..9999) {
+                visited++
+                yield("https://covers.test/${i / 2}")
+            }
+        }
+        assertEquals((0..79).map { "https://covers.test/$it" }, CoverCache.warmCandidates(input.asIterable()))
+        assertEquals(159, visited)
+    }
+
+    @Test
     fun httpCoversAreRemote() {
         assertEquals("https://covers.test/a.jpg", CoverCache.remoteCoverUrl("https://covers.test/a.jpg"))
         assertEquals("http://covers.test/a.jpg", CoverCache.remoteCoverUrl("http://covers.test/a.jpg"))

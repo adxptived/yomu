@@ -1,5 +1,6 @@
 package app.yomu.feature.catalog
 
+import app.yomu.core.ui.components.VisibilitySlashIcon
 import app.yomu.core.ui.components.ExpandVisibility
 import android.content.ClipboardManager
 import android.content.Context
@@ -532,7 +533,14 @@ internal fun InlineFieldIconButton(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
+        if (icon == Icons.Default.Visibility || icon == Icons.Default.VisibilityOff) {
+            VisibilitySlashIcon(
+                hidden = icon == Icons.Default.VisibilityOff,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        } else Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,

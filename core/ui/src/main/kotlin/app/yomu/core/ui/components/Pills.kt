@@ -143,9 +143,9 @@ fun PillTabRow(
                     modifier = Modifier.widthIn(max = 180.dp),
                 )
                 tab.count?.let {
-                    Text(
-                        it.toString(),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    AnimatedCounter(
+                        count = it,
+                        style = MaterialTheme.typography.labelMedium,
                         color = fg.copy(alpha = 0.78f),
                     )
                 }
@@ -225,7 +225,8 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
         modifier = modifier,
     ) {
         Row(
-            Modifier.padding(start = Dimens.m, end = if (active) Dimens.s else Dimens.l, top = Dimens.s, bottom = Dimens.s),
+            Modifier.yomuAnimateContentSize(YomuMotion.SELECTION_MOVE_MS)
+                .padding(start = Dimens.m, end = if (active) Dimens.s else Dimens.l, top = Dimens.s, bottom = Dimens.s),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -237,9 +238,9 @@ fun ToolbarPill(icon: ImageVector, label: String, onClick: () -> Unit, modifier:
                     Modifier.defaultMinSize(20.dp, 20.dp).clip(CircleShape).background(ink.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        badge.toString(),
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    AnimatedCounter(
+                        count = badge,
+                        style = MaterialTheme.typography.labelSmall,
                         color = ink,
                     )
                 }

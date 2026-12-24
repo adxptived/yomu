@@ -76,7 +76,7 @@ object CoverCache {
      * fails and is retried next time).
      */
     fun warm(context: Context, models: Iterable<Any?>, size: Size = THUMBNAIL) {
-        val urls = models.mapNotNull(::remoteCoverUrl).distinct().take(MAX_WARMED)
+        val urls = warmCandidates(models)
         if (urls.isEmpty()) return
         val loader = SingletonImageLoader.get(context)
         urls.forEach { url ->
@@ -127,6 +127,10 @@ object CoverCache {
             }
         }
     }
+
+    /** Stop reading a paged list once the warm-up budget is full, including on subsequent page loads. */
+    internal fun warmCandidates(models: Iterable<Any?>): List<String> =
+        models.asSequence().mapNotNull(::remoteCoverUrl).distinct().take(MAX_WARMED).toList()
 
     /** The address of a remote cover in [model], or null for a local file, a drawable or no cover at all. */
     internal fun remoteCoverUrl(model: Any?): String? = when (model) {

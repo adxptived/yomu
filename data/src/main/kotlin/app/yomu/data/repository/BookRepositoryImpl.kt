@@ -215,7 +215,8 @@ class BookRepositoryImpl(
     }
 
     fun pagedBooks(query: LibraryQuery): Flow<PagingData<Book>> =
-        Pager(PagingConfig(pageSize = 60, prefetchDistance = 30, enablePlaceholders = false)) {
+        // One page already fills several screens. Avoid mapping 180 books and their tags before the first frame.
+        Pager(PagingConfig(pageSize = 60, initialLoadSize = 60, prefetchDistance = 30, enablePlaceholders = false)) {
             val delegate = books.pagingSource(buildQuery(query))
             object : androidx.paging.PagingSource<Int, Book>() {
                 override val jumpingSupported: Boolean get() = delegate.jumpingSupported

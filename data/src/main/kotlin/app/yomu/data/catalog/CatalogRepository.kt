@@ -48,6 +48,7 @@ import app.yomu.source.SItem
 import app.yomu.source.SourceContent
 import app.yomu.source.SourceException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -55,7 +56,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import app.yomu.sources.opds.OpdsSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -64,6 +67,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -117,6 +121,13 @@ data class UpdateCheckResult(
     val newChapters: Int get() = updated.sumOf { it.newChapterIds.size }
 }
 
+// Forward a database failure to the observers instead of losing it in the sharing coroutine.
+internal fun <T> Flow<T>.shareHomeFavorites(scope: CoroutineScope): Flow<T> =
+    map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+        .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+        .map { it.getOrThrow() }
+
 class CatalogRepository(
     private val context: Context,
     private val db: YomuDatabase,
@@ -141,6 +152,18 @@ class CatalogRepository(
 
     /** Recent failures per source id (see [SourceHealth]). */
     val health: StateFlow<Map<Long, SourceHealth>> get() = healthTracker.state
+
+    suspend fun registerFavoriteCovers(): List<String> = withContext(Dispatchers.IO) {
+        dao.favoriteCovers().map { cover ->
+            rememberCoverHeaders(cover.sourceId, cover.coverUrl)
+            cover.coverUrl
+        }
+    }
+
+    /** Share the chapter aggregate across library, online and discover. One-off reads keep their own snapshot. */
+    val homeFavorites: Flow<List<CatalogEntry>> by lazy {
+        observeFavorites().shareHomeFavorites(CoroutineScope(Dispatchers.Default))
+    }
 
     fun observeFavorites(): Flow<List<CatalogEntry>> = dao.observeFavorites().map { l ->
         l.map { it.item.toDomain(it.unread, it.downloadedCount, it.lastReadAt ?: 0, it.chapterCount) }

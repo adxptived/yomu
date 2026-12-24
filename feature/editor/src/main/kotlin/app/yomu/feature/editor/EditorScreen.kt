@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.LocalReduceMotion
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileCopy
@@ -207,7 +208,7 @@ internal fun EditorTopBar(
                 )
                 GlassIconButton(onClick = onSave, enabled = status.dirty && !status.busy) { Icon(Icons.Default.Save, stringResource(R.string.editor_save_to_book)) }
                 Box {
-                    GlassIconButton(onClick = { menuOpen = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+                    GlassIconButton(onClick = { menuOpen = true }) { MoreActionIcon(expanded = menuOpen, contentDescription = stringResource(CoreR.string.more)) }
                     YomuDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) { menu { menuOpen = false } }
                 }
             },

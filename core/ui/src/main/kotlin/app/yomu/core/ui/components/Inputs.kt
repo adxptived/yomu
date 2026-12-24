@@ -1,6 +1,13 @@
 package app.yomu.core.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -54,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +74,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -74,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -97,7 +107,6 @@ import app.yomu.core.ui.theme.Dimens
 import app.yomu.core.ui.theme.isDarkScheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import kotlin.math.roundToInt
 
 /** Cancel exits the search mode. The clear action only edits the current query. */
 @Composable
@@ -118,7 +127,14 @@ fun CancelableSearchField(
             query, onQueryChange, placeholder, Modifier.weight(1f),
             onSearch = onSearch, focusRequester = focusRequester, trailing = trailing, glass = glass, underlay = underlay,
         )
-        GlassIconButton(onClick = onCancel, modifier = Modifier.searchRevealContent()) {
+        val reveal = LocalSearchReveal.current
+        val close = if (reveal == null) Modifier else Modifier.searchRevealContent().graphicsLayer {
+            val remaining = 1f - reveal.value.coerceIn(0f, 1f)
+            scaleX = 1f - .35f * remaining
+            scaleY = scaleX
+            rotationZ = -45f * remaining
+        }
+        GlassIconButton(onClick = onCancel, modifier = close) {
             Icon(
                 ActionIcons.Close, stringResource(R.string.close), Modifier.size(22.dp),
                 tint = MaterialTheme.colorScheme.onSurface,
@@ -144,39 +160,60 @@ fun SearchField(
     val reveal = LocalSearchReveal.current
     val colors = MaterialTheme.colorScheme
     val glassSize = remember { mutableStateOf(IntSize.Zero) }
-    val shared = (reveal == null || reveal.value >= 1f) && glass == GlassBackdrop.AlreadyBlurred &&
+    val expanded by remember(reveal) { derivedStateOf { reveal == null || reveal.value >= 1f } }
+    val shared = glass == GlassBackdrop.AlreadyBlurred &&
         supportsGlassMaterial() && LocalGlassSurfaces.current != null
     val field = if (shared) {
-        Modifier.glassMaterialPress(null, GlassFinishRole.Search, Color.Transparent, glassSize = glassSize)
+        // Keep the same contact through the reveal. Replacing it at rest can miss onPlaced
+        // and leave the fallback painted over the whole touch target instead of the inset glass.
+        Modifier.glassMaterialPress(
+            null, GlassFinishRole.Search, Color.Transparent, glassSize = glassSize, joinedOnly = !expanded,
+        )
     } else Modifier.glassFieldPull(glassSize)
     Box(modifier.fillMaxWidth().then(field), contentAlignment = Alignment.Center) {
         Box(
             Modifier.matchParentSize().padding(vertical = 4.dp).onSizeChanged { glassSize.value = it }.layout { measurable, constraints ->
                 val full = constraints.maxWidth
                 val start = constraints.maxHeight.coerceAtMost(full)
-                val width = start + ((full - start) * (reveal?.value ?: 1f)).roundToInt()
+                val progress = (reveal?.value ?: 1f).coerceIn(0f, 1f)
+                val width = start + ((full - start) * progress).roundToInt()
                 val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                layout(full, child.height) { child.placeRelative(full - width, 0) }
-            }.then(underlay).then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, glass)),
+                // The field ends 8 dp before the close button. A 40 dp disc is centred in a 48 dp action.
+                val endShift = (4.dp.toPx() * (1f - progress)).roundToInt()
+                layout(full, child.height) { child.placeRelative(full - width + endShift, 0) }
+            }.then(underlay).then(if (shared && expanded) Modifier else Modifier.glassFinish(GlassFinishRole.Search, CircleShape, glass)),
         )
         BasicTextField(
             value = query,
             onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch).focusRequester(focusRequester)
-                .searchRevealContent(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = Dimens.touch).focusRequester(focusRequester),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.onSurface),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
             decorationBox = { input ->
+                val start = if (compact) 10.dp else 14.dp
+                // Translate the decoration as one unit. The editor keeps its final line width and
+                // selection while the moving lens and the text always retain the same gap.
+                val travel = if (reveal == null) Modifier else Modifier.clipToBounds().layout { measurable, constraints ->
+                    val row = measurable.measure(constraints)
+                    val radius = ((row.height - 8.dp.roundToPx()).coerceIn(0, row.width)) / 2f
+                    val distance = row.width - radius + 4.dp.toPx() - start.toPx() - 10.dp.toPx()
+                    layout(row.width, row.height) {
+                        row.placeRelative((distance * (1f - reveal.value.coerceIn(0f, 1f))).roundToInt(), 0)
+                    }
+                }
                 Row(
-                    Modifier.padding(start = if (compact) 10.dp else 14.dp, end = if (compact) 0.dp else 4.dp),
+                    travel.heightIn(min = Dimens.touch).padding(start = start, end = if (compact) 0.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(ActionIcons.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+                    Icon(ActionIcons.Search, null, Modifier.size(20.dp).graphicsLayer {
+                        scaleX = 1f + .2f * (1f - (reveal?.value ?: 1f))
+                        scaleY = scaleX
+                    }, tint = colors.onSurfaceVariant)
                     if (!compact) {
-                        Box(Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
+                        Box(Modifier.weight(1f).searchRevealContent().padding(horizontal = 8.dp, vertical = 6.dp), contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
                                 Text(
                                     placeholder, modifier = placeholderModifier, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
@@ -185,8 +222,17 @@ fun SearchField(
                             }
                             input()
                         }
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
+                        val reduce = LocalReduceMotion.current
+                        AnimatedVisibility(
+                            visible = query.isNotEmpty(),
+                            enter = if (reduce) EnterTransition.None else
+                                scaleIn(YomuMotion.fastSpatialSpring(), initialScale = .72f) +
+                                    fadeIn(tween(YomuMotion.CONTENT_ENTER_MS, easing = GlassEase)),
+                            exit = if (reduce) ExitTransition.None else
+                                scaleOut(tween(YomuMotion.CONTENT_EXIT_MS), targetScale = .72f) +
+                                    fadeOut(tween(YomuMotion.CONTENT_EXIT_MS)),
+                        ) {
+                            IconButton(enabled = query.isNotEmpty(), onClick = { onQueryChange("") }) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.clear), Modifier.size(18.dp),
                                     tint = MaterialTheme.colorScheme.onSurface,
@@ -498,10 +544,10 @@ fun SheetAction(
                 Modifier.size(36.dp).glassFinish(GlassFinishRole.Tool, CircleShape, tintOverlay = badgeTint),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = color)
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp).actionIconPress(interaction), tint = color)
             }
         } else {
-            Icon(icon, contentDescription = null, tint = color)
+            Icon(icon, contentDescription = null, modifier = Modifier.actionIconPress(interaction), tint = color)
         }
         Column(Modifier.weight(1f)) {
             Text(
@@ -729,17 +775,21 @@ fun PreferenceItem(
     showChevron: Boolean = true,
     iconModifier: Modifier = Modifier,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = if (LocalSettingsStyle.current) 4.dp else 0.dp)
             .clip(RoundedCornerShape(16.dp))
             .heightIn(min = if (LocalSettingsStyle.current) 60.dp else 56.dp)
-            .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null && enabled) Modifier.clickable(interaction, LocalIndication.current, onClick = onClick) else Modifier)
             .semantics(mergeDescendants = true) {}
             .padding(horizontal = if (LocalSettingsStyle.current) Dimens.s else Dimens.l, vertical = Dimens.m),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
-        if (icon != null) PrefIcon(icon, enabled, iconModifier)
+        if (icon != null) {
+            val glyph = if (enabled && onClick != null) iconModifier.actionIconPress(interaction) else iconModifier
+            PrefIcon(icon, enabled, glyph)
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = preferenceTitleStyle(), color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f))
             if (!summary.isNullOrBlank()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -764,7 +814,7 @@ fun PreferenceSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean)
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsStyle.current) Dimens.m else Dimens.l),
     ) {
-        if (icon != null) PrefIcon(icon, enabled)
+        if (icon != null) PrefIcon(icon, enabled, Modifier.selectionLift(checked))
         Column(Modifier.weight(1f)) {
             Text(title, style = preferenceTitleStyle(), color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.4f))
             if (!summary.isNullOrBlank()) {

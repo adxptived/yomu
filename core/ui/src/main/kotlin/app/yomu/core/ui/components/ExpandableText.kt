@@ -2,6 +2,7 @@ package app.yomu.core.ui.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +43,6 @@ fun ExpandableText(
     Column(
         modifier
             .fillMaxWidth()
-            .yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)
             .clickable(enabled = overflows || expanded, role = Role.Button) { expanded = !expanded },
     ) {
         val body: @Composable () -> Unit = {
@@ -55,7 +55,9 @@ fun ExpandableText(
                 onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
             )
         }
-        if (expanded && selectableWhenExpanded) SelectionContainer { body() } else body()
+        Box(Modifier.yomuAnimateContentSize(YomuMotion.ICON_MORPH_MS)) {
+            if (expanded && selectableWhenExpanded) SelectionContainer { body() } else body()
+        }
         if (overflows || expanded) {
             Row(
                 Modifier.padding(top = Dimens.xs).align(Alignment.End),

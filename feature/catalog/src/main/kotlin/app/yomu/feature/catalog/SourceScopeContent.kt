@@ -69,6 +69,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -484,7 +485,7 @@ private fun InlineLanguagePill(
                     val selected = variant.id == activeSource.id
                     YomuMenuItem(
                         text = langLabel(variant.lang, single = true),
-                        icon = Icons.Filled.Translate, selected = selected,
+                        selected = selected,
                         onClick = {
                             open = false
                             if (!selected) onSwitchLanguage(variant)
@@ -667,27 +668,24 @@ private fun SourceScopeFeedList(
                 .collect { onAtTopChanged(it) }
         }
     }
-    LaunchedEffect(gridState, sourceId, isListLayout) {
-        if (!isListLayout) {
-            snapshotFlow { gridState.isScrollInProgress to (gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset) }
-                .distinctUntilChanged()
-                .collect { (scrolling, pos) ->
-                    if (!scrolling) onScrollSettled(sourceId, pos.first, pos.second)
-                }
-        }
-    }
-    LaunchedEffect(listState, sourceId, isListLayout) {
-        if (isListLayout) {
-            snapshotFlow { listState.isScrollInProgress to (listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset) }
-                .distinctUntilChanged()
-                .collect { (scrolling, pos) ->
-                    if (!scrolling) onScrollSettled(sourceId, pos.first, pos.second)
-                }
+    // During a fling observe only its running flag, not every change in pixel offset.
+    val reportSettled by rememberUpdatedState(onScrollSettled)
+    LaunchedEffect(gridState, listState, sourceId, isListLayout) {
+        snapshotFlow {
+            if (isListLayout) {
+                if (listState.isScrollInProgress) null
+                else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            } else {
+                if (gridState.isScrollInProgress) null
+                else gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            }
+        }.collect { position ->
+            if (position != null) reportSettled(sourceId, position.first, position.second)
         }
     }
 
     LaunchedEffect(items.itemCount, hideCovers) {
-        if (!hideCovers) CoverCache.warm(context, items.itemSnapshotList.items.map { it.thumbnailUrl })
+        if (!hideCovers) CoverCache.warm(context, items.itemSnapshotList.items.asSequence().map { it.thumbnailUrl }.asIterable())
     }
 
     var settled by remember(items) { mutableStateOf(false) }

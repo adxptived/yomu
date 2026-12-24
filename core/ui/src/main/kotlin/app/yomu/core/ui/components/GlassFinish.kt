@@ -3,6 +3,7 @@ package app.yomu.core.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -209,10 +210,14 @@ internal fun Modifier.joinedGlass(group: GlassSurfaceGroup, backdrop: GlassBackd
     val page = MaterialTheme.colorScheme.background
     val capture = backdrop as? GlassBackdrop.Capture
     val layer = layout { measurable, constraints ->
-        // Leave room for the spring outside the untransformed row.
-        val pad = 64.dp.roundToPx()
-        val child = measurable.measure(Constraints.fixed(constraints.maxWidth + 2 * pad, constraints.maxHeight + 2 * pad))
-        layout(constraints.maxWidth, constraints.maxHeight) { child.place(-pad, -pad) }
+        // Leave room for the spring and stacked dock capsules (mini player, incognito) above the nav bar.
+        val padX = 64.dp.roundToPx()
+        val padTop = 148.dp.roundToPx()
+        val padBottom = 64.dp.roundToPx()
+        val child = measurable.measure(
+            Constraints.fixed(constraints.maxWidth + 2 * padX, constraints.maxHeight + padTop + padBottom),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) { child.place(-padX, -padTop) }
     }.onPlaced { group.layerCoordinates = it }
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -273,6 +278,85 @@ internal fun Modifier.unjoinedGlass(material: GlassMaterial?): Modifier =
             !pair.contains(material)
         ) drawContent()
     }
+
+/**
+ * Floating dock capsule (e.g. mini player) that registers in the window's Liquid Glass dock group
+ * so dragging either this capsule or [FloatingNavBar] towards each other blends them seamlessly.
+ */
+@Composable
+fun GlassDockCapsule(
+    backdrop: GlassBackdrop,
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+    tintOverlay: Color = Color.Transparent,
+    rimTint: Color = Color.Transparent,
+    pressure: () -> Float = { 0f },
+    translationX: () -> Float = { 0f },
+    translationY: () -> Float = { 0f },
+    scaleX: () -> Float = { 1f },
+    scaleY: () -> Float = { 1f },
+    alpha: () -> Float = { 1f },
+    moving: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val group = if (supportsGlassMaterial()) LocalGlassSurfaces.current else null
+    val material = rememberGlassMaterial(group, backdrop, tintOverlay, shape = shape.takeIf { it != CircleShape })
+    val scheme = MaterialTheme.colorScheme
+    val dark = isDarkScheme()
+    val role = GlassFinishRole.Dock
+    val base = if (tintOverlay == Color.Transparent) {
+        role.base(scheme.background, scheme.surfaceContainerHigh, dark)
+    } else {
+        tintOverlay.compositeOver(role.base(scheme.background, scheme.surfaceContainerHigh, dark))
+    }
+    val contactTint = role.surfaceTint(base, dark, scheme.background, backdrop)
+    val latestTx = rememberUpdatedState(translationX)
+    val latestTy = rememberUpdatedState(translationY)
+    val latestSx = rememberUpdatedState(scaleX)
+    val latestSy = rememberUpdatedState(scaleY)
+    val latestPressure = rememberUpdatedState(pressure)
+    val pose: androidx.compose.ui.unit.Density.(Size) -> GlassPose = remember {
+        { GlassPose(latestTx.value(), latestTy.value(), latestSx.value(), latestSy.value()) }
+    }
+    val registered = if (LocalGlassOverlayView.current === androidx.compose.ui.platform.LocalView.current) {
+        modifier.glassContacts(
+            moving = moving,
+            glassSize = null,
+            tint = contactTint,
+            pose = pose,
+            protectRing = false,
+            material = material,
+            pressure = { latestPressure.value() },
+        )
+    } else {
+        modifier
+    }
+    Box(
+        modifier = registered.graphicsLayer {
+            this.translationX = translationX()
+            this.translationY = translationY()
+            this.scaleX = scaleX()
+            this.scaleY = scaleY()
+            this.alpha = alpha()
+        },
+    ) {
+        androidx.compose.foundation.layout.Spacer(
+            Modifier
+                .matchParentSize()
+                .unjoinedGlass(material)
+                .glassFinish(
+                    role = GlassFinishRole.Dock,
+                    shape = shape,
+                    backdrop = backdrop,
+                    tintOverlay = tintOverlay,
+                    rimTint = rimTint,
+                ),
+        )
+        CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides scheme.onSurface) {
+            content()
+        }
+    }
+}
 
 /** Keep the toolbar button's optical edge even on tall lists. */
 @Composable
@@ -491,7 +575,8 @@ fun GlassIconButton(
         ) {
             Box(
                 modifier = Modifier.fillMaxSize().onSizeChanged { glassSize.value = it }
-                    .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred)),
+                    .then(if (shared) Modifier else Modifier.glassFinish(GlassFinishRole.Tool, CircleShape, GlassBackdrop.AlreadyBlurred))
+                    .then(if (enabled) Modifier.actionIconPress(interaction) else Modifier),
                 contentAlignment = Alignment.Center,
             ) { content() }
         }

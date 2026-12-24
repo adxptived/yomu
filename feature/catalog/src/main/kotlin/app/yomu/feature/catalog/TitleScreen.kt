@@ -1,6 +1,7 @@
 package app.yomu.feature.catalog
 
 import androidx.compose.foundation.layout.Spacer
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.rememberActionMotion
 import androidx.compose.ui.graphics.graphicsLayer
 import app.yomu.core.ui.components.ResultIcon
@@ -93,6 +94,13 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FiberNew
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Schedule
+import app.yomu.core.ui.components.DroppedGlyph
+import app.yomu.core.ui.components.ReadingGlyph
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -464,7 +472,7 @@ private fun TitleContent(
                         GlassIconButton(onClick = viewModel::invertSelection) { Icon(Icons.Filled.FlipToBack, stringResource(R.string.select_invert)) }
                         Box {
                             GlassIconButton(onClick = { showSelectMenu = true }) {
-                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                                MoreActionIcon(expanded = showSelectMenu, contentDescription = stringResource(CoreR.string.more))
                             }
                             YomuDropdownMenu(showSelectMenu, onDismissRequest = { showSelectMenu = false }) {
                                 YomuMenuItem(
@@ -568,7 +576,7 @@ private fun TitleContent(
                         }
                         Box {
                             GlassIconButton(onClick = { showMenu = true }) {
-                                Icon(ActionIcons.More, stringResource(CoreR.string.more))
+                                MoreActionIcon(expanded = showMenu, contentDescription = stringResource(CoreR.string.more))
                             }
                             YomuDropdownMenu(showMenu, onDismissRequest = { showMenu = false }) {
                                 YomuMenuItem(
@@ -1547,7 +1555,15 @@ private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = Dimens.l)) {
         val narrow = maxWidth < 350.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
         val stars: @Composable () -> Unit = {
-            RatingStars(mark.rating, onRate = { score -> viewModel.updateMark { it.copy(rating = score) } })
+            app.yomu.core.ui.components.AdaptiveWorkRating(
+                workKey = "title:${entry.id}",
+                bookId = null,
+                catalogItemId = entry.id,
+                title = entry.title,
+                fallbackStars5 = mark.rating,
+                onFallbackStars5 = { score -> viewModel.updateMark { it.copy(rating = score) } },
+                compact = true,
+            )
         }
         val picker: @Composable () -> Unit = {
             Box {
@@ -1559,6 +1575,7 @@ private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
                     (ReadingStatus.entries + listOf<ReadingStatus?>(null)).forEach { option ->
                         YomuMenuItem(
                             text = stringResource(option?.markLabel() ?: R.string.title_auto_status),
+                            icon = option.markIcon(),
                             selected = mark.status == option,
                             onClick = {
                                 viewModel.updateMark { it.copy(status = option) }
@@ -1581,6 +1598,16 @@ private fun TitleMarkRow(entry: CatalogEntry, viewModel: TitleViewModel) {
             }
         }
     }
+}
+
+private fun ReadingStatus?.markIcon() = when (this) {
+    null -> Icons.Filled.AutoAwesome
+    ReadingStatus.NEW -> Icons.Filled.FiberNew
+    ReadingStatus.READING -> ReadingGlyph
+    ReadingStatus.FINISHED -> Icons.Filled.CheckCircle
+    ReadingStatus.ON_HOLD -> Icons.Filled.PauseCircle
+    ReadingStatus.DROPPED -> DroppedGlyph
+    ReadingStatus.PLAN_TO_READ -> Icons.Filled.Schedule
 }
 
 private fun ReadingStatus.markLabel() = when (this) {

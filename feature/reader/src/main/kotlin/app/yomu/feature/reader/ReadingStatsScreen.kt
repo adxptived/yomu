@@ -87,6 +87,7 @@ import app.yomu.core.common.TimeFormat
 import app.yomu.core.common.UiState
 import app.yomu.core.datastore.AppSettings
 import app.yomu.core.ui.R as CoreR
+import app.yomu.core.ui.components.MoreActionIcon
 import app.yomu.core.ui.components.ActionIcons
 import app.yomu.core.ui.components.AnimatedCounter
 import app.yomu.core.ui.components.ConfirmDialog
@@ -225,7 +226,7 @@ fun ReadingStatsActions(viewModel: ReadingStatsViewModel) {
     var resetDialog by remember { mutableStateOf(false) }
     GlassIconButton(onClick = { goalDialog = true }) { Icon(Icons.Outlined.Flag, stringResource(R.string.stats_goal)) }
     Box {
-        GlassIconButton(onClick = { menu = true }) { Icon(ActionIcons.More, stringResource(CoreR.string.more)) }
+        GlassIconButton(onClick = { menu = true }) { MoreActionIcon(expanded = menu, contentDescription = stringResource(CoreR.string.more)) }
         YomuDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             YomuMenuItem(
                 text = stringResource(R.string.stats_reset),
