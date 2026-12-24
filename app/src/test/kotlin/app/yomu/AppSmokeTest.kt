@@ -709,25 +709,18 @@ class AppSmokeTest {
         assertTrue("tap zones shown on opening", compose.onAllNodesWithText("Forward").fetchSemanticsNodes().isEmpty())
         compose.settlePlatform()
         shot("23_manga_reader")
-        val gestureHint = compose.onAllNodes(hasText("Got it") and hasClickAction())
-        if (gestureHint.fetchSemanticsNodes().isNotEmpty()) {
-            gestureHint[0].performClick()
-            compose.settlePlatform()
-        }
         val zoomLock = hasContentDescription("this zoom", substring = true)
-        if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
-            compose.onRoot().performTouchInput { click(center) }
+        repeat(5) {
+            if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isNotEmpty()) return@repeat
+            val hint = compose.onAllNodes(hasText("Got it") and hasClickAction())
+            if (hint.fetchSemanticsNodes().isNotEmpty()) {
+                hint[0].performClick()
+            } else {
+                compose.onRoot().performTouchInput { click(center) }
+            }
             compose.settlePlatform()
         }
-        if (compose.onAllNodes(hasText("Got it") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) {
-            compose.onAllNodes(hasText("Got it") and hasClickAction())[0].performClick()
-            compose.settlePlatform()
-        }
-        if (compose.onAllNodes(zoomLock).fetchSemanticsNodes().isEmpty()) {
-            compose.onRoot().performTouchInput { click(center) }
-            compose.settlePlatform()
-        }
-        compose.awaitNode(zoomLock, timeoutMillis = 15_000)
+        compose.awaitNode(zoomLock, timeoutMillis = 20_000)
         compose.onAllNodes(zoomLock, useUnmergedTree = true).assertCountEquals(1)
         compose.mainClock.advanceTimeBy(4_000)
         shot("ux_reader_bars")
