@@ -51,6 +51,8 @@ and keep the strongest emphasis on the primary action. A selected option also ne
 | Settings | `SettingsScreen` keeps the root title and search visible. Personalisation previews reflect the active palette and visible navigation order. Use full rows at large font scales. Reselecting the root tab scrolls to the beginning. |
 | Controls | Use `YomuSwitch`, `YomuRadioButton` and `YomuCheckbox` for immediate toggles, single and multiple choice respectively. Give each action one accessible handler and at least 48 dp of touch space. Use `YomuDropdownMenu` for anchored commands, `YomuDialog` or `YomuSheet` for short tasks and a full screen for complex matching. |
 | Navigation | `FloatingNavBar` and the round resume shortcut share one height. Reserve the bottom inset with `navBarBottomPadding` so the last item stays reachable. |
+| Floating docks | Any floating tool dock (reader, Markdown editor, etc.) MUST use `LiquidActionDock` (which owns `GlassSurfaceGroup`, `joinedGlass`, `glassDockPull` and `dockActionPull`) with `GlassBackdrop.Capture(backdrop)` + `.navEdgeBackdrop(backdrop)` — never a plain `Surface` or bare `glassFinish` without the liquid group. See [DESIGN.md](../DESIGN.md). |
+| Editor | `MarkdownEditor` uses `GlassTopBarBackground(backdrop)` with content scrolling behind it (`.hazeSource(backdrop)`), `LiquidActionDock` for the floating formatting strip + Preview action, and `SearchField` directly (never wrapped in an extra card) with search closed by default. |
 
 Regression tests live in [BookPaneScreensTest](../app/src/test/kotlin/app/yomu/BookPaneScreensTest.kt),
 [CatalogSmartFeedScreensTest](../app/src/test/kotlin/app/yomu/CatalogSmartFeedScreensTest.kt),

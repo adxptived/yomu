@@ -4,7 +4,7 @@
     <string name="editor_title">Редактор</string>
     <string name="editor_preparing">Подготовка книги к редактированию…</string>
     <string name="editor_unsupported_title">Редактирование недоступно</string>
-    <string name="editor_unsupported_text">PDF и DjVu редактировать нельзя. Поддерживаются книги EPUB, FB2, TXT, HTML, DOCX, MOBI и комиксы (CBZ, CBR, папки с изображениями).</string>
+    <string name="editor_unsupported_text">PDF и DjVu редактировать нельзя. Поддерживаются книги EPUB, FB2, TXT, Markdown, HTML, DOCX, ODT, RTF, MOBI и комиксы (CBZ, CBR, CB7, CBT, папки с изображениями).</string>
     <string name="editor_draft_title">Несохранённый черновик</string>
     <string name="editor_draft_text">Есть несохранённые правки этой книги (%1$s). Продолжить редактирование?</string>
     <string name="editor_draft_resume">Продолжить</string>
@@ -359,4 +359,33 @@
     <string name="editor_task_save">Сохранение книги</string>
     <string name="editor_task_cancel">Отмена</string>
     <string name="editor_task_cancelled">Сохранение отменено — книга не изменена</string>
+
+    <!-- Редактор Markdown -->
+    <string name="editor_step_edit_markdown">Правка Markdown</string>
+    <string name="editor_md_tab_edit">Редактор</string>
+    <string name="editor_md_tab_preview">Предпросмотр</string>
+    <string name="editor_md_find_replace">Найти и заменить</string>
+    <string name="editor_md_find_hint">Найти…</string>
+    <string name="editor_md_replace_hint">Заменить на…</string>
+    <string name="editor_md_replace">Заменить</string>
+    <string name="editor_md_replace_all">Все</string>
+    <string name="editor_md_words_count">Слов: %1$d · симв.: %2$d</string>
+    <string name="editor_md_words_short">%1$d сл.</string>
+    <string name="editor_md_fmt_heading">Заголовок</string>
+    <string name="editor_md_fmt_paragraph">Обычный текст</string>
+    <string name="editor_md_fmt_h1">Заголовок 1</string>
+    <string name="editor_md_fmt_h2">Заголовок 2</string>
+    <string name="editor_md_fmt_h3">Заголовок 3</string>
+    <string name="editor_md_fmt_bold">Жирный</string>
+    <string name="editor_md_fmt_italic">Курсив</string>
+    <string name="editor_md_fmt_strike">Зачёркнутый</string>
+    <string name="editor_md_fmt_code">Код</string>
+    <string name="editor_md_fmt_code_block">Блок кода</string>
+    <string name="editor_md_fmt_quote">Цитата</string>
+    <string name="editor_md_fmt_ul">Список</string>
+    <string name="editor_md_fmt_ol">Нумерованный список</string>
+    <string name="editor_md_fmt_task">Задача</string>
+    <string name="editor_md_fmt_link">Ссылка</string>
+    <string name="editor_md_fmt_table">Таблица</string>
+    <string name="editor_md_fmt_hr">Разделитель</string>
 </resources>

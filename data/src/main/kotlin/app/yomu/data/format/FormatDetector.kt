@@ -30,7 +30,9 @@ object FormatDetector {
         if (isZip) {
             return when {
                 at(30, "mimetype") && at(38, "application/epub+zip") -> BookFormat.EPUB
+                at(30, "mimetype") && at(38, "application/vnd.oasis.opendocument.text") -> BookFormat.ODT
                 ext == "epub" -> BookFormat.EPUB
+                ext == "odt" -> BookFormat.ODT
                 ext == "docx" -> BookFormat.DOCX
                 ext == "fb2.zip" -> BookFormat.FB2
                 at(30, "[Content_Types].xml") -> BookFormat.DOCX
@@ -43,10 +45,13 @@ object FormatDetector {
         ) {
             return BookFormat.CB7
         }
+        if (at(257, "ustar")) return BookFormat.CBT
         if (at(60, "BOOKMOBI") || at(60, "TEXtREAd")) return BookFormat.MOBI
         if (ext == AudiobookManifest.EXTENSION || isAudio(header, ext)) return BookFormat.AUDIO
         val head = String(header, 0, minOf(header.size, 1024), Charsets.ISO_8859_1)
         if (head.contains("%PDF")) return BookFormat.PDF
+        if (head.trimStart().startsWith("{\\rtf")) return BookFormat.RTF
+        if (ext in BookFormat.MD.extensions) return BookFormat.MD
         val lower = head.lowercase()
         if (lower.contains("<fictionbook")) return BookFormat.FB2
         if (lower.contains("<html") || lower.contains("<!doctype html")) return BookFormat.HTML

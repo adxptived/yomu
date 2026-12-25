@@ -658,7 +658,7 @@ class DownloadRepository(
                 throw java.io.IOException("Incomplete download: ${part.length()} of $total bytes")
             }
             // A sign-in or error page instead of the book: importing it would add a broken "book" to the library.
-            val expectsText = ext == ".html" || ext == ".txt" || ext == ".fb2" || "html" in t.mimeType.orEmpty()
+            val expectsText = ext == ".html" || ext == ".txt" || ext == ".fb2" || ext == ".md" || "html" in t.mimeType.orEmpty()
             if (!expectsText && contentType?.startsWith("text/html") == true && ImageSniffer.looksLikeText(ImageSniffer.head(part))) {
                 part.delete()
                 throw UnexpectedContentException("HTML instead of ${t.mimeType ?: ext}")
@@ -1386,7 +1386,11 @@ class DownloadRepository(
                 "mobipocket" in m || "x-mobi" in m -> ".mobi"
                 "cbz" in m || "comicbook+zip" in m -> ".cbz"
                 "cbr" in m -> ".cbr"
-                "text/plain" in m -> ".txt"
+                "cbt" in m || "comicbook+tar" in m || "x-tar" in m -> ".cbt"
+                "markdown" in m -> ".md"
+                "rtf" in m -> ".rtf"
+                "opendocument.text" in m -> ".odt"
+                "text/plain" in m -> if (fromName in setOf("md", "markdown", "mdown", "mkd")) ".md" else ".txt"
                 "audio/mpeg" in m -> ".mp3"
                 "audio/mp4" in m || "audio/x-m4b" in m -> if (fromName == "m4b") ".m4b" else ".m4a"
                 "audio/ogg" in m -> ".ogg"

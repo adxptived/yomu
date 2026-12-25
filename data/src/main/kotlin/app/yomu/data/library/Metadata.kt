@@ -13,9 +13,12 @@ import app.yomu.data.book.DocxConverter
 import app.yomu.data.book.EpubParser
 import app.yomu.data.book.Fb2Converter
 import app.yomu.data.book.HtmlConverter
+import app.yomu.data.book.MarkdownConverter
 import app.yomu.data.book.MobiConverter
+import app.yomu.data.book.OdtConverter
 import app.yomu.data.book.PdfSource
 import app.yomu.data.book.ResourceContainer
+import app.yomu.data.book.RtfConverter
 import app.yomu.data.book.TxtConverter
 import app.yomu.data.book.firstLocal
 import app.yomu.domain.model.BookFormat
@@ -71,14 +74,17 @@ object MetadataExtractor {
                     cover = cover,
                 )
             }
-            BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.FOLDER -> Containers.open(context, uri, format).use { c ->
+            BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.CBT, BookFormat.FOLDER -> Containers.open(context, uri, format).use { c ->
                 comicMeta(c, fallbackTitle)
             }
             BookFormat.FB2 -> fromConverted(Fb2Converter.convert(read(context, uri), fileName), fallbackTitle)
             BookFormat.TXT -> fromConverted(TxtConverter.convert(read(context, uri), fileName), fallbackTitle)
+            BookFormat.MD -> fromConverted(MarkdownConverter.convert(read(context, uri), fileName), fallbackTitle)
             BookFormat.HTML -> fromConverted(HtmlConverter.convert(read(context, uri), fileName), fallbackTitle)
+            BookFormat.RTF -> fromConverted(RtfConverter.convert(read(context, uri), fileName), fallbackTitle)
             BookFormat.MOBI -> fromConverted(MobiConverter.convert(read(context, uri), fileName), fallbackTitle)
             BookFormat.DOCX -> Containers.open(context, uri, BookFormat.CBZ).use { c -> fromConverted(DocxConverter.convert(c, fileName), fallbackTitle) }
+            BookFormat.ODT -> Containers.open(context, uri, BookFormat.CBZ).use { c -> fromConverted(OdtConverter.convert(c, fileName), fallbackTitle) }
             BookFormat.AUDIO -> audioMeta(context, uri, fileName, fallbackTitle)
             BookFormat.UNKNOWN -> ExtractedMeta(fallbackTitle)
         }
@@ -87,9 +93,12 @@ object MetadataExtractor {
     fun convert(context: Context, uri: Uri, format: BookFormat, fileName: String): Converted? = when (format) {
         BookFormat.FB2 -> Fb2Converter.convert(read(context, uri), fileName)
         BookFormat.TXT -> TxtConverter.convert(read(context, uri), fileName)
+        BookFormat.MD -> MarkdownConverter.convert(read(context, uri), fileName)
         BookFormat.HTML -> HtmlConverter.convert(read(context, uri), fileName)
+        BookFormat.RTF -> RtfConverter.convert(read(context, uri), fileName)
         BookFormat.MOBI -> MobiConverter.convert(read(context, uri), fileName)
         BookFormat.DOCX -> Containers.open(context, uri, BookFormat.CBZ).use { DocxConverter.convert(it, fileName) }
+        BookFormat.ODT -> Containers.open(context, uri, BookFormat.CBZ).use { OdtConverter.convert(it, fileName) }
         else -> null
     }
 

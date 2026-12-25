@@ -21,6 +21,8 @@ import com.github.junrar.exception.RarException
 import com.github.junrar.rarfile.FileHeader
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarFile
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry
 import org.apache.commons.compress.archivers.zip.ZipFile
 import java.io.ByteArrayInputStream
@@ -161,6 +163,45 @@ class SevenZContainer private constructor(private val sevenZ: SevenZFile, privat
     }
 }
 
+/** A TAR comic archive (`.cbt`, `.tar`). */
+class TarContainer private constructor(private val tar: TarFile, private val extra: Closeable?) : ResourceContainer {
+    private val map: Map<String, TarArchiveEntry> = tar.entries.filter { !it.isDirectory }.associateBy { it.name.removePrefix("./") }
+    override val entries: List<String> = map.keys.toList()
+    override val entrySet: Set<String> = map.keys
+
+    override fun open(path: String): InputStream? = map[path]?.let { tar.getInputStream(it) }
+
+    override fun read(path: String): ByteArray? {
+        val e = map[path] ?: return null
+        if (e.size > MAX_CONTAINER_ENTRY_BYTES) {
+            throw AppError.ImportTooLarge(AppError.ImportTooLarge.Kind.BYTES, MAX_CONTAINER_ENTRY_BYTES)
+        }
+        return synchronized(tar) { tar.getInputStream(e).use { it.readBounded(MAX_CONTAINER_ENTRY_BYTES) } }
+    }
+
+    override fun size(path: String): Long = map[path]?.size ?: -1
+
+    override fun copyTo(path: String, output: OutputStream, budget: ImportBudget): Boolean {
+        val entry = map[path] ?: return false
+        synchronized(tar) { tar.getInputStream(entry).use { it.copyToBudgeted(output, budget) } }
+        return true
+    }
+
+    override fun close() {
+        runCatching { tar.close() }
+        runCatching { extra?.close() }
+    }
+
+    companion object {
+        fun open(pfd: ParcelFileDescriptor): TarContainer {
+            val stream = FileInputStream(pfd.fileDescriptor)
+            return TarContainer(TarFile(stream.channel)) { stream.close(); pfd.close() }
+        }
+
+        fun open(file: File): TarContainer = TarContainer(TarFile(file), null)
+    }
+}
+
 /** A plain directory on the file system. */
 class DirContainer(private val root: File) : ResourceContainer {
     private val rootPath = root.canonicalPath
@@ -218,6 +259,7 @@ object Containers {
                     openRarDocument(context, uri)
                 }
                 BookFormat.CB7 -> if (file != null) SevenZContainer.open(file) else SevenZContainer.open(pfd(context, uri))
+                BookFormat.CBT -> if (file != null) TarContainer.open(file) else TarContainer.open(pfd(context, uri))
                 else -> if (file != null) ZipContainer.open(file) else ZipContainer.open(pfd(context, uri))
             }
         } catch (e: AppError) {

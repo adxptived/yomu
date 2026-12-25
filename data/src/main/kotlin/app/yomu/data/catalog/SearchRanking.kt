@@ -46,8 +46,8 @@ object SearchRanking {
             "azw" in mime || "mobi" in mime || "kindle" in mime || ext.endsWith(".azw3") || ext.endsWith(".mobi") -> 2
             "pdf" in mime || ext.endsWith(".pdf") -> 3
             "djvu" in mime || ext.endsWith(".djvu") -> 4
-            "cbz" in mime || "comicbook" in mime || ext.endsWith(".cbz") || ext.endsWith(".cbr") -> 5
-            "rtf" in mime || "text/plain" in mime || ext.endsWith(".txt") || ext.endsWith(".rtf") -> 6
+            "cbz" in mime || "comicbook" in mime || ext.endsWith(".cbz") || ext.endsWith(".cbr") || ext.endsWith(".cb7") || ext.endsWith(".cbt") -> 5
+            "rtf" in mime || "opendocument.text" in mime || "markdown" in mime || "text/plain" in mime || ext.endsWith(".txt") || ext.endsWith(".rtf") || ext.endsWith(".odt") || ext.endsWith(".md") -> 6
             "html" in mime -> 7
             else -> 8
         }

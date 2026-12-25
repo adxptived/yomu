@@ -15,11 +15,18 @@ class FormatDetectorTest {
     @Test
     fun `detects by magic bytes`() {
         assertEquals(BookFormat.EPUB, FormatDetector.detect(zipHeader("mimetype", "application/epub+zip"), "book.zip"))
+        assertEquals(BookFormat.ODT, FormatDetector.detect(zipHeader("mimetype", "application/vnd.oasis.opendocument.text"), "doc.zip"))
+        assertEquals(BookFormat.ODT, FormatDetector.detect(zipHeader("content.xml"), "notes.odt"))
         assertEquals(BookFormat.CBZ, FormatDetector.detect(zipHeader("001.jpg"), "comic.zip"))
         assertEquals(BookFormat.DOCX, FormatDetector.detect(zipHeader("[Content_Types].xml"), null))
         assertEquals(BookFormat.FB2, FormatDetector.detect(zipHeader("book.fb2"), "book.fb2.zip"))
         assertEquals(BookFormat.CBR, FormatDetector.detect("Rar!\u001a\u0007".toByteArray(), "x.cbr"))
+        val tarHeader = ByteArray(512).also { "ustar".toByteArray().copyInto(it, 257) }
+        assertEquals(BookFormat.CBT, FormatDetector.detect(tarHeader, "comic.cbt"))
         assertEquals(BookFormat.PDF, FormatDetector.detect("%PDF-1.7\n".toByteArray(), "x"))
+        assertEquals(BookFormat.RTF, FormatDetector.detect("{\\rtf1\\ansi Hello}".toByteArray(), "doc"))
+        assertEquals(BookFormat.MD, FormatDetector.detect("# Title\n```html\n<html></html>\n```".toByteArray(), "readme.md"))
+        assertEquals(BookFormat.MD, FormatDetector.detect("Simple note".toByteArray(), "note.markdown"))
         assertEquals(BookFormat.FB2, FormatDetector.detect("<?xml version=\"1.0\"?><FictionBook>".toByteArray(), "x.xml"))
         assertEquals(BookFormat.HTML, FormatDetector.detect("<!DOCTYPE html><html>".toByteArray(), "x"))
         assertEquals(BookFormat.TXT, FormatDetector.detect("Plain text".toByteArray(), "notes"))

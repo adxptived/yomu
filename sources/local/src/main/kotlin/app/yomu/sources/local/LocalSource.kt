@@ -114,7 +114,7 @@ class LocalSource(private val context: Context) : CatalogSource, ConfigurableSou
         const val ID = 0L
         const val KEY_FOLDER = "folder"
         private val images = setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
-        private val archives = setOf("cbz", "zip", "cbr", "rar", "cb7", "7z", "epub", "pdf")
+        private val archives = setOf("cbz", "zip", "cbr", "rar", "cb7", "7z", "cbt", "tar", "epub", "pdf")
 
         fun isImage(name: String?) = name?.substringAfterLast('.', "")?.lowercase() in images
         fun isArchive(name: String?) = name?.substringAfterLast('.', "")?.lowercase() in archives
