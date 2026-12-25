@@ -41,7 +41,7 @@ jobs:
           # Skip commits that only touch docs, store texts or artwork since the previous nightly.
           skip=false
           if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && git rev-parse -q --verify refs/tags/nightly > /dev/null; then
-            if git diff --quiet nightly "$SHA" -- . ':(exclude)docs' ':(exclude)*.md' ':(exclude)fastlane' ':(exclude)branding' ':(exclude).github/ISSUE_TEMPLATE'; then
+            if git diff --quiet nightly "$SHA" -- . ':(exclude)docs' ':(exclude)guide' ':(exclude)*.md' ':(exclude)fastlane' ':(exclude)branding' ':(exclude).github/ISSUE_TEMPLATE'; then
               skip=true
               echo "Nothing but docs changed since the previous nightly, skipping."
             fi
