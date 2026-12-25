@@ -342,7 +342,7 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 /**
  * Warm up Robolectric's native graphics / libnativeruntime JNI class cache on the main thread
  * before any background coroutine (Dispatchers.IO / Coil) triggers lazy JniConstants::FindClass
- * for java/nio/*Buffer off the main thread, which otherwise aborts the test JVM with SIGABRT (134).
+ * for java.nio buffers off the main thread, which otherwise aborts the test JVM with SIGABRT (134).
  */
 private fun warmUpRobolectricNativeGraphics() {
     runCatching {
