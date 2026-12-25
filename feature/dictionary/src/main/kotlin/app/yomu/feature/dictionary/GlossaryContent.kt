@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -102,6 +103,7 @@ fun GlossaryContent(
     val hits by viewModel.hitsList.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val incognito = LocalIncognito.current
@@ -123,7 +125,7 @@ fun GlossaryContent(
             val msg = when (event) {
                 GlossaryEvent.Exported -> exportedText
                 GlossaryEvent.ImportEmpty -> importEmptyText
-                is GlossaryEvent.Imported -> context.getString(R.string.gloss_import_result, event.added, event.merged, event.skipped)
+                is GlossaryEvent.Imported -> resources.getString(R.string.gloss_import_result, event.added, event.merged, event.skipped)
                 is GlossaryEvent.Failed -> errorMessage(context, event.error)
             }
             scope.launch { snackbar.showSnackbar(msg) }

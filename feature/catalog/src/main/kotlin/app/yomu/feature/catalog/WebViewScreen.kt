@@ -67,6 +67,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
@@ -110,6 +111,7 @@ import app.yomu.core.ui.R as CoreR
 @Composable
 fun WebViewScreen(url: String, onBack: () -> Unit) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val incognito = LocalIncognito.current
     // The site's hosts and paths are remembered without values, so "clear site data" can expire a nested-path cookie
     // the WebView set during this sign-in.
@@ -181,7 +183,7 @@ fun WebViewScreen(url: String, onBack: () -> Unit) {
                         false -> R.string.webview_clear_none
                         null -> R.string.webview_clear_failed
                     }
-                    snackbar.showSnackbar(context.getString(message, target))
+                    snackbar.showSnackbar(resources.getString(message, target))
                 }
             },
         )
