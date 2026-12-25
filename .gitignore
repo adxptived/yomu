@@ -16,6 +16,7 @@ GEMINI.md
 .claude/
 .cursor/
 .devdocs/
+docs/
 
 # IDE and OS junk
 .idea/
@@ -29,5 +30,4 @@ keystore/
 *.keystore
 dist/
 /*.zip
-docs/audit-2012/evidence.zip
 *.log

@@ -18,6 +18,8 @@ import app.yomu.data.book.Containers
 import app.yomu.data.book.EpubBuilder
 import app.yomu.data.book.EpubMeta
 import app.yomu.data.book.EpubParser
+import app.yomu.data.book.MarkdownConverter
+import app.yomu.data.book.TextDecoding
 import app.yomu.data.book.ZipContainer
 import app.yomu.data.library.BookFiles
 import app.yomu.data.library.ImportOutcome
@@ -42,8 +44,6 @@ import app.yomu.domain.translation.CloudConsentRequired
 import app.yomu.domain.translation.TranslationPrivacy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -69,7 +69,7 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
 
-enum class EditorKind { TEXT, MANGA }
+enum class EditorKind { TEXT, MANGA, MARKDOWN }
 
 /** Largest side of an image decoded for an editing operation: a full 50 MP page does not fit in a phone's heap. */
 private const val MAX_WORK_SIDE = 4096
@@ -77,8 +77,15 @@ private const val MAX_WORK_SIDE = 4096
 /** Prefix of the task id used for save-to-book operations. */
 private const val SAVE_TASK_PREFIX = "save-"
 
+/** Working-copy filename for a Markdown document being edited natively. */
+private const val MARKDOWN_WORK_FILE = "document.md"
+
+/** Maximum Markdown document size loaded into the editor (16 MiB). */
+private const val MAX_MARKDOWN_BYTES = 16L * 1024 * 1024
+
 enum class ExportType(val ext: String, val mime: String) {
     EPUB("epub", "application/epub+zip"),
+    MD("md", "text/markdown"),
     TXT("txt", "text/plain"),
     PDF("pdf", "application/pdf"),
     CBZ("cbz", "application/vnd.comicbook+zip"),
@@ -117,6 +124,8 @@ data class EpubState(
 )
 
 data class MangaState(val version: Long, val root: File, val pages: List<MangaPage>, val info: ComicInfo)
+
+data class MarkdownState(val version: Long, val text: String, val title: String)
 
 sealed interface EditorPhase {
     data object Loading : EditorPhase
@@ -189,6 +198,11 @@ class EditorViewModel(
     val epub: StateFlow<EpubState?> = _epub.asStateFlow()
     private val _manga = MutableStateFlow<MangaState?>(null)
     val manga: StateFlow<MangaState?> = _manga.asStateFlow()
+    private val _markdown = MutableStateFlow<MarkdownState?>(null)
+    val markdown: StateFlow<MarkdownState?> = _markdown.asStateFlow()
+    private val markdownFile get() = File(workDir, MARKDOWN_WORK_FILE)
+    @Volatile
+    private var pendingMarkdownText: String? = null
     private val _searchHits = MutableStateFlow<List<EditorSearchHit>?>(null)
     val searchHits: StateFlow<List<EditorSearchHit>?> = _searchHits.asStateFlow()
     private val _issues = MutableStateFlow<List<Issue>?>(null)
@@ -210,6 +224,7 @@ class EditorViewModel(
         }
         _book.value = book
         kind = when {
+            book.format == BookFormat.MD -> EditorKind.MARKDOWN
             book.format.isComic -> EditorKind.MANGA
             BookFiles.readingFormat(book) == BookFormat.EPUB -> EditorKind.TEXT
             else -> {
@@ -241,7 +256,11 @@ class EditorViewModel(
                     draftDir.deleteRecursively()
                     workDir.mkdirs()
                     try {
-                        if (kind == EditorKind.TEXT) extractEpub(book) else extractManga(book)
+                        when (kind) {
+                            EditorKind.TEXT -> extractEpub(book)
+                            EditorKind.MANGA -> extractManga(book)
+                            EditorKind.MARKDOWN -> extractMarkdown(book)
+                        }
                         writeDraft(dirty = false)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         draftDir.deleteRecursively()
@@ -251,7 +270,11 @@ class EditorViewModel(
                 val draftDirty = !fresh && readDraft()?.second != false
                 history = History(workDir, historyDir, legacyDirty = draftDirty)
                 loadJournal()
-                if (kind == EditorKind.TEXT) epubWs = EpubWorkspace(workDir) else mangaWs = MangaWorkspace(workDir)
+                when (kind) {
+                    EditorKind.TEXT -> epubWs = EpubWorkspace(workDir)
+                    EditorKind.MANGA -> mangaWs = MangaWorkspace(workDir)
+                    EditorKind.MARKDOWN -> if (!markdownFile.isFile) extractMarkdown(book)
+                }
                 if (!fresh) {
                     val dirty = draftDirty || history?.isAtSavePoint != true
                     _status.update { it.copy(dirty = dirty) }
@@ -305,6 +328,14 @@ class EditorViewModel(
                 ?: ComicInfo(title = book.title, series = book.series.orEmpty(), writer = book.authorsText, languageIso = book.language.orEmpty())
             MangaWorkspace.create(workDir, files, info)
         }
+    }
+
+    private fun extractMarkdown(book: Book) {
+        val uri = Uri.parse(book.uri)
+        val bytes = Files.open(context, uri).use { it.readBounded(MAX_MARKDOWN_BYTES) }
+        val text = TextDecoding.decode(bytes).replace("\r\n", "\n").replace('\r', '\n')
+        markdownFile.parentFile?.mkdirs()
+        markdownFile.writeText(text, Charsets.UTF_8)
     }
 
     private val maxComicInfoBytes = 1024L * 1024
@@ -476,6 +507,12 @@ class EditorViewModel(
     /** Leaves the editor. [keepDraft] keeps unsaved changes for later. */
     fun close(keepDraft: Boolean) = viewModelScope.launch(ScreenErrors) {
         mutex.withLock {
+            if (keepDraft && _status.value.dirty) {
+                withContext(Dispatchers.IO) {
+                    flushPendingMarkdownLocked()
+                    writeDraft(dirty = true)
+                }
+            }
             if (!keepDraft || !_status.value.dirty) withContext(Dispatchers.IO) { draftDir.deleteRecursively() }
             _events.send(EditorEvent.Close)
         }
@@ -504,6 +541,12 @@ class EditorViewModel(
         mangaWs?.let { ws ->
             ws.load()
             _manga.value = MangaState(version, ws.root, ws.pages, ws.info)
+        }
+        if (kind == EditorKind.MARKDOWN && markdownFile.isFile) {
+            val text = markdownFile.readText(Charsets.UTF_8)
+            val fallback = _book.value?.title.orEmpty()
+            val title = MarkdownConverter.extractMeta(text, fallback).title.ifBlank { fallback }
+            _markdown.value = MarkdownState(version, text, title)
         }
         val h = history
         _status.update {
@@ -536,8 +579,41 @@ class EditorViewModel(
 
     private fun progress(p: Float) = _status.update { it.copy(progress = p) }
 
+    fun stageMarkdown(text: String) {
+        if (kind != EditorKind.MARKDOWN) return
+        pendingMarkdownText = text
+        if (!_status.value.dirty) {
+            _status.update { it.copy(dirty = true) }
+        }
+    }
+
+    fun commitMarkdown(text: String) {
+        if (kind != EditorKind.MARKDOWN) return
+        if (_markdown.value?.text == text) {
+            if (pendingMarkdownText == text) pendingMarkdownText = null
+            return
+        }
+        edit(R.string.editor_step_edit_markdown, { listOf(MARKDOWN_WORK_FILE) }) {
+            markdownFile.writeText(text, Charsets.UTF_8)
+            if (pendingMarkdownText == text) pendingMarkdownText = null
+        }
+    }
+
+    fun currentMarkdownText(): String? = pendingMarkdownText ?: _markdown.value?.text
+
+    /** Writes any staged keystrokes to [markdownFile] before save/export/close while holding [mutex]. */
+    private fun flushPendingMarkdownLocked() {
+        if (kind != EditorKind.MARKDOWN) return
+        val staged = pendingMarkdownText ?: return
+        markdownFile.parentFile?.mkdirs()
+        markdownFile.writeText(staged, Charsets.UTF_8)
+        _markdown.value = _markdown.value?.copy(text = staged)
+        pendingMarkdownText = null
+    }
+
     fun undo() = viewModelScope.launch(ScreenErrors) {
         mutex.withLock {
+            pendingMarkdownText = null
             val step = withContext(Dispatchers.IO) { history?.undo() } ?: return@withLock
             setDirty(history?.isAtSavePoint != true)
             refresh()
@@ -547,6 +623,7 @@ class EditorViewModel(
 
     fun redo() = viewModelScope.launch(ScreenErrors) {
         mutex.withLock {
+            pendingMarkdownText = null
             val step = withContext(Dispatchers.IO) { history?.redo() } ?: return@withLock
             setDirty(history?.isAtSavePoint != true)
             refresh()
@@ -693,7 +770,15 @@ class EditorViewModel(
     fun validate() = viewModelScope.launch(ScreenErrors) {
         _issues.value = null
         _status.update { it.copy(busy = true) }
-        runCatchingCancellable { withContext(Dispatchers.IO) { if (kind == EditorKind.TEXT) ws.validate() else mws.validate() } }
+        runCatchingCancellable {
+            withContext(Dispatchers.IO) {
+                when (kind) {
+                    EditorKind.TEXT -> ws.validate()
+                    EditorKind.MANGA -> mws.validate()
+                    EditorKind.MARKDOWN -> emptyList()
+                }
+            }
+        }
             .onSuccess { _issues.value = it }
             .onFailure { _events.send(EditorEvent.Error(it)) }
         _status.update { it.copy(busy = false) }
@@ -946,19 +1031,30 @@ class EditorViewModel(
     /** Builds the edited book into [out] and checks that it can be opened again. */
     private fun buildOutput(out: File, progress: (Float) -> Unit = {}) {
         out.parentFile?.mkdirs()
-        if (kind == EditorKind.TEXT) {
-            EpubBuilder.zipDirectory(workDir, out)
-            ZipContainer.open(out).use { c ->
-                val pkg = EpubParser.parse(c)
-                check(pkg.spine.isNotEmpty()) { "Empty spine" }
+        when (kind) {
+            EditorKind.TEXT -> {
+                EpubBuilder.zipDirectory(workDir, out)
+                ZipContainer.open(out).use { c ->
+                    val pkg = EpubParser.parse(c)
+                    check(pkg.spine.isNotEmpty()) { "Empty spine" }
+                }
             }
-        } else {
-            out.outputStream().use { stream -> mws.exportCbz(stream, { p -> ImageOps.rendered(mws.file(p), p.rotation) }, progress) }
-            ZipContainer.open(out).use { c -> check(Containers.imageEntries(c).size == mws.pages.size) { "Page count mismatch" } }
+            EditorKind.MANGA -> {
+                out.outputStream().use { stream -> mws.exportCbz(stream, { p -> ImageOps.rendered(mws.file(p), p.rotation) }, progress) }
+                ZipContainer.open(out).use { c -> check(Containers.imageEntries(c).size == mws.pages.size) { "Page count mismatch" } }
+            }
+            EditorKind.MARKDOWN -> {
+                flushPendingMarkdownLocked()
+                markdownFile.copyTo(out, overwrite = true)
+            }
         }
     }
 
-    private fun outputExt() = if (kind == EditorKind.TEXT) "epub" else "cbz"
+    private fun outputExt() = when (kind) {
+        EditorKind.TEXT -> "epub"
+        EditorKind.MANGA -> "cbz"
+        EditorKind.MARKDOWN -> "md"
+    }
 
     /** Checks a staged artifact before publication, reusing the editor's well-formedness check for EPUB. */
     private fun validateStaged(staged: File): String? = when (kind) {
@@ -974,15 +1070,22 @@ class EditorViewModel(
         EditorKind.MANGA -> ZipContainer.open(staged).use { c ->
             if (Containers.imageEntries(c).size != mws.pages.size) "Page count mismatch" else null
         }
+        EditorKind.MARKDOWN -> if (!staged.isFile) "Missing Markdown file" else null
     }
 
     /** The original file only when it can be swapped atomically; SAF documents are repointed instead. */
     private fun publishTarget(): File? {
         val book = _book.value ?: return null
-        val targetFormat = if (kind == EditorKind.TEXT) BookFormat.EPUB else BookFormat.CBZ
+        val targetFormat = targetBookFormat()
         val uri = Uri.parse(book.uri)
         val writableInPlace = uri.scheme == "file" || uri.scheme == null
         return if (book.format == targetFormat && writableInPlace) uri.path?.let(::File) else null
+    }
+
+    private fun targetBookFormat(): BookFormat = when (kind) {
+        EditorKind.TEXT -> BookFormat.EPUB
+        EditorKind.MANGA -> BookFormat.CBZ
+        EditorKind.MARKDOWN -> BookFormat.MD
     }
 
     private fun swapFile(): File? = publishTarget()?.let { File(it.parentFile, it.name + ".new") }
@@ -1078,7 +1181,7 @@ class EditorViewModel(
     private suspend fun writeBack(tmp: File) {
         val book = books.getBook(bookId) ?: throw AppError.CorruptedFile("Book $bookId not found")
         val ext = outputExt()
-        val targetFormat = if (kind == EditorKind.TEXT) BookFormat.EPUB else BookFormat.CBZ
+        val targetFormat = targetBookFormat()
         val uri = Uri.parse(book.uri)
         val booksDir = File(context.filesDir, "books").apply { mkdirs() }
         // A SAF document cannot be replaced atomically: openOutputStream("wt") truncates the only copy of the book
@@ -1122,33 +1225,51 @@ class EditorViewModel(
 
     private suspend fun updateLibraryEntry(book: Book) {
         val fresh = books.getBook(bookId) ?: book
-        if (kind == EditorKind.TEXT) {
-            val m = ws.meta
-            books.update(
-                fresh.copy(
-                    title = m.title.ifBlank { fresh.title },
-                    authors = m.authors.ifEmpty { fresh.authors },
-                    series = m.series,
-                    seriesIndex = m.seriesIndex,
-                    language = m.language?.takeIf { it != "und" },
-                    description = m.description,
-                    publisher = m.publisher,
-                ),
-            )
-            ws.pkg.coverPath?.let { p -> runCatchingCancellable { books.setCover(bookId, File(workDir, p).readBytes()) } }
-        } else {
-            val info = mws.info
-            books.update(
-                fresh.copy(
-                    title = info.title.ifBlank { fresh.title },
-                    series = info.series.ifBlank { null },
-                    seriesIndex = info.number.toFloatOrNull(),
-                    authors = info.writer.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { fresh.authors },
-                    language = info.languageIso.ifBlank { null },
-                    description = info.summary.ifBlank { null },
-                ),
-            )
-            mws.pages.firstOrNull()?.let { p -> runCatchingCancellable { books.setCover(bookId, ImageOps.rendered(mws.file(p), p.rotation).first) } }
+        when (kind) {
+            EditorKind.TEXT -> {
+                val m = ws.meta
+                books.update(
+                    fresh.copy(
+                        title = m.title.ifBlank { fresh.title },
+                        authors = m.authors.ifEmpty { fresh.authors },
+                        series = m.series,
+                        seriesIndex = m.seriesIndex,
+                        language = m.language?.takeIf { it != "und" },
+                        description = m.description,
+                        publisher = m.publisher,
+                    ),
+                )
+                ws.pkg.coverPath?.let { p -> runCatchingCancellable { books.setCover(bookId, File(workDir, p).readBytes()) } }
+            }
+            EditorKind.MANGA -> {
+                val info = mws.info
+                books.update(
+                    fresh.copy(
+                        title = info.title.ifBlank { fresh.title },
+                        series = info.series.ifBlank { null },
+                        seriesIndex = info.number.toFloatOrNull(),
+                        authors = info.writer.split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { fresh.authors },
+                        language = info.languageIso.ifBlank { null },
+                        description = info.summary.ifBlank { null },
+                    ),
+                )
+                mws.pages.firstOrNull()?.let { p -> runCatchingCancellable { books.setCover(bookId, ImageOps.rendered(mws.file(p), p.rotation).first) } }
+            }
+            EditorKind.MARKDOWN -> {
+                val text = if (markdownFile.isFile) markdownFile.readText(Charsets.UTF_8) else ""
+                val m = MarkdownConverter.extractMeta(text, fresh.title)
+                books.update(
+                    fresh.copy(
+                        title = m.title.ifBlank { fresh.title },
+                        authors = m.authors.ifEmpty { fresh.authors },
+                        series = m.series ?: fresh.series,
+                        seriesIndex = m.seriesIndex ?: fresh.seriesIndex,
+                        language = m.language?.takeIf { it != "und" } ?: fresh.language,
+                        description = m.description ?: fresh.description,
+                        publisher = m.publisher ?: fresh.publisher,
+                    ),
+                )
+            }
         }
     }
 
@@ -1160,13 +1281,27 @@ class EditorViewModel(
                 withContext(Dispatchers.IO) {
                     val tmp = File(context.cacheDir, "editor/export_$bookId.${type.ext}")
                     tmp.parentFile?.mkdirs()
+                    flushPendingMarkdownLocked()
                     try {
                         when (type) {
-                            ExportType.EPUB -> if (kind == EditorKind.TEXT) buildOutput(tmp) else tmp.outputStream().use { EditorExports.mangaEpub(mws, _book.value?.title.orEmpty(), it, ::progress) }
+                            ExportType.EPUB -> when (kind) {
+                                EditorKind.TEXT -> buildOutput(tmp)
+                                EditorKind.MANGA -> tmp.outputStream().use { EditorExports.mangaEpub(mws, _book.value?.title.orEmpty(), it, ::progress) }
+                                EditorKind.MARKDOWN -> MarkdownConverter.convert(markdownFile.readBytes(), suggestedName(ExportType.MD)).builder.writeTo(tmp)
+                            }
+                            ExportType.MD -> markdownFile.copyTo(tmp, overwrite = true)
                             ExportType.CBZ -> buildOutput(tmp, ::progress)
-                            ExportType.TXT -> tmp.writeText(ws.plainText())
+                            ExportType.TXT -> tmp.writeText(if (kind == EditorKind.MARKDOWN) markdownFile.readText(Charsets.UTF_8) else ws.plainText())
                             ExportType.PDF -> tmp.outputStream().use {
-                                if (kind == EditorKind.TEXT) EditorExports.textPdf(ws.meta.title.ifBlank { _book.value?.title.orEmpty() }, ws.plainTextChapters(), it) else EditorExports.mangaPdf(mws, it, ::progress)
+                                when (kind) {
+                                    EditorKind.TEXT -> EditorExports.textPdf(ws.meta.title.ifBlank { _book.value?.title.orEmpty() }, ws.plainTextChapters(), it)
+                                    EditorKind.MANGA -> EditorExports.mangaPdf(mws, it, ::progress)
+                                    EditorKind.MARKDOWN -> {
+                                        val mdText = markdownFile.readText(Charsets.UTF_8)
+                                        val title = _markdown.value?.title?.ifBlank { _book.value?.title.orEmpty() } ?: _book.value?.title.orEmpty()
+                                        EditorExports.textPdf(title, listOf(title to mdText), it)
+                                    }
+                                }
                             }
                         }
                         val stream = context.contentResolver.openOutputStream(target, "wt") ?: throw AppError.NoPermission(target.toString())

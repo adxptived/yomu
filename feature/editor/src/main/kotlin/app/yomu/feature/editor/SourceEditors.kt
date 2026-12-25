@@ -54,7 +54,7 @@ import app.yomu.core.ui.components.glassTopBarColors
 import kotlinx.coroutines.launch
 import app.yomu.core.ui.R as CoreR
 
-enum class CodeLang { MARKUP, CSS }
+enum class CodeLang { MARKUP, CSS, MARKDOWN }
 
 private data class CodeColors(val tag: Color, val attr: Color, val value: Color, val comment: Color, val entity: Color)
 
@@ -95,6 +95,13 @@ private class Highlighter(private val lang: CodeLang, private val c: CodeColors)
                 CSS_VALUE.findAll(s).forEach { style(c.value, it.range.first, it.range.last + 1) }
                 CSS_COMMENT.findAll(s).forEach { style(c.comment, it.range.first, it.range.last + 1) }
             }
+            CodeLang.MARKDOWN -> {
+                MD_HEADING.findAll(s).forEach { style(c.tag, it.range.first, it.range.last + 1) }
+                MD_BOLD.findAll(s).forEach { style(c.attr, it.range.first, it.range.last + 1) }
+                MD_CODE.findAll(s).forEach { style(c.value, it.range.first, it.range.last + 1) }
+                MD_LINK.findAll(s).forEach { style(c.entity, it.range.first, it.range.last + 1) }
+                MD_QUOTE.findAll(s).forEach { style(c.comment, it.range.first, it.range.last + 1) }
+            }
         }
         return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
     }
@@ -105,10 +112,15 @@ private class Highlighter(private val lang: CodeLang, private val c: CodeColors)
         private val ATTR = Regex("([A-Za-z_:][-A-Za-z0-9_:.]*)\\s*=\\s*(\"[^\"]*\"|'[^']*')")
         private val ENTITY = Regex("&[#A-Za-z0-9]+;")
         private val COMMENT = Regex("<!--[\\s\\S]*?-->")
-        private val SELECTOR = Regex("(?m)[^{}\\n;][^{}\\n]*(?=\\{)")
-        private val PROPERTY = Regex("(?<=[{;\\s])[-a-zA-Z]+(?=\\s*:[^{}]*[;}])")
-        private val CSS_VALUE = Regex("(?<=:)[^;{}\\n]+(?=;|})")
+        private val SELECTOR = Regex("(?m)[^\\{\\}\\n;][^\\{\\}\\n]*(?=\\{)")
+        private val PROPERTY = Regex("(?<=[\\{;\\s])[-a-zA-Z]+(?=\\s*:[^\\{\\}]*[;\\}])")
+        private val CSS_VALUE = Regex("(?<=:)[^;\\{\\}\\n]+(?=;|\\})")
         private val CSS_COMMENT = Regex("/\\*[\\s\\S]*?\\*/")
+        private val MD_HEADING = Regex("(?m)^\\s{0,3}#{1,6}\\s+.*$")
+        private val MD_BOLD = Regex("\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__")
+        private val MD_CODE = Regex("```[\\s\\S]*?```|`[^`\\n]+`")
+        private val MD_LINK = Regex("!?\\[[^\\]\\n]+\\]\\([^)\\n]+\\)")
+        private val MD_QUOTE = Regex("(?m)^\\s{0,3}>.*$")
     }
 }
 

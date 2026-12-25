@@ -21,7 +21,12 @@ internal suspend fun replaceBookAtomically(staged: File, original: File, swap: F
     val rollback = Files.createTempDirectory(original.toPath().parent, ".yomu-edit-").resolve(original.name)
     var keepRollback = false
     try {
-        Files.createLink(rollback, original.toPath())
+        try {
+            Files.createLink(rollback, original.toPath())
+        } catch (_: Exception) {
+            // Android SELinux (untrusted_app) blocks link(2) on app data files; fall back to a rollback copy.
+            Files.copy(original.toPath(), rollback, StandardCopyOption.REPLACE_EXISTING)
+        }
         staged.copyTo(swap, overwrite = true)
         Files.move(swap.toPath(), original.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         try {

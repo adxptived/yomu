@@ -218,7 +218,7 @@ object PageSources {
         val dir = cacheDirFor(context, cacheKey)
         return when (book.format) {
             BookFormat.PDF -> PdfPageSource(PdfSource.open(context, readingUri), pdfWidth, dir)
-            BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.FOLDER -> {
+            BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.CBT, BookFormat.FOLDER -> {
                 val c = Containers.open(context, readingUri, book.format)
                 try {
                     val entries = Containers.imageEntries(c)

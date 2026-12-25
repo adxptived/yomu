@@ -115,6 +115,7 @@
     <string name="library_empty_text">Добавьте книги или аудиокниги с устройства, подключите OPDS-сервер или подкаст, либо откройте источники в каталоге.</string>
     <string name="library_nothing_found">Ничего не найдено</string>
     <string name="library_details">Подробнее</string>
+    <string name="library_edit_short">Правка</string>
     <string name="library_read_book">Читать</string>
     <string name="library_select_action">Выбрать</string>
     <string name="library_status_action">Статус: %1$s</string>

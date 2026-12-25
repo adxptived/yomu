@@ -79,9 +79,9 @@ import kotlinx.coroutines.launch
 
 /** "Type" options of the library filter: groups of book formats and the online titles. */
 enum class FormatGroup(val formats: Set<BookFormat>) {
-    BOOKS(setOf(BookFormat.EPUB, BookFormat.FB2, BookFormat.TXT, BookFormat.HTML, BookFormat.DOCX, BookFormat.MOBI)),
+    BOOKS(setOf(BookFormat.EPUB, BookFormat.FB2, BookFormat.TXT, BookFormat.MD, BookFormat.HTML, BookFormat.DOCX, BookFormat.ODT, BookFormat.RTF, BookFormat.MOBI)),
     PDF(setOf(BookFormat.PDF)),
-    COMICS(setOf(BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.FOLDER)),
+    COMICS(setOf(BookFormat.CBZ, BookFormat.CBR, BookFormat.CB7, BookFormat.CBT, BookFormat.FOLDER)),
     AUDIO(setOf(BookFormat.AUDIO)),
     ONLINE(emptySet()),
 }

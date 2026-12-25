@@ -453,8 +453,11 @@ class ImportService(
     }
 
     companion object {
-        val SUPPORTED_EXT = setOf("epub", "pdf", "cbz", "cbr", "cb7", "zip", "rar", "7z", "fb2", "fb2.zip", "txt", "html", "htm", "xhtml", "docx", "mobi", "azw3", "azw", "prc") +
-            AudioFiles.EXTENSIONS + AudiobookManifest.EXTENSION
+        val SUPPORTED_EXT = setOf(
+            "epub", "pdf", "cbz", "cbr", "cb7", "cbt", "zip", "rar", "7z", "tar",
+            "fb2", "fb2.zip", "txt", "md", "markdown", "mdown", "mkd",
+            "html", "htm", "xhtml", "docx", "odt", "rtf", "mobi", "azw3", "azw", "prc",
+        ) + AudioFiles.EXTENSIONS + AudiobookManifest.EXTENSION
         const val RTL_SETTINGS = "{\"manga\":{\"direction\":\"RTL\"}}"
 
         /** Derives an audiobook title from a set of picked audio filenames (common prefix or first filename). */
@@ -486,7 +489,7 @@ object BookFiles {
     suspend fun readingUri(context: Context, book: Book): Uri = withContext(Dispatchers.IO) {
         val uri = Uri.parse(book.uri)
         when (book.format) {
-            BookFormat.FB2, BookFormat.TXT, BookFormat.HTML, BookFormat.DOCX, BookFormat.MOBI -> {
+            BookFormat.FB2, BookFormat.TXT, BookFormat.MD, BookFormat.HTML, BookFormat.DOCX, BookFormat.ODT, BookFormat.RTF, BookFormat.MOBI -> {
                 val file = convertedFile(context, book.id)
                 if (!file.exists()) {
                     // Conversions of older versions are obsolete: a Word document used to be cut into chapters.
@@ -505,7 +508,7 @@ object BookFiles {
 
     /** Format of the document returned by [readingUri]. */
     fun readingFormat(book: Book): BookFormat = when (book.format) {
-        BookFormat.FB2, BookFormat.TXT, BookFormat.HTML, BookFormat.DOCX, BookFormat.MOBI -> BookFormat.EPUB
+        BookFormat.FB2, BookFormat.TXT, BookFormat.MD, BookFormat.HTML, BookFormat.DOCX, BookFormat.ODT, BookFormat.RTF, BookFormat.MOBI -> BookFormat.EPUB
         else -> book.format
     }
 

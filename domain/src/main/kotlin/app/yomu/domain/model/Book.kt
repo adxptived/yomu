@@ -13,11 +13,15 @@ enum class BookFormat(
     CBZ(isComic = true, extensions = listOf("cbz", "zip")),
     CBR(isComic = true, extensions = listOf("cbr", "rar")),
     CB7(isComic = true, extensions = listOf("cb7", "7z")),
+    CBT(isComic = true, extensions = listOf("cbt", "tar")),
     FOLDER(isComic = true),
     FB2(isText = true, extensions = listOf("fb2")),
     TXT(isText = true, extensions = listOf("txt")),
+    MD(isText = true, extensions = listOf("md", "markdown", "mdown", "mkd")),
     HTML(isText = true, extensions = listOf("html", "htm", "xhtml")),
     DOCX(isText = true, extensions = listOf("docx")),
+    ODT(isText = true, extensions = listOf("odt")),
+    RTF(isText = true, extensions = listOf("rtf")),
     MOBI(isText = true, extensions = listOf("mobi", "azw3", "azw", "prc")),
 
     /**

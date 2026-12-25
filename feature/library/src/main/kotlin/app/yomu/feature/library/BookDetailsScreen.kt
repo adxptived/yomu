@@ -220,6 +220,8 @@ private fun BookDetailsContent(
     val wheelListen = stringResource(R.string.details_listen)
     val wheelFavorite = stringResource(R.string.details_favorite)
     val wheelFavoriteShort = stringResource(R.string.library_favorite_short)
+    val wheelEdit = stringResource(R.string.details_open_editor)
+    val wheelEditShort = stringResource(R.string.library_edit_short)
     val wheelUnfavorite = stringResource(R.string.details_unfavorite)
     val wheelUnfavoriteShort = stringResource(R.string.library_unfavorite_short)
     val wheelRate = stringResource(R.string.library_action_rate)
@@ -253,6 +255,9 @@ private fun BookDetailsContent(
                         RadialAction(ReadingGlyph, wheelRead, shortLabel = wheelRead) { onRead(target) }
                     },
                 )
+                if (target.format.isText || target.format.isComic) {
+                    add(RadialAction(Icons.Default.EditNote, wheelEdit, shortLabel = wheelEditShort) { onOpenEditor(target) })
+                }
                 if (!target.coverPath.isNullOrBlank() && !hideCovers) {
                     add(
                         RadialAction(Icons.Filled.Fullscreen, wheelViewCover, shortLabel = wheelCoverShort) {

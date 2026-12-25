@@ -109,6 +109,7 @@
     <string name="library_empty_text">Add books or audiobooks from your device, connect an OPDS server or podcast feed, or browse sources in the catalog.</string>
     <string name="library_nothing_found">Nothing found</string>
     <string name="library_details">Details</string>
+    <string name="library_edit_short">Edit</string>
     <string name="library_read_book">Read</string>
     <string name="library_select_action">Select</string>
     <string name="library_status_action">Status: %1$s</string>

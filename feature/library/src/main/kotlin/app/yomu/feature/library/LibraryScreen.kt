@@ -89,6 +89,7 @@ import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FilterList
@@ -295,6 +296,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     onOpenBook: (Book) -> Unit,
     onOpenDetails: (Book) -> Unit,
+    onOpenEditor: ((Book) -> Unit)? = null,
     onFindBooksOnline: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTitle: (Long) -> Unit = {},
@@ -388,6 +390,8 @@ fun LibraryScreen(
     val wheelContinue = stringResource(R.string.details_continue)
     val wheelOpen = stringResource(R.string.library_open_title)
     val wheelDetails = stringResource(R.string.library_details)
+    val wheelEdit = stringResource(R.string.details_open_editor)
+    val wheelEditShort = stringResource(R.string.library_edit_short)
     val wheelRate = stringResource(R.string.library_action_rate)
     val wheelFavorite = stringResource(R.string.details_favorite)
     val wheelFavoriteShort = stringResource(R.string.library_favorite_short)
@@ -401,31 +405,44 @@ fun LibraryScreen(
     val wheelRemove = stringResource(R.string.library_remove_book)
     val wheelRemoveShort = stringResource(R.string.library_remove_short)
 
-    fun wheelActions(book: Book): List<RadialAction> = listOf(
-        if (book.format.isAudio) RadialAction(Icons.Default.Headphones, wheelListen, shortLabel = wheelListen) { onOpenBook(book) }
-        else RadialAction(ReadingGlyph, wheelRead, shortLabel = wheelRead) { onOpenBook(book) },
-        RadialAction(Icons.Outlined.Info, wheelDetails, shortLabel = wheelDetails) { onOpenDetails(book) },
-        RadialAction(YomuStar, wheelRate, shortLabel = wheelRate) {
-            ratingTitle = book.title
-            ratingCurrent = book.rating
-            ratingRequest = setOf(book.id)
-        },
-        RadialAction(
-            if (book.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-            if (book.favorite) wheelUnfavorite else wheelFavorite,
-            shortLabel = if (book.favorite) wheelUnfavoriteShort else wheelFavoriteShort,
-        ) { viewModel.setFavorite(setOf(book.id), !book.favorite) },
-        RadialAction(Icons.Outlined.CheckCircle, wheelStatus, shortLabel = wheelStatus) { statusBook = book },
-        RadialAction(Icons.Outlined.Checklist, wheelSelect, shortLabel = wheelSelectShort) {
-            haptic.perform()
-            bulkSelect = true
-            viewModel.toggleSelect(book.id)
-        },
-        RadialAction(ActionIcons.Delete, wheelRemove, destructive = true, shortLabel = wheelRemoveShort) {
-            haptic.confirm()
-            viewModel.requestDelete(setOf(book.id))
-        },
-    )
+    fun wheelActions(book: Book): List<RadialAction> = buildList {
+        add(
+            if (book.format.isAudio) RadialAction(Icons.Default.Headphones, wheelListen, shortLabel = wheelListen) { onOpenBook(book) }
+            else RadialAction(ReadingGlyph, wheelRead, shortLabel = wheelRead) { onOpenBook(book) },
+        )
+        add(RadialAction(Icons.Outlined.Info, wheelDetails, shortLabel = wheelDetails) { onOpenDetails(book) })
+        if (onOpenEditor != null && (book.format.isText || book.format.isComic)) {
+            add(RadialAction(Icons.Default.EditNote, wheelEdit, shortLabel = wheelEditShort) { onOpenEditor(book) })
+        }
+        add(
+            RadialAction(YomuStar, wheelRate, shortLabel = wheelRate) {
+                ratingTitle = book.title
+                ratingCurrent = book.rating
+                ratingRequest = setOf(book.id)
+            },
+        )
+        add(
+            RadialAction(
+                if (book.favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                if (book.favorite) wheelUnfavorite else wheelFavorite,
+                shortLabel = if (book.favorite) wheelUnfavoriteShort else wheelFavoriteShort,
+            ) { viewModel.setFavorite(setOf(book.id), !book.favorite) },
+        )
+        add(RadialAction(Icons.Outlined.CheckCircle, wheelStatus, shortLabel = wheelStatus) { statusBook = book })
+        add(
+            RadialAction(Icons.Outlined.Checklist, wheelSelect, shortLabel = wheelSelectShort) {
+                haptic.perform()
+                bulkSelect = true
+                viewModel.toggleSelect(book.id)
+            },
+        )
+        add(
+            RadialAction(ActionIcons.Delete, wheelRemove, destructive = true, shortLabel = wheelRemoveShort) {
+                haptic.confirm()
+                viewModel.requestDelete(setOf(book.id))
+            },
+        )
+    }
 
     fun onlineWheelActions(entry: CatalogEntry, canContinue: Boolean = false): List<RadialAction> = buildList {
         if (canContinue) {

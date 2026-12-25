@@ -122,9 +122,15 @@ tasks.configureEach {
 }
 
 tasks.withType<Test>().configureEach {
-    maxHeapSize = "1400m"
-    forkEvery = 20L
+    maxHeapSize = "2048m"
+    forkEvery = 10L
     systemProperty("robolectric.logging", "stdout")
+    jvmArgs(
+        "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "--add-opens=java.base/java.util=ALL-UNNAMED",
+        "--add-opens=java.base/java.io=ALL-UNNAMED",
+        "--add-opens=java.base/java.nio=ALL-UNNAMED",
+    )
 }
 
 dependencies {

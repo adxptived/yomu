@@ -1,29 +1,25 @@
-<p><b>Yomu</b> (読む, "to read") is an open source reader for books, PDF, comics and manga, made for reading in foreign languages. Tap a word to see its meaning and translation, save it with the sentence it came from and review it later with flashcards. Yomu also has a built-in book and manga editor and an online catalog in the spirit of Mihon.</p>
+<p><b>Yomu</b> (読む, "to read") is a free, open-source Android reader for books, PDFs, comics, manga, light novels, and audiobooks — built with Jetpack Compose and translucent Material 3 (Yomu Glass). No accounts, no ads, no telemetry.</p>
 
-<p><b>Reading</b></p>
+<p><b>Books, Manga, Novels &amp; Audiobooks</b></p>
 <ul>
-<li>EPUB, PDF, FB2, MOBI/AZW3, DOCX, TXT, HTML, CBZ/ZIP, CBR/RAR, CB7/7Z and folders of images</li>
-<li>Library with covers, collections, tags, filters, sorting, search, bulk actions, metadata editing of many books at once, folder scanning and a “Continue reading” home-screen widget</li>
-<li>Text: custom fonts, spacing, margins, themes, pages or scrolling, vertical text, tap zones, volume keys, text-to-speech with highlighting and sleep timer, search, reading history and statistics</li>
-<li>Word documents: reflowed text or a print-like page layout with A4 pages, headers, footnotes and tables</li>
-<li>Manga: left-to-right, right-to-left, vertical and webtoon modes, zoom, spreads, border cropping, image filters; a configurable long-press menu (radial or list)</li>
-<li>PDF: zoom, search, text selection, passwords, night mode, margin cropping; highlights are also saved in the file</li>
+<li>EPUB, PDF (margin crop, multi-column text reflow, in-file highlights), FB2, MOBI/AZW3, DOCX (with A4 printed-page mode), TXT, HTML, CBZ/CBR/CB7, and image folders</li>
+<li>Smart shelves, custom ratings and tier lists, radial long-press action wheel, E-ink preset, and 5 home-screen widgets</li>
+<li>Audiobooks &amp; podcasts: cover-driven player, two-way <b>Audiobookshelf</b> sync, RSS/podcasts, YouTube audio/video, ReplayGain, adaptive rewind, and offline downloads</li>
 </ul>
 
-<p><b>Languages</b></p>
+<p><b>Dictionaries, Translation &amp; Manga OCR</b></p>
 <ul>
-<li>Floating selection toolbar with configurable buttons: highlight, note, dictionary, translate, speak, search, share, your own links and apps</li>
-<li>Offline dictionaries: StarDict, DSL, JMdict, Wiktionary (kaikki.org); online dictionary as a fallback</li>
-<li>Translation offline (ML Kit) and online (Google, DeepL, LibreTranslate or any OpenAI-compatible LLM with your own key); bilingual book mode</li>
-<li>Saved words with context, spaced repetition (SM-2), daily goal, export to CSV/Anki and AnkiDroid</li>
+<li>Instant offline word lookup with StarDict, DSL, JMdict, and Wiktionary dictionaries</li>
+<li>Translate words, pages, or whole books (and create bilingual EPUBs) via on-device ML Kit, Google, DeepL, LibreTranslate, or any OpenAI-compatible LLM</li>
+<li>Manga speech-bubble OCR &amp; typesetting, SM-2 spaced-repetition flashcards, Anki/CSV export, Markdown notes (Obsidian &amp; Readwise)</li>
 </ul>
 
-<p><b>Notes</b> — colored highlights, Markdown notes with #tags, bookmarks, quote images; export to Markdown (Obsidian), JSON, HTML, TXT and Readwise CSV.</p>
+<p><b>Sources, Offline Downloads, Trackers &amp; Sync</b></p>
+<ul>
+<li>Built-in sources (MangaDex, MANGA Plus, Webtoons, GlobalComix, AComics, RanobeLib, NovelBin, Gutenberg, Standard Ebooks, LibriVox, YouTube) plus <b>Mihon/Tachiyomi</b> extension repos, <b>LNReader</b> JS plugins, OPDS (Calibre/Kavita/Komga), and JSON Catalog Packs</li>
+<li>Offline downloads with background queue, auto-download of new chapters, download-ahead while reading, CBZ packing, Wi-Fi-only mode, and auto-delete after reading</li>
+<li>Global search, title migration between sources with progress preserved, direct <b>Mihon (.tachibk) &amp; Kotatsu</b> backup import, and automatic progress tracking with <b>AniList, MyAnimeList, Shikimori, Kitsu, and MangaUpdates</b></li>
+<li>Cross-device sync via WebDAV, private GitHub repo, Dropbox, OneDrive, or shared folder with conflict resolution, plus a built-in EPUB &amp; Manga editor</li>
+</ul>
 
-<p><b>Editor</b> — EPUB metadata, cover, chapters, table of contents, visual chapter editing, XHTML/CSS with syntax highlighting, search and replace with regex, cleanup and validation. Translation of chosen chapters. Manga pages: order, rotation, cropping, color correction, spreads, recompression, ComicInfo, page translation with OCR lettered into the image. Undo/redo survives restarts.</p>
-
-<p><b>Catalog</b> — OPDS catalogs (Project Gutenberg, Standard Ebooks, Feedbooks, your Calibre/Kavita/Komga server), Gutendex, Open Library, Mihon/Tachiyomi extensions (MangaDex, MANGA Plus, Webtoons, GlobalComix and AComics built in), light novel sources (RanobeLib, NovelBin); favorites, chapter updates, global search, download queue and offline reading. Import your library from a Mihon/Tachiyomi backup; tracking with Shikimori, AniList and MyAnimeList.</p>
-
-<p><b>Privacy</b> — no ads, no analytics, no account. Network is used only when you ask for it or by schedules you enable. Backups and sync go to a folder or WebDAV server you choose. Trackers are contacted only after you sign in to them.</p>
-
-<p>Note: offline translation, language detection and OCR use Google ML Kit, which is not open source and needs Google Play services. Everything else works without it.</p>
+<p>Note: Optional offline translation, language detection, and manga OCR use Google ML Kit (requires Google Play Services). Offline dictionaries and all other features work without it.</p>

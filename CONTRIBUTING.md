@@ -4,7 +4,7 @@ Thanks for your interest in Yomu! Any help is useful: bug reports, device testin
 
 ## Reporting a bug
 
-1. Check whether it is already in the issues or in [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+1. Check whether the issue has already been reported in Issues.
 2. Attach the app version, the device model and Android version, and the reproduction steps.
 3. If the error caused a crash — Settings → About → Error log → Share. The log is stored only on the device and leaves it only on your action.
 4. For a problem with a specific file, attach the file itself (or a minimal sample) if possible — without copyrighted books.
@@ -23,7 +23,7 @@ Thanks for your interest in Yomu! Any help is useful: bug reports, device testin
 
 ## Structure
 
-Modules and data flows are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), decisions in [docs/DECISIONS.md](docs/DECISIONS.md). Briefly:
+Modules and data flows:
 
 - `domain` — models and pure logic (no Android), `data` — repositories, import, converters, network, background work;
 - `core:*` — shared UI components, the DB (Room), settings (DataStore), the network (OkHttp);
@@ -32,15 +32,12 @@ Modules and data flows are described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE
 
 ## Code rules
 
-Before changing or reviewing UI/UX, read the [design code](DESIGN.md), check the references in [docs/design/README.md](docs/design/README.md), inspect the live app for details, and check the affected states.
-
 - Kotlin, idiomatic, without deprecated APIs; formatting — `kotlin.code.style=official` (detekt + formatting rules).
 - Dependencies only through `gradle/libs.versions.toml`; shared module settings — convention plugins in `build-logic`.
 - **Every UI string goes into `strings.xml`**, in both languages at once: `values/` (English) and `values-ru/` (Russian). No hardcoded text in code.
-- No stubs: do not leave `TODO()`, empty screens or buttons without an action. If a feature is simplified for now — describe it in `docs/KNOWN_LIMITATIONS.md`.
-- A significant decision (a new library, dropping a plan item, a data-format change) — one line in `docs/DECISIONS.md`.
+- No stubs: do not leave `TODO()`, empty screens or buttons without an action.
 - A Room schema change — only with a migration and a DB version bump; backups must restore in new versions.
-- The network — only by user action or a schedule the user enabled; no analytics or trackers (see [docs/PRIVACY.md](docs/PRIVACY.md)).
+- The network — only by user action or a schedule the user enabled; no analytics or trackers (see [guide/PRIVACY.md](guide/PRIVACY.md)).
 - UI: Material 3, components from `core:ui` (`StateContent`, `EmptyState`, `ErrorState`, `Preference*`, `YomuSheet`), icon buttons get a `contentDescription`, touch targets at least 48 dp, checked in light and dark themes.
 
 ## Tests
@@ -68,7 +65,7 @@ Strings live in `*/src/main/res/values*/strings.xml` of each module. To add a la
 
 ## Extension sources
 
-The `source-api` guide with an example — [docs/EXTENSIONS.md](docs/EXTENSIONS.md). Extensions are published separately from the app (their own APK or an `index.min.json` repository).
+The `source-api` guide with an example — [guide/EXTENSIONS.md](guide/EXTENSIONS.md). Extensions are published separately from the app (their own APK or an `index.min.json` repository).
 
 ## License
 

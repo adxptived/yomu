@@ -1505,10 +1505,9 @@ private fun installedSummary(ext: InstalledExtension, next: String?): String {
 }
 
 @Composable
-private fun Modifier.sourceRowSize(): Modifier {
-    val row = yomuAnimateContentSize(160)
-    return row.heightIn(min = if (LocalSourceView.current.expanded) 88.dp else 56.dp)
-}
+private fun Modifier.sourceRowSize(): Modifier =
+    this.yomuAnimateContentSize(160)
+        .heightIn(min = if (LocalSourceView.current.expanded) 88.dp else 56.dp)
 
 @Composable
 private fun InstalledRow(ext: InstalledExtension, onClick: () -> Unit, hidden: Boolean = false, next: String? = null, trailing: @Composable () -> Unit) {

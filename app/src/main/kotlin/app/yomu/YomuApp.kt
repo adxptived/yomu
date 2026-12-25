@@ -89,6 +89,9 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
     protected open fun applicationModules(): List<Module> = yomuModules
 
     override fun onCreate() {
+        if (android.os.Build.FINGERPRINT == "robolectric") {
+            warmUpRobolectricNativeGraphics()
+        }
         super.onCreate()
         if (BuildConfig.DEBUG) {
             android.os.StrictMode.setThreadPolicy(
@@ -425,6 +428,27 @@ open class YomuApp : Application(), SingletonImageLoader.Factory {
 
 /** Let the first screen draw before non-critical background housekeeping touches Room/WorkManager/PackageManager. */
 private const val DEFERRED_INIT_DELAY_MS = 450L
+
+/**
+ * Warm up Robolectric's native graphics / libnativeruntime JNI class cache on the main thread
+ * before any background coroutine (Dispatchers.IO / Coil) triggers lazy JniConstants::FindClass
+ * for java.nio buffers off the main thread, which otherwise aborts the test JVM with SIGABRT (134).
+ */
+private fun warmUpRobolectricNativeGraphics() {
+    runCatching {
+        val bmp = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bmp).drawColor(0xFF000000.toInt())
+        bmp.copyPixelsToBuffer(java.nio.ByteBuffer.allocate(16))
+        bmp.copyPixelsToBuffer(java.nio.IntBuffer.allocate(4))
+        bmp.copyPixelsToBuffer(java.nio.ShortBuffer.allocate(8))
+        bmp.copyPixelsToBuffer(java.nio.FloatBuffer.allocate(4))
+        val out = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        val bytes = out.toByteArray()
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.recycle()
+        bmp.recycle()
+    }
+}
 
 /** The first screen composes first; fetching every shelf cover at the same moment would only compete with it. */
 private const val COVER_WARMUP_DELAY_MS = 3_000L

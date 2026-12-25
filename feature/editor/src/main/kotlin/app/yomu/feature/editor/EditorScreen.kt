@@ -130,6 +130,7 @@ fun EditorScreen(viewModel: EditorViewModel, onBack: () -> Unit) {
         is EditorPhase.Ready -> when (p.kind) {
             EditorKind.TEXT -> EpubEditor(viewModel, status, snackbar, requestBack)
             EditorKind.MANGA -> MangaEditor(viewModel, status, snackbar, requestBack)
+            EditorKind.MARKDOWN -> MarkdownEditor(viewModel, status, snackbar, requestBack)
         }
     }
 

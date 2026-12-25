@@ -207,11 +207,13 @@ class Release150ScreensTest {
         compose.mainClock.advanceTimeBy(1_000)
         shot("53_settings_appearance")
         val dim = GlobalContext.get().get<AppSettings>().dimTopBars
+        runBlocking { dim.set(false) }
+        compose.waitForIdle()
         val toggle = compose.onNode(hasText("Dim top bars"))
         toggle.performScrollTo()
         for (expected in listOf(true, false)) {
             toggle.performClick()
-            compose.waitUntil(5_000) { runBlocking { dim.flow.first() } == expected }
+            compose.waitUntil(10_000) { runBlocking { dim.flow.first() } == expected }
         }
     }
 

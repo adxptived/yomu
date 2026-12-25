@@ -4,7 +4,7 @@
     <string name="editor_title">Editor</string>
     <string name="editor_preparing">Preparing the book for editing…</string>
     <string name="editor_unsupported_title">Editing isn\'t available</string>
-    <string name="editor_unsupported_text">PDF and DjVu files can\'t be edited. EPUB, FB2, TXT, HTML, DOCX, MOBI books and comics (CBZ, CBR, image folders) are supported.</string>
+    <string name="editor_unsupported_text">PDF and DjVu files can\'t be edited. EPUB, FB2, TXT, Markdown, HTML, DOCX, ODT, RTF, MOBI books and comics (CBZ, CBR, CB7, CBT, image folders) are supported.</string>
     <string name="editor_draft_title">Unsaved draft</string>
     <string name="editor_draft_text">There are unsaved edits of this book (%1$s). Continue editing?</string>
     <string name="editor_draft_resume">Continue</string>
@@ -341,4 +341,33 @@
     <string name="editor_task_save">Saving the book</string>
     <string name="editor_task_cancel">Cancel</string>
     <string name="editor_task_cancelled">Save cancelled — the book was not changed</string>
+
+    <!-- Markdown editor -->
+    <string name="editor_step_edit_markdown">Edit Markdown</string>
+    <string name="editor_md_tab_edit">Edit</string>
+    <string name="editor_md_tab_preview">Preview</string>
+    <string name="editor_md_find_replace">Find &amp; replace</string>
+    <string name="editor_md_find_hint">Find…</string>
+    <string name="editor_md_replace_hint">Replace with…</string>
+    <string name="editor_md_replace">Replace</string>
+    <string name="editor_md_replace_all">All</string>
+    <string name="editor_md_words_count">%1$d words · %2$d chars</string>
+    <string name="editor_md_words_short">%1$d words</string>
+    <string name="editor_md_fmt_heading">Heading</string>
+    <string name="editor_md_fmt_paragraph">Normal text</string>
+    <string name="editor_md_fmt_h1">Heading 1</string>
+    <string name="editor_md_fmt_h2">Heading 2</string>
+    <string name="editor_md_fmt_h3">Heading 3</string>
+    <string name="editor_md_fmt_bold">Bold</string>
+    <string name="editor_md_fmt_italic">Italic</string>
+    <string name="editor_md_fmt_strike">Strikethrough</string>
+    <string name="editor_md_fmt_code">Inline code</string>
+    <string name="editor_md_fmt_code_block">Code block</string>
+    <string name="editor_md_fmt_quote">Quote</string>
+    <string name="editor_md_fmt_ul">Bulleted list</string>
+    <string name="editor_md_fmt_ol">Numbered list</string>
+    <string name="editor_md_fmt_task">Task item</string>
+    <string name="editor_md_fmt_link">Link</string>
+    <string name="editor_md_fmt_table">Table</string>
+    <string name="editor_md_fmt_hr">Horizontal rule</string>
 </resources>
